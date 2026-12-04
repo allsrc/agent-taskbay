@@ -26,6 +26,7 @@ export interface AgentRepository {
     id: string,
     registration: Pick<AgentRecord, "source" | "enabled" | "updatedAt">,
   ): Promise<boolean>;
+  setStreamReplaysChunks(organizationId: string, id: string, streamReplaysChunks: boolean, now: Date): Promise<boolean>;
   setExtensionOverride(organizationId: string, id: string, extensionOverride: boolean, now: Date): Promise<boolean>;
   /** Sets or clears (null) an agent's nickname. The caller has normalized it and checked it is not taken. */
   setNickname(organizationId: string, id: string, nickname: string | null, now: Date): Promise<boolean>;

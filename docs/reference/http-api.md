@@ -110,7 +110,7 @@ When a limit is hit the route answers `429`. The webhook, extended card refresh,
 | `POST /api/auth/logout` | read | Console | End the session |
 | `GET /api/auth/session` | read | Console | Who am I, and the auth mode |
 | `GET /api/agents` | read | Integration | Catalog with discovered cards |
-| `PATCH /api/agents/{agentId}/settings` | administer | Console | Change an agent's settings (extension override) |
+| `PATCH /api/agents/{agentId}/settings` | administer | Console | Change an agent's settings (extension override, stream replay) |
 | `GET /api/agents/{agentId}/discovery` | read | Console | How task discovery is set for the agent and what it has done |
 | `GET /api/agents/{agentId}/remote-tasks` | operate | Console | Browse the agent's tasks now (nothing is stored) |
 | `POST /api/agents/{agentId}/remote-tasks/track` | operate | Console | Store one of the agent's tasks and follow it |
@@ -228,7 +228,7 @@ status of the underlying error). Records a card snapshot.
 
 ### `PATCH /api/agents/{agentId}/settings`
 
-`administer`. Body `{ "extensionOverride": true | false }`; unknown fields and an empty body are `400`. `true` allows sending to an agent whose card requires an extension
+`administer`. `{ "streamReplaysChunks": true | false }` says whether the agent sends earlier chunks again on a reopened stream (default `false`; audited as `agent.stream_replay.enabled` or `agent.stream_replay.disabled`; see [Chunked artifacts](../concepts/durable-tasks.md#chunked-artifacts)). Body `{ "extensionOverride": true | false }`; unknown fields and an empty body are `400`. `true` allows sending to an agent whose card requires an extension
 Taskbay does not support; `false` blocks again. Response `200 { "agentId", "extensionOverride" }`.
 
 The same route also takes `nickname`: a string of at most 100 characters (whitespace is trimmed and collapsed; control characters are `400`), or an empty string or `null` to clear it. It replaces the card name in every view, and must be unique among the organization's enabled agents, ignoring case (`409` with `error.kind` `nickname_taken`). Audited as `agent.nickname.set` or `agent.nickname.cleared`. It also takes `taskDiscovery` (`off`, `browse` or `auto`) and `taskDiscoveryHistoryDays` (a whole number from 0 to 90, used by automatic discovery). A mode above the deployment's `A2A_TASK_DISCOVERY` is `409` with `error.kind` `discovery_capped`. Switching a mode to `auto` starts the worker's sweep for the agent. A change of mode is audited as `task.discovery.mode_changed.<mode>`. `404` for an unknown agent. Audited as `agent.extension.override` or

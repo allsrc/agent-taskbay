@@ -33,7 +33,7 @@ export class SubscriptionWorker {
       const agent = await this.work.run((ports) => ports.agents.findById(lease.organizationId, task.agentId));
       if (!agent?.enabled) { await this.finish(lease, "stopped", "Agent is unavailable or disabled."); return true; }
       const session = await this.gateway.subscribe(agent, task, signal);
-      const ingest = this.sink.open(lease, task, session.metadata);
+      const ingest = this.sink.open(lease, task, agent, session.metadata);
       for await (const event of session.events) {
         if (signal.aborted) break;
         // A peer must never redirect observation into a different task.

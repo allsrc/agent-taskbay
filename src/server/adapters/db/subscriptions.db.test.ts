@@ -29,6 +29,8 @@ async function contract(config: DatabaseConfig, directory: string) {
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
     const agent = await registry.add("https://subscription.example.test/card");
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
+    // This peer sends earlier chunks again on every reopened stream.
+    await createPersistenceRepositories(orm.em.fork()).agents.setStreamReplaysChunks(org.id, agent.id, true, new Date());
     const ports = () => createPersistenceRepositories(orm.em.fork());
     const observe = (remoteId: string, tenant = "") => createTaskObserver({ organizationId: org.id, agentId: agent.id,
       tenant, sessionId: randomUUID(), requestId: randomUUID() }, { orm, store })(snapshot(remoteId));

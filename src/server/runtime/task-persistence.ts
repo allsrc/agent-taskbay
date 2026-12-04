@@ -40,6 +40,8 @@ export interface ObservationSession {
   trackedByUserId?: string | null;
   /** The event is the agent's history for the task, loaded on request. */
   historyRefresh?: boolean;
+  /** The event is the one-time read of a finished task: its artifacts supersede what was assembled from chunks. */
+  finalRead?: boolean;
   organizationId?: string;
   agentId: string;
   tenant?: string;
@@ -57,6 +59,11 @@ export function createTaskObserver(session: ObservationSession, options: {
   managePush?: boolean;
   sourceKey?: string;
   stableSourceIdentity?: boolean;
+  /**
+   * Identifies one stream connection. A2A chunks carry no sequence number, and a resubscribed stream starts with
+   * a task snapshot rather than replaying, so a chunk on a new connection is new even if its bytes were seen before.
+   */
+  connectionId?: string;
   beforeObserve?: (transaction: EntityManager) => Promise<void>;
   onObserved?: (view: DurableTaskView, event: JsonValue, transaction: EntityManager) => Promise<void>;
 } = {}) {
@@ -73,6 +80,7 @@ export function createTaskObserver(session: ObservationSession, options: {
     const { kind, subject } = eventSubject(event);
     const ordinal = subject.append === true ? (occurrences.get(digest) ?? 0) : 0;
     occurrences.set(digest, ordinal + 1);
+    const connection = subject.append === true && options.connectionId ? `:connection:${options.connectionId}` : "";
     return em.transactional(async (transaction) => {
       await options.beforeObserve?.(transaction);
       const ports = createPersistenceRepositories(transaction);
@@ -83,7 +91,7 @@ export function createTaskObserver(session: ObservationSession, options: {
         payloadDigest: digest, source: session.source ?? "stream", stableSourceIdentity: options.stableSourceIdentity,
         // A new send/reply is a new observation even if the peer repeats an
         // identical untimestamped snapshot. Retries of that command stay stable.
-        sourceKey: options.sourceKey ?? `${kind}:${digest}:${ordinal}${session.source === "command_response" && session.userMessage ? `:command:${session.requestId}` : ""}`,
+        sourceKey: options.sourceKey ?? `${kind}:${digest}:${ordinal}${connection}${session.source === "command_response" && session.userMessage ? `:command:${session.requestId}` : ""}`,
         directThreadId, userMessage: user?.event,
         userMessagePayloadDigest: session.userMessage ? eventDigest(session.userMessage) : undefined,
         userMessageOriginalObjectKey: user?.originalEventObjectKey,

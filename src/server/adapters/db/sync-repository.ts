@@ -18,8 +18,22 @@ export class MikroOrmSyncCursorRepository implements SyncCursorRepository {
         lastSyncedAt: null, createdAt: now, updatedAt: now,
       }, { onConflictFields: ["organizationId", "agentId", "tenant", "resourceKey"], onConflictAction: "ignore", disableIdentityMap: true });
     }
-    if (stopped) await this.em.nativeUpdate(SyncCursorEntity, { organizationId: task.organizationId, taskId: task.id },
-      { status: "stopped", leaseOwner: null, leaseUntil: null, lastError: null, updatedAt: now });
+    if (!stopped) return;
+    // A final read is scheduled at most once. Once it is, later observations of the finished task leave the cursor alone.
+    const unscheduled = { organizationId: task.organizationId, taskId: task.id, finalReadRequestedAt: null };
+    if (!await this.em.count(SyncCursorEntity, unscheduled)) return;
+    const released = { leaseOwner: null, leaseUntil: null, lastError: null, updatedAt: now };
+    await this.em.nativeUpdate(SyncCursorEntity, unscheduled, await this.hasAppendedArtifacts(task)
+      ? { ...released, status: "pending", attempts: 0, availableAt: now, finalReadRequestedAt: now }
+      : { ...released, status: "stopped" });
+  }
+  /** Only chunked artifacts can be missing or repeating content; anything else arrived whole. */
+  private async hasAppendedArtifacts(task: TaskRecord) {
+    const rows: unknown[] = await this.em.getConnection().execute(
+      `select 1 from task_events where organization_id = ? and task_id = ? and (payload_json->'event'->'artifactUpdate'->>'append' = 'true'
+        or payload_json->'event'->'taskArtifactUpdate'->>'append' = 'true') limit 1`,
+      [task.organizationId, task.id], "all", this.em.getTransactionContext());
+    return rows.length > 0;
   }
   async find(organizationId: string, agentId: string, tenant: string, resourceKey: string) {
     const row = await this.em.findOne(SyncCursorEntity, { organizationId, agentId, tenant, resourceKey }, { refresh: true });
@@ -49,7 +63,7 @@ export class MikroOrmSyncCursorRepository implements SyncCursorRepository {
     if (!await this.em.findOne(AgentEntity, { id: cursor.agentId, organizationId: cursor.organizationId, enabled: true }, { refresh: true })) return [];
     const rows = await this.em.find(TaskEntity, { organizationId: cursor.organizationId, agentId: cursor.agentId,
       tenant: cursor.tenant, kind: "task", ...(cursor.taskId ? { id: cursor.taskId } : {}) }, { refresh: true });
-    return rows.filter((row) => !terminalTask(row.state)).map((row) => ({ ...row,
+    return rows.filter((row) => !terminalTask(row.state) || Boolean(cursor.taskId && cursor.finalReadRequestedAt)).map((row) => ({ ...row,
       remoteTaskId: row.remoteTaskId ?? null, remoteContextId: row.remoteContextId ?? null,
       title: row.title ?? null, ownerUserId: row.ownerUserId ?? null, ownerTeamId: row.ownerTeamId ?? null,
       remoteCreatedAt: row.remoteCreatedAt ?? null, remoteUpdatedAt: row.remoteUpdatedAt ?? null, terminalAt: row.terminalAt ?? null,
@@ -76,6 +90,7 @@ export class MikroOrmSyncCursorRepository implements SyncCursorRepository {
   private record(row: SyncCursorEntity): SyncCursorRecord {
     return { ...row, taskId: row.taskId ?? null, leaseOwner: row.leaseOwner ?? null,
       leaseUntil: row.leaseUntil ?? null, lastError: row.lastError ?? null, lastSyncedAt: row.lastSyncedAt ?? null, lastFullSweepAt: row.lastFullSweepAt ?? null,
-      sweepStartedAt: row.sweepStartedAt ?? null, sweepFound: row.sweepFound ?? 0, sweepAfter: row.sweepAfter ?? null };
+      sweepStartedAt: row.sweepStartedAt ?? null, sweepFound: row.sweepFound ?? 0, sweepAfter: row.sweepAfter ?? null,
+      finalReadRequestedAt: row.finalReadRequestedAt ?? null };
   }
 }

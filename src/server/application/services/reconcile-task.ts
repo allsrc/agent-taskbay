@@ -1,7 +1,7 @@
 import type { Clock } from "../ports/clock";
 import type { A2AReconciliationGateway, DiscoveryPolicy, ReconciliationSink, ReconciliationUnitOfWork } from "../ports/reconciliation";
 import { AGENT_LIMIT, DISCOVERED_HISTORY_PAGE, FIRST_SWEEP_LIMIT, SWEEP_LIMIT, judgeDiscovered, planSweep } from "./discover-tasks";
-import { ListTasksUnsupported, SYNC_LEASE_MS } from "../ports/reconciliation";
+import { FINAL_READ_ATTEMPTS, ListTasksUnsupported, SYNC_LEASE_MS, terminalTask } from "../ports/reconciliation";
 import type { JsonValue, SyncCursorRecord, TaskRecord } from "../../domain/persistence-model";
 import { eventSubject } from "./task-projection";
 
@@ -41,8 +41,12 @@ export class ReconciliationWorker {
         const event = await this.gateway.get(agent, task, signal);
         if (signal.aborted) throw new Error("Read aborted.");
         validateReconciledTask(event, task);
-        await this.sink.ingest(cursor, task, event);
-        await this.finish(cursor, "pending", null, 15_000, "", this.clock.now());
+        const final = terminalTask(task.state);
+        // An agent that does not yet report the finished state cannot be authoritative about the finished content.
+        if (final && (event as { task: { status: { state?: unknown } } }).task.status.state !== task.state) throw new Error("Final read is behind.");
+        const applied = await this.sink.ingest(cursor, task, event);
+        if (final && !applied) throw new Error("Final read lost to a concurrent update.");
+        await this.finish(cursor, final ? "stopped" : "pending", null, 15_000, "", this.clock.now());
       } else {
         const auto = this.discovery?.mode(agent) === "auto" && !agent.taskDiscoveryPausedReason;
         const now = this.clock.now();
@@ -100,7 +104,9 @@ export class ReconciliationWorker {
     } catch (error) {
       const unsupported = !cursor.taskId && error instanceof ListTasksUnsupported;
       // Neither error strings nor remote results enter operational state.
-      await this.finish(cursor, unsupported ? "unsupported" : "pending",
+      if (cursor.taskId && cursor.finalReadRequestedAt && cursor.attempts >= FINAL_READ_ATTEMPTS && !shutdown.aborted)
+        await this.finish(cursor, "stopped", "Final task read unavailable; artifact content may be incomplete.", 0, "");
+      else await this.finish(cursor, unsupported ? "unsupported" : "pending",
         shutdown.aborted ? null : unsupported ? "Agent does not support task listing; GetTask polling remains active." : "Task reconciliation unavailable; read retry scheduled.",
         shutdown.aborted ? 0 : Math.min(60_000, 1000 * 2 ** Math.min(cursor.attempts - 1, 6)), "");
     } finally { clearInterval(heartbeat); controller.abort(); }

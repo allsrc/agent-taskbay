@@ -8,6 +8,14 @@ export const TASK_PROJECTOR_VERSION = 2;
 const json = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value));
 const terminal = (state: string) => ["COMPLETED", "FAILED", "CANCELED", "REJECTED"].includes(state.replace("TASK_STATE_", ""));
 
+/** True when a wire artifact carries something to show. An absent or empty one never erases what was received. */
+function hasContent(artifact: Record<string, unknown>): boolean {
+  return Array.isArray(artifact.parts) && artifact.parts.some((part) => {
+    const value = object(part);
+    return Boolean(value.text) || ["raw", "url", "data", "file"].some((key) => value[key] !== undefined && value[key] !== null && value[key] !== "");
+  });
+}
+
 /** Deterministic from immutable identity and ledger; old content never seeds replay. */
 export function reduceTaskLedger(task: TaskRecord, agentName: string, ledger: TaskEventRecord[]): DurableTaskView {
   let view: DurableTaskView = {
@@ -23,6 +31,8 @@ export function reduceTaskLedger(task: TaskRecord, agentName: string, ledger: Ta
   const occurrences = new Map<string, Map<string, number>>();
   const snapshots = new Map<string, string>();
   const messageClocks = new Map<string, number>();
+  // Artifacts the final read supplied: they are whole, so a chunk delivered late must not be appended again.
+  const finished = new Set<string>();
   for (const row of [...ledger].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0) || a.receivedAt.getTime() - b.receivedAt.getTime() || a.id.localeCompare(b.id))) {
     if (row.organizationId !== task.organizationId || row.agentId !== task.agentId || row.taskId !== task.id) throw new Error("Projection ledger scope mismatch.");
     const envelope = object(row.payloadJson);
@@ -92,6 +102,8 @@ export function reduceTaskLedger(task: TaskRecord, agentName: string, ledger: Ta
         const value = object(artifact);
         const key = eventDigest(json({ artifact: value, complete: true }));
         const id = String(value.artifactId);
+        if (!hasContent(value) && view.artifacts.some((item) => item.artifactId === id && item.parts.some((part) => part.value !== ""))) return false;
+        if (context.finalRead === true && hasContent(value)) finished.add(id);
         const duplicate = snapshots.get(id) === key;
         snapshots.set(id, key);
         return !duplicate;
@@ -104,7 +116,8 @@ export function reduceTaskLedger(task: TaskRecord, agentName: string, ledger: Ta
       const occurrence = (sources.get(row.source) ?? 0) + 1;
       const previousMaximum = Math.max(0, ...sources.values());
       sources.set(row.source, occurrence); occurrences.set(signature, sources);
-      if (subject.append && occurrence <= previousMaximum) continue;
+      if (subject.append && (occurrence <= previousMaximum || finished.has(String(artifact.artifactId)))) continue;
+      if (!subject.append) finished.delete(String(artifact.artifactId));
       if (subject.append) snapshots.delete(String(artifact.artifactId));
       if (!subject.append) {
         const key = eventDigest(json({ artifact, complete: Boolean(subject.lastChunk) }));

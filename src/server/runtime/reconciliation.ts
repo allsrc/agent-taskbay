@@ -7,6 +7,7 @@ import { SdkReconciliationGateway } from "../adapters/a2a/reconciliation-gateway
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { withJobEntityManager } from "../adapters/db/orm";
 import { createTaskObserver } from "./task-persistence";
+import { eventDigest } from "../application/services/event-identity";
 import { DatabaseIdentityRepository } from "../adapters/db/identity-repository";
 import { effectiveTaskDiscovery, DEFAULT_TASK_DISCOVERY_MODE } from "../domain/discovery-mode";
 import { taskDiscoveryCap } from "./runtime-config";
@@ -23,14 +24,17 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
     em.transactional((transaction) => callback(createPersistenceRepositories(transaction))), options.orm) };
   return new ReconciliationWorker(work, options.gateway ?? new SdkReconciliationGateway(), {
     ingest: async (cursor, task, event) => {
+      const finalRead = terminalTask(task.state);
       try {
         await createTaskObserver({ organizationId: task.organizationId, agentId: task.agentId, tenant: task.tenant,
-          sessionId: cursor.leaseOwner!, requestId: cursor.id, source: "reconcile" }, {
+          sessionId: cursor.leaseOwner!, requestId: cursor.id, source: "reconcile", finalRead }, {
           orm: options.orm, store: options.store, manageSubscription: false,
+          // A final read is its own ledger entry even when an earlier poll returned the same bytes before more chunks arrived.
+          ...(finalRead ? { sourceKey: `final:${eventDigest(event)}` } : {}),
           beforeObserve: async (transaction) => {
             const ports = createPersistenceRepositories(transaction);
             const locked = await ports.tasks.getOrCreate(task);
-            if (locked.version !== task.version || terminalTask(locked.state)) throw new ConcurrentTaskUpdate();
+            if (locked.version !== task.version || !finalRead && terminalTask(locked.state)) throw new ConcurrentTaskUpdate();
             validateReconciledTask(event, locked);
             const timestamp = (event as { task: { status: { timestamp?: string } } }).task.status.timestamp;
             if (timestamp && locked.remoteUpdatedAt && Date.parse(timestamp) < locked.remoteUpdatedAt.getTime()) throw new ConcurrentTaskUpdate();

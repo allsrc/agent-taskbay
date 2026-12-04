@@ -271,6 +271,8 @@ try {
   const one = (await json("/api/agents", { method: "POST", body: JSON.stringify({ cardUrl: `http://127.0.0.1:${fixturePort}/one/card.json` }) })).agent;
   const two = (await json("/api/agents", { method: "POST", body: JSON.stringify({ cardUrl: `http://127.0.0.1:${fixturePort}/two/card.json` }) })).agent;
   await json("/api/agents"); // Persist the fixture names through live discovery.
+  // This fixture sends earlier chunks again on every reopened stream.
+  await json(`/api/agents/${one.id}/settings`, { method: "PATCH", body: JSON.stringify({ streamReplaysChunks: true }) });
   const liveOne = await freshnessConnection(); const liveTwo = await freshnessConnection();
   await liveOne.next("ready"); await liveTwo.next("ready");
   const ids = [await stream(one.id), await stream(two.id), await stream(one.id, "tenant-b")];
