@@ -14,6 +14,7 @@ import { startAutomaticDiscovery } from "./discovery-cursors";
 /** Per-agent settings an administrator can change. Fields are added as features need them; unknown fields are refused. */
 export const agentSettingsSchema = z.object({
   extensionOverride: z.boolean().optional(),
+  streamReplaysChunks: z.boolean().optional(),
   /** Empty or null clears it. */
   nickname: z.string().max(100).nullable().optional(),
   taskDiscovery: z.enum(TASK_DISCOVERY_MODES as [TaskDiscoveryMode, ...TaskDiscoveryMode[]]).optional(),
@@ -45,6 +46,11 @@ export async function changeAgentSettings(principal: Principal, agentId: string,
       }
       await ports.agents.setNickname(principal.organizationId, agentId, nickname, now);
       await audit.appendAudit(principal, nickname ? "agent.nickname.set" : "agent.nickname.cleared", agentId, `agent-nickname:${agentId}:${crypto.randomUUID()}`);
+    }
+    if (change.streamReplaysChunks !== undefined) {
+      await ports.agents.setStreamReplaysChunks(principal.organizationId, agentId, change.streamReplaysChunks, now);
+      await audit.appendAudit(principal, change.streamReplaysChunks ? "agent.stream_replay.enabled" : "agent.stream_replay.disabled", agentId,
+        `stream-replay:${agentId}:${crypto.randomUUID()}`);
     }
     if (change.extensionOverride !== undefined) {
       await ports.agents.setExtensionOverride(principal.organizationId, agentId, change.extensionOverride, now);

@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { requestAccessPolicy } from "../adapters/db/security-repository";
 import type { MikroORM } from "@mikro-orm/core";
 import type { ArtifactStore } from "../application/ports/artifact-store";
@@ -18,11 +19,12 @@ export function createSubscriptionWorker(options: { orm?: MikroORM; store?: Arti
   const work: SubscriptionUnitOfWork = { run: (callback) => withJobEntityManager((em) =>
     em.transactional((transaction) => callback(createPersistenceRepositories(transaction))), options.orm) };
   return new SubscriptionWorker(work, options.gateway ?? new SdkSubscriptionGateway(), {
-    open: (lease, task, streamMetadata) => {
+    open: (lease, task, agent, streamMetadata) => {
       let paused = false;
       const observer = createTaskObserver({ organizationId: task.organizationId, agentId: task.agentId, tenant: task.tenant,
         sessionId: lease.leaseOwner!, requestId: lease.id, source: "stream", streamMetadata }, {
-        orm: options.orm, store: options.store, manageSubscription: false,
+        orm: options.orm, store: options.store, manageSubscription: false, // An agent that replays is counted across connections, so what it sends again is recognised.
+        connectionId: agent.streamReplaysChunks ? undefined : randomUUID(),
         onObserved: async (view, _event, transaction) => {
           const ports = createPersistenceRepositories(transaction);
           const now = new Date();

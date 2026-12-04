@@ -13,6 +13,6 @@ export interface A2ASubscriptionGateway {
 export interface StreamMetadata { protocolVersion: string; transport: string; negotiatedExtensions: string[] }
 export interface SubscriptionEventSink {
   /** Ingest and fence the subscription lease in the same transaction. */
-  open(subscription: SubscriptionRecord, task: TaskRecord, metadata?: StreamMetadata): (event: JsonValue) => Promise<boolean>;
+  open(subscription: SubscriptionRecord, task: TaskRecord, agent: AgentRecord, metadata?: StreamMetadata): (event: JsonValue) => Promise<boolean>;
 }
 export class SubscriptionUnsupported extends Error {}

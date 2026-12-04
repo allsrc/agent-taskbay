@@ -78,6 +78,7 @@ export class AgentCatalogService {
         id: agent.id, cardUrl: agent.cardUrl, ...(agent.nickname ? { nickname: agent.nickname } : {}),
         source: this.environmentUrls.has(agent.cardUrl) ? "env" : agent.source,
         ...(agent.extensionOverride ? { extensionOverride: true } : {}),
+        ...(agent.streamReplaysChunks ? { streamReplaysChunks: true } : {}),
       }));
   }
 

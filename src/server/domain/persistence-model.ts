@@ -16,6 +16,8 @@ export interface OrganizationRecord {
 export interface AgentRecord {
   /** An administrator allowed sending to this agent although its card requires an extension Taskbay does not support. */
   extensionOverride?: boolean;
+  /** The agent sends earlier chunks again when a stream is reopened, so identical chunks across connections are one. */
+  streamReplaysChunks?: boolean;
   /** How tasks started outside Taskbay are found; absent means the default (`browse`). */
   taskDiscovery?: TaskDiscoveryMode;
   /** Automatic discovery only: finished tasks older than this many days are not stored. Absent means the default (7). */
@@ -207,4 +209,6 @@ export interface SyncCursorRecord {
   sweepStartedAt?: Date | null;
   sweepFound?: number;
   sweepAfter?: Date | null;
+  /** When the one-time read of a finished task was scheduled; null if none was needed. Set once and never cleared. */
+  finalReadRequestedAt?: Date | null;
 }

@@ -2,6 +2,8 @@ import type { AgentRecord, JsonValue, SyncCursorRecord, TaskRecord } from "../..
 import type { AgentRepository, TaskRepository } from "./persistence";
 
 export const SYNC_LEASE_MS = 15_000;
+/** Tries for the one-time read of a finished task before giving up and keeping what was received. */
+export const FINAL_READ_ATTEMPTS = 6;
 export const terminalTask = (state: string) => ["TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"].includes(state);
 export type CursorFinish = Pick<SyncCursorRecord, "status" | "availableAt" | "lastError" | "pageToken" | "lastSyncedAt">
   & Partial<Pick<SyncCursorRecord, "lastFullSweepAt" | "sweepStartedAt" | "sweepFound" | "sweepAfter">>;

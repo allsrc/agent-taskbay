@@ -36,6 +36,8 @@ export interface TaskObservation {
   userMessage?: JsonValue;
   /** The event is the agent's history for the task, loaded on request: messages only it carries are labelled as agent history. */
   historyRefresh?: boolean;
+  /** The event is the one-time read of a finished task: its artifacts supersede what was assembled from chunks. */
+  finalRead?: boolean;
   userMessagePayloadDigest?: string;
   userMessageOriginalObjectKey?: string;
   streamMetadata?: StreamMetadata;
@@ -107,7 +109,7 @@ export class ObserveTaskService {
         payloadDigest: digest, payloadJson: {
           event, ...(originalEventObjectKey ? { originalEventObjectKey } : {}),
           ...(input.streamMetadata ? { streamMetadata: { ...input.streamMetadata } } : {}),
-          projectionContext: { turnId: lastUser, stableSourceIdentity: Boolean(input.stableSourceIdentity), projectorKey: sourceKey, ...(input.historyRefresh ? { historyRefresh: true } : {}) },
+          projectionContext: { turnId: lastUser, stableSourceIdentity: Boolean(input.stableSourceIdentity), projectorKey: sourceKey, ...(input.historyRefresh ? { historyRefresh: true } : {}), ...(input.finalRead ? { finalRead: true } : {}) },
         },
         sessionId: input.sessionId, requestId: input.requestId, traceId: null, projectionVersion: TASK_PROJECTOR_VERSION,
       });

@@ -64,6 +64,7 @@ function agentRecord(entity: AgentEntity): AgentRecord {
     lastDiscoveryAt: entity.lastDiscoveryAt ?? null,
     lastHealthyAt: entity.lastHealthyAt ?? null,
     extensionOverride: entity.extensionOverride ?? false,
+    streamReplaysChunks: entity.streamReplaysChunks ?? false,
     taskDiscovery: entity.taskDiscovery ?? DEFAULT_TASK_DISCOVERY_MODE,
     taskDiscoveryHistoryDays: entity.taskDiscoveryHistoryDays ?? DEFAULT_TASK_DISCOVERY_HISTORY_DAYS,
     taskDiscoveryPausedReason: entity.taskDiscoveryPausedReason ?? null,
@@ -219,6 +220,10 @@ export class MikroOrmAgentRepository implements AgentRepository {
     registration: Pick<AgentRecord, "source" | "enabled" | "updatedAt">,
   ) {
     return (await this.entityManager.nativeUpdate(AgentEntity, { organizationId, id }, registration)) > 0;
+  }
+
+  async setStreamReplaysChunks(organizationId: string, id: string, streamReplaysChunks: boolean, now: Date) {
+    return (await this.entityManager.nativeUpdate(AgentEntity, { organizationId, id }, { streamReplaysChunks, updatedAt: now })) > 0;
   }
 
   async setExtensionOverride(organizationId: string, id: string, extensionOverride: boolean, now: Date) {

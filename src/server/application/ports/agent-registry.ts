@@ -8,6 +8,8 @@ export interface RegisteredAgent {
   nickname?: string;
   /** True when an administrator allows sending although the card requires an unsupported extension. */
   extensionOverride?: boolean;
+  /** True when the agent sends earlier chunks again on a reopened stream. */
+  streamReplaysChunks?: boolean;
 }
 
 export interface AgentDiscoverySnapshot {

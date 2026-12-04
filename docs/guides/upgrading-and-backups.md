@@ -94,6 +94,8 @@ migrations table is rewritten to the single baseline. It is shown as schema v0 i
 
 **Extended-card snapshots (schema version 7).** The new `kind` column defaults existing cards to `public`. Upgrade every web and worker instance before anyone uses **Fetch** for an extended card. Earlier code reads the latest snapshot without checking its kind and could mistake an extended card for the public one. Use the stop, migrate, then restart order above; mixed-version operation after the first extended fetch is unsupported.
 
+**Final task read (schema version 10).** The migration adds a nullable `sync_cursors.final_read_requested_at` and `agents.stream_replays_chunks` (default off). If an agent of yours resends chunks when a stream is reopened, turn on **Agent replays chunks on reconnect** for it. Apply it before deploying new web and worker code. Older instances can coexist against the additive schema, but a final read claimed by an older worker is dropped. Tasks that already finished are not read again unless a new event arrives for them, and chunks lost before the upgrade are not recovered.
+
 **Related-task links (schema version 8).** The migration adds `task_links` without changing existing task rows. Apply it before deploying new web and worker code. New message projections derive links as they are stored. To populate links for existing history immediately, [rebuild the projections](#rebuild-projections); a rebuild reuses the ledger and does not contact agents. Older instances can coexist against the additive schema, but only updated instances derive links.
 
 With more than one web replica keep `A2A_AUTO_MIGRATE` off and run `db:migrate` once per release. Replicas racing to migrate is the case the default avoids.

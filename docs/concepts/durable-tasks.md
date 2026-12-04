@@ -85,7 +85,15 @@ Task state can arrive by four routes:
 
 All four are validated, normalized and written by the same service. It locks the task row, de-duplicates the event, appends the raw protocol event to a ledger, rebuilds the task's projection, and queues any freshness or notification intents, in one transaction. Stream reconnects and at-least-once webhooks replay events, so duplicates are normal. De-duplication uses source identity when the source supplies one and a payload fingerprint otherwise.
 
-Known gap: if an agent sends identical append chunks of an artifact with no delivery ID and no ordering, the console cannot always tell a repeat from a replay, and errs toward collapsing them. Agents should send complete artifact snapshots, or a stable `X-A2A-Delivery-ID` on pushes.
+### Chunked artifacts
+
+A2A artifact chunks carry no sequence number, so Taskbay tells a repeat from a new chunk by where it arrived:
+
+- Each stream connection is counted on its own. A resubscribed stream starts with a task snapshot and sends only new updates, so a chunk on a new connection is kept even when its bytes match an earlier one. For an agent that does replay old chunks, an administrator turns on **Agent replays chunks on reconnect** on its page; chunks are then counted across connections, and a genuinely new chunk identical to an earlier one can be dropped until the final read. Set it before the agent's tasks run: counting starts when it is turned on, so a task already in progress can repeat a chunk once.
+- A task that finishes after receiving any appended chunk is read once more with `GetTask`. Each artifact the agent returns with content replaces what was assembled, and later chunks for it are ignored. An artifact the agent leaves out, or returns empty, stays as received. No task snapshot, from any source, erases content with an empty artifact.
+- The final read is tried up to six times, with backoff, while the agent is unreachable or does not yet report the finished state. After that Taskbay keeps what it received, which may be incomplete.
+
+Known gaps: identical append chunks pushed without `X-A2A-Delivery-ID` are still collapsed, and a push that overlaps a reconnected stream can drop or repeat a chunk. The final read corrects both only if the agent returns its artifacts. Agents should send a stable delivery ID on pushes and return complete artifacts from `GetTask`.
 
 ## Keeping a task current without a browser
 
@@ -93,7 +101,7 @@ Known gap: if an agent sends identical append chunks of an artifact with no deli
 | --- | --- |
 | Subscription (stream) | One per active task. Workers hold up to 8 concurrent streams each. Reconnect uses `SubscribeToTask`, so it observes and never resends. Backoff is exponential, capped at 30 s. Stops at a terminal, input-required or auth-required state, and is re-armed when a new command makes the task active again. Needs the agent to advertise streaming. |
 | Push webhook | Opt-in. Needs `A2A_PUSH_CALLBACK_ORIGIN` and `A2A_PUSH_SIGNING_KEY`. Each task gets a registration ID and a derived bearer credential. Callbacks are authenticated, rate-limited per registration, and checked against the expected task. Without these settings, push is simply not used. How to turn it on: [Receive push callbacks from agents](../guides/agent-push-callbacks.md). |
-| Reconciliation | `GetTask` for each open known task every 15 s, including tasks waiting for input. `ListTasks` sweeps per agent and tenant, repeating 60 s after a sweep finishes. It updates known tasks; in automatic discovery mode it also stores unknown tasks within the history, sweep and lifetime limits. Browse only and Off do not add unknown tasks automatically. Agents without `ListTasks` fall back to `GetTask`. |
+| Reconciliation | `GetTask` for each open known task every 15 s, including tasks waiting for input, plus the one [final read](#chunked-artifacts) of a finished task. `ListTasks` sweeps per agent and tenant, repeating 60 s after a sweep finishes. It updates known tasks; in automatic discovery mode it also stores unknown tasks within the history, sweep and lifetime limits. Browse only and Off do not add unknown tasks automatically. Agents without `ListTasks` fall back to `GetTask`. |
 
 If every stream and webhook fails, reconciliation still converges the state. A reconciliation read that arrives after a concurrent update loses to it, and a terminal task is never reopened by a late response.
 

@@ -14,6 +14,7 @@ import { Eyebrow, Pill } from "@/components/patterns/status";
 import { ConnectAgentDialog } from "@/components/agents/connect-agent-dialog";
 import { AgentNicknameCard } from "@/components/agents/agent-nickname-card";
 import { ConnectionCard } from "@/components/agents/connection-card";
+import { StreamReplayCard } from "@/components/agents/stream-replay-card";
 import { RequiredExtensionsNotice } from "@/components/agents/required-extensions-notice";
 import { TaskDiscoveryCard } from "@/components/agents/task-discovery-card";
 import { ExtendedCardRow } from "@/components/agents/extended-card-row";
@@ -91,6 +92,8 @@ export default function AgentDetailPage({ params }: { params: Promise<{ agentId:
         <div className="grid gap-4 xl:grid-cols-2">
           <AgentNicknameCard agentId={agent.id} nickname={agent.nickname} cardName={agent.cardName} admin={session.data?.user.role === "admin"} onChanged={refresh} />
           {discovery.data && <TaskDiscoveryCard agentId={agent.id} status={discovery.data} admin={session.data?.user.role === "admin"} onChanged={discovery.refresh} onBrowse={() => router.push(`/discover?agent=${agent.id}` as Route)} />}
+
+          {view.streaming && <StreamReplayCard agentId={agent.id} enabled={agent.streamReplaysChunks ?? false} admin={session.data?.user.role === "admin"} onChanged={refresh} />}
 
           <InfoCard label="Capabilities">
             <ul className="divide-y">

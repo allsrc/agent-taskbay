@@ -11,6 +11,7 @@ export interface CatalogAgent {
   source: "env" | "managed";
   /** The administrator's own name for this agent. When set it is also `view.name`; the card's own name is `cardName`. */
   nickname?: string;
+  streamReplaysChunks?: boolean;
   cardName?: string;
   /** Undefined when discovery failed; see `error`. */
   view?: AgentView;
@@ -39,7 +40,7 @@ export const useAgentStore = create<AgentStoreState>()((set, get) => ({
       const response = await fetch("/api/agents", { cache: "no-store" });
       const body = await response.json();
       if (!response.ok) throw new Error(body?.error?.message ?? "Could not load agents.");
-      const agents: CatalogAgent[] = (body.agents as Array<{ id: string; cardUrl: string; source: "env" | "managed"; nickname?: string; card?: unknown; trust?: string; error?: string; extensions?: CatalogAgent["extensions"]; connection?: ConnectionView; extendedCard?: CatalogAgent["extendedCard"] }>).map(
+      const agents: CatalogAgent[] = (body.agents as Array<{ id: string; cardUrl: string; source: "env" | "managed"; nickname?: string; streamReplaysChunks?: boolean; card?: unknown; trust?: string; error?: string; extensions?: CatalogAgent["extensions"]; connection?: ConnectionView; extendedCard?: CatalogAgent["extendedCard"] }>).map(
         (entry) => {
           const card = entry.card ? viewAgentCard(entry.card) : undefined;
           return {
