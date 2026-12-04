@@ -198,7 +198,7 @@ Text can be viewed another way without changing it. Ordinary sentences carry no 
 
 | Option | Effect |
 | --- | --- |
-| **returnImmediately** | Ask the agent to return the task as soon as it exists instead of waiting. Starts on for agents whose card advertises streaming; otherwise starts from your **Settings** value. Taskbay then follows active tasks over the agent's stream. |
+| **returnImmediately** | Ask the agent to return the task as soon as it exists instead of waiting. On by default. Agents whose card advertises streaming always start with it on; otherwise it starts from your **Settings** value. Taskbay then follows active tasks over the agent's stream, or by polling about every 15 seconds if the agent does not stream. |
 | **historyLength** | How many history messages the agent returns. Empty means no limit. Starts from your **Settings** value. |
 | **acceptedOutputModes** | Media types you accept. Starts from the agent card's output modes, or your **Settings** defaults if the card declares none. A star marks modes the card declares. |
 | **tenant** | Shown only when the agent card declares more than one tenant. Picks the tenant for a **new** conversation (it starts on the card's default). An existing conversation shows its own tenant and cannot change it. |
@@ -337,7 +337,7 @@ Anyone who can read a task can see that task's trail through **View the full tra
 | Card | Setting | Effect |
 | --- | --- | --- |
 | **Request defaults** | **Plain text**, **Markdown**, **Structured data**, **PDF files** | The `acceptedOutputModes` used when an agent card declares none. The first three are on by default. |
-| | **Return immediately** | Default for agents that do not advertise streaming. Streaming-capable agents start with the option on; the per-chat switch overrides it. Off by default. |
+| | **Return immediately** | Default for agents that do not advertise streaming. Streaming-capable agents start with the option on; the per-chat switch overrides it. On by default. |
 | | **Push notifications** | Always off and disabled. It does nothing. Push from agents into Taskbay is set on the server; see [Receive push callbacks from agents](agent-push-callbacks.md). |
 | | **historyLength** | Default for the chat option. Empty means unset. |
 | **Extensions** | Extension URIs, **Add**, toggle, **Remove extension** | URIs you activate on every message you send, in addition to the extensions the console activates itself |

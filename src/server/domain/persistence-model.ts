@@ -166,6 +166,8 @@ export interface OutboxMessageRecord {
   topic: string;
   aggregateType: string;
   aggregateId: string;
+  /** Rows of one topic that share a key are claimed one at a time, oldest first. */
+  orderingKey?: string | null;
   payloadJson: JsonValue;
   availableAt: Date;
   attempts: number;
