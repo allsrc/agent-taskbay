@@ -5,6 +5,10 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 
 ## [Unreleased]
 
+### Security
+
+- Updated Next.js to 16.5.0, DOMPurify to 3.5.1 and Vitest to 4.1.12, and refreshed vulnerable transitive dependencies (including `cross-spawn`). `npm audit` reported no known vulnerabilities after the update.
+
 ### Added
 
 - **Repository index for agents and search tools.** `llms.txt` and `llms-full.txt` describe the console, the real extension URIs, the approval data part, and the limits in the glossary and threat model.
