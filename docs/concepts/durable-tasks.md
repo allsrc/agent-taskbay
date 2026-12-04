@@ -17,6 +17,16 @@ When you send a message, reply, or cancel a task, the console does this:
 
 Once the transaction commits, you can close the browser. The worker carries on.
 
+### Command order
+
+A worker delivers several commands at once (`A2A_COMMAND_CONCURRENCY`), so a slow agent does not hold up the rest.
+
+- Sends in the same conversation with an agent (same `contextId`, or the same task when it has none) are delivered one at a time, in the order they were accepted, across all workers. One that is waiting to retry holds its place. One that ends `failed`, `rejected` or `uncertain` releases the next.
+- A send that starts a new conversation, and every cancel, waits for nothing.
+- At most `A2A_COMMAND_CONCURRENCY_PER_AGENT` (default 4) sends are in flight to one agent, counted across all workers, so a slow agent cannot occupy every slot. Cancels are not held back by this limit, though they still need a free worker slot.
+
+Taskbay asks agents to return immediately by default. An agent that ignores this holds its slot, and its conversation, until it answers or the request fails. An agent without streaming is then followed by polling, so progress can appear about 15 seconds late.
+
 ```mermaid
 sequenceDiagram
   participant B as Browser
