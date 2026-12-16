@@ -17,6 +17,7 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 - **Connecting an agent opens a chat with it**, and Home's first step opens the connect dialog directly (`/agents?connect=1`).
 - Confirmations (approve, remove an agent, deactivate a person, disable a team) are in-app dialogs that show what will happen, instead of the browser's own prompt.
 - A branded "page not found" screen, fine-line illustrations for empty states, and copy fixes (the connect dialog points to Administration for grants; Settings no longer cites an old roadmap phase).
+- **A failed message stays in the chat**, dashed and marked **Not sent**, with **Try again** only when the agent certainly never received it. A task page shows **Subscribe** and **Cancel task** only while the task is active, and states and tags read in plain words.
 
 ### Added
 
