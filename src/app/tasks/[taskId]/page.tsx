@@ -80,12 +80,17 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
       actions={
         <>
           <Button variant="outline" onClick={resource.refresh}><RefreshCw /> Refresh</Button>
-          <Button variant="outline" onClick={subscribe} disabled={!active || busy !== null}>
-            {busy === "subscribe" ? <Loader2 className="animate-spin" /> : <Radio />} Subscribe
-          </Button>
-          <Button variant="destructive" onClick={() => setCancelSelection("current")} disabled={!active || !task.canOperate || busy !== null}>
-            <CircleStop /> Cancel task
-          </Button>
+          {/* Only a running task can be followed live or canceled, so finished tasks don't show dead buttons. */}
+          {active && (
+            <Button variant="outline" onClick={subscribe} disabled={busy !== null} title="Reconnect to the agent's live updates for this task">
+              {busy === "subscribe" ? <Loader2 className="animate-spin" /> : <Radio />} Subscribe
+            </Button>
+          )}
+          {active && (
+            <Button variant="destructive" onClick={() => setCancelSelection("current")} disabled={!task.canOperate || busy !== null}>
+              <CircleStop /> Cancel task
+            </Button>
+          )}
           <Link href={`/chat/${conversationKey(task)}`} onClick={() => upsertTask(task)} className={buttonVariants()}><MessageSquare /> Open in chat</Link>
         </>
       }

@@ -6,7 +6,7 @@ import { Plus, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import { AgentAvatar } from "@/components/a2a/primitives";
-import { CommandError } from "@/components/a2a/command-error";
+import { CommandError, canResend } from "@/components/a2a/command-error";
 import { AGENT_HISTORY_NOTE, AgentHistoryDivider, LoadAgentHistoryButton, splitAgentHistory } from "@/components/chat/agent-history";
 import { DiscoveredMarker } from "@/components/chat/discovered-marker";
 import { SteeringChip } from "@/components/chat/steering-chip";
@@ -33,7 +33,7 @@ import { defaultReturnImmediately } from "@/lib/agent-card";
 import { runSend, userThreadMessage } from "@/lib/run-message";
 import { normalizeParts } from "@/lib/content";
 import type { SteeringEntry } from "@/shared/task-types";
-import { isActiveState, stateName, taskTitle } from "@/lib/task-view";
+import { isActiveState, stateLabel, stateName, taskTitle } from "@/lib/task-view";
 import { advertisedName, useAgentStore } from "@/store/agent-store";
 import { useSettingsStore } from "@/store/settings-store";
 import { useTaskStore, type SendConfig, type ThreadMessage, type TrackedTask } from "@/store/task-store";
@@ -88,6 +88,8 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId 
   const [sending, setSending] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<string | null>(null);
   const [error, setError] = useState<CommandFailure | null>(null);
+  // The message whose send just failed, kept on screen so it is not lost, with what is needed to send it again.
+  const [failedSend, setFailedSend] = useState<{ message: ThreadMessage; parts: OutgoingPart[]; forTask?: TrackedTask; forceNew?: boolean } | null>(null);
   const [renderedAt] = useState(() => Date.now());
   // What the person last tried to send, so a finished task can be replaced by a new one in the same conversation.
   const [lastSend, setLastSend] = useState<OutgoingPart[] | null>(null);
@@ -114,7 +116,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId 
   const waiting = targetTask && ["INPUT_REQUIRED", "AUTH_REQUIRED"].includes(stateName(targetTask.state));
 
   const liveTask = [...tasks].reverse().find((task) => task.kind !== "message");
-  const stateLabel = liveTask ? stateName(liveTask.state) : tasks.length ? "MESSAGE" : "idle";
+  const headerState = liveTask ? stateLabel(liveTask.state) : tasks.length ? "Message" : "Idle";
 
   // Follow new content while you are at the bottom, however it grows; scrolling up to read pauses it.
   const { follow } = useStickToBottom({ scroller, watch: [column, composerBar] });
@@ -189,6 +191,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId 
 
     setSending(true);
     setError(null);
+    setFailedSend(null);
     follow();
     const userMessage = { ...userThreadMessage(parts, { contextId, taskId: effectiveTarget?.taskId }, config), ...(options?.messageId ? { id: options.messageId } : {}) };
     const base = effectiveTarget;
@@ -226,6 +229,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId 
     } catch (cause) {
       if (options?.rethrow) throw cause;
       setError(failureFromError(cause, "Failed to send the message."));
+      if (!options?.restartOf) setFailedSend({ message: userMessage, parts, forTask, forceNew: options?.forceNew });
     } finally {
       setSending(false);
       setPending(null);
@@ -294,7 +298,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId 
       {contextId
         ? <Identifier kind="context" value={contextId} head={13} />
         : <span title="The agent creates the context ID with its first reply">New conversation</span>}
-      <span className="shrink-0 font-mono">· {stateLabel}</span>
+      <span className="shrink-0">· {headerState}</span>
     </div>
   );
 
@@ -430,8 +434,11 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId 
               );
             })}
             {pending && !tasks.some((task) => task.messages.some((message) => message.id === pending.id)) && [...sender("you", pending.id), <UserBubble key={pending.id} message={pending} />]}
+            {error && failedSend && !tasks.some((task) => task.messages.some((message) => message.id === failedSend.message.id)) &&
+              [...sender("you", `failed-${failedSend.message.id}`), <UserBubble key={`failed-${failedSend.message.id}`} message={failedSend.message} notSent />]}
             {error && <CommandError failure={error}
-              onStartNew={lastSend ? () => { setError(null); void send(lastSend, undefined, { forceNew: true }); } : undefined} />}
+              onStartNew={lastSend ? () => { setError(null); void send(lastSend, undefined, { forceNew: true }); } : undefined}
+              onRetry={failedSend && canResend(error) ? () => { void send(failedSend.parts, failedSend.forTask, { forceNew: failedSend.forceNew }); } : undefined} />}
           </div>
         </div>
 

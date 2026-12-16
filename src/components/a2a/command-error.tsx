@@ -33,6 +33,13 @@ export const COMMAND_ERROR_COPY: Record<string, Copy> = {
 const GENERIC = "The request could not be completed.";
 const MESSAGE_LIMIT = 300;
 
+/** Failures where the agent certainly never got the message, so sending it again cannot make a duplicate. `uncertain` is never here. */
+const NOT_DELIVERED = new Set(["dispatch_failed", "agent_unavailable"]);
+
+export function canResend(failure: Pick<CommandFailure, "kind">): boolean {
+  return NOT_DELIVERED.has(failure.kind ?? "");
+}
+
 export function commandErrorCopy(failure: Pick<CommandFailure, "kind">): Copy | undefined {
   return failure.kind ? COMMAND_ERROR_COPY[failure.kind] : undefined;
 }

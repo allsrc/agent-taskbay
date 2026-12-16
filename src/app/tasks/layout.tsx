@@ -113,7 +113,7 @@ function TasksShell({ children }: { children: React.ReactNode }) {
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{taskTitle(task)}</span>
                 <StateChip state={task.state} />
               </div>
-              <div className="truncate font-mono text-[11px] text-muted-foreground">
+              <div className="truncate text-xs text-muted-foreground">
                 Task {task.taskId.slice(0, 8)} · {task.agentName} · {relativeTime(task.updatedAt)}
               </div>
               {task.origin === "discovered" && <Pill tone="neutral">Discovered</Pill>}

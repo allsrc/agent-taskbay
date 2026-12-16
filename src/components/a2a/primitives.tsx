@@ -16,7 +16,7 @@ export function StateChip({ state, className }: { state: string; className?: str
 
 /** Small monospace chip for media types, bindings and ids. */
 export function Chip({ children, className, tone }: { children: React.ReactNode; className?: string; tone?: "warn" }) {
-  return <Tag className={cn(tone === "warn" && "bg-warning/10 text-warning", className)}>{children}</Tag>;
+  return <Tag className={cn("font-mono font-normal", tone === "warn" && "bg-warning/10 text-warning", className)}>{children}</Tag>;
 }
 
 export function AgentAvatar({ name, id, size = "md" }: { name: string; id: string; size?: "xs" | "sm" | "md" | "lg" }) {

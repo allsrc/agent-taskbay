@@ -122,7 +122,7 @@ function InboxShell({ children }: { children: React.ReactNode }) {
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title}</span>
                 {item.kind === "approval" ? <DecisionStatusChip status={item.status as DecisionStatus} /> : <StateChip state={item.status} />}
               </div>
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 font-mono text-[11px] text-muted-foreground">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                 <Tag>{item.kind === "approval" ? "Approval" : "Task"}</Tag>
                 {item.risk && <RiskChip risk={item.risk} />}
                 <span className="truncate">{item.agentName} · {relativeTime(item.updatedAt)}</span>

@@ -224,10 +224,12 @@ answered, not on the agent's own wording:
 | The agent needs an extension Taskbay does not support. See the agent page. / The agent does not support this protocol version. See the agent page. | The agent requires something Taskbay cannot do. | Read the [required extensions](connect-an-agent.md#required-extensions) section. |
 | The agent rejected the request as malformed. | The agent could not parse what was sent. | Try again with simpler content; report it if it repeats. |
 | This task is finished. Start a new task in the same conversation. | You sent to, or canceled, a task that already ended. | Choose **Start new task**: the same message is sent as a new task in this conversation. |
-| The request could not be sent to the agent. Check the connection and try again. | Discovery or another pre-dispatch check failed; no send reached the agent. | Check the agent connection, then send again. |
+| The request could not be sent to the agent. Check the connection and try again. | Discovery or another pre-dispatch check failed; no send reached the agent. | Check the agent connection, then choose **Try again** under the message. |
 | Taskbay can't tell whether the agent received this. It will not resend automatically. Check the task before trying again. | The request left Taskbay and then the connection failed or the agent answered in a way that does not say it refused. | Open the task, check its state, and send again only if the agent did nothing. |
 
-A refusal by the agent means it did nothing, so sending again is safe. Anything else shows the message Taskbay has, as plain text, with **Try again** where that can help.
+A refusal by the agent means it did nothing, so sending again is safe. Anything else shows the message Taskbay has, as plain text.
+
+A message whose send failed stays in the conversation, dashed and marked **Not sent**, so you never lose what you typed. **Try again** sends it once more to the same task, and appears only when the agent certainly never received it (the request could not be sent, or the agent could not be reached). It never appears when Taskbay can't tell whether the agent received the message.
 
 ## Identifiers
 
@@ -272,8 +274,8 @@ Open a task to see its detail page. The header shows the title, state, full task
 
 - **Refresh** reloads the task.
 - **Open in chat** opens the conversation the task belongs to.
-- **SubscribeToTask** asks the server for the task's latest state from the agent's stream. It only works while the task is active and the agent supports it.
-- **Cancel task** opens **Cancel this task and related tasks**, with only the current task selected.
+- **Subscribe** asks the server for the task's latest state from the agent's stream (A2A `SubscribeToTask`). It is shown only while the task is active, and works when the agent supports it.
+- **Cancel task** opens **Cancel this task and related tasks**, with only the current task selected. It is shown only while the task is active.
 
 The cards are:
 

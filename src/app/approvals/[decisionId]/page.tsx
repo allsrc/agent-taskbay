@@ -14,7 +14,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { IdempotencyKeys, OUTCOME_LABEL, canDecide, executionSummary, expiryLabel, isExpired, isOpen, shortDigest } from "@/lib/approvals";
-import { stateName } from "@/lib/task-view";
+import { stateLabel } from "@/lib/task-view";
 import { useServerResource } from "@/lib/use-server-resource";
 import type { DecisionDetail, DecisionOutcome, ProposedAction, ReviewerOption } from "@/shared/decision-types";
 import { Identifier } from "@/components/patterns/identifier";
@@ -114,7 +114,7 @@ function Review({ detail, refresh, error }: { detail: DecisionDetail; refresh: (
         <span className="font-mono text-xs">
           {request.agentName ?? "Agent"} · requested by {request.requesterUserId ? person(request.requesterUserId) : `${request.agentName ?? "the agent"} (agent)`} · {when(request.createdAt)} ·{" "}
           {isOpen(request.status) && <><span className={cn(expired && "text-danger")}>{expiryLabel(request.expiresAt)}</span> · </>}
-          <Link href={`/tasks/${request.taskId}`} className="text-brand-text hover:underline">View task{request.taskState ? ` (${stateName(request.taskState)})` : ""}</Link>
+          <Link href={`/tasks/${request.taskId}`} className="text-brand-text hover:underline">View task{request.taskState ? ` (${stateLabel(request.taskState).toLowerCase()})` : ""}</Link>
           {" · "}<Identifier kind="approval" value={request.id} head={8} className="align-middle" />
         </span>
       }

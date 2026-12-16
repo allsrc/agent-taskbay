@@ -37,14 +37,16 @@ export function SenderLabel({ who, name, id }: { who: "you" | "agent"; name: str
   );
 }
 
-export function UserBubble({ message }: { message: ThreadMessage }) {
+/** `notSent` marks a message whose send failed: it stays on screen, dimmed, so the person can see what to retry. */
+export function UserBubble({ message, notSent }: { message: ThreadMessage; notSent?: boolean }) {
   return (
-    <motion.div {...enter} className="bg-brand-soft text-foreground border-brand/15 min-w-0 max-w-[92%] sm:max-w-[82%] self-end rounded-2xl rounded-br-sm border px-3.5 py-2.5">
+    <motion.div {...enter} className={`bg-brand-soft text-foreground border-brand/15 min-w-0 max-w-[92%] sm:max-w-[82%] self-end rounded-2xl rounded-br-sm border px-3.5 py-2.5${notSent ? " border-dashed opacity-70" : ""}`}>
       <div className="flex flex-col gap-3">
         {message.parts.map((part, index) => (
           <BubblePart key={index} part={part} onUser />
         ))}
       </div>
+      {notSent && <p className="text-muted-foreground mt-1.5 text-xs">Not sent</p>}
     </motion.div>
   );
 }
