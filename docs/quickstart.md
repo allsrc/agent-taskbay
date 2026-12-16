@@ -95,19 +95,17 @@ This is a test fixture, not a real agent. One server serves several variants, ea
 
 ## 3. Connect the agent
 
-1. Open `/agents` on the console (for example `http://localhost:3002/agents`).
-2. Choose **Add agent**. The dialog is titled "Connect agent".
-3. Paste `http://127.0.0.1:4010/showcase/card.json` and choose **Fetch Agent Card**. You see the agent name, version, skill count, whether it streams, and its advertised security (the fixture advertises none).
-4. Choose **Continue**, then **Connect**.
+1. On **Home**, choose **Connect agent**. (Or open **Agents** and choose **Add agent**.) The dialog is titled "Connect agent".
+2. Paste `http://127.0.0.1:4010/showcase/card.json` and choose **Fetch Agent Card**. You see the agent name, version, skill count, whether it streams, and its advertised security (the fixture advertises none).
+3. Choose **Continue**, then **Connect agent**. The console opens a new chat with the agent.
 
-The agent appears in the list with a success-coloured dot ("Reachable" on hover). **Register URL** on the first step saves the URL without fetching the card; an unreachable URL then shows up in the list with a different dot ("Discovery failed" on hover) and an error instead of failing the dialog.
+On **Agents**, the agent appears in the list with a success-coloured dot ("Reachable" on hover). **Register URL** on the first step saves the URL without fetching the card; an unreachable URL then shows up in the list with a different dot ("Discovery failed" on hover) and an error instead of failing the dialog.
 
 More detail, including protected agents, is in [Connect an agent](guides/connect-an-agent.md).
 
 ## 4. Send a task that needs a person
 
-1. Open the agent and choose **Start chat**.
-2. Send this message: `please approve the deploy`.
+1. In the chat that opened (or **New chat**, then the agent), send this message: `please approve the deploy`.
 
 The showcase agent creates a task, moves it to input-required, and attaches an approval request. The console opens a pending approval titled "Delete the staging cluster" with risk High and quotes your message in its summary.
 
@@ -115,9 +113,9 @@ This exchange was checked against a running server through the HTTP API (`POST /
 
 ## 5. Review and approve
 
-1. Open **Inbox**. The default view, "Needs you", lists the task and the approval. The sidebar badge on Inbox shows pending approvals. Notifications also appear under **Notifications**.
+1. Open **Home**. The default view, "Needs you", lists the approval once (the task waiting on it is not listed separately). The sidebar badge on Home shows how many items need you. You can also approve from the chat, on the **Needs your approval** card under the task. Notifications also appear under **Notifications**.
 2. Open the approval. It shows the proposed action, a content digest and revision number, and a note that the agent opened it and cannot decide it.
-3. Choose **Approve** and confirm the prompt ("Approve this action? It will be sent to the agent once and cannot be undone."). A rationale is optional for approve and required for every other outcome.
+3. Choose **Approve**. A confirmation shows the exact content that will be sent; choose **Approve and send**. A rationale is optional for approve and required for every other outcome.
 
 Approving sends exactly the displayed content to the agent, once. Against a running server, the approval becomes `approved`, an execution record reaches `succeeded`, and the task moves to `TASK_STATE_COMPLETED`. The approval page's **Result** card then reads "Delivered to the agent; task is now" followed by the state name.
 
@@ -125,9 +123,9 @@ The full set of reviewer actions is in [Approvals and ownership](guides/approval
 
 ## 6. See the durable record
 
-- **Tasks** lists the task with its status timeline, history and identifiers.
+- **Work** lists the task with its status timeline, history and identifiers.
 - The approval page lists the decision record and every revision.
-- **Administration → Audit trail** (administrators only) lists each step. The approval page links to the trail for its task.
+- **Admin → Audit trail** (administrators only) lists each step. The approval page links to the trail for its task.
 
 Everything above is stored in the database, not in the browser. With `npx` the state lives in the launcher's data directory (`~/.agent-taskbay` by default). From source it lives in `./.data/pglite` (database) and `./.data/artifacts` (binary content). The state survives a restart: `npm run verify:package` installs the packaged launcher, registers an agent, sends it a command, restarts, and checks that the agent and task are still there.
 
@@ -136,11 +134,11 @@ Everything above is stored in the database, not in the browser. With `npx` the s
 Real agents are often driven by more than one system. The `automation` sample agent plays that: it already has a task, "Rotate staging credentials", waiting for an answer, as if a pipeline had started it.
 
 1. In **Agents**, choose **Add agent**, paste `http://127.0.0.1:4010/automation/card.json`, then **Fetch Agent Card**, **Continue** and **Connect**.
-2. Choose **Find tasks** in the sidebar and pick the **Automation fixture** agent (or open the agent and choose **Browse tasks**). You see two tasks, with the agent's question in quotes: "Which environment should I rotate?". Nothing has been stored yet.
+2. Open **Work**, choose **Find**, and pick the **Automation fixture** agent (or open the agent and choose **Browse tasks**). You see two tasks, with the agent's question in quotes: "Which environment should I rotate?". Nothing has been stored yet.
 3. Choose **Track** on "Rotate staging credentials". The row says **Tracked**; choose **Open**.
 4. Open the task in chat and reply `staging`. The task completes ("Done. Rotated staging.").
 
-**What you should see:** the task in **Tasks** with a **Discovered** tag, and, before you answered, under **Needs you** in the **Inbox**. The finished "Nightly report" task never appeared, because you did not track it.
+**What you should see:** the task in **Work** with a **Discovered** tag, and, before you answered, under **Needs you** on **Home**. The finished "Nightly report" task never appeared, because you did not track it.
 How it works, who may do this and how to switch it off: [Find and steer tasks started elsewhere](guides/find-and-steer-tasks-started-elsewhere.md).
 
 ## When it fails

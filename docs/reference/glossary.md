@@ -87,7 +87,7 @@ A rule that gives a subject `read` or `operate` permission on one agent (agent g
 A value that names one thing. The console labels each one (Task ID, Context ID, Message ID, Artifact ID, Referenced task, Call ID, Taskbay ID, Approval ID, Command ID, Digest), says whether the A2A protocol defines it or only Taskbay keeps it, and offers a copy icon. See [Identifiers](../guides/use-the-console.md#identifiers).
 
 **Inbox**\
-One list of the tasks and approvals you may read, across agents. Its views are **Needs you** (the default), **Mine**, **Overdue**, **Active**, **Done** and **All**, with **Show** and **Risk** filters. See [Approvals and ownership](../guides/approvals-and-ownership.md#find-work-the-inbox).
+One list of the tasks and approvals you may read, across agents, shown on the console's **Home** screen (`/inbox`). Its views are **Needs you** (the default), **Mine**, **Overdue**, **Active**, **Done** and **All**, with **Show** and **Risk** filters. See [Approvals and ownership](../guides/approvals-and-ownership.md#find-work-the-inbox).
 
 **Notification**\
 An in-app message to a person, such as an approval waiting or a task assigned or escalated, raised in the same transaction as the event. Read state is per person, and revoking access hides what a notification said. See [Notifications](../guides/notifications.md).

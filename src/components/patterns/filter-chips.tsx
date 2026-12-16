@@ -29,7 +29,12 @@ export function FilterChips({
   }
 
   return (
-    <div role="group" aria-label={label} data-chrome className={cn("-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 scrollbar-none", className)}>
+    <div role="group" aria-label={label} data-chrome className={cn(
+        "-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5 scrollbar-none",
+        // On narrow screens the row scrolls; fading the right edge shows there is more to swipe to.
+        "max-md:[mask-image:linear-gradient(to_right,black_calc(100%-2rem),transparent)] max-md:pr-6",
+        className
+      )}>
       {options.map((option) => {
         const active = value.includes(option.value)
         return (

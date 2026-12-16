@@ -14,10 +14,11 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { IdempotencyKeys, OUTCOME_LABEL, canDecide, executionSummary, expiryLabel, isExpired, isOpen, shortDigest } from "@/lib/approvals";
-import { stateName } from "@/lib/task-view";
+import { stateLabel } from "@/lib/task-view";
 import { useServerResource } from "@/lib/use-server-resource";
 import type { DecisionDetail, DecisionOutcome, ProposedAction, ReviewerOption } from "@/shared/decision-types";
 import { Identifier } from "@/components/patterns/identifier";
+import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { cn } from "@/lib/utils";
 
 const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
@@ -31,7 +32,7 @@ export default function ApprovalReviewPage({ params }: { params: Promise<{ decis
   if (resource.loading) return <PageMessage>Loading approval…</PageMessage>;
   if (!detail) {
     return (
-      <EmptyState icon={ShieldCheck} title="Approval not found" action={<Link href="/inbox?kind=approval&view=needs-input" className={buttonVariants({ variant: "outline" })}>Back to inbox</Link>}>
+      <EmptyState icon={ShieldCheck} title="Approval not found" action={<Link href="/inbox?kind=approval&view=needs-input" className={buttonVariants({ variant: "outline" })}>Back to Home</Link>}>
         {resource.error ?? "This approval is not available."}
       </EmptyState>
     );
@@ -50,6 +51,7 @@ function Review({ detail, refresh, error }: { detail: DecisionDetail; refresh: (
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const keys = useRef(new IdempotencyKeys());
+  const { confirm, dialog } = useConfirm();
 
   const ownRequest = request.policy.separationOfDuties && request.requesterUserId === viewer.userId;
   const assignedElsewhere = Boolean(request.assignedMembershipId) && request.assignedMembershipId !== viewer.membershipId && viewer.role !== "admin";
@@ -79,7 +81,12 @@ function Review({ detail, refresh, error }: { detail: DecisionDetail; refresh: (
   }
 
   async function decide(outcome: DecisionOutcome) {
-    if (outcome === "approve" && !window.confirm("Approve this action? It will be sent to the agent once and cannot be undone.")) return;
+    if (outcome === "approve" && !await confirm({
+      title: `Approve “${request.title}”?`,
+      description: "This exact content is sent to the agent once. It cannot be undone.",
+      body: <div className="max-h-64 overflow-y-auto rounded-lg border bg-sunken p-3"><ProposedActionView action={current.action} /></div>,
+      confirmLabel: "Approve and send",
+    })) return;
     const result = await send(`/api/decisions/${request.id}/decisions`, {
       outcome, rationale: rationale.trim(), expectedRevision: request.currentRevision,
       ...(outcome === "edit" ? { edit: draft } : {}), ...(outcome === "delegate" ? { delegateMembershipId: delegate } : {}) }, outcome, true);
@@ -107,11 +114,12 @@ function Review({ detail, refresh, error }: { detail: DecisionDetail; refresh: (
         <span className="font-mono text-xs">
           {request.agentName ?? "Agent"} · requested by {request.requesterUserId ? person(request.requesterUserId) : `${request.agentName ?? "the agent"} (agent)`} · {when(request.createdAt)} ·{" "}
           {isOpen(request.status) && <><span className={cn(expired && "text-danger")}>{expiryLabel(request.expiresAt)}</span> · </>}
-          <Link href={`/tasks/${request.taskId}`} className="text-brand-text hover:underline">View task{request.taskState ? ` (${stateName(request.taskState)})` : ""}</Link>
+          <Link href={`/tasks/${request.taskId}`} className="text-brand-text hover:underline">View task{request.taskState ? ` (${stateLabel(request.taskState).toLowerCase()})` : ""}</Link>
           {" · "}<Identifier kind="approval" value={request.id} head={8} className="align-middle" />
         </span>
       }
     >
+      {dialog}
       {(error || problem) && <Callout tone="danger" className="mb-4">{problem ?? error}</Callout>}
       {request.summary && <p className="mb-4 max-w-3xl text-sm whitespace-pre-wrap">{request.summary}</p>}
 

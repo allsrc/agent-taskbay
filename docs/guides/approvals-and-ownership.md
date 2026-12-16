@@ -11,7 +11,7 @@ Agents ask people for things: input, approval, or just attention. The console tu
 
 ## Find work: the Inbox
 
-**Inbox** lists tasks and approvals you may see in one list. A badge on the sidebar item shows pending approvals. Pick a view:
+**Home** lists tasks and approvals you may see in one list (its URL is `/inbox`). A badge on the sidebar item shows how many items need you. Pick a view:
 
 | View | Shows |
 | --- | --- |
@@ -28,13 +28,13 @@ Filters: **Show** (Everything, Tasks, Approvals) and **Risk** (Any, High, Medium
 
 An approval holds one proposed action: a text message to send to the agent, or a set of values for a form the agent defined. The action is stored as a numbered **revision** with a content digest. Your decision applies to the revision you saw. If the revision changes while you look, the console refuses the decision and asks you to review the new one.
 
-Open an approval from the inbox. The page shows the title, risk, who opened it, the expiry, the proposed action with its revision number and a short digest, and a link to the task.
+You can approve from the chat, on the **Needs your approval** card under the task, or open the approval from the inbox. The chat card offers only **Approve…**; the other outcomes are on the approval page. The page shows the title, risk, who opened it, the expiry, the proposed action with its revision number and a short digest, and a link to the task.
 
 Choose one outcome under **Your decision**:
 
 | Outcome | Rationale | What happens |
 | --- | --- | --- |
-| **Approve** | Optional | Sends exactly the shown content to the agent, once. A browser confirmation prompt appears first. |
+| **Approve** | Optional | Sends exactly the shown content to the agent, once. A confirmation showing that content appears first; choose **Approve and send**. |
 | **Edit…** | Required | Change the text, or the form values (but never the form itself), then **Approve edited version**. This records a new revision and approves it in one step. The edit must differ from the current content. |
 | **Request changes** | Required | Returns it to the proposer. Nothing is sent. A revised proposal puts it back in the queue. |
 | **Delegate…** | Required | Hands it to another eligible reviewer. You do not decide it. |
@@ -61,7 +61,7 @@ A person can record an action that needs sign-off even if the agent did not ask.
 
 Tasks started outside Taskbay and tracked by someone work the same way: **tracking is not claiming**, so a tracked task has no owner until someone claims or is assigned it.
 
-Open a task from **Tasks** or the inbox. The **Ownership** card shows the assignee, the due time (or "overdue"), and an "ESCALATED" tag, with the last few ownership events.
+Open a task from **Work** or **Home**. The **Ownership** card shows the assignee, the due time (or "overdue"), and an "ESCALATED" tag, with the last few ownership events.
 
 | Action | Who can do it |
 | --- | --- |

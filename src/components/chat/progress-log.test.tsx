@@ -51,6 +51,14 @@ describe("sent messages", () => {
     expect(html).toContain("bg-brand-soft");
     expect(html).not.toContain("bg-primary");
     expect(html).toContain("Hello");
+    expect(html).not.toContain("Not sent");
+  });
+
+  it("keep a message whose send failed on screen, marked as not sent", () => {
+    const html = renderToStaticMarkup(<UserBubble message={update("failed", "Deploy please")} notSent />);
+    expect(html).toContain("Deploy please");
+    expect(html).toContain("Not sent");
+    expect(html).toContain("border-dashed");
   });
 });
 

@@ -3,7 +3,7 @@
 import { Suspense, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
-import { SearchCheck } from "lucide-react";
+import { MessageSquare, SearchCheck, Workflow } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { StateChip } from "@/components/a2a/primitives";
 import { ListPane, ListRow, ListStatus, MasterDetail } from "@/components/console/master-detail";
@@ -66,8 +66,13 @@ function TasksShell({ children }: { children: React.ReactNode }) {
       showDetail={Boolean(activeId)}
       list={
         <ListPane
-          title="Tasks"
-          actions={<Link href={"/discover" as Route} className={buttonVariants({ variant: "outline", size: "sm" })}><SearchCheck /> Find tasks</Link>}
+          title="Work"
+          actions={
+            <>
+              <Link href={"/discover" as Route} title="Find tasks another system started" className={buttonVariants({ variant: "outline", size: "sm" })}><SearchCheck /> Find</Link>
+              <Link href={"/chat" as Route} className={buttonVariants({ size: "sm" })}><MessageSquare /> New chat</Link>
+            </>
+          }
           controls={
             <div className="space-y-2">
             <FilterChips
@@ -78,6 +83,7 @@ function TasksShell({ children }: { children: React.ReactNode }) {
               onValueChange={(value) => { setFilter((value[0] as keyof typeof FILTERS | undefined) ?? "All"); setCursors([]); }}
             />
             {context && <ContextFilterChip contextId={context.contextId} onClear={clearContext} />}
+            <Link href={"/flows" as Route} className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-xs"><Workflow className="size-3.5" /> See how tasks connect across conversations</Link>
             </div>
           }
           footer={
@@ -94,7 +100,12 @@ function TasksShell({ children }: { children: React.ReactNode }) {
             error={resource.error}
             onRetry={resource.refresh}
             empty={rows.length === 0}
-            emptyText={context ? "No tasks in this context match this filter." : "No tasks here yet. Start a chat and ask an agent to do work."}
+            emptyText={context ? "No tasks in this context match this filter." : (
+              <span className="flex flex-col items-start gap-3">
+                No work here yet. Start a chat and ask an agent to do something.
+                <Link href={"/chat" as Route} className={buttonVariants({ size: "sm" })}><MessageSquare /> New chat</Link>
+              </span>
+            )}
           />
           {rows.map((task) => (
             <ListRow key={task.localId} href={`/tasks/${task.localId}`} active={activeId === task.localId}>
@@ -102,7 +113,7 @@ function TasksShell({ children }: { children: React.ReactNode }) {
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{taskTitle(task)}</span>
                 <StateChip state={task.state} />
               </div>
-              <div className="truncate font-mono text-[11px] text-muted-foreground">
+              <div className="truncate text-xs text-muted-foreground">
                 Task {task.taskId.slice(0, 8)} · {task.agentName} · {relativeTime(task.updatedAt)}
               </div>
               {task.origin === "discovered" && <Pill tone="neutral">Discovered</Pill>}

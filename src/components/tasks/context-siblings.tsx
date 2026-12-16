@@ -20,7 +20,7 @@ export function ContextSiblings({ siblings, contextId, agentId, now }: { sibling
           </li>
         ))}
       </ul>
-      <Link href={contextListHref(contextId, agentId)} className="mt-3 inline-block text-sm text-brand-text hover:underline">Show all in the Tasks list</Link>
+      <Link href={contextListHref(contextId, agentId)} className="mt-3 inline-block text-sm text-brand-text hover:underline">Show all in Work</Link>
     </InfoCard>
   );
 }

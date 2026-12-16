@@ -83,7 +83,9 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(walked).toEqual(ids(everything.items));
 
     // --- Views.
-    expect(ids((await read(admin, { view: "needs-input", limit: 100 })).items).sort()).toEqual([tInput, tOther, aPending, aOverdue, aOther].sort());
+    // A task waiting on an open approval is shown once, as that approval; listing tasks alone still shows it.
+    expect(ids((await read(admin, { view: "needs-input", limit: 100 })).items).sort()).toEqual([aPending, aOverdue, aOther].sort());
+    expect(ids((await read(admin, { view: "needs-input", kind: "task", limit: 100 })).items).sort()).toEqual([tInput, tOther].sort());
     expect(ids((await read(admin, { view: "active", limit: 100 })).items)).not.toContain(tDone);
     expect(ids((await read(admin, { view: "active", limit: 100 })).items)).not.toContain(aApproved);
     expect(ids((await read(admin, { view: "done", limit: 100 })).items).sort()).toEqual([tDone, aApproved].sort());

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { Search, UserPlus } from "lucide-react";
 import { Page } from "@/components/console/page";
 import { useAdminData } from "@/components/admin/admin-data";
@@ -52,6 +53,7 @@ function AddPerson({ issuer }: { issuer: string | null }) {
 
 function Person({ view, member, manage }: { view: SecurityView; member: Member; manage: boolean }) {
   const { change, busy } = useAdminData();
+  const { confirm, dialog } = useConfirm();
   const agents = useAgentStore((state) => state.agents);
   const self = member.id === view.identity.selfMembershipId;
   const teams = teamsOf(view, member.id);
@@ -59,6 +61,7 @@ function Person({ view, member, manage }: { view: SecurityView; member: Member; 
   const agentName = (id: string) => agents.find((agent) => agent.id === id)?.view?.name ?? "Agent";
   return (
     <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:gap-4">
+      {dialog}
       <div className="flex min-w-0 items-center gap-3 sm:w-64 sm:shrink-0">
         <span className="bg-brand-soft text-brand-text flex size-8 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold uppercase" aria-hidden>{member.name.slice(0, 2)}</span>
         <div className="min-w-0">
@@ -89,7 +92,7 @@ function Person({ view, member, manage }: { view: SecurityView; member: Member; 
       </div>
       {manage && !self && (
         <Button variant="outline" size="sm" disabled={busy} className="sm:self-start"
-          onClick={() => { if (window.confirm(`Deactivate ${member.name}? They are signed out now and can't sign in. Their tasks and audit history stay.`)) void change({ action: "deactivateMember", membershipId: member.id }); }}>
+          onClick={async () => { if (await confirm({ title: `Deactivate ${member.name}?`, description: "They are signed out now and can't sign in. Their tasks and audit history stay.", confirmLabel: "Deactivate", destructive: true })) void change({ action: "deactivateMember", membershipId: member.id }); }}>
           Deactivate
         </Button>
       )}

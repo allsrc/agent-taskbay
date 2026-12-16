@@ -14,12 +14,12 @@ What Taskbay does, in one paragraph: it uses **the agent's own credential** to a
 
 ## Find a task and track it
 
-1. Choose **Find tasks** in the sidebar and pick the agent. (From the agent page, **Browse tasks** in the **Task discovery** card opens the same page.)
+1. Open **Work**, choose **Find**, and pick the agent. (From the agent page, **Browse tasks** in the **Task discovery** card opens the same page.)
 2. Narrow the list with **State** (for example *Needs input*) or **Context ID**. Each row shows the title or ID, the state, how long ago it changed and, in quotes, the first line of what the agent last said.
 3. Choose **Track** on the task you want. The row now says **Tracked**; **Open** takes you to the task.
    If you know the ID, paste it under **Track by task ID** instead.
 
-**What you should see.** The task appears in **Tasks** with a **Discovered** tag (and under the **Discovered** filter). If it is waiting on a person, it is also in the **Inbox** under **Needs you**. Nobody is notified about the state it is already in, and it has no owner until someone claims it.
+**What you should see.** The task appears in **Work** with a **Discovered** tag (and under the **Discovered** filter). If it is waiting on a person, it is also on **Home** under **Needs you**. Nobody is notified about the state it is already in, and it has no owner until someone claims it.
 
 A filter with no matches shows an empty list; it does not mean the agent is unreachable.
 

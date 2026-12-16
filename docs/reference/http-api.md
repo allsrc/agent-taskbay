@@ -510,6 +510,8 @@ reassigns it to the target once per due time. With no policy it only shows as ov
 | `cursor` | none | The `next` value of the previous page |
 | `limit` | `30` | Integer 1 to 100 |
 
+With `view=needs-input` and no `kind=task`, a task that is waiting on an open approval is returned only as that approval, so one decision is one row.
+
 Response `{ "items": [ ... ], "next": "<cursor>" | null }`. Each item: `kind`, `id` (task local ID or request ID), `taskId`, `agentId`, `agentName`, `skillId`,
 `status`, `open`, `title`, `risk`, `assigneeMembershipId`, `assigneeName`, `dueAt`, `expiresAt`, `escalationLevel`, `updatedAt`. Errors are `400` (`Unknown inbox view.`, `Invalid cursor.`, ...).
 No event payloads are read, so the route stays cheap on large histories.

@@ -24,10 +24,13 @@ export function ConnectAgentDialog({
   open,
   onOpenChange,
   initialUrl = "",
+  onConnected,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   initialUrl?: string;
+  /** Called with the new agent's ID after it is saved, so the caller can take the person to it. */
+  onConnected?: (agentId: string) => void;
 }) {
   // The flow mounts only while open, so every open starts from the first step.
   return (
@@ -38,13 +41,13 @@ export function ConnectAgentDialog({
       description="Add an A2A agent to the catalog by its Agent Card URL."
       className="sm:max-w-lg"
     >
-      {open && <ConnectFlow initialUrl={initialUrl} onDone={() => onOpenChange(false)} />}
+      {open && <ConnectFlow initialUrl={initialUrl} onDone={(agentId) => { onOpenChange(false); if (agentId) onConnected?.(agentId); }} />}
     </ResponsiveDialog>
   );
 }
 
 /** Mounted only while the dialog is open, so every open starts from step 0. */
-function ConnectFlow({ initialUrl, onDone }: { initialUrl: string; onDone: () => void }) {
+function ConnectFlow({ initialUrl, onDone }: { initialUrl: string; onDone: (agentId?: string) => void }) {
   const refresh = useAgentStore((state) => state.refresh);
   const session = useServerResource<{ taskDiscoveryCap?: string }>("/api/auth/session");
   const [step, setStep] = useState(0);
@@ -87,7 +90,7 @@ function ConnectFlow({ initialUrl, onDone }: { initialUrl: string; onDone: () =>
       if (!response.ok) throw new Error(body?.error?.message ?? "Failed to connect the agent.");
       toast.success("Agent connected", { description: nickname.trim() || view?.name });
       await refresh();
-      onDone();
+      onDone(typeof body?.agent?.id === "string" ? body.agent.id : undefined);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Failed to connect the agent.");
     } finally {
@@ -185,7 +188,7 @@ function ConnectFlow({ initialUrl, onDone }: { initialUrl: string; onDone: () =>
             <p className="text-sm text-muted-foreground">Three things happen from here:</p>
           </div>
           <ol className="space-y-3 text-sm">
-            {["The agent is registered in this catalog.", "Configure its service credentials on the server, if it needs any.", "Grant users access in Settings."].map((text, index) => (
+            {["The agent is registered in this catalog.", "Configure its service credentials on the server, if it needs any.", "Grant people access under Administration, Agent access."].map((text, index) => (
               <li key={text} className="flex gap-3">
                 <span className="flex size-5 shrink-0 items-center justify-center rounded-full border bg-sunken font-mono text-[11px] text-muted-foreground">{index + 1}</span>
                 <span>{text}</span>

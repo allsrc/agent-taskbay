@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { COMMAND_ERROR_COPY, CommandError } from "./command-error";
+import { COMMAND_ERROR_COPY, CommandError, canResend } from "./command-error";
 
 const render = (props: Parameters<typeof CommandError>[0]) => renderToStaticMarkup(<CommandError {...props} />);
 const hostile = "Remote said: <script>alert(1)</script> **bold** [link](https://evil.example)";
@@ -50,5 +50,15 @@ describe("CommandError", () => {
     expect(COMMAND_ERROR_COPY.extension_required.tone).toBe("danger");
     expect(COMMAND_ERROR_COPY.task_terminal.tone).toBe("info");
     expect(COMMAND_ERROR_COPY.uncertain.tone).toBe("warning");
+  });
+});
+
+describe("canResend", () => {
+  it("offers a resend only when the agent certainly never got the message", () => {
+    expect(canResend({ kind: "dispatch_failed" })).toBe(true);
+    expect(canResend({ kind: "agent_unavailable" })).toBe(true);
+    expect(canResend({ kind: "uncertain" })).toBe(false);
+    expect(canResend({ kind: "invalid_request" })).toBe(false);
+    expect(canResend({})).toBe(false);
   });
 });

@@ -40,7 +40,7 @@ export function AuditView({ taskId, embedded = false }: { taskId?: string; embed
       <EmptyState
         icon={ScrollText}
         title={taskId ? "Task not found" : "Administrators only"}
-        action={<Link href="/tasks" className={buttonVariants({ variant: "outline" })}>Back to tasks</Link>}
+        action={<Link href="/tasks" className={buttonVariants({ variant: "outline" })}>Back to Work</Link>}
       >
         {taskId ? "This task is not available to you." : "The organization-wide audit trail is limited to administrators. Open a task to see its own trail."}
       </EmptyState>

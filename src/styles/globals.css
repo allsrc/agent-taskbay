@@ -3,14 +3,14 @@
 @import "shadcn/tailwind.css";
 
 /*
- * http2xx.io design tokens
+ * Agent Taskbay design tokens
  * ------------------------------------------------------------------
  * Every colour in the product resolves to one of the semantic tokens
  * below. Components never reference raw palette values, so both
  * themes are first-class: light and dark each define the full set.
  *
- * Brand (from the http2xx.io logo kit):
- *   brand  — the blue of the prompt and "2xx"; identity, links, focus.
+ * Brand:
+ *   brand  — the blue of the logo prompt; identity, links, focus.
  *   signal — the green status dots; live / healthy state only.
  * Both are used sparingly and never as large fills.
  */
@@ -136,7 +136,7 @@
   --code: oklch(0.973 0.009 264.5);
   --code-foreground: oklch(0.27 0.02 268);
 
-  /* Brand blue #2B6FFF — the "2xx" and the prompt */
+  /* Brand blue #2B6FFF — the logo prompt */
   --brand: oklch(0.587 0.225 262.6);
   --brand-foreground: oklch(0.99 0.004 264.5);
   --brand-text: oklch(0.52 0.22 263);

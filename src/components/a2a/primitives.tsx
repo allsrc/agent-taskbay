@@ -16,7 +16,7 @@ export function StateChip({ state, className }: { state: string; className?: str
 
 /** Small monospace chip for media types, bindings and ids. */
 export function Chip({ children, className, tone }: { children: React.ReactNode; className?: string; tone?: "warn" }) {
-  return <Tag className={cn(tone === "warn" && "bg-warning/10 text-warning", className)}>{children}</Tag>;
+  return <Tag className={cn("font-mono font-normal", tone === "warn" && "bg-warning/10 text-warning", className)}>{children}</Tag>;
 }
 
 export function AgentAvatar({ name, id, size = "md" }: { name: string; id: string; size?: "xs" | "sm" | "md" | "lg" }) {
@@ -43,15 +43,20 @@ export function InfoCard({ label, children, className, action }: { label: string
 }
 
 /** Empty or missing state, centred in the pane it fills. */
-export function EmptyState({ icon: Icon, title, children, action, className }: {
-  icon: React.ComponentType<{ className?: string }>; title: string; children?: React.ReactNode; action?: React.ReactNode; className?: string }) {
+export function EmptyState({ icon: Icon, illustration, title, children, action, className }: {
+  icon: React.ComponentType<{ className?: string }>;
+  /** A fine-line illustration from `@/components/illustrations`; shown instead of the icon. */
+  illustration?: React.ReactNode;
+  title: string; children?: React.ReactNode; action?: React.ReactNode; className?: string }) {
   return (
     <div className={cn("flex flex-1 items-center justify-center p-6 md:p-10", className)}>
       <div className="flex max-w-sm flex-col items-center text-center">
-        <span className="flex size-11 items-center justify-center rounded-xl border bg-sunken text-muted-foreground">
-          <Icon className="size-5" />
-        </span>
-        <h2 className="mt-4 font-heading text-sm font-semibold">{title}</h2>
+        {illustration ?? (
+          <span className="flex size-11 items-center justify-center rounded-xl border bg-sunken text-muted-foreground">
+            <Icon className="size-5" />
+          </span>
+        )}
+        <h2 className={cn("font-heading font-semibold", illustration ? "mt-5 text-base" : "mt-4 text-sm")}>{title}</h2>
         {children && <div className="mt-1 text-sm text-muted-foreground">{children}</div>}
         {action && <div className="mt-5">{action}</div>}
       </div>

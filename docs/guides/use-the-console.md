@@ -1,4 +1,4 @@
-# Use the console: chat, tasks, flows, administration and settings
+# Use the console: home, work, agents, administration and settings
 
 > Who this is for: anyone who works in the Taskbay console day to day. You will have a map of every screen, know what each control does, and know which actions your role allows.
 
@@ -22,15 +22,19 @@ The console is the web app you open in the browser. The sidebar lists its screen
 
 ## The sidebar
 
-On a medium screen the sidebar shrinks to an icon rail; from a large screen it shows labels. The sidebar is grouped by what you are doing. Under no heading is your daily work: **Home**, **Inbox**, **Tasks** and **Chat**. Under **Agents** are **Agents**, **Find tasks** and **Orchestration**. Under **You** are **Notifications**, **Settings** (your own defaults) and, for administrators only, **Administration** (people, teams, agent access, policies and the audit trail). On a phone the bottom bar shows **Home**, **Inbox**, **Tasks** and **Chat**, plus a **More** tab that opens a sheet with the rest (**Agents**, **Find tasks**, **Orchestration**, **Notifications**, **Settings** and **Administration** for administrators), your identity menu and the theme switch. The **Inbox** tab shows a count of pending approvals, and **More** shows a dot when there are unread notifications.
+The sidebar has four destinations, one per job: **Home** (what needs you), **Work** (start and follow work), **Agents** (connect and inspect agents) and, for administrators only, **Admin** (people, teams, agent access, policies and the audit trail). **New chat**, above them, opens the agent picker from anywhere. At the bottom are **Notifications**, **Settings** (your own defaults), your identity menu, a **Light** / **System** / **Dark** theme switch, and one line with the tenant of the first agent that reports one and the version of Agent Taskbay that is running (the package version, for example `v1.0.0`).
 
-**Inbox** shows a badge with the number of pending approvals. **Notifications** shows your unread count (shown as "99+" above 99). The bottom of the sidebar shows your identity menu, a **Light** / **System** / **Dark** theme switch, the tenant of the first agent that reports one, and the version of Agent Taskbay that is running (the package version, for example `v1.0.0`).
+On a medium screen the sidebar shrinks to an icon rail; from a large screen it shows labels. On a phone the bottom bar shows **Home**, **Work** and **Agents**, plus a **You** tab that opens a sheet with **Admin** (administrators), **Notifications**, **Settings**, your identity menu and the theme switch.
 
-Opening the console root (`/`) takes you to **Chat**.
+**Home** shows a badge with the number of items that need you. **Notifications** shows your unread count (shown as "99+" above 99). **You** shows a dot when anything inside it has a count.
+
+Screens that serve one of these jobs sit inside it: chats, **Find** (tasks started elsewhere) and **Orchestration** are part of **Work**, and approval pages are part of **Home**. Opening the console root (`/`) takes you to **Home**.
 
 ## Home
 
-**Home** is where the console opens. It shows four counts (agents reachable, items that need you, active tasks and unread notifications), each linking to its screen. **Needs you** lists the approvals and input requests waiting on you, **Recent conversations** lists your latest chats, and **Connected agents** lists the catalog with a reachable or failed dot. With no agent connected yet, Home shows a three-step **Get started** panel instead of **Needs you**.
+**Home** is where the console opens (URL `/inbox`). The list on the left is the inbox: approvals and tasks waiting on you, with the views and filters described in [Approvals and ownership](approvals-and-ownership.md#find-work-the-inbox). A task waiting on an open approval is listed once, as that approval.
+
+With nothing selected, the right side shows where you left off: "You're all caught up" when nothing needs you, **Recent conversations** (up to five, with **All work**), and **Agents** (each starts a chat; **Manage** opens Agents). With no agent connected yet, it shows three steps instead, and **Connect agent** opens the connect dialog directly.
 
 ![Home with a pending approval, recent conversations and the connected sample agents](../images/home.png)
 
@@ -59,22 +63,22 @@ When the public card advertises it, administrators see **Fetch** in the **Extend
 
 ### Browse an agent's tasks
 
-**Browse tasks** (in the **Task discovery** card; operators and administrators) opens **Find tasks** for that agent, a full page also reachable from the sidebar and from **Find tasks** at the top of the **Tasks** list. It shows the agent's task list, read live from the agent with the agent's own credential. Pick the agent at the top of the page. Use it to find work another system started.
+**Browse tasks** (in the **Task discovery** card; operators and administrators) opens **Find tasks** for that agent, a full page also reachable from **Find** at the top of **Work**. It shows the agent's task list, read live from the agent with the agent's own credential. Pick the agent at the top of the page. Use it to find work another system started.
 Filter by **State** or **Context ID**, page with **Previous** and **Next**, or paste a task ID under **Track by task ID**.
 
 Each row shows the task's title or ID, its state, how long ago it changed and, in quotes, the first line of what the agent last said. That text comes from the agent and is shown as plain text.
-**Track** stores that one task and starts following it; the row then says **Tracked** and **Open** takes you to the task. Browsing alone stores nothing: a task you never track does not appear in **Tasks** or the inbox.
+**Track** stores that one task and starts following it; the row then says **Tracked** and **Open** takes you to the task. Browsing alone stores nothing: a task you never track does not appear in **Work** or on **Home**.
 
 You need access to the whole agent to browse or track (an administrator, or an `operate` grant that is not limited to one skill). If you do not have it, or task discovery is off for the agent, the dialog says so.
 An agent that cannot list tasks shows "This agent does not support listing tasks"; you can still track a task by its ID.
 
-**Add agent** opens the "Connect agent" dialog. Every role sees the button, but only administrators can save an agent. The full procedure is in [Connect an agent](connect-an-agent.md).
+**Add agent** opens the "Connect agent" dialog (so does `/agents?connect=1`, which Home's first step links to). Every role sees the button, but only administrators can save an agent. After **Connect agent**, the console opens a new chat with that agent. The full procedure is in [Connect an agent](connect-an-agent.md).
 
 ## Chat
 
 ### Start or continue a conversation
 
-**Chat** shows **Start a chat** with one button per reachable agent, and **Recent conversations** below it. If you have no agents, it offers **Add an agent first**.
+**New chat** (in the sidebar, and at the top of **Work**) opens the chat page, which shows **Start a chat** with one button per reachable agent, and **Recent conversations** below it. If you have no agents, it offers **Add an agent first**. Chats belong to **Work**: the sidebar keeps **Work** selected while a chat is open, and on a phone the back button returns to it.
 
 A conversation is the set of tasks and messages that share one agent, tenant and A2A `contextId`. One conversation can hold many tasks. It is not stored as its own record. The console groups the tasks you can read when it loads them. Each recent conversation shows its title (the start of the first message you sent), the agent, the task count, how long ago it changed and the state of its latest task.
 
@@ -156,7 +160,7 @@ If the agent advertises the structured-form extension and sends a form, the bubb
 
 Agents that advertise A2UI can draw a small interface under their messages. Pressing one of its buttons sends your input to the agent. What is and is not rendered is in [Rich content](../concepts/rich-content.md).
 
-An approval is not answered in chat. It appears in **Inbox**. See [Approvals and ownership](approvals-and-ownership.md).
+When the agent asks for an approval, its message says "Asked for approval:" with the title and risk; **Show the request as sent** expands the exact payload. Under the task, a **Needs your approval** card shows the title, risk, summary and expiry while the approval is open. **Approve…** opens a confirmation that shows exactly what will be sent; **Approve and send** sends it once. **Review or reject** opens the full approval page for every other outcome. The approval is also on **Home**. See [Approvals and ownership](approvals-and-ownership.md).
 
 ### What you see while a task runs
 
@@ -220,10 +224,12 @@ answered, not on the agent's own wording:
 | The agent needs an extension Taskbay does not support. See the agent page. / The agent does not support this protocol version. See the agent page. | The agent requires something Taskbay cannot do. | Read the [required extensions](connect-an-agent.md#required-extensions) section. |
 | The agent rejected the request as malformed. | The agent could not parse what was sent. | Try again with simpler content; report it if it repeats. |
 | This task is finished. Start a new task in the same conversation. | You sent to, or canceled, a task that already ended. | Choose **Start new task**: the same message is sent as a new task in this conversation. |
-| The request could not be sent to the agent. Check the connection and try again. | Discovery or another pre-dispatch check failed; no send reached the agent. | Check the agent connection, then send again. |
+| The request could not be sent to the agent. Check the connection and try again. | Discovery or another pre-dispatch check failed; no send reached the agent. | Check the agent connection, then choose **Try again** under the message. |
 | Taskbay can't tell whether the agent received this. It will not resend automatically. Check the task before trying again. | The request left Taskbay and then the connection failed or the agent answered in a way that does not say it refused. | Open the task, check its state, and send again only if the agent did nothing. |
 
-A refusal by the agent means it did nothing, so sending again is safe. Anything else shows the message Taskbay has, as plain text, with **Try again** where that can help.
+A refusal by the agent means it did nothing, so sending again is safe. Anything else shows the message Taskbay has, as plain text.
+
+A message whose send failed stays in the conversation, dashed and marked **Not sent**, so you never lose what you typed. **Try again** sends it once more to the same task, and appears only when the agent certainly never received it (the request could not be sent, or the agent could not be reached). It never appears when Taskbay can't tell whether the agent received the message.
 
 ## Identifiers
 
@@ -242,13 +248,13 @@ Chat, task pages, approvals and the task browser show IDs. Each one is labeled w
 
 On a task page the **Identifiers** panel lists every ID in full with this explanation. Values longer than 100 characters fold to three lines with **Show all**, so an unusually long ID cannot take over the panel; the copy icon always copies all of it. On a phone the copy icons are larger touch targets, and the explanation opens on tap. In the chat's **Send to** row the copy icon sits beside each task; in list rows (Tasks, Inbox) IDs are labeled but not copyable, because the whole row is a link. Open the task to copy.
 
-## Tasks
+## Work
 
-**Tasks** lists the tasks you can read, most recently updated first, 50 per page, with **Previous**, **Refresh** and **Next**. Filters: **All**, **Active**, **Needs you**, **Done**, **Mine**, **Overdue** **Unassigned** and **Discovered** (tasks another system started that someone tracked, or that were found automatically). Each row shows the title, state, short task ID, agent and last change. It also shows the assignee, the due time and "escalated" when they apply.
+**Work** (URL `/tasks`) lists the tasks you can read, most recently updated first, 50 per page, with **Previous**, **Refresh** and **Next**. Filters: **All**, **Active**, **Needs you**, **Done**, **Mine**, **Overdue** **Unassigned** and **Discovered** (tasks another system started that someone tracked, or that were found automatically). Each row shows the title, state, short task ID, agent and last change. The header has **New chat** and **Find** (find tasks another system started; see [Browse an agent's tasks](#browse-an-agents-tasks)), and under the filters, **See how tasks connect across conversations** opens [Orchestration](#orchestration-flows). It also shows the assignee, the due time and "escalated" when they apply.
 
 A task another system started carries a **Discovered** tag in the list. Its page opens with a note, "Started outside Taskbay", saying who tracked it and when; **Dismiss** hides the note on this browser. In chat the conversation shows the same tag, and, since no person wrote the first message, is named after the task's title or the first thing the agent said (or a short task ID), never just the agent's name. You answer, steer and cancel it exactly like a task you started.
 
-An agent can hold several tasks in one context. When the task you open has company, its page shows **Other tasks in this context** (up to 20, newest first, only those you may read), each a link with its state. **Show all in the Tasks list** opens the Tasks list narrowed to that context, with a **Context: <first 8 characters>** chip above the list; select the chip to remove the narrowing. The narrowing stays while you open tasks from the list. A task without a context has no such section.
+An agent can hold several tasks in one context. When the task you open has company, its page shows **Other tasks in this context** (up to 20, newest first, only those you may read), each a link with its state. **Show all in Work** opens the Work list narrowed to that context, with a **Context: <first 8 characters>** chip above the list; select the chip to remove the narrowing. The narrowing stays while you open tasks from the list. A task without a context has no such section.
 
 ### Related tasks
 
@@ -268,8 +274,8 @@ Open a task to see its detail page. The header shows the title, state, full task
 
 - **Refresh** reloads the task.
 - **Open in chat** opens the conversation the task belongs to.
-- **SubscribeToTask** asks the server for the task's latest state from the agent's stream. It only works while the task is active and the agent supports it.
-- **Cancel task** opens **Cancel this task and related tasks**, with only the current task selected.
+- **Subscribe** asks the server for the task's latest state from the agent's stream (A2A `SubscribeToTask`). It is shown only while the task is active, and works when the agent supports it.
+- **Cancel task** opens **Cancel this task and related tasks**, with only the current task selected. It is shown only while the task is active.
 
 The cards are:
 
@@ -291,7 +297,7 @@ The remote IDs come from the agent and are for diagnosis. The console uses `loca
 
 ## Orchestration (Flows)
 
-**Orchestration** (the **Flows** item on small screens, URL `/flows`) is a read-only picture of one conversation. It does not define, run or schedule workflows.
+**Orchestration** (URL `/flows`, opened from **Work**) is a read-only picture of one conversation. It does not define, run or schedule workflows.
 
 It shows conversations that contain at least one task. With several, a row of tabs lets you pick one. The default is the conversation with the most tasks. For the chosen conversation it shows:
 
@@ -303,11 +309,11 @@ The arrows are only a layout. They show references the agent or you set, not an 
 
 ![One conversation in Orchestration, with later tasks pointing at earlier ones](../images/flows.png)
 
-## Inbox and Notifications
+## Home list and Notifications
 
-**Inbox** gathers tasks waiting for a person and open approvals in one list. Approving, claiming, assigning and escalation are covered in [Approvals and ownership](approvals-and-ownership.md).
+The **Home** list (the inbox) gathers tasks waiting for a person and open approvals in one list. Approving, claiming, assigning and escalation are covered in [Approvals and ownership](approvals-and-ownership.md).
 
-![Inbox open on a pending high-risk approval](../images/approval.png)
+![Home open on a pending high-risk approval](../images/approval.png)
 
 **Notifications** lists your own notifications, newest first, 30 at a time, with **All** and **Unread** tabs, **Mark all read** and **Show older notifications**. Unread items have a dot. Items that need you, such as a new approval or a task waiting for input, carry an "ACTION" tag until read. Opening one marks it read and goes to the task or approval. Read marks are stored on the server, so they follow you across browsers. What triggers a notification, and the optional webhook, are in [Notifications](notifications.md).
 
@@ -363,7 +369,7 @@ Administrators also see a link to **Administration** at the bottom of the page.
 | --- | --- | --- |
 | "This action is not permitted." when sending, cancelling or adding an agent | Your role or grants do not allow it. Viewers never send. | Ask an administrator for an "operate" grant or a different role |
 | The message box is greyed out | The agent's card is still loading. The console waits for it because extensions depend on it. | Wait. If it stays disabled, check the agent on **Agents**. |
-| "Durable task stream unavailable; query task or command status before retrying." | The live view broke before the command finished (a failed, refused or uncertain command shows its own notice; see [When a send or cancel fails](#when-a-send-or-cancel-fails)) | Open the task under **Tasks** and check its state before sending again. The console never resends on its own. See [Durable tasks](../concepts/durable-tasks.md#uncertain-outcomes). |
+| "Durable task stream unavailable; query task or command status before retrying." | The live view broke before the command finished (a failed, refused or uncertain command shows its own notice; see [When a send or cancel fails](#when-a-send-or-cancel-fails)) | Open the task under **Work** and check its state before sending again. The console never resends on its own. See [Durable tasks](../concepts/durable-tasks.md#uncertain-outcomes). |
 | "Request body exceeds the 16 MB limit." | Attached files are too large once base64-encoded | Send smaller files, or a URL part |
 | "Enter a full URL, including https://" | The file URL is not a full URL | Include the scheme |
 | "Invalid JSON: …" | The structured data part does not parse | Fix the JSON |
