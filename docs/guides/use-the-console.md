@@ -156,7 +156,7 @@ If the agent advertises the structured-form extension and sends a form, the bubb
 
 Agents that advertise A2UI can draw a small interface under their messages. Pressing one of its buttons sends your input to the agent. What is and is not rendered is in [Rich content](../concepts/rich-content.md).
 
-An approval is not answered in chat. It appears in **Inbox**. See [Approvals and ownership](approvals-and-ownership.md).
+When the agent asks for an approval, its message says "Asked for approval:" with the title and risk; **Show the request as sent** expands the exact payload. Under the task, a **Needs your approval** card shows the title, risk, summary and expiry while the approval is open. **Approve…** opens a confirmation that shows exactly what will be sent; **Approve and send** sends it once. **Review or reject** opens the full approval page for every other outcome. The approval is also in **Inbox**. See [Approvals and ownership](approvals-and-ownership.md).
 
 ### What you see while a task runs
 

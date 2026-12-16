@@ -47,7 +47,7 @@ export default function SettingsPage() {
                 <ToggleRow key={mode.key} title={mode.title} desc={mode.key} checked={settings.acceptedOutputModes.includes(mode.key)} onChange={() => settings.toggleOutputMode(mode.key)} />
               ))}
               <ToggleRow title="Return immediately" desc="Get the Task back as soon as it's created" checked={settings.returnImmediately} onChange={settings.setReturnImmediately} />
-              <ToggleRow title="Push notifications" desc="Needs the webhook receiver (ROADMAP Phase 1)" checked={false} onChange={() => undefined} disabled />
+              <ToggleRow title="Push notifications" desc="Set on the server, not per browser" checked={false} onChange={() => undefined} disabled />
             </div>
             <div className="mt-4 flex items-center gap-3">
               <Label htmlFor="history-length" className="font-mono text-xs text-muted-foreground">historyLength</Label>

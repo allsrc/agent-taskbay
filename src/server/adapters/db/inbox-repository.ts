@@ -24,7 +24,11 @@ function taskBranch(query: InboxQuery): Fragment | undefined {
   const live = { sql: `t.terminal_at is null and t.state not in ${TERMINAL}`, args: [] };
   switch (query.view) {
     case "active": parts.push(live); break;
-    case "needs-input": parts.push({ sql: `t.state in ${NEEDS_INPUT}`, args: [] }); break;
+    case "needs-input":
+      parts.push({ sql: `t.state in ${NEEDS_INPUT}`, args: [] });
+      // When approvals are listed too, a task waiting on an open approval is that approval: one decision, one item.
+      if (query.kind !== "task") parts.push({ sql: `not exists (select 1 from decision_requests open_r where open_r.task_id = t.id and open_r.status in ${OPEN_APPROVAL})`, args: [] });
+      break;
     case "assigned": parts.push(live, { sql: "a.assignee_membership_id = ?", args: [query.membershipId] }); break;
     case "overdue": parts.push(live, { sql: "a.due_at <= ?", args: [query.now] }); break;
     case "done": parts.push({ sql: `(t.terminal_at is not null or t.state in ${TERMINAL})`, args: [] }); break;

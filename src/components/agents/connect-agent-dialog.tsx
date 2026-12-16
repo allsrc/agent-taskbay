@@ -185,7 +185,7 @@ function ConnectFlow({ initialUrl, onDone }: { initialUrl: string; onDone: () =>
             <p className="text-sm text-muted-foreground">Three things happen from here:</p>
           </div>
           <ol className="space-y-3 text-sm">
-            {["The agent is registered in this catalog.", "Configure its service credentials on the server, if it needs any.", "Grant users access in Settings."].map((text, index) => (
+            {["The agent is registered in this catalog.", "Configure its service credentials on the server, if it needs any.", "Grant people access under Administration, Agent access."].map((text, index) => (
               <li key={text} className="flex gap-3">
                 <span className="flex size-5 shrink-0 items-center justify-center rounded-full border bg-sunken font-mono text-[11px] text-muted-foreground">{index + 1}</span>
                 <span>{text}</span>

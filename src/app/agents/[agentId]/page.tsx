@@ -22,6 +22,7 @@ import { mergeExtendedSkills } from "@/lib/extended-card";
 import type { DiscoveryStatusView } from "@/lib/browse-tasks";
 import { useServerResource } from "@/lib/use-server-resource";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { advertisedName, useAgentStore } from "@/store/agent-store";
 
 export default function AgentDetailPage({ params }: { params: Promise<{ agentId: string }> }) {
@@ -32,6 +33,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ agentId:
   const refresh = useAgentStore((state) => state.refresh);
   const [connectOpen, setConnectOpen] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const { confirm, dialog } = useConfirm();
   const session = useServerResource<{ user: { role: string } }>("/api/auth/session");
   const discovery = useServerResource<DiscoveryStatusView>(`/api/agents/${agentId}/discovery`);
 
@@ -47,7 +49,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ agentId:
   const skills = view ? mergeExtendedSkills(view.skills, agent.extendedCard) : [];
 
   async function remove() {
-    if (!agent || !window.confirm("Remove this agent from the catalog?")) return;
+    if (!agent || !await confirm({ title: "Remove this agent from the catalog?", description: "Its tasks and audit history stay. You can connect it again later.", confirmLabel: "Remove agent", destructive: true })) return;
     setRemoving(true);
     try {
       const response = await fetch(`/api/agents/${agent.id}`, { method: "DELETE" });
@@ -82,6 +84,7 @@ export default function AgentDetailPage({ params }: { params: Promise<{ agentId:
         </>
       }
     >
+      {dialog}
       {view && agent.extensions && (
         <div className="mb-4">
           <RequiredExtensionsNotice agentId={agent.id} unsupported={agent.extensions.unsupportedRequired} override={agent.extensions.override}

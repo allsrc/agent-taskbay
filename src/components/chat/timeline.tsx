@@ -1,5 +1,6 @@
 "use client";
 
+import { ChatApprovals } from "@/components/approvals/chat-approvals";
 import { useState } from "react";
 import { Ban, Braces, Brain, Check, ChevronDown, ChevronRight, Circle, CornerDownRight, Loader2, SquareCode, SquareTerminal, TriangleAlert, Wrench, X } from "lucide-react";
 import { motion } from "motion/react";
@@ -340,6 +341,7 @@ export function TaskCard({ task, canceling, onCancel }: { task: TrackedTask; can
           </li>
         ))}
       </ol>
+      {task.localId && isActiveState(task.state) && <ChatApprovals taskId={task.localId} refreshKey={`${task.state}:${task.updatedAt}`} />}
     </motion.section>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { Plus, X } from "lucide-react";
 import { Page } from "@/components/console/page";
 import { useAdminData } from "@/components/admin/admin-data";
@@ -13,8 +14,10 @@ import { NativeSelect } from "@/components/ui/native-select";
 export default function TeamsPage() {
   const { change, busy } = useAdminData();
   const [name, setName] = useState("");
+  const { confirm, dialog } = useConfirm();
   return (
     <Page title="Teams" description="A team is a group of people. Give the team a grant once and everyone in it gets that access.">
+      {dialog}
       <WhenLoaded>
         {(view) => (
           <div className="space-y-4">
@@ -30,7 +33,7 @@ export default function TeamsPage() {
                 const candidates = view.memberships.filter((member) => !members.some((link) => link.membershipId === member.id));
                 return (
                   <Panel key={team.id} title={team.name} description={`${members.length} ${members.length === 1 ? "person" : "people"}`}
-                    action={<Button variant="outline" size="sm" disabled={busy} onClick={() => { if (window.confirm(`Disable team “${team.name}”? Its grants stop applying.`)) void change({ action: "disableTeam", teamId: team.id }); }}>Disable</Button>}>
+                    action={<Button variant="outline" size="sm" disabled={busy} onClick={async () => { if (await confirm({ title: `Disable team “${team.name}”?`, description: "Its grants stop applying.", confirmLabel: "Disable team", destructive: true })) void change({ action: "disableTeam", teamId: team.id }); }}>Disable</Button>}>
                     <ul className="mb-3 divide-y" aria-label={`Members of ${team.name}`}>
                       {members.length === 0 && <li className="text-sm text-muted-foreground">No members yet.</li>}
                       {members.map((link) => {
