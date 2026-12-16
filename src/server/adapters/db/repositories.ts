@@ -146,6 +146,7 @@ function outboxMessageRecord(entity: OutboxMessageEntity): OutboxMessageRecord {
     topic: entity.topic,
     aggregateType: entity.aggregateType,
     aggregateId: entity.aggregateId,
+    orderingKey: entity.orderingKey ?? null,
     payloadJson: entity.payloadJson,
     availableAt: entity.availableAt,
     attempts: entity.attempts,
@@ -441,10 +442,23 @@ export class MikroOrmTaskEventRepository implements TaskEventRepository {
 export class MikroOrmOutboxRepository implements OutboxRepository {
   constructor(private readonly entityManager: EntityManager) {}
 
-  async claim(topic: string, owner: string, now: Date, leaseUntil: Date) {
-    const entity = await this.entityManager.findOne(OutboxMessageEntity, {
-      topic, $or: [{ status: "pending", availableAt: { $lte: now } }, { status: "processing", leaseUntil: { $lte: now } }],
-    }, { orderBy: { availableAt: "asc", id: "asc" }, lockMode: LockMode.PESSIMISTIC_PARTIAL_WRITE, refresh: true });
+  async claim(topic: string, owner: string, now: Date, leaseUntil: Date, perAgent?: number) {
+    // One claimer per topic at a time (until commit), so two workers cannot each take a row of the same ordering key.
+    const sql = this.entityManager as SqlEntityManager;
+    await sql.execute("select pg_advisory_xact_lock(hashtext(?))", [`outbox:${topic}`]);
+    // A pending row waits while its key has a row in flight or an older one still queued (including one backing off).
+    const [next] = await sql.execute<Array<{ id: string }>>(`select m.id from outbox_messages m where m.topic = ? and (
+        (m.status = 'processing' and m.lease_until <= ?) or
+        (m.status = 'pending' and m.available_at <= ? and (m.ordering_key is null or not exists (
+          select 1 from outbox_messages o where o.topic = m.topic and o.ordering_key = m.ordering_key and o.id <> m.id
+            and (o.status = 'processing' or (o.status = 'pending' and (o.created_at, o.id) < (m.created_at, m.id)))))${
+          perAgent === undefined ? "" : `
+          and not exists (select 1 from task_commands mine where mine.id = m.aggregate_id and mine.action = 'send' and ? <= (
+            select count(*) from outbox_messages f join task_commands theirs on theirs.id = f.aggregate_id
+            where f.topic = m.topic and f.status = 'processing' and f.lease_until > ? and theirs.agent_id = mine.agent_id
+              and theirs.action = 'send'))`}))
+      order by m.available_at, m.id limit 1 for update of m skip locked`, [topic, now, now, ...(perAgent === undefined ? [] : [perAgent, now])]);
+    const entity = next ? await this.entityManager.findOne(OutboxMessageEntity, { id: next.id }, { refresh: true }) : null;
     if (!entity) return undefined;
     const recovered = entity.status === "processing";
     this.entityManager.assign(entity, { status: "processing", leaseOwner: owner, leaseUntil, attempts: entity.attempts + 1 });

@@ -1,20 +1,22 @@
 import { createCommandDispatcher } from "../runtime/commands";
+import type { CommandDispatcher } from "../application/services/dispatch-command";
+import { commandConcurrency, commandsPerAgent } from "../runtime/command-limits";
+import { CommandPool } from "./command-pool";
 import { reportRetry } from "./report";
 
 /** Loop is shared by embedded local dispatch and the PostgreSQL worker. */
-export function startCommandLoop() {
-  const dispatcher = createCommandDispatcher();
-  let stopped = false;
+export function startCommandLoop(concurrency = commandConcurrency()) {
+  const perAgent = commandsPerAgent(); // Read now, so a bad value fails at start.
+  const pool = new CommandPool(concurrency, (): Pick<CommandDispatcher, "runOne"> => createCommandDispatcher({ perAgent }),
+    (error) => reportRetry("Command dispatcher", error));
   let timer: ReturnType<typeof setTimeout> | undefined;
-  let running: Promise<void> = Promise.resolve();
-  const tick = async () => {
-    try {
-      for (let count = 0; count < 10 && !stopped; count++) if (!await dispatcher.runOne()) break;
-    } catch (error) { reportRetry("Command dispatcher", error); }
-    if (!stopped) { timer = setTimeout(() => { running = tick(); }, 250); timer.unref?.(); }
+  let stopped = false;
+  const tick = () => {
+    pool.fill();
+    if (!stopped) { timer = setTimeout(tick, 250); timer.unref?.(); }
   };
-  running = tick();
-  return async () => { stopped = true; clearTimeout(timer); await running; };
+  tick();
+  return async () => { stopped = true; clearTimeout(timer); await pool.stop(); };
 }
 
 type WorkerGlobal = typeof globalThis & { __a2aCommandLoopStop?: () => Promise<void> };

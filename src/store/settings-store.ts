@@ -34,7 +34,7 @@ export const useSettingsStore = create<SettingsState>()(
   persist(
     (set) => ({
       acceptedOutputModes: ["text/plain", "text/markdown", "application/json"],
-      returnImmediately: false,
+      returnImmediately: true,
       historyLength: "",
       extensions: [],
       toggleOutputMode: (mode) =>
@@ -51,6 +51,11 @@ export const useSettingsStore = create<SettingsState>()(
         set((state) => ({ extensions: state.extensions.map((item) => (item.uri === uri ? { ...item, enabled: !item.enabled } : item)) })),
       removeExtension: (uri) => set((state) => ({ extensions: state.extensions.filter((item) => item.uri !== uri) })),
     }),
-    { name: "agent-taskbay.settings" },
+    {
+      name: "agent-taskbay.settings",
+      // Version 1: non-blocking became the default. A saved "off" from before was the old default, so it is reset once.
+      version: 1,
+      migrate: (saved) => ({ ...(saved as SettingsState), returnImmediately: true }),
+    },
   ),
 );

@@ -122,7 +122,8 @@ export interface SubscriptionRepository {
 
 export interface OutboxRepository {
   /** Must be called inside a transaction. Reclaimed leases are uncertain. */
-  claim(topic: string, owner: string, now: Date, leaseUntil: Date): Promise<{ message: OutboxMessageRecord; recovered: boolean } | undefined>;
+  /** `perAgent` limits command sends in flight to one agent; cancels are never held back by it. */
+  claim(topic: string, owner: string, now: Date, leaseUntil: Date, perAgent?: number): Promise<{ message: OutboxMessageRecord; recovered: boolean } | undefined>;
   renew(id: string, organizationId: string, owner: string, now: Date, until: Date): Promise<boolean>;
   finish(id: string, organizationId: string, owner: string, now: Date, changes: Pick<OutboxMessageRecord, "status" | "availableAt" | "lastError" | "processedAt">): Promise<boolean>;
   enqueue(message: OutboxMessageRecord): Promise<OutboxMessageRecord>;

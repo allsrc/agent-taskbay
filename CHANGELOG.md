@@ -5,6 +5,10 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 
 ## [Unreleased]
 
+### Changed
+
+- Workers deliver up to `A2A_COMMAND_CONCURRENCY` commands (default 8) at once instead of one at a time; sends within one conversation stay in order, and at most `A2A_COMMAND_CONCURRENCY_PER_AGENT` sends (default 4) are in flight to one agent. Requires **schema version 11**. **Return immediately** is now on by default, and saved browser settings are reset to on once ([#100](https://github.com/allsrc/agent-taskbay/issues/100)).
+
 ### Security
 
 - Updated Next.js to 16.5.0, DOMPurify to 3.5.1 and Vitest to 4.1.12, and refreshed vulnerable transitive dependencies (including `cross-spawn`). `npm audit` reported no known vulnerabilities after the update.
