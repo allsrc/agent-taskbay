@@ -14,7 +14,7 @@ This page covers Taskbay's outgoing webhook; for agents pushing task updates int
 
 ## What you are told
 
-Open **Notifications** (the sidebar shows an unread count, capped at "99+"). Items that ask you to act show an `ACTION` tag. Opening one marks it read and goes to the task or approval.
+Open **Notifications**, at the bottom of the sidebar (or under **You** on a phone). It shows an unread count, capped at "99+". Items that ask you to act show an `ACTION` tag. Opening one marks it read and goes to the task or approval.
 
 | Event | Title | Who is told |
 | --- | --- | --- |

@@ -9,6 +9,15 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 
 - Updated Next.js to 16.5.0, DOMPurify to 3.5.1 and Vitest to 4.1.12, and refreshed vulnerable transitive dependencies (including `cross-spawn`). `npm audit` reported no known vulnerabilities after the update.
 
+### Changed
+
+- **Navigation has four destinations, one per job: Home, Work, Agents and Admin.** Home is the queue of what needs you (the former Inbox, at `/inbox`; `/` opens it), with recent conversations and agents beside it. Work is the task list (`/tasks`) with **New chat**, **Find** (the former Find tasks) and a link to Orchestration; chats belong to it. Notifications and Settings sit at the bottom of the sidebar, and on a phone under a **You** tab. Every URL still works.
+- **Approvals can be decided from the chat.** An open approval shows as a **Needs your approval** card under its task, with **Approve…** and **Review or reject**. The agent's raw approval payload is summarized in words and kept behind **Show the request as sent**.
+- **One decision is one item.** Under **Needs you**, a task waiting on an open approval is listed once, as that approval (`GET /api/inbox?view=needs-input` without `kind=task`).
+- **Connecting an agent opens a chat with it**, and Home's first step opens the connect dialog directly (`/agents?connect=1`).
+- Confirmations (approve, remove an agent, deactivate a person, disable a team) are in-app dialogs that show what will happen, instead of the browser's own prompt.
+- A branded "page not found" screen, fine-line illustrations for empty states, and copy fixes (the connect dialog points to Administration for grants; Settings no longer cites an old roadmap phase).
+
 ### Added
 
 - **Repository index for agents and search tools.** `llms.txt` and `llms-full.txt` describe the console, the real extension URIs, the approval data part, and the limits in the glossary and threat model.

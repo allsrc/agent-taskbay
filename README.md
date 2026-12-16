@@ -57,30 +57,30 @@ npx agent-taskbay demo-agent
 
 It prints five Agent Card URLs on port 4010. You will use the `showcase` one.
 
-**3. Connect the agent.** In the console, open **Agents** and choose **Add agent** (the sample-agent output calls this "Connect agent").
+**3. Connect the agent.** On **Home**, choose **Connect agent** (or open **Agents** and choose **Add agent**).
 Paste:
 
 ```text
 http://127.0.0.1:4010/showcase/card.json
 ```
 
-Choose **Fetch Agent Card**, then **Continue**, then **Connect**. The agent page shows the card the console fetched. Connecting the other printed cards adds them to the same list.
+Choose **Fetch Agent Card**, then **Continue**, then **Connect agent**. The console opens a new chat with the agent. **Agents** shows the card the console fetched, and connecting the other printed cards adds them to the same list.
 
 ![The sample agents, with the showcase card open](docs/images/agents.png)
 
-**4. Give it work that needs you.** Open the agent, choose **Start chat**, and send:
+**4. Give it work that needs you.** In the new chat, send:
 
 ```text
 please approve the deploy
 ```
 
-**5. Make the decision.** Open **Inbox**. Under **Needs you** there is a pending approval, "Delete the staging cluster", marked **High risk**.
-Open it, review the proposed action, choose **Approve**, and confirm.
+**5. Make the decision.** Under the task in the chat, a **Needs your approval** card shows "Delete the staging cluster", marked **High risk**.
+Choose **Approve…**, check the exact content in the confirmation, and choose **Approve and send**. The same approval is on **Home** under **Needs you**, where **Review or reject** opens the full review page for every other outcome.
 
 ![Pending approval for Delete the staging cluster, marked high risk, with the exact action under review](docs/images/approval.png)
 
 **What you should see:** the approval becomes `approved`, the exact content you reviewed is sent to the agent once, and the task moves to
-completed. The approval page shows "Delivered to the agent; task is now" followed by the task state, and **Administration → Audit trail** lists every step.
+completed. The approval page shows "Delivered to the agent; task is now" followed by the task state, and **Admin → Audit trail** lists every step.
 
 ![The same approval after it was delivered once, with the task completed](docs/images/approval-delivered.png)
 

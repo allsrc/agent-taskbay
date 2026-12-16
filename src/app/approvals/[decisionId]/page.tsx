@@ -32,7 +32,7 @@ export default function ApprovalReviewPage({ params }: { params: Promise<{ decis
   if (resource.loading) return <PageMessage>Loading approval…</PageMessage>;
   if (!detail) {
     return (
-      <EmptyState icon={ShieldCheck} title="Approval not found" action={<Link href="/inbox?kind=approval&view=needs-input" className={buttonVariants({ variant: "outline" })}>Back to inbox</Link>}>
+      <EmptyState icon={ShieldCheck} title="Approval not found" action={<Link href="/inbox?kind=approval&view=needs-input" className={buttonVariants({ variant: "outline" })}>Back to Home</Link>}>
         {resource.error ?? "This approval is not available."}
       </EmptyState>
     );

@@ -69,7 +69,7 @@ Viewers cannot operate even if a grant says "operate". A grant for one skill onl
 ### 5. Confirm it works
 
 1. On the agent's page, check the cards: **Capabilities** (streaming, push, extended card, extensions), **Connection** (the interface, protocol version, tenant and extensions this connection uses; see below), **Skills**, **Security** (the card signature status and security schemes).
-2. Choose **Start chat** and send a message. The task appears under **Tasks** and in **Inbox**.
+2. Choose **Start chat** and send a message. The task appears under **Work**, and on **Home** when it needs you.
 
 #### Reading the Connection card
 

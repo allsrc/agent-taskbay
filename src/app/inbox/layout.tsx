@@ -6,7 +6,11 @@ import { StateChip } from "@/components/a2a/primitives";
 import { ListPane, ListRow, ListStatus, MasterDetail } from "@/components/console/master-detail";
 import { FilterChips } from "@/components/patterns/filter-chips";
 import { Tag } from "@/components/patterns/status";
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import type { Route } from "next";
+import { MessageSquare, Plus } from "lucide-react";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { useAgentStore } from "@/store/agent-store";
 import { NativeSelect } from "@/components/ui/native-select";
 import { DecisionStatusChip, RiskChip } from "@/components/approvals/badges";
 import { expiryLabel } from "@/lib/approvals";
@@ -33,6 +37,9 @@ function InboxShell({ children }: { children: React.ReactNode }) {
   const params = useSearchParams();
   const segments = (usePathname() ?? "").split("/");
   const activeId = segments[3];
+  const agents = useAgentStore((state) => state.agents);
+  const agentsStatus = useAgentStore((state) => state.status);
+  const noAgents = agentsStatus === "ready" && agents.length === 0;
   const [view, setView] = useState<InboxView>((VIEWS.find((candidate) => candidate.id === params.get("view"))?.id) ?? "needs-input");
   const [kind, setKind] = useState<InboxKind | "">(params.get("kind") === "task" || params.get("kind") === "approval" ? (params.get("kind") as InboxKind) : "");
   const [risk, setRisk] = useState<InboxFilters["risk"]>("");
@@ -65,12 +72,12 @@ function InboxShell({ children }: { children: React.ReactNode }) {
       showDetail={Boolean(activeId)}
       list={
         <ListPane
-          title="Inbox"
+          title="Home"
           controls={
             <div className="space-y-3">
               <FilterChips
                 className="md:flex-wrap md:overflow-x-visible"
-                label="Inbox view"
+                label="Home view"
                 options={VIEWS.map((candidate) => ({ value: candidate.id, label: candidate.label }))}
                 value={[view]}
                 onValueChange={(next) => setView((next[0] as InboxView | undefined) ?? "all")}
@@ -97,7 +104,17 @@ function InboxShell({ children }: { children: React.ReactNode }) {
             error={problem ?? first.error}
             onRetry={first.refresh}
             empty={items.length === 0}
-            emptyText="Nothing here. Try another view, or start a chat and ask an agent to do work."
+            emptyText={view !== "needs-input" ? "Nothing in this view." : noAgents ? (
+              <span className="flex flex-col items-start gap-3">
+                Connect an agent to get started. Its approvals and questions will show up here.
+                <Link href={"/agents?connect=1" as Route} className={buttonVariants({ size: "sm" })}><Plus /> Connect agent</Link>
+              </span>
+            ) : (
+              <span className="flex flex-col items-start gap-3">
+                Nothing needs you right now.
+                <Link href={"/chat" as Route} className={buttonVariants({ size: "sm", variant: "outline" })}><MessageSquare /> New chat</Link>
+              </span>
+            )}
           />
           {items.map((item) => (
             <ListRow key={`${item.kind}:${item.id}`} href={inboxHref(item)} active={activeId === item.id}>

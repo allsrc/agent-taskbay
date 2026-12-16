@@ -13,7 +13,7 @@ describe("ContextSiblings", () => {
     expect(html).toContain('href="/tasks/local-1"');
     expect(html).toContain("Fetch statements");
     expect(html).toContain("Task remote-t");
-    expect(html).toContain("Show all in the Tasks list");
+    expect(html).toContain("Show all in Work");
     expect(html).toContain('href="/tasks?contextId=ctx-1&amp;agentId=agent-1"');
   });
   it("renders a hostile title as text", () => {

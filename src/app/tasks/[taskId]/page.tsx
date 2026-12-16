@@ -40,7 +40,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
       <EmptyState
         icon={ListChecks}
         title="Task not found"
-        action={<Link href="/tasks" className={buttonVariants({ variant: "outline" })}>Back to tasks</Link>}
+        action={<Link href="/tasks" className={buttonVariants({ variant: "outline" })}>Back to Work</Link>}
       >
         {resource.error && resource.error !== "Task not found." ? resource.error : "It may have been removed, or it belongs to an agent you can't see."}
       </EmptyState>

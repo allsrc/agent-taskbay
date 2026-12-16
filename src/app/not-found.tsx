@@ -14,7 +14,7 @@ export default function NotFound() {
       action={
         <div className="flex flex-wrap justify-center gap-2">
           <Link href="/" className={buttonVariants()}>Go to Home</Link>
-          <Link href="/tasks" className={buttonVariants({ variant: "outline" })}>Open tasks</Link>
+          <Link href="/tasks" className={buttonVariants({ variant: "outline" })}>Open Work</Link>
         </div>
       }
     >
