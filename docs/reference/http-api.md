@@ -11,7 +11,7 @@ The "Use" column in the route index is a reading aid, not a promise: **Integrati
 console uses as plain request/response APIs; **Console** routes are UI plumbing (sign-in, live updates, access management) and are the most likely to change.
 
 **On this page:** [Authentication and roles](#authentication-and-roles) · [Conventions](#conventions) · [Route index](#route-index) ·
-[Sign-in routes](#sign-in-routes) · [Agents](#agents) · [Sending messages and commands](#sending-messages-and-commands) · [Tasks](#tasks) ·
+[Sign-in routes](#sign-in-routes) · [Health routes](#health-routes) · [Agents](#agents) · [Sending messages and commands](#sending-messages-and-commands) · [Tasks](#tasks) ·
 [Task workflow](#task-workflow) · [Inbox](#inbox) · [Approvals](#approvals) · [Notifications](#notifications) · [Audit](#audit) ·
 [Access management](#access-management) · [Artifacts](#artifacts) · [Push webhook](#push-webhook-agents-only) · [Limits](#limits)
 
@@ -109,6 +109,8 @@ When a limit is hit the route answers `429`. The webhook, extended card refresh,
 | `GET /api/auth/callback` | public | Console | OIDC redirect target |
 | `POST /api/auth/logout` | read | Console | End the session |
 | `GET /api/auth/session` | read | Console | Who am I, and the auth mode |
+| `GET /api/health/live` | public | Operations | The process answers |
+| `GET /api/health/ready` | public | Operations | Configuration, database and schema are ready to serve |
 | `GET /api/agents` | read | Integration | Catalog with discovered cards |
 | `PATCH /api/agents/{agentId}/settings` | administer | Console | Change an agent's settings (extension override, stream replay) |
 | `GET /api/agents/{agentId}/discovery` | read | Console | How task discovery is set for the agent and what it has done |
@@ -188,6 +190,38 @@ Rate limited (`429`).
 ```
 
 `mode` is `development` or `oidc`. The launcher polls this route to know the server is up.
+
+## Health routes
+
+For load balancers, container health checks and orchestrators. Both are public, need no session, take no parameters, answer `Cache-Control: no-store`
+and carry no error text, host names or versions. They are not rate limited, so keep them off the public internet at your proxy if you do not want them
+reachable from outside.
+
+### `GET /api/health/live`
+
+Public. Answers `200 {"status":"ok"}` whenever the process can serve HTTP. It reads nothing else, so a database outage does not make an orchestrator
+restart the web process. Use it as the liveness probe.
+
+### `GET /api/health/ready`
+
+Public. `200` when this process can serve requests, `503` when it cannot. Use it as the readiness probe and the load balancer's health check.
+Observed (Compose stack, PostgreSQL 18):
+
+```json
+{"status":"ready","checks":{"configuration":"ok","database":"ok","schema":"ok"}}
+```
+
+| Check | `ok` means | Other values |
+| --- | --- | --- |
+| `configuration` | The deployment, database and sign-in settings load and the task discovery cap is valid | `failed`: a setting is missing or invalid. The reason is in the server log, prefixed `[agent-taskbay] readiness:`. |
+| `database` | The database answered within 3 seconds | `failed`: unreachable, refused, or slower than 3 seconds. Also `failed` when the configuration check failed, because the database was not tried. |
+| `schema` | The newest applied migration is the one this release needs | `behind`: migrations are pending (run `npm run db:migrate`, or the image's `migrate` command). `ahead`: the database belongs to a newer release. `unknown`: the database was not read. |
+
+Observed with PostgreSQL stopped: `503 {"status":"not_ready","checks":{"configuration":"ok","database":"failed","schema":"unknown"}}`, and back to `200`
+once it was started again, with no restart of the web process. The checks run at most once a second per process; calls within that second share one result.
+
+The separate worker process has no HTTP listener and no health route. Supervise it as a process: it exits on a configuration error and logs
+`could not access durable state; will retry` while the database is unreachable.
 
 ## Agents
 

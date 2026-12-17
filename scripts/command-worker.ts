@@ -1,6 +1,8 @@
 import nextEnvironment from "@next/env";
 nextEnvironment.loadEnvConfig(process.cwd());
 if (process.env.A2A_DATABASE_PROFILE !== "postgresql") throw new Error("The separate worker requires PostgreSQL; PGlite uses embedded dispatch.");
+const { loadDeploymentProfile } = await import("../src/server/runtime/deployment");
+loadDeploymentProfile();
 const { startCommandLoop } = await import("../src/server/workers/command-loop");
 const { startSubscriptionLoop } = await import("../src/server/workers/subscription-loop");
 const { closeDatabaseOrm } = await import("../src/server/adapters/db/orm");

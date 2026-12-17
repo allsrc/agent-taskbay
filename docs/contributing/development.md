@@ -108,6 +108,7 @@ These are read by the repository's tests and verification scripts, not by the ap
 | `src/server/runtime/` | Wiring of use cases to adapters per request |
 | `src/server/workers/` | Background loops (commands, subscriptions, push, reconciliation, decisions, notifications, freshness) |
 | `bin/` | The `agent-taskbay` launcher |
+| `Dockerfile`, `deploy/` | The container image, its entrypoint (`web`, `worker`, `migrate`) and the Compose project; CI's `container` job builds and starts them |
 | `sdk/python/` | Experimental helper that serves an A2A agent and can ask for an approval. Not the console client SDK. |
 | `examples/` | `python-requests-taskbay` is an agent built with that helper. The LangGraph, CrewAI, and ADK directories are sketches and do not connect. |
 | `scripts/` | Operator CLIs (`*.ts`), fixture agents (including the controllable `fixture-scenario-agent.mjs`, see the [CLI reference](../reference/cli.md#fixture-agent-script)), and `verify-*` end-to-end checks |

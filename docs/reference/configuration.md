@@ -9,7 +9,7 @@ Agent Taskbay is configured only through environment variables. There is no conf
 For ready-made sets of variables (local, PostgreSQL with OIDC, separate workers, push, AG-UI), see [Configuration recipes](../guides/configuration-recipes.md).
 
 **On this page:** [How values are loaded](#how-values-are-loaded) · [Minimal production example](#minimal-production-example) ·
-[Database and storage](#database-and-storage) · [Authentication (people)](#authentication-people) ·
+[Deployment shape](#deployment-shape) · [Database and storage](#database-and-storage) · [Authentication (people)](#authentication-people) ·
 [Outbound network policy](#outbound-network-policy) · [Agent credentials and card trust](#agent-credentials-and-card-trust) ·
 [Workers](#workers) · [Notifications](#notifications) · [Catalog and extensions](#catalog-and-extensions) ·
 [Process variables](#process-variables) · [Launcher defaults](#launcher-defaults) ·
@@ -57,6 +57,14 @@ A2A_ARTIFACT_DATA_DIR=/var/lib/agent-taskbay/artifacts
 
 Run `npm run db:migrate` once per release before starting the new version. See the
 [production deployment guide](../guides/production-deployment.md) for the full procedure.
+
+## Deployment shape
+
+| Variable | Default | Valid values | Effect |
+| --- | --- | --- | --- |
+| `A2A_TENANCY` | `single` | `single`; `multi` is reserved | How many organizations the deployment serves. `single` is one organization per deployment: `A2A_AUTH_ORGANIZATION_SLUG` with OIDC, `local` with development sign-in. `multi` is refused by this version with `Invalid deployment configuration: A2A_TENANCY=multi is not available in this version; use single.`; any other value with `Invalid deployment configuration: A2A_TENANCY must be one of single, multi.` The worker exits with that error at start. The web process logs it at start and [`GET /api/health/ready`](http-api.md#health-routes) stays `503`, so a load balancer never sends it traffic. See [Deployment model](../concepts/deployment-model.md). |
+
+There is no license variable yet. Licensed features are not enforced in this version; see [Deployment model](../concepts/deployment-model.md#licensed-features).
 
 ## Database and storage
 
@@ -161,6 +169,7 @@ The structured-form, approval-request and A2UI extensions need no variable; they
 | `PORT` | launcher | Default port for `npx agent-taskbay` when `--port` is not given. `npm run dev` and `npm run start` use port `3002`. |
 | `HOSTNAME` | `next start` | Set by the launcher from `--host`. |
 | `CI` | launcher | When set, the launcher does not open a browser unless `--open` is passed. |
+| `NEXT_TELEMETRY_DISABLED` | Next.js | The container image sets `1`, so Next.js sends no telemetry. Taskbay itself sends none in any mode. |
 
 ## Launcher defaults
 
@@ -190,6 +199,7 @@ Variables read only by the repository's test and verification scripts, not by th
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | `Invalid database configuration: A2A_DATABASE_URL: ...` | Profile is `postgresql` and the URL is missing or malformed. | Set `A2A_DATABASE_URL` to a `postgresql://` URL. |
+| `Invalid deployment configuration: A2A_TENANCY ...` at start, and readiness `503` with `"configuration":"failed"` | `A2A_TENANCY` is `multi` or misspelled. | Unset it or set `single`. |
 | `External command workers require PostgreSQL.` at start | `A2A_COMMAND_WORKER_MODE=external` with PGlite. | Use PostgreSQL, or unset the mode. |
 | Every API call returns `503 Identity service unavailable.` | OIDC (or a production default) is selected and a variable is missing, malformed or not HTTPS. | Check the table above; all of issuer, origin, client ID, client secret, organization slug and a 64-hex flow key are required. |
 | `Agent target is not in the configured origin allowlist.` | The agent, its interface URL or an OAuth token endpoint has an origin that is not listed. | Add the exact origin to `A2A_ALLOWED_AGENT_ORIGINS`. |

@@ -1,0 +1,14 @@
+# Local trial only: signs everyone who can reach the console in as an administrator, with no OIDC provider, and lets the
+# console reach agents on private networks. The port stays bound to 127.0.0.1. Never expose this to a network.
+#   POSTGRES_PASSWORD=demo docker compose -f compose.yaml -f compose.demo.yaml up -d --build
+x-demo: &demo
+  env_file: !reset []
+  environment:
+    A2A_AUTH_MODE: development
+    A2A_ALLOW_DEVELOPMENT_AUTH: "true"
+    A2A_ALLOW_PRIVATE_NETWORKS: "true"
+
+services:
+  migrate: *demo
+  web: *demo
+  worker: *demo

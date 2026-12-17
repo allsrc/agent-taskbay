@@ -1,0 +1,16 @@
+.git
+.github
+node_modules
+.next
+.data
+coverage
+.env*
+!.env.example
+*.pem
+*.tsbuildinfo
+sdk
+examples
+docs/images
+docs/archive
+deploy/compose
+__pycache__

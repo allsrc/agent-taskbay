@@ -16,7 +16,7 @@ Agent Taskbay 1.0 is stable. If a word is unfamiliar, the [glossary](reference/g
 | --- | --- |
 | Evaluating whether to use it | [Overview](concepts/overview.md), [Quickstart](quickstart.md), [Status and roadmap](project/status-and-roadmap.md), [Compatibility](reference/compatibility.md), [Threat model](security/threat-model.md) |
 | Using the console day to day | [Use the console](guides/use-the-console.md), [Approvals and ownership](guides/approvals-and-ownership.md), [Notifications](guides/notifications.md) |
-| Running it for a team | [Production deployment](guides/production-deployment.md), [Configuration recipes](guides/configuration-recipes.md), [Sign in and roles](guides/sign-in-and-roles.md), [Teams and grants](guides/teams-and-grants.md), [Agent credentials](guides/agent-credentials.md), [Running and workers](operations/running-and-workers.md), [Upgrading and backups](guides/upgrading-and-backups.md), [Find and steer tasks started elsewhere](guides/find-and-steer-tasks-started-elsewhere.md) |
+| Running it for a team | [Production deployment](guides/production-deployment.md), [Run in containers](guides/container-deployment.md), [Deployment model](concepts/deployment-model.md), [Configuration recipes](guides/configuration-recipes.md), [Sign in and roles](guides/sign-in-and-roles.md), [Teams and grants](guides/teams-and-grants.md), [Agent credentials](guides/agent-credentials.md), [Running and workers](operations/running-and-workers.md), [Upgrading and backups](guides/upgrading-and-backups.md), [Find and steer tasks started elsewhere](guides/find-and-steer-tasks-started-elsewhere.md) |
 | Building or connecting an agent | [Connect an agent](guides/connect-an-agent.md), [Build an agent for Taskbay](guides/build-an-agent-for-taskbay.md), [Extensions](reference/extensions/README.md), [Receive push callbacks](guides/agent-push-callbacks.md), [Find and steer tasks started elsewhere](guides/find-and-steer-tasks-started-elsewhere.md), [A2UI subset](reference/a2ui.md) |
 
 ## Guides
@@ -34,6 +34,7 @@ How do I...
 - **...give a team access** to one agent or one skill? [Teams and grants](guides/teams-and-grants.md)
 - **...pick the right environment variables** for my setup? [Configuration recipes](guides/configuration-recipes.md)
 - **...deploy with PostgreSQL** and separate workers? [Production deployment](guides/production-deployment.md)
+- **...run it in containers** with Docker Compose, with health checks? [Run Agent Taskbay in containers](guides/container-deployment.md)
 - **...upgrade, back up and restore?** [Upgrading and backups](guides/upgrading-and-backups.md)
 - **...understand a failed send or cancel?** [Command failures](guides/use-the-console.md#when-a-send-or-cancel-fails)
 - **...send more input, restart with an instruction, or cancel related tasks?** [Steering](guides/use-the-console.md#sending-more-input-to-a-running-task), [related tasks](guides/use-the-console.md#related-tasks)
@@ -50,6 +51,7 @@ How it works, and why.
 - [Identity and access](concepts/identity-and-access.md): people, agent credentials, roles, grants
 - [Human in the loop](concepts/human-in-the-loop.md): inbox, approvals, ownership, audit, notifications
 - [Rich content](concepts/rich-content.md): rendering, forms, A2UI, AG-UI
+- [Deployment model](concepts/deployment-model.md): one organization per deployment, multi-tenancy, licensed features
 - [Design decisions](concepts/design-decisions.md): decisions, trade-offs, links to the archived records
 
 ## Reference

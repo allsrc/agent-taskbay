@@ -37,6 +37,8 @@ Start with `docs/README.md`, which indexes the pages by question.
 | The AG-UI adapter | `docs/guides/enable-ag-ui.md`, `docs/reference/ag-ui.md` |
 | Console screens, labels or navigation | `docs/guides/use-the-console.md` |
 | A new term readers need to know | `docs/reference/glossary.md` |
+| The Dockerfile, the entrypoint or the Compose files | `docs/guides/container-deployment.md` |
+| Tenancy or the licensed feature catalog | `docs/concepts/deployment-model.md`, `docs/reference/configuration.md#deployment-shape` |
 | Something maturity-related (a limit lifted, a feature added) | `docs/project/status-and-roadmap.md`, `docs/reference/compatibility.md` |
 | User-visible behavior | `CHANGELOG.md` |
 
