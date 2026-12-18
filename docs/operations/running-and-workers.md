@@ -90,7 +90,7 @@ The 8-stream cap is per process. If you track many simultaneously active tasks, 
 
 ## Health signals
 
-There is no metrics export yet. What you have:
+Besides these checks, both processes export [Prometheus metrics](#metrics). What you have:
 
 | Check | How | Healthy |
 |---|---|---|
@@ -104,6 +104,57 @@ There is no metrics export yet. What you have:
 | Tasks keep updating | Open a working task and watch it; or leave a task open and stop the agent | Updates arrive; if the agent goes quiet, reconciliation polls it. |
 
 When a push cleanup pass deletes configurations the push worker prints one status line, for example `Push cleanup removed 2 leftover configurations.`, and the security audit gets a `push.cleanup.<count>` entry.
+
+## Metrics
+
+Both processes serve Prometheus text format (version 0.0.4):
+
+| Process | Endpoint | Access |
+| --- | --- | --- |
+| Web | `GET /api/metrics` | Off (`404`) until you set `A2A_METRICS_TOKEN`, because it shares the public listener. Then the scraper sends `Authorization: Bearer <token>`; anything else gets `401`. |
+| Separate worker | `GET http://WORKER:PORT/metrics` on the health listener (`A2A_WORKER_HEALTH_PORT`) | Open, because that port should not be reachable from outside. With `A2A_METRICS_TOKEN` set it requires the same bearer token. |
+
+A Prometheus scrape job for both, with the token in a file:
+
+```yaml
+scrape_configs:
+  - job_name: taskbay-web
+    metrics_path: /api/metrics
+    authorization: { credentials_file: /etc/prometheus/taskbay-metrics-token }
+    static_configs: [{ targets: ["taskbay-web:3002"] }]
+  - job_name: taskbay-worker
+    metrics_path: /metrics
+    authorization: { credentials_file: /etc/prometheus/taskbay-metrics-token }
+    static_configs: [{ targets: ["taskbay-worker:3030"] }]
+```
+
+Each process collects at most once every 5 seconds; scrapes within that window share one result.
+
+| Metric | Type | Meaning |
+| --- | --- | --- |
+| `taskbay_build_info{version,schema}` | gauge | Always 1; the release and the database schema version it needs |
+| `taskbay_process_start_time_seconds`, `taskbay_process_resident_memory_bytes`, `taskbay_nodejs_heap_used_bytes` | gauge | Process start, memory and heap |
+| `taskbay_ready`, `taskbay_readiness_check{check}` | gauge | The [readiness checks](../reference/http-api.md#get-apihealthready) as 1 or 0 |
+| `taskbay_worker_loop_last_pass_age_seconds{loop}` | gauge | Seconds since each loop running in this process started a pass. The web process runs the loops itself unless `A2A_COMMAND_WORKER_MODE=external`. |
+| `taskbay_worker_loop_stalled{loop}` | gauge | 1 when the loop missed its allowed gap; the worker's `/health/live` fails on the same rule |
+| `taskbay_worker_retries_total{loop}` | counter | Passes that could not reach durable state, counted even when the log stays quiet about a repeated cause. `loop` is the name in the log lines below. |
+| `taskbay_commands{status}` | gauge | Sends and cancels by status |
+| `taskbay_outbox_messages{status}` | gauge | Outbox messages by status |
+| `taskbay_decision_requests{status}`, `taskbay_decision_executions{status}` | gauge | Approval requests, and approved actions being carried out, by status |
+| `taskbay_oldest_pending_command_age_seconds` | gauge | Age of the oldest send or cancel not yet dispatched; 0 when none waits |
+| `taskbay_oldest_pending_outbox_age_seconds` | gauge | How long the oldest due outbox message has waited; 0 when none waits |
+| `taskbay_database_scrape_ok` | gauge | 1 when the database gauges above were read; 0 when the database was not ready or did not answer within 3 seconds, and they are left out |
+
+The database gauges count the whole deployment, carry no organization, agent, task or person labels, and every process reports the same
+numbers: aggregate them with `max`, not `sum`. Every known status is reported, zero included, so a series does not vanish when its count
+drops to zero. Suggested alerts:
+
+| Alert | Expression |
+| --- | --- |
+| A loop stopped | `max by (loop) (taskbay_worker_loop_stalled) == 1` |
+| Sends are not going out | `max(taskbay_oldest_pending_command_age_seconds) > 300` |
+| The database keeps failing | `sum by (loop) (rate(taskbay_worker_retries_total[5m])) > 0` for 10 minutes |
+| A process is not ready | `taskbay_ready == 0` for 5 minutes |
 
 Log lines the loops print on a database or lease problem, one per failed pass:
 

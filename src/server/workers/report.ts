@@ -1,6 +1,7 @@
 import { DatabaseOpenError } from "../adapters/db/pglite-guard";
 
 const lastCause = new Map<string, string>();
+const retries = new Map<string, number>();
 
 /**
  * A worker could not reach the database and will try again. Say why, but only when the reason changes, so a database that
@@ -8,6 +9,7 @@ const lastCause = new Map<string, string>();
  * quoted, because a driver message can carry connection details.
  */
 export function reportRetry(label: string, error: unknown): void {
+  retries.set(label, (retries.get(label) ?? 0) + 1);
   const cause = error instanceof DatabaseOpenError ? error.message : error instanceof Error ? error.name : "Error";
   if (lastCause.get(label) === cause) return;
   lastCause.set(label, cause);
@@ -30,4 +32,14 @@ export function endHeartbeat(label: string): void {
 /** Loops that have not started a pass within their allowed gap, by label. */
 export function stalledLoops(now = Date.now()): string[] {
   return [...beats].filter(([, beat]) => now - beat.at > beat.maxGapMs).map(([label]) => label).sort();
+}
+
+/** Every running loop's last pass, for metrics. */
+export function loopHeartbeats(): { label: string; at: number; maxGapMs: number }[] {
+  return [...beats].map(([label, beat]) => ({ label, ...beat })).sort((a, b) => a.label.localeCompare(b.label));
+}
+
+/** Retries reported since this process started, by label. */
+export function retryTotals(): [string, number][] {
+  return [...retries].sort(([a], [b]) => a.localeCompare(b));
 }
