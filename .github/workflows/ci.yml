@@ -14,7 +14,9 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: postgres:18-alpine
+        # The official postgres image, pulled from the AWS ECR Public mirror of Docker Hub's library images. Anonymous
+        # pulls from Docker Hub on shared runners hit its rate limit (429) and fail the job before any test runs.
+        image: public.ecr.aws/docker/library/postgres:18-alpine
         env:
           POSTGRES_DB: agent_taskbay_test
           POSTGRES_PASSWORD: postgres

@@ -20,7 +20,7 @@ the repository's own CI runs; nothing here is a claim about other versions or en
 | Component | Version | Source |
 | --- | --- | --- |
 | Node.js | `>=22.19.0` (the only version CI runs: `22.19.0`) | `engines` in `package.json`; `.nvmrc`; `.github/workflows/ci.yml` and `release.yml` |
-| PostgreSQL | CI runs `postgres:18-alpine`. No other version is tested. | `.github/workflows/ci.yml` |
+| PostgreSQL | CI runs `postgres:18-alpine` (the official image, pulled from its `public.ecr.aws/docker/library` mirror). No other version is tested. | `.github/workflows/ci.yml` |
 | Embedded database | PGlite `0.5.8` (through `@mikro-orm/pglite` `7.2.5`), single process only | `package-lock.json` |
 | A2A SDK | `@a2a-js/sdk` `^1.3.0` (locked at `1.3.0`) | `package.json`, `package-lock.json` |
 | Web framework | Next.js `16.5.0`, React `19.3.0` | `package.json` |
