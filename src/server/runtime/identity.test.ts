@@ -32,6 +32,13 @@ describe("SEC-004 HTTP authentication coverage", () => {
       const path = nativePath.replaceAll("\\", "/");
       if (path.includes("/webhooks/")) { expect(source).toContain("receivePush"); continue; }
       if (path.endsWith("auth/login/route.ts") || path.endsWith("auth/callback/route.ts")) continue;
+      if (path.includes("/api/health/")) {
+        // Public probes: GET only, reading nothing from the request, and importing nothing but the readiness check.
+        expect(source, path).toMatch(/export (async )?function GET\(\)/);
+        expect(source, path).not.toMatch(/export (async )?function (POST|DELETE|PUT|PATCH)|export const (POST|DELETE|PUT|PATCH)/);
+        for (const [, module] of source.matchAll(/from "([^"]+)"/g)) expect(module, path).toBe("@/server/runtime/health");
+        continue;
+      }
       expect(source, path).toContain("authenticatedRoute(");
       expect(source, path).not.toMatch(/export async function (GET|POST|DELETE|PUT|PATCH)/);
     }

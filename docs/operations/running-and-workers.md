@@ -90,12 +90,15 @@ The 8-stream cap is per process. If you track many simultaneously active tasks, 
 
 ## Health signals
 
-There is no health endpoint and no metrics export. What you have:
+There is no metrics export yet. What you have:
 
 | Check | How | Healthy |
 |---|---|---|
-| Web up, database reachable, auth configured | `curl -i https://YOUR_ORIGIN/api/auth/session` | `401` with `Sign in to continue.` (OIDC). A `503` means configuration or database trouble. |
-| Worker alive | Your process supervisor | Running. A healthy worker is silent; it prints nothing on start. |
+| Web process answers | `GET /api/health/live` | `200 {"status":"ok"}` |
+| Web ready: configuration, database and schema | `GET /api/health/ready` | `200` with every check `ok`; see the [HTTP API reference](../reference/http-api.md#health-routes) |
+| Worker loops still running | `GET http://WORKER:PORT/health/live`, when `A2A_WORKER_HEALTH_PORT` is set (the worker image sets `3030`) | `200 {"status":"ok"}`. `503 {"status":"stalled","stalledLoops":[...]}` names each loop that has not started a pass within 5 minutes (the decision sweep: 4 sweep intervals, if longer). Restart the worker. |
+| Worker ready: configuration, database and schema | `GET http://WORKER:PORT/health/ready` | Same body and rules as the web's readiness route. |
+| Worker alive, without the listener | Your process supervisor | Running. Apart from the health line, a healthy worker is silent. |
 | Worker can reach the database | Worker log | No repeating `... could not access durable state; will retry.` lines. |
 | A send is being processed | `GET /api/commands/<id>` using the ID returned by the send (`202`) | `status` moves from `pending` to `dispatching` to `succeeded`. `failed`, `uncertain` and `rejected` carry a `lastError` text; `rejected` also carries `errorKind`. |
 | Tasks keep updating | Open a working task and watch it; or leave a task open and stop the agent | Updates arrive; if the agent goes quiet, reconciliation polls it. |
@@ -116,6 +119,8 @@ Escalation sweeper could not access durable state; will retry.
 Notification fan-out could not access durable state; will retry.
 Notification delivery could not access durable state; will retry.
 ```
+
+The liveness check counts the command, freshness, decision, notification, push and reconciliation loops (`commands`, `freshness`, `decisions`, `notifications`, `push`, `reconciliation-1`, `reconciliation-2`). It does not count task streams: a stream can legitimately stay open for hours. The worker health listener answers only those two paths, `GET` and `HEAD`, with no error text; it listens on `127.0.0.1` unless `A2A_WORKER_HEALTH_HOST` says otherwise.
 
 A single line is noise. The same line repeating means the process cannot reach PostgreSQL or the schema is wrong; check [Troubleshooting](./troubleshooting.md).
 

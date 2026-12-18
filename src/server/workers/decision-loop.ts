@@ -1,6 +1,6 @@
 import { createDecisionService } from "../runtime/decisions";
 import { createWorkflowService } from "../runtime/workflow";
-import { reportRetry } from "./report";
+import { endHeartbeat, heartbeat, reportRetry } from "./report";
 
 const interval = () => {
   const configured = Number(process.env.A2A_DECISION_SWEEP_MS);
@@ -18,12 +18,13 @@ export function startDecisionLoop() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> = Promise.resolve();
   const tick = async () => {
+    heartbeat("decisions", Math.max(5 * 60_000, 4 * interval()));
     try { await service.sweep(); } catch (error) { reportRetry("Decision sweeper", error); }
     try { await workflow.sweepEscalations(); } catch (error) { reportRetry("Escalation sweeper", error); }
     if (!stopped) { timer = setTimeout(() => { running = tick(); }, interval()); timer.unref?.(); }
   };
   running = tick();
-  return async () => { stopped = true; clearTimeout(timer); await running; };
+  return async () => { stopped = true; clearTimeout(timer); await running; endHeartbeat("decisions"); };
 }
 
 type WorkerGlobal = typeof globalThis & { __a2aDecisionLoopStop?: () => Promise<void> };

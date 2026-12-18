@@ -99,6 +99,7 @@ Run from the repository root. Pass extra arguments after `--`.
 | --- | --- | --- |
 | `npm run dev` | `next dev -p 3002` | Development server with Turbopack, development identity and automatic migration on PGlite. |
 | `npm run build` | `next build --webpack` | Production build. Production builds use webpack so the build can be shipped through npm. |
+| `npm run build:worker` | `node scripts/build-worker.mjs` | Compiles the worker and the operator commands to `dist/worker/*.mjs` and copies only the installed files they load into `dist/worker/node_modules`. The worker container image runs these; see [Run in containers](../guides/container-deployment.md). |
 | `npm run start` | `next start -p 3002` | Serves the production build. Needs production configuration (see [Configuration](configuration.md)). |
 | `npm run lint` | `eslint` | |
 | `npm test` | `vitest run`, excluding `*.db.test.ts` | Unit and component tests. No database needed. |
@@ -138,7 +139,8 @@ npm run worker:tasks
 | Environment | Loads `.env*` files, then reads the same variables as the web server. Push and notification settings must match the web process. |
 | Migrations | Does not apply them. Run `npm run db:migrate` first. |
 | Stop | SIGINT or SIGTERM: stops the loops and closes the database. The handlers are registered once, so send a second signal only if you want the default signal behavior. |
-| Output | Logs only on trouble, for example `Push worker could not access durable state; will retry.` |
+| Output | Logs only on trouble, for example `Push worker could not access durable state; will retry.` With `A2A_WORKER_HEALTH_PORT` set it logs one line naming its health URLs. |
+| Health | Optional listener on `A2A_WORKER_HEALTH_PORT`: `GET /health/live` and `GET /health/ready`. See [Running and workers](../operations/running-and-workers.md#health-signals). |
 
 ## `npm run db:projections:rebuild`
 

@@ -13,3 +13,21 @@ export function reportRetry(label: string, error: unknown): void {
   lastCause.set(label, cause);
   console.error(`${label} could not access durable state; will retry. ${cause}`);
 }
+
+type Beat = { at: number; maxGapMs: number };
+const beats = new Map<string, Beat>();
+
+/** A loop has started another pass. The worker health check reports a loop whose last pass started more than `maxGapMs` ago. */
+export function heartbeat(label: string, maxGapMs = 5 * 60_000, now = Date.now()): void {
+  beats.set(label, { at: now, maxGapMs });
+}
+
+/** A loop that stopped on purpose is not stalled. */
+export function endHeartbeat(label: string): void {
+  beats.delete(label);
+}
+
+/** Loops that have not started a pass within their allowed gap, by label. */
+export function stalledLoops(now = Date.now()): string[] {
+  return [...beats].filter(([, beat]) => now - beat.at > beat.maxGapMs).map(([label]) => label).sort();
+}

@@ -40,6 +40,8 @@ This page describes the current checkout. Features listed under **Unreleased** i
 | A2UI rendering from an allowlisted component set; unknown parts shown as inert data | `npm run test:http` (`verify-a2ui-http.mjs`, `verify-phase6-exit-http.mjs`), `npm test` |
 | Optional AG-UI adapter (off by default) | `npm run test:http` (`verify-agui-http.mjs`) |
 | `npx agent-taskbay` launcher: install, launch, register an agent, restart | `npm run verify:package` |
+| Liveness and readiness routes: configuration, database reachability and schema version, with no error text exposed | `npm test` (`health.test.ts`, `health-server.test.ts`), `npm run test:db` (`health.db.test.ts`) |
+| One organization per deployment, chosen at deploy time; `A2A_TENANCY=multi` refused at start; a catalog of features a license may later unlock, not enforced | `npm test` (`deployment.test.ts`) |
 
 Databases: embedded PGlite for local use and PostgreSQL for real deployments. CI runs the database contract tests against PostgreSQL 18 (`.github/workflows/ci.yml`); local `npm run test:db` uses PGlite unless `A2A_TEST_POSTGRES_URL` is set.
 
@@ -55,14 +57,17 @@ Databases: embedded PGlite for local use and PostgreSQL for real deployments. CI
 | Browser tests | HTTP-level suites and fixture agents | A committed browser end-to-end suite ([#14](https://github.com/allsrc/agent-taskbay/issues/14)); UI behavior was checked by hand, not in CI |
 | Distribution | Published to npm from GitHub Actions with trusted publishing and provenance; the package installs and launches on Linux | Verification on macOS and Windows |
 | Agent authentication | Service credentials and visible `AUTH_REQUIRED` tasks; a person can authorize elsewhere and reply to resume | A guided authorization handoff and dedicated resume action; user-delegated OAuth ([#1](https://github.com/allsrc/agent-taskbay/issues/1)) |
+| Container deployment | A `Dockerfile` with separate web and worker images, and a Compose project with PostgreSQL in `deploy/compose/`. CI's `container` job builds both, starts the stack, checks both health listeners and the worker commands, and stops PostgreSQL to see readiness fail and recover. See [Run Agent Taskbay in containers](../guides/container-deployment.md). | Published, signed images; a Helm chart; a metrics endpoint; an end-to-end task through the containers in CI |
 | Identifier naming | Some persisted and wire identifiers use the older `a2a-ops` slug in places | Rename ([#27](https://github.com/allsrc/agent-taskbay/issues/27)) |
 
 ## Planned
 
 Not started. Order and scope may change.
 
-- Hosting artifacts: container images, compose or Helm files, a demo profile with PostgreSQL.
-- Multi-replica web and worker deployment with shared leases.
+- Hosting artifacts beyond the Dockerfile and Compose project: published images, a Helm chart, a metrics endpoint.
+- Multi-replica web and worker deployment with shared leases, tested for replica loss.
+- Serving several organizations from one deployment (`A2A_TENANCY=multi`, reserved): sign-in by organization, and per-organization allowlist, webhook, keys and rate limits. See [Deployment model](../concepts/deployment-model.md).
+- License-key verification for the features listed in the [deployment model](../concepts/deployment-model.md#licensed-features).
 - Object storage beyond the local filesystem (S3, Azure Blob), KMS or external-secret key management, retention and deletion controls.
 - Backup, restore and upgrade-rollback runbooks that have been exercised, plus load and failure testing.
 - Extension plugin contract and compatibility fixtures ([#26](https://github.com/allsrc/agent-taskbay/issues/26)).

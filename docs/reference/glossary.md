@@ -89,6 +89,9 @@ A value that names one thing. The console labels each one (Task ID, Context ID, 
 **Inbox**\
 One list of the tasks and approvals you may read, across agents, shown on the console's **Home** screen (`/inbox`). Its views are **Needs you** (the default), **Mine**, **Overdue**, **Active**, **Done** and **All**, with **Show** and **Risk** filters. See [Approvals and ownership](../guides/approvals-and-ownership.md#find-work-the-inbox).
 
+**Licensed feature**\
+A feature listed in the code's catalog of features that a license may unlock in a later release, such as SCIM or SAML. None is built yet and licensing is not enforced, so nothing is gated today. See [Deployment model](../concepts/deployment-model.md#licensed-features).
+
 **Notification**\
 An in-app message to a person, such as an approval waiting or a task assigned or escalated, raised in the same transaction as the event. Read state is per person, and revoking access hides what a notification said. See [Notifications](../guides/notifications.md).
 
@@ -99,7 +102,7 @@ An optional signed HTTP POST that Taskbay sends out for each notification to one
 OpenID Connect, the production sign-in mode and the default when `NODE_ENV=production`. A person signs in through your identity provider, and Taskbay admits them only if that exact issuer and subject already has an enabled membership; there is no just-in-time account creation. See [Sign in and roles](../guides/sign-in-and-roles.md#set-up-oidc).
 
 **Organization**\
-The owner of everything in a deployment: agents, tasks, memberships, teams, grants and audit records. A deployment serves one organization (`A2A_AUTH_ORGANIZATION_SLUG` with OIDC, `local` in development), and there is no organization switcher. See [Identity and access](../concepts/identity-and-access.md#organizations-roles-teams-and-grants).
+The owner of everything in a deployment: agents, tasks, memberships, teams, grants and audit records. A deployment serves one organization (`A2A_AUTH_ORGANIZATION_SLUG` with OIDC, `local` in development), and there is no organization switcher. See [Identity and access](../concepts/identity-and-access.md#organizations-roles-teams-and-grants) and [Deployment model](../concepts/deployment-model.md).
 
 **Origin allowlist**\
 The list of exact origins in `A2A_ALLOWED_AGENT_ORIGINS` that outbound calls may reach: Agent Card and interface URLs, OAuth token endpoints and the notification webhook. It is required in production (except demo mode). It is separate from the origins in a credential binding, which limit where that one credential is sent. See [Configuration](configuration.md#outbound-network-policy).
@@ -156,6 +159,9 @@ The per-agent choice **Browse only**, **Automatic** or **Off**, limited by `A2A_
 
 **Team**\
 A named group of memberships that an administrator creates in **Administration** so one grant can cover several people. Teams cannot be renamed or deleted, cannot be escalation targets, and are not synced from identity-provider groups. See [Give people access to agents and skills](../guides/teams-and-grants.md).
+
+**Tenancy**\
+How many organizations one deployment serves, set at deploy time with `A2A_TENANCY`. `single` (one organization) is the only mode built; `multi` is reserved and refused at start. Not the same as an A2A tenant. See [Deployment model](../concepts/deployment-model.md#tenancy).
 
 **Tenant**\
 An A2A scope that is part of remote task identity together with the agent and remote task ID. New conversations select a tenant from the card’s interfaces; existing conversations retain their stored tenant. It is separate from Taskbay’s organization. See [Connection and tenant](../guides/connect-an-agent.md#reading-the-connection-card).

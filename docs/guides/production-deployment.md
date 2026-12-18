@@ -2,8 +2,9 @@
 
 > For operators putting Agent Taskbay on a shared server. At the end you will have a web process, a worker process and a PostgreSQL database running behind HTTPS, with people signing in through OIDC.
 
-Agent Taskbay is stable (version 1.0.0). There is no packaged deployment: no container image, no Helm chart, no Compose file. You deploy it from a source checkout with a process supervisor. This page
-says exactly what that involves and what is missing. If you only want to try it on your own machine, use the [quickstart](../quickstart.md) instead.
+Agent Taskbay is stable (version 1.0.0). You deploy it from a source checkout with a process supervisor, as this page describes, or from the web and worker container images
+and Compose file in the repository, as [Run Agent Taskbay in containers](container-deployment.md) describes. There are no published images and no Helm chart. This page
+says exactly what a deployment involves and what is missing. If you only want to try it on your own machine, use the [quickstart](../quickstart.md) instead.
 
 ## What you are deploying
 
@@ -144,7 +145,14 @@ problem. Then:
 2. Register an agent (Settings or the agent catalog) and send it a message.
 3. Stop the worker and send another message. The send is accepted and waits; start the worker and it proceeds. That is the split working.
 
-There is no dedicated health endpoint. The session route above is what the launcher itself uses to decide the server is ready.
+Then check readiness, which a load balancer or orchestrator should also use:
+
+```bash
+curl -s https://taskbay.example.com/api/health/ready
+```
+
+Expected: `{"status":"ready","checks":{"configuration":"ok","database":"ok","schema":"ok"}}`. A `503` names the failing check; `"schema":"behind"` means
+migrations are pending. Use `GET /api/health/live` for liveness. Both are described in the [HTTP API reference](../reference/http-api.md#health-routes).
 
 ## Scaling and availability
 
@@ -161,12 +169,12 @@ multi-replica operation as unproven.
 
 | You might expect | Status | What to do instead |
 |---|---|---|
-| A container image or Dockerfile | Not in the repository | Write your own image from a Node 22 base: copy the checkout, run `npm ci` and `npm run build`, run `npm start` for web and `npm run worker:tasks` for the worker, as two containers from the same image with the same environment and artifact volume. This has not been tested here. |
-| Docker Compose or Helm chart | Not in the repository | Compose the three pieces above: web, worker, PostgreSQL. |
+| Published container images | Not published. A `Dockerfile` for web and worker images is in the repository | Build it from a checkout: [Run Agent Taskbay in containers](container-deployment.md). |
+| A Helm chart | Not in the repository. A Compose file is, in `deploy/compose/` | Use the two images, the worker image's `migrate` command and the health routes in your own manifests. |
 | S3 or Azure Blob artifact storage | Not implemented. The store is a port with one filesystem adapter, chosen in code with no setting | Use a shared volume: a network filesystem mounted into every web and worker host. |
 | KMS or secrets-manager integration | Not implemented. Vault keys come from `A2A_VAULT_KEYS` | Inject the variable from your own secret manager at process start. |
 | Backup and restore tooling | Not provided | Back up the database, the artifact directory and the vault keys together: [Upgrading and backups](./upgrading-and-backups.md). |
-| Health, readiness and metrics endpoints | Not provided | Use the session probe above, process supervision and the worker's log lines. |
+| Metrics endpoint | Not provided. Liveness and readiness are (`/api/health/live`, `/api/health/ready`) | Use the health routes, process supervision and the worker's log lines. |
 | Operator CLIs from the npm package | The package ships the build and migrations but not `scripts/` or the MikroORM config | Deploy from a source checkout. Against PostgreSQL the packaged launcher can still migrate itself with `A2A_AUTO_MIGRATE=true`. |
 
 ## When it fails
@@ -185,8 +193,8 @@ More symptoms and messages: [Troubleshooting](../operations/troubleshooting.md).
 
 ## Limits
 
-- Single organization per deployment (`A2A_AUTH_ORGANIZATION_SLUG`).
-- No automated deployment artifacts, no tested replica-failure behaviour, no built-in TLS: HTTPS is the proxy's job.
+- Single organization per deployment (`A2A_AUTH_ORGANIZATION_SLUG`). See [Deployment model](../concepts/deployment-model.md).
+- No published images or Helm chart, no tested replica-failure behaviour, no built-in TLS: HTTPS is the proxy's job.
 - Filesystem artifact storage only, with a 16 MiB limit per object. The artifact store has no delete or retention methods, so the directory only grows.
 - Database upgrades may require migrations. Read the changelog before upgrading.
 
@@ -196,6 +204,7 @@ More symptoms and messages: [Troubleshooting](../operations/troubleshooting.md).
 
 ## Related
 
+- [Run Agent Taskbay in containers](./container-deployment.md)
 - [Upgrading and backups](./upgrading-and-backups.md)
 - [Running and workers](../operations/running-and-workers.md)
 - [Configuration reference](../reference/configuration.md)

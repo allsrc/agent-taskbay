@@ -34,7 +34,7 @@ There are no API tokens or service accounts. External programs would need the sa
 
 ## Organizations, roles, teams and grants
 
-Everything a customer owns belongs to an organization, and every request resolves the organization from the signed-in membership. A browser cannot select one. A deployment is configured for one organization (`A2A_AUTH_ORGANIZATION_SLUG` in OIDC mode, a default `local` organization in development).
+Everything a customer owns belongs to an organization, and every request resolves the organization from the signed-in membership. A browser cannot select one. A deployment is configured for one organization (`A2A_AUTH_ORGANIZATION_SLUG` in OIDC mode, a default `local` organization in development); [Deployment model](deployment-model.md) explains why, and what serving several would take.
 
 Each membership has one role:
 

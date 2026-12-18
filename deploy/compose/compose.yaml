@@ -1,0 +1,83 @@
+# Agent Taskbay with PostgreSQL: a one-shot migration, the web process and the worker, each from its own image.
+# Copy taskbay.env.example to taskbay.env, fill it in, then from this directory:
+#   docker compose up -d --build
+# The console listens on 127.0.0.1:3002; put your HTTPS proxy in front of it. See docs/guides/container-deployment.md.
+name: agent-taskbay
+
+x-taskbay: &taskbay
+  env_file:
+    - path: taskbay.env
+      required: false
+  environment:
+    A2A_DATABASE_PROFILE: postgresql
+    A2A_DATABASE_URL: postgresql://taskbay:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env or the shell}@postgres:5432/taskbay
+    A2A_COMMAND_WORKER_MODE: external
+    A2A_ARTIFACT_DATA_DIR: /var/lib/agent-taskbay/artifacts
+  volumes:
+    - artifacts:/var/lib/agent-taskbay/artifacts
+  restart: unless-stopped
+
+x-worker-image: &worker-image
+  image: ${TASKBAY_WORKER_IMAGE:-agent-taskbay-worker:local}
+  build:
+    context: ../..
+    target: worker
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:18-alpine}
+    environment:
+      POSTGRES_DB: taskbay
+      POSTGRES_USER: taskbay
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env or the shell}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U taskbay -d taskbay"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: [*taskbay, *worker-image]
+    command: ["migrate"]
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  web:
+    <<: *taskbay
+    image: ${TASKBAY_WEB_IMAGE:-agent-taskbay-web:local}
+    build:
+      context: ../..
+      target: web
+    ports:
+      - "127.0.0.1:${TASKBAY_PORT:-3002}:3002"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/api/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+  worker:
+    <<: [*taskbay, *worker-image]
+    command: ["worker"]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3030/health/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  pgdata:
+  artifacts:

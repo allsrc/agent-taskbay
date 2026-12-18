@@ -63,6 +63,45 @@ jobs:
       - run: npm ci
       - run: npm run verify:package
 
+  container:
+    # Builds the web and worker images and runs the Compose stack with the demo override: PostgreSQL, the migration step, web and worker.
+    # Base images come from the public ECR mirror of the official Docker images, to avoid Docker Hub's anonymous pull limit.
+    runs-on: ubuntu-latest
+    env:
+      POSTGRES_PASSWORD: ci
+      POSTGRES_IMAGE: public.ecr.aws/docker/library/postgres:18-alpine
+    defaults:
+      run:
+        working-directory: deploy/compose
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --target web --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:22.19.0-bookworm-slim -t agent-taskbay-web:local ../..
+      - run: docker build --target worker --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:22.19.0-bookworm-slim -t agent-taskbay-worker:local ../..
+      - run: docker images agent-taskbay-*
+      - run: docker compose -f compose.yaml -f compose.demo.yaml up -d --no-build --wait --wait-timeout 180
+      - run: curl -fsS http://127.0.0.1:3002/api/health/live
+      - run: curl -fsS http://127.0.0.1:3002/api/health/ready | tee /dev/stderr | grep -q '"status":"ready"'
+      - run: curl -fsS http://127.0.0.1:3002/api/auth/session
+      - name: Worker health
+        run: |
+          docker compose -f compose.yaml -f compose.demo.yaml exec -T worker node -e "fetch('http://127.0.0.1:3030/health/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+          docker compose -f compose.yaml -f compose.demo.yaml exec -T worker node -e "fetch('http://127.0.0.1:3030/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      - name: Worker one-shot commands
+        run: |
+          docker compose -f compose.yaml -f compose.demo.yaml run --rm -T worker migrate
+          docker compose -f compose.yaml -f compose.demo.yaml run --rm -T worker provision-identity --issuer https://idp.example.com --subject ci --organization local --name CI --role viewer
+      - name: Readiness fails while PostgreSQL is down and recovers after
+        run: |
+          docker compose -f compose.yaml -f compose.demo.yaml stop postgres
+          sleep 3
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3002/api/health/ready)" = 503
+          docker compose -f compose.yaml -f compose.demo.yaml start postgres
+          for attempt in $(seq 1 30); do curl -fsS http://127.0.0.1:3002/api/health/ready && exit 0; sleep 2; done; exit 1
+      - if: failure()
+        run: docker compose -f compose.yaml -f compose.demo.yaml logs --no-color
+      - if: always()
+        run: docker compose -f compose.yaml -f compose.demo.yaml down -v
+
   platforms:
     # Informational: the console runs locally on macOS and Windows through `npx agent-taskbay`, and CI otherwise only covers Linux.
     # `continue-on-error` keeps a platform-specific failure visible without blocking a merge; remove it once this job has

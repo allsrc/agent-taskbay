@@ -9,7 +9,7 @@ Agent Taskbay is configured only through environment variables. There is no conf
 For ready-made sets of variables (local, PostgreSQL with OIDC, separate workers, push, AG-UI), see [Configuration recipes](../guides/configuration-recipes.md).
 
 **On this page:** [How values are loaded](#how-values-are-loaded) · [Minimal production example](#minimal-production-example) ·
-[Database and storage](#database-and-storage) · [Authentication (people)](#authentication-people) ·
+[Deployment shape](#deployment-shape) · [Database and storage](#database-and-storage) · [Authentication (people)](#authentication-people) ·
 [Outbound network policy](#outbound-network-policy) · [Agent credentials and card trust](#agent-credentials-and-card-trust) ·
 [Workers](#workers) · [Notifications](#notifications) · [Catalog and extensions](#catalog-and-extensions) ·
 [Process variables](#process-variables) · [Launcher defaults](#launcher-defaults) ·
@@ -57,6 +57,14 @@ A2A_ARTIFACT_DATA_DIR=/var/lib/agent-taskbay/artifacts
 
 Run `npm run db:migrate` once per release before starting the new version. See the
 [production deployment guide](../guides/production-deployment.md) for the full procedure.
+
+## Deployment shape
+
+| Variable | Default | Valid values | Effect |
+| --- | --- | --- | --- |
+| `A2A_TENANCY` | `single` | `single`; `multi` is reserved | How many organizations the deployment serves. `single` is one organization per deployment: `A2A_AUTH_ORGANIZATION_SLUG` with OIDC, `local` with development sign-in. `multi` is refused by this version with `Invalid deployment configuration: A2A_TENANCY=multi is not available in this version; use single.`; any other value with `Invalid deployment configuration: A2A_TENANCY must be one of single, multi.` The worker exits with that error at start. The web process logs it at start and [`GET /api/health/ready`](http-api.md#health-routes) stays `503`, so a load balancer never sends it traffic. See [Deployment model](../concepts/deployment-model.md). |
+
+There is no license variable yet. Licensed features are not enforced in this version; see [Deployment model](../concepts/deployment-model.md#licensed-features).
 
 ## Database and storage
 
@@ -124,6 +132,8 @@ Format of a credential binding and the rotation procedure: [Agent credentials](.
 | `A2A_PUSH_CALLBACK_ORIGIN` | unset (push disabled) | An `https://` origin with path `/` and no credentials, query or fragment | Enables worker-managed A2A push notifications. The callback URL registered with agents is `<origin>/api/webhooks/a2a/<registration id>`, so the origin must be reachable by the agents. A value that is not a URL throws `Invalid A2A_PUSH_CALLBACK_ORIGIN.`; any other invalid value throws `A2A_PUSH_CALLBACK_ORIGIN requires an HTTPS origin (or explicitly enabled loopback HTTP).` Both happen when the worker loops start (at server start in embedded mode). See [Agent push callbacks](../guides/agent-push-callbacks.md). |
 | `A2A_PUSH_SIGNING_KEY` | none | Exactly 64 hex characters | Required when the callback origin is set (`A2A_PUSH_SIGNING_KEY must contain 64 hexadecimal characters.`). Per-registration bearer tokens are derived from it with HMAC-SHA-256 and are not stored. Web and workers must share the same value. |
 | `A2A_PUSH_ALLOW_LOOPBACK_HTTP` | `false` | `true` | Allows a plain `http://` callback origin, but only for `localhost`, `127.0.0.1` or `[::1]`. For local testing only. |
+| `A2A_WORKER_HEALTH_PORT` | unset (no listener); `3030` in the worker container image | A port, 1 to 65535 | The separate worker (`npm run worker:tasks`, the worker image) serves `GET /health/live` and `GET /health/ready` on this port. Any other value stops the worker with `Invalid A2A_WORKER_HEALTH_PORT: use a port from 1 to 65535.` See [Running and workers](../operations/running-and-workers.md#health-signals). |
+| `A2A_WORKER_HEALTH_HOST` | `127.0.0.1`; `0.0.0.0` in the worker container image | An address to listen on | Where the worker health listener binds. Use `0.0.0.0` only where the port is not reachable from outside, as in a container. |
 
 Setting up push end to end, including what the agent must send and how to check it: [Agent push callbacks](../guides/agent-push-callbacks.md).
 
@@ -161,6 +171,8 @@ The structured-form, approval-request and A2UI extensions need no variable; they
 | `PORT` | launcher | Default port for `npx agent-taskbay` when `--port` is not given. `npm run dev` and `npm run start` use port `3002`. |
 | `HOSTNAME` | `next start` | Set by the launcher from `--host`. |
 | `CI` | launcher | When set, the launcher does not open a browser unless `--open` is passed. |
+| `NEXT_TELEMETRY_DISABLED` | Next.js | The web container image sets `1`, so Next.js sends no telemetry. Taskbay itself sends none in any mode. |
+| `A2A_BUILD_STANDALONE` | `next build` | `1` builds Next.js standalone output (`.next/standalone`), which the web container image runs. Unset for the npm package and `next start`. A build-time setting only. |
 
 ## Launcher defaults
 
@@ -190,6 +202,7 @@ Variables read only by the repository's test and verification scripts, not by th
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | `Invalid database configuration: A2A_DATABASE_URL: ...` | Profile is `postgresql` and the URL is missing or malformed. | Set `A2A_DATABASE_URL` to a `postgresql://` URL. |
+| `Invalid deployment configuration: A2A_TENANCY ...` at start, and readiness `503` with `"configuration":"failed"` | `A2A_TENANCY` is `multi` or misspelled. | Unset it or set `single`. |
 | `External command workers require PostgreSQL.` at start | `A2A_COMMAND_WORKER_MODE=external` with PGlite. | Use PostgreSQL, or unset the mode. |
 | Every API call returns `503 Identity service unavailable.` | OIDC (or a production default) is selected and a variable is missing, malformed or not HTTPS. | Check the table above; all of issuer, origin, client ID, client secret, organization slug and a 64-hex flow key are required. |
 | `Agent target is not in the configured origin allowlist.` | The agent, its interface URL or an OAuth token endpoint has an origin that is not listed. | Add the exact origin to `A2A_ALLOWED_AGENT_ORIGINS`. |
