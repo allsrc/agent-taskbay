@@ -1,11 +1,13 @@
 import { createServer, type Server } from "node:http";
 
 import { cachedReadiness, type Readiness } from "../runtime/health";
+import { metricsResponse } from "../runtime/metrics";
 import { stalledLoops } from "./report";
 
 export type WorkerHealthOptions = {
   readiness?: () => Promise<Readiness>;
   stalled?: () => string[];
+  metrics?: (authorization: string | undefined) => Promise<{ status: number; body: string; contentType: string }>;
 };
 
 /**
@@ -14,10 +16,12 @@ export type WorkerHealthOptions = {
  * - /health/live: 200 while every periodic loop keeps starting passes; 503 naming the loops that stopped, so an orchestrator
  *   restarts a worker that is running but no longer working. Task streams are not counted: one can legitimately last hours.
  * - /health/ready: the same configuration, database and schema checks as the web process.
+ * - /metrics: Prometheus metrics; open on this internal port unless A2A_METRICS_TOKEN is set, then a bearer token is required.
  */
 export function createWorkerHealthServer(options: WorkerHealthOptions = {}): Server {
   const readiness = options.readiness ?? (() => cachedReadiness());
   const stalled = options.stalled ?? (() => stalledLoops());
+  const metrics = options.metrics ?? ((authorization: string | undefined) => metricsResponse("worker", authorization));
   return createServer((request, response) => {
     const send = (status: number, body: unknown) => {
       response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
@@ -32,6 +36,13 @@ export function createWorkerHealthServer(options: WorkerHealthOptions = {}): Ser
     if (path === "/health/ready") {
       void readiness().then((result) => send(result.status === "ready" ? 200 : 503, result),
         () => send(503, { status: "not_ready" }));
+      return;
+    }
+    if (path === "/metrics") {
+      void metrics(request.headers.authorization).then((result) => {
+        response.writeHead(result.status, { "Content-Type": result.contentType, "Cache-Control": "no-store" });
+        response.end(request.method === "HEAD" ? undefined : result.body);
+      }, () => send(500, { error: { message: "Metrics unavailable." } }));
       return;
     }
     return send(404, { error: { message: "Not found." } });
@@ -50,6 +61,6 @@ export async function startWorkerHealthServer(environment: Readonly<Record<strin
   const host = environment.A2A_WORKER_HEALTH_HOST?.trim() || "127.0.0.1";
   const server = createWorkerHealthServer();
   await new Promise<void>((resolve, reject) => { server.once("error", reject); server.listen(port, host, resolve); });
-  console.info(`[agent-taskbay] Worker health on http://${host.includes(":") ? `[${host}]` : host}:${port}/health/live and /health/ready`);
+  console.info(`[agent-taskbay] Worker health on http://${host.includes(":") ? `[${host}]` : host}:${port}/health/live, /health/ready and /metrics`);
   return () => new Promise<void>((resolve) => server.close(() => resolve()));
 }

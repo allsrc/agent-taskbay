@@ -111,6 +111,7 @@ When a limit is hit the route answers `429`. The webhook, extended card refresh,
 | `GET /api/auth/session` | read | Console | Who am I, and the auth mode |
 | `GET /api/health/live` | public | Operations | The process answers |
 | `GET /api/health/ready` | public | Operations | Configuration, database and schema are ready to serve |
+| `GET /api/metrics` | metrics token | Operations | Prometheus metrics; off unless `A2A_METRICS_TOKEN` is set |
 | `GET /api/agents` | read | Integration | Catalog with discovered cards |
 | `PATCH /api/agents/{agentId}/settings` | administer | Console | Change an agent's settings (extension override, stream replay) |
 | `GET /api/agents/{agentId}/discovery` | read | Console | How task discovery is set for the agent and what it has done |
@@ -223,6 +224,13 @@ once it was started again, with no restart of the web process. The checks run at
 The separate worker is not served under `/api`. With `A2A_WORKER_HEALTH_PORT` set (the worker image sets `3030`) it has its own listener with
 `GET /health/live` (its loops are still running) and `GET /health/ready` (the same checks as above); see
 [Running and workers](../operations/running-and-workers.md#health-signals).
+
+### `GET /api/metrics`
+
+Prometheus text format, `Content-Type: text/plain; version=0.0.4; charset=utf-8`, `Cache-Control: no-store`. It needs no session. It answers
+`404` unless `A2A_METRICS_TOKEN` is set; then it answers `401` without `Authorization: Bearer <token>`. The worker serves the same metrics at
+`/metrics` on its health listener. The metric names and the alerts to build on them are in
+[Running and workers](../operations/running-and-workers.md#metrics).
 
 ## Agents
 

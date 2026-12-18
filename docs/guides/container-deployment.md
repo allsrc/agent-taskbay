@@ -114,6 +114,8 @@ To upgrade, build the new images and run `docker compose up -d --build` again. C
 
 The Compose file uses the web's readiness and the worker's liveness as health checks. On an orchestrator, use liveness for liveness probes and readiness for readiness probes; do not use readiness for liveness, or a database outage restarts every container. Response shapes: [HTTP API reference](../reference/http-api.md#health-routes) and [Running and workers](../operations/running-and-workers.md#health-signals).
 
+For monitoring, the worker also serves Prometheus metrics at `GET :3030/metrics`, and the web at `GET :3002/api/metrics` once `A2A_METRICS_TOKEN` is set in `taskbay.env`. See [Metrics](../operations/running-and-workers.md#metrics).
+
 ## When it fails
 
 | Symptom | Cause | Fix |

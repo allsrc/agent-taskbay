@@ -35,6 +35,7 @@ How do I...
 - **...pick the right environment variables** for my setup? [Configuration recipes](guides/configuration-recipes.md)
 - **...deploy with PostgreSQL** and separate workers? [Production deployment](guides/production-deployment.md)
 - **...run it in containers** with Docker Compose, with health checks? [Run Agent Taskbay in containers](guides/container-deployment.md)
+- **...monitor it with Prometheus** and alert on stalled work? [Metrics](operations/running-and-workers.md#metrics)
 - **...upgrade, back up and restore?** [Upgrading and backups](guides/upgrading-and-backups.md)
 - **...understand a failed send or cancel?** [Command failures](guides/use-the-console.md#when-a-send-or-cancel-fails)
 - **...send more input, restart with an instruction, or cancel related tasks?** [Steering](guides/use-the-console.md#sending-more-input-to-a-running-task), [related tasks](guides/use-the-console.md#related-tasks)

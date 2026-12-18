@@ -88,6 +88,10 @@ jobs:
         run: |
           docker compose -f compose.yaml -f compose.demo.yaml exec -T worker node -e "fetch('http://127.0.0.1:3030/health/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
           docker compose -f compose.yaml -f compose.demo.yaml exec -T worker node -e "fetch('http://127.0.0.1:3030/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      - name: Metrics
+        run: |
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3002/api/metrics)" = 404
+          docker compose -f compose.yaml -f compose.demo.yaml exec -T worker node -e "fetch('http://127.0.0.1:3030/metrics').then(r=>r.text()).then(t=>{console.log(t);process.exit(t.includes('taskbay_database_scrape_ok 1')&&t.includes('taskbay_worker_loop_stalled{loop=\"commands\"} 0')?0:1)},()=>process.exit(1))"
       - name: Worker one-shot commands
         run: |
           docker compose -f compose.yaml -f compose.demo.yaml run --rm -T worker migrate
