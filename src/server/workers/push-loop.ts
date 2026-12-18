@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createPushWorker } from "../runtime/push";
 import { loadPushCredentials } from "../runtime/push-config";
-import { reportRetry } from "./report";
+import { endHeartbeat, heartbeat, reportRetry } from "./report";
 
 export function startPushLoop() {
   const credentials = loadPushCredentials();
@@ -12,6 +12,7 @@ export function startPushLoop() {
     let adopted = false;
     let nextCleanup = 0;
     while (!shutdown.signal.aborted) {
+      heartbeat("push");
       let worked = false;
       try {
         if (!adopted) { await worker.adopt(); adopted = true; }
@@ -32,7 +33,7 @@ export function startPushLoop() {
       });
     }
   })();
-  return async () => { shutdown.abort(); await loop; };
+  return async () => { shutdown.abort(); await loop; endHeartbeat("push"); };
 }
 type WorkerGlobal = typeof globalThis & { __a2aPushLoopStop?: () => Promise<void> };
 export function startEmbeddedPushLoop() {

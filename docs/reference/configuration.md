@@ -132,6 +132,8 @@ Format of a credential binding and the rotation procedure: [Agent credentials](.
 | `A2A_PUSH_CALLBACK_ORIGIN` | unset (push disabled) | An `https://` origin with path `/` and no credentials, query or fragment | Enables worker-managed A2A push notifications. The callback URL registered with agents is `<origin>/api/webhooks/a2a/<registration id>`, so the origin must be reachable by the agents. A value that is not a URL throws `Invalid A2A_PUSH_CALLBACK_ORIGIN.`; any other invalid value throws `A2A_PUSH_CALLBACK_ORIGIN requires an HTTPS origin (or explicitly enabled loopback HTTP).` Both happen when the worker loops start (at server start in embedded mode). See [Agent push callbacks](../guides/agent-push-callbacks.md). |
 | `A2A_PUSH_SIGNING_KEY` | none | Exactly 64 hex characters | Required when the callback origin is set (`A2A_PUSH_SIGNING_KEY must contain 64 hexadecimal characters.`). Per-registration bearer tokens are derived from it with HMAC-SHA-256 and are not stored. Web and workers must share the same value. |
 | `A2A_PUSH_ALLOW_LOOPBACK_HTTP` | `false` | `true` | Allows a plain `http://` callback origin, but only for `localhost`, `127.0.0.1` or `[::1]`. For local testing only. |
+| `A2A_WORKER_HEALTH_PORT` | unset (no listener); `3030` in the worker container image | A port, 1 to 65535 | The separate worker (`npm run worker:tasks`, the worker image) serves `GET /health/live` and `GET /health/ready` on this port. Any other value stops the worker with `Invalid A2A_WORKER_HEALTH_PORT: use a port from 1 to 65535.` See [Running and workers](../operations/running-and-workers.md#health-signals). |
+| `A2A_WORKER_HEALTH_HOST` | `127.0.0.1`; `0.0.0.0` in the worker container image | An address to listen on | Where the worker health listener binds. Use `0.0.0.0` only where the port is not reachable from outside, as in a container. |
 
 Setting up push end to end, including what the agent must send and how to check it: [Agent push callbacks](../guides/agent-push-callbacks.md).
 
@@ -169,7 +171,8 @@ The structured-form, approval-request and A2UI extensions need no variable; they
 | `PORT` | launcher | Default port for `npx agent-taskbay` when `--port` is not given. `npm run dev` and `npm run start` use port `3002`. |
 | `HOSTNAME` | `next start` | Set by the launcher from `--host`. |
 | `CI` | launcher | When set, the launcher does not open a browser unless `--open` is passed. |
-| `NEXT_TELEMETRY_DISABLED` | Next.js | The container image sets `1`, so Next.js sends no telemetry. Taskbay itself sends none in any mode. |
+| `NEXT_TELEMETRY_DISABLED` | Next.js | The web container image sets `1`, so Next.js sends no telemetry. Taskbay itself sends none in any mode. |
+| `A2A_BUILD_STANDALONE` | `next build` | `1` builds Next.js standalone output (`.next/standalone`), which the web container image runs. Unset for the npm package and `next start`. A build-time setting only. |
 
 ## Launcher defaults
 

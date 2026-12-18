@@ -121,7 +121,7 @@ Each row is explained, with its limits, in [Concepts](docs/concepts/overview.md)
   [`sdk/python`](sdk/python) is an experimental agent helper, not that SDK.
 - **Local mode is not a security boundary.** It signs everyone in as an administrator. The `npx` launcher refuses non-loopback addresses
   without OIDC; `npm run dev` from a checkout has no such guard. Anything shared needs OIDC.
-- **Self-hosting is from source or a container you build.** There is a `Dockerfile`, a Compose project and health routes, but no published image, Helm chart, metrics endpoint or backup tooling.
+- **Self-hosting is from source or a container you build.** There is a `Dockerfile` for separate web and worker images, a Compose project and health routes, but no published images, Helm chart, metrics endpoint or backup tooling.
   One organization per deployment; artifacts are stored on the local filesystem. See [Production deployment](docs/guides/production-deployment.md).
 - **Service credentials only.** Agents are reached with credentials an administrator stores; per-user delegated OAuth is not built
   ([#1](https://github.com/allsrc/agent-taskbay/issues/1)).
@@ -232,12 +232,12 @@ The earlier planning documents (decision records, phase specs, evidence log) are
 
 ## Self-hosting today, hosted later
 
-Today you run Agent Taskbay yourself: `npx agent-taskbay` on one machine, or a source checkout or the container image with PostgreSQL, OIDC and separate
+Today you run Agent Taskbay yourself: `npx agent-taskbay` on one machine, or a source checkout or the web and worker container images with PostgreSQL, OIDC and separate
 workers for a team ([containers](docs/guides/container-deployment.md)). Your data, agent credentials and audit trail stay in infrastructure you control.
 
 A hosted version is planned on the same core. It is not available, and nothing in this repository depends on it. The data model is
 already scoped by organization, but each deployment serves one organization today; the [deployment model](docs/concepts/deployment-model.md)
-explains how that is chosen and what serving several would take. A published image, multiple replicas and object storage are listed under Planned in [Status and roadmap](docs/project/status-and-roadmap.md).
+explains how that is chosen and what serving several would take. Published images, multiple replicas and object storage are listed under Planned in [Status and roadmap](docs/project/status-and-roadmap.md).
 
 ## Acknowledgements and license
 

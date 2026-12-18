@@ -1,5 +1,5 @@
 import { createFreshnessDispatcher } from "../runtime/freshness";
-import { reportRetry } from "./report";
+import { endHeartbeat, heartbeat, reportRetry } from "./report";
 
 export function startFreshnessLoop() {
   const dispatcher = createFreshnessDispatcher();
@@ -7,13 +7,14 @@ export function startFreshnessLoop() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> = Promise.resolve();
   const tick = async () => {
+    heartbeat("freshness");
     try {
       for (let count = 0; count < 100 && !stopped; count++) if (!await dispatcher.runOne()) break;
     } catch (error) { reportRetry("Freshness dispatcher", error); }
     if (!stopped) { timer = setTimeout(() => { running = tick(); }, 250); timer.unref?.(); }
   };
   running = tick();
-  return async () => { stopped = true; clearTimeout(timer); await running; };
+  return async () => { stopped = true; clearTimeout(timer); await running; endHeartbeat("freshness"); };
 }
 
 type WorkerGlobal = typeof globalThis & { __a2aFreshnessLoopStop?: () => Promise<void> };

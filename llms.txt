@@ -130,7 +130,7 @@ From a checkout: `pip install -e sdk/python`. `examples/python-requests-taskbay`
 - No independent security review.
 - No stable console API, no service tokens, no `/api/v1`.
 - Local mode is not a security boundary.
-- A Dockerfile and a Compose project are in the repository; no published image and no Helm chart.
+- A Dockerfile (separate web and worker images) and a Compose project are in the repository; no published images and no Helm chart.
 - No gRPC. The AG-UI adapter is experimental and off by default.
 - Tested in CI on Node.js 22.19 and PostgreSQL 18 on Linux.
 

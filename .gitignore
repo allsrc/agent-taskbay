@@ -51,3 +51,6 @@ __pycache__/
 
 # Compose settings with secrets
 /deploy/compose/taskbay.env
+
+# compiled worker (scripts/build-worker.mjs)
+/dist

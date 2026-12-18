@@ -123,7 +123,7 @@ The digest is SHA-256 of the canonical JSON of `{ "kind", "text", "data" }` for 
 | Topic | What is true |
 | --- | --- |
 | Durability | Commands and observations are stored in PGlite (local) or PostgreSQL before the screens read them. Closing the browser does not drop the task. |
-| Hosting | You run it. Local mode has no account. A team deployment is from source or a container image you build, with PostgreSQL and OIDC. There is no published image or Helm chart. |
+| Hosting | You run it. Local mode has no account. A team deployment is from source or web and worker container images you build, with PostgreSQL and OIDC. There is no published image or Helm chart. |
 | Telemetry | The application does not send telemetry. |
 | Content | Text, Markdown, JSON, CSV, and archived images, audio, video, and PDF, drawn by fixed code. Remote URLs are not loaded. |
 | Audit | Append-only rows, enforced by database triggers. No built-in retention, export, or cryptographic tamper evidence. |

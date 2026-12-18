@@ -64,7 +64,7 @@ jobs:
       - run: npm run verify:package
 
   container:
-    # Builds the image and runs the Compose stack with the demo override: PostgreSQL, the migration step, web and worker.
+    # Builds the web and worker images and runs the Compose stack with the demo override: PostgreSQL, the migration step, web and worker.
     # Base images come from the public ECR mirror of the official Docker images, to avoid Docker Hub's anonymous pull limit.
     runs-on: ubuntu-latest
     env:
@@ -75,11 +75,21 @@ jobs:
         working-directory: deploy/compose
     steps:
       - uses: actions/checkout@v7
-      - run: docker build --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:22.19.0-bookworm-slim -t agent-taskbay:local ../..
+      - run: docker build --target web --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:22.19.0-bookworm-slim -t agent-taskbay-web:local ../..
+      - run: docker build --target worker --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:22.19.0-bookworm-slim -t agent-taskbay-worker:local ../..
+      - run: docker images agent-taskbay-*
       - run: docker compose -f compose.yaml -f compose.demo.yaml up -d --no-build --wait --wait-timeout 180
       - run: curl -fsS http://127.0.0.1:3002/api/health/live
       - run: curl -fsS http://127.0.0.1:3002/api/health/ready | tee /dev/stderr | grep -q '"status":"ready"'
       - run: curl -fsS http://127.0.0.1:3002/api/auth/session
+      - name: Worker health
+        run: |
+          docker compose -f compose.yaml -f compose.demo.yaml exec -T worker node -e "fetch('http://127.0.0.1:3030/health/live').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+          docker compose -f compose.yaml -f compose.demo.yaml exec -T worker node -e "fetch('http://127.0.0.1:3030/health/ready').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+      - name: Worker one-shot commands
+        run: |
+          docker compose -f compose.yaml -f compose.demo.yaml run --rm -T worker migrate
+          docker compose -f compose.yaml -f compose.demo.yaml run --rm -T worker provision-identity --issuer https://idp.example.com --subject ci --organization local --name CI --role viewer
       - name: Readiness fails while PostgreSQL is down and recovers after
         run: |
           docker compose -f compose.yaml -f compose.demo.yaml stop postgres

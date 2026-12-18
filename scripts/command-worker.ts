@@ -3,6 +3,8 @@ nextEnvironment.loadEnvConfig(process.cwd());
 if (process.env.A2A_DATABASE_PROFILE !== "postgresql") throw new Error("The separate worker requires PostgreSQL; PGlite uses embedded dispatch.");
 const { loadDeploymentProfile } = await import("../src/server/runtime/deployment");
 loadDeploymentProfile();
+const { startWorkerHealthServer } = await import("../src/server/workers/health-server");
+const stopHealth = await startWorkerHealthServer();
 const { startCommandLoop } = await import("../src/server/workers/command-loop");
 const { startSubscriptionLoop } = await import("../src/server/workers/subscription-loop");
 const { closeDatabaseOrm } = await import("../src/server/adapters/db/orm");
@@ -24,7 +26,7 @@ let stopping = false;
 async function shutdown() {
   if (stopping) return;
   stopping = true;
-  await Promise.all([stop(), stopSubscriptions(), stopPush(), stopReconciliation(), stopFreshness(), stopDecisions(), stopNotifications()]); await closeDatabaseOrm(); clearInterval(keepAlive);
+  await Promise.all([stop(), stopSubscriptions(), stopPush(), stopReconciliation(), stopFreshness(), stopDecisions(), stopNotifications()]); await stopHealth?.(); await closeDatabaseOrm(); clearInterval(keepAlive);
 }
 process.once("SIGTERM", () => { void shutdown(); });
 process.once("SIGINT", () => { void shutdown(); });

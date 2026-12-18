@@ -8,6 +8,9 @@ const { version } = JSON.parse(readFileSync(new URL("./package.json", import.met
 const nextConfig = {
   env: { NEXT_PUBLIC_APP_VERSION: version },
   poweredByHeader: false,
+  // The web container image is built with A2A_BUILD_STANDALONE=1: Next.js then copies only the files the server needs into
+  // .next/standalone, so the image carries no development tools. The npm package and `next start` use the normal output.
+  ...(process.env.A2A_BUILD_STANDALONE === "1" ? { output: "standalone" } : {}),
   // The launcher and docs print 127.0.0.1 URLs; `next dev` otherwise blocks its own /_next assets for that host and the page never hydrates.
   allowedDevOrigins: ["127.0.0.1"],
   // Keep Node-only database drivers (including PGlite's WASM assets) outside

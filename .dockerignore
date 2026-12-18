@@ -14,3 +14,4 @@ docs/images
 docs/archive
 deploy/compose
 __pycache__
+dist

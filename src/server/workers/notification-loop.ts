@@ -1,5 +1,5 @@
 import { createNotificationDelivery, createNotificationFanout } from "../runtime/notifications";
-import { reportRetry } from "./report";
+import { endHeartbeat, heartbeat, reportRetry } from "./report";
 
 /** Turns queued events into inbox rows, then delivers each through the external channel when one is configured. */
 export function startNotificationLoop() {
@@ -10,6 +10,7 @@ export function startNotificationLoop() {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let running: Promise<void> = Promise.resolve();
   const tick = async () => {
+    heartbeat("notifications");
     try { for (let count = 0; count < 100 && !shutdown.signal.aborted; count++) if (!await fanout.runOne()) break; }
     catch (error) { reportRetry("Notification fan-out", error); }
     try { for (let count = 0; count < 20 && delivery && !shutdown.signal.aborted; count++) if (!await delivery.runOne(shutdown.signal)) break; }
@@ -17,7 +18,7 @@ export function startNotificationLoop() {
     if (!shutdown.signal.aborted) { timer = setTimeout(() => { running = tick(); }, 250); timer.unref?.(); }
   };
   running = tick();
-  return async () => { shutdown.abort(); clearTimeout(timer); await running; };
+  return async () => { shutdown.abort(); clearTimeout(timer); await running; endHeartbeat("notifications"); };
 }
 
 type WorkerGlobal = typeof globalThis & { __a2aNotificationLoopStop?: () => Promise<void> };

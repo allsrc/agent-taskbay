@@ -220,8 +220,9 @@ Observed (Compose stack, PostgreSQL 18):
 Observed with PostgreSQL stopped: `503 {"status":"not_ready","checks":{"configuration":"ok","database":"failed","schema":"unknown"}}`, and back to `200`
 once it was started again, with no restart of the web process. The checks run at most once a second per process; calls within that second share one result.
 
-The separate worker process has no HTTP listener and no health route. Supervise it as a process: it exits on a configuration error and logs
-`could not access durable state; will retry` while the database is unreachable.
+The separate worker is not served under `/api`. With `A2A_WORKER_HEALTH_PORT` set (the worker image sets `3030`) it has its own listener with
+`GET /health/live` (its loops are still running) and `GET /health/ready` (the same checks as above); see
+[Running and workers](../operations/running-and-workers.md#health-signals).
 
 ## Agents
 
