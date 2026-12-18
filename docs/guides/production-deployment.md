@@ -3,7 +3,7 @@
 > For operators putting Agent Taskbay on a shared server. At the end you will have a web process, a worker process and a PostgreSQL database running behind HTTPS, with people signing in through OIDC.
 
 Agent Taskbay is stable (version 1.0.0). You deploy it from a source checkout with a process supervisor, as this page describes, or from the web and worker container images
-and Compose file in the repository, as [Run Agent Taskbay in containers](container-deployment.md) describes. There are no published images and no Helm chart. This page
+and Compose file in the repository, as [Run Agent Taskbay in containers](container-deployment.md) describes. On Kubernetes, use the Helm chart: [Deploy on Kubernetes with Helm](kubernetes-deployment.md). There are no published images or chart repository. This page
 says exactly what a deployment involves and what is missing. If you only want to try it on your own machine, use the [quickstart](../quickstart.md) instead.
 
 ## What you are deploying
@@ -170,7 +170,7 @@ multi-replica operation as unproven.
 | You might expect | Status | What to do instead |
 |---|---|---|
 | Published container images | Not published. A `Dockerfile` for web and worker images is in the repository | Build it from a checkout: [Run Agent Taskbay in containers](container-deployment.md). |
-| A Helm chart | Not in the repository. A Compose file is, in `deploy/compose/` | Use the two images, the worker image's `migrate` command and the health routes in your own manifests. |
+| A published Helm chart | Not published. The chart is in `deploy/helm/agent-taskbay` | Install it from a checkout: [Deploy on Kubernetes with Helm](kubernetes-deployment.md). |
 | S3 or Azure Blob artifact storage | Not implemented. The store is a port with one filesystem adapter, chosen in code with no setting | Use a shared volume: a network filesystem mounted into every web and worker host. |
 | KMS or secrets-manager integration | Not implemented. Vault keys come from `A2A_VAULT_KEYS` | Inject the variable from your own secret manager at process start. |
 | Backup and restore tooling | Not provided | Back up the database, the artifact directory and the vault keys together: [Upgrading and backups](./upgrading-and-backups.md). |
@@ -194,7 +194,7 @@ More symptoms and messages: [Troubleshooting](../operations/troubleshooting.md).
 ## Limits
 
 - Single organization per deployment (`A2A_AUTH_ORGANIZATION_SLUG`). See [Deployment model](../concepts/deployment-model.md).
-- No published images or Helm chart, no tested replica-failure behaviour, no built-in TLS: HTTPS is the proxy's job.
+- No published images or chart repository, no tested replica-failure behaviour, no built-in TLS: HTTPS is the proxy's job.
 - Filesystem artifact storage only, with a 16 MiB limit per object. The artifact store has no delete or retention methods, so the directory only grows.
 - Database upgrades may require migrations. Read the changelog before upgrading.
 
@@ -205,6 +205,7 @@ More symptoms and messages: [Troubleshooting](../operations/troubleshooting.md).
 ## Related
 
 - [Run Agent Taskbay in containers](./container-deployment.md)
+- [Deploy on Kubernetes with Helm](./kubernetes-deployment.md)
 - [Upgrading and backups](./upgrading-and-backups.md)
 - [Running and workers](../operations/running-and-workers.md)
 - [Configuration reference](../reference/configuration.md)

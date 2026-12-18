@@ -58,6 +58,7 @@ Each row names the control and where it is exercised. "Evidence" points at tests
 - **No external key management.** The vault key ring is read from environment variables. KMS and external-secret adapters are planned, not built.
 - **No gRPC**, no remote-media proxy and no executable preview.
 - **Skill grants are a Taskbay-side control.** They do not limit what a non-cooperating agent does internally.
+- **Kubernetes.** The Helm chart runs every pod as UID 1000 with a read-only root filesystem, no capabilities, no privilege escalation, the `RuntimeDefault` seccomp profile and no service account token. Network policies are optional and restrict inbound traffic only; outbound calls rely on the application's origin allowlist. Secrets come from a Kubernetes Secret; encryption at rest of that Secret is the cluster's.
 - **Container images.** The web image holds only the files Next.js traced for its server; the worker image holds only the compiled commands and the installed files they load. Neither carries development tools. Images are not published or signed yet. The demo Compose override uses development sign-in and must stay on loopback.
 - **Local mode is not a boundary.** The launcher signs everyone in as a development administrator and binds to loopback.
 - **Audit retention.** The audit trail is append-only; there is no built-in retention, export or tamper-evidence feature.
