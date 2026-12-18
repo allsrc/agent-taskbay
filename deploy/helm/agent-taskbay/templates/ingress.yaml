@@ -10,7 +10,7 @@ metadata:
     {{- include "taskbay.labels" . | nindent 4 }}
   {{- with .Values.ingress.annotations }}
   annotations:
-    {{- toYaml . | nindent 4 }}
+    {{- include "taskbay.annotations" . | trim | nindent 4 }}
   {{- end }}
 spec:
   {{- with .Values.ingress.className }}

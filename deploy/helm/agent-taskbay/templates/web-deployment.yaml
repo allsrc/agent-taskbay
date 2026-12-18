@@ -18,7 +18,7 @@ spec:
       annotations:
         {{- include "taskbay.checksums" . | nindent 8 }}
         {{- with .Values.web.podAnnotations }}
-        {{- toYaml . | nindent 8 }}
+        {{- include "taskbay.annotations" . | trim | nindent 8 }}
         {{- end }}
     spec:
       {{- include "taskbay.podSpecCommon" . | nindent 6 }}

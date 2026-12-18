@@ -99,3 +99,12 @@ checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sh
 checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
 {{- end }}
 {{- end -}}
+
+{{/*
+Annotation values must be strings; quote each so `--set key=2` or `true` in values does not fail the apply.
+*/}}
+{{- define "taskbay.annotations" -}}
+{{- range $k, $v := . }}
+{{ $k }}: {{ $v | toString | quote }}
+{{- end }}
+{{- end }}
