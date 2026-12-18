@@ -2,7 +2,7 @@
 
 > For operators who want to run Taskbay from container images, with Docker Compose or an orchestrator. At the end you will have PostgreSQL, a migration step, a web process and a worker running from the web and worker images, with health checks.
 
-The repository has a `Dockerfile` that builds two images, and a Compose project in `deploy/compose/`. There are no published images yet: you build them from a checkout. There is no Helm chart yet. Everything else about running Taskbay in production (OIDC, the proxy, scaling, what each process does) is in [Production deployment](production-deployment.md); this page covers only what is specific to containers.
+The repository has a `Dockerfile` that builds two images, and a Compose project in `deploy/compose/`. There are no published images yet: you build them from a checkout. For Kubernetes there is a Helm chart: [Deploy on Kubernetes with Helm](kubernetes-deployment.md). Everything else about running Taskbay in production (OIDC, the proxy, scaling, what each process does) is in [Production deployment](production-deployment.md); this page covers only what is specific to containers.
 
 ## Before you start
 
@@ -27,6 +27,7 @@ The worker image's first argument chooses what it runs:
 | --- | --- | --- |
 | `worker` (the default) | Every loop: commands, streams, push, reconciliation, freshness, approvals, notifications. Needs PostgreSQL. | `npm run worker:tasks` |
 | `migrate` | Applies pending migrations and exits. Refuses a database newer than the image. Run it once per release, before the new web and worker start. | `npm run db:migrate` |
+| `wait-for-schema` | Waits until the schema is the one this release needs, then exits 0; fails at once for a newer database and after `A2A_SCHEMA_WAIT_SECONDS` (default 600) otherwise. The Helm chart runs it as an init container. | none |
 | `provision-identity` | Adds a person (for example the first administrator) | `npm run auth:provision --` |
 | `manage-credentials` | Stores, rotates or revokes an agent credential | `npm run security:credentials --` |
 | `rebuild-projections` | Rebuilds task projections from stored events | `npm run db:projections:rebuild` |
@@ -129,13 +130,14 @@ The Compose file uses the web's readiness and the worker's liveness as health ch
 ## Limits
 
 - No published images and no image signing yet; build from a checkout.
-- No Helm chart. The images, the commands and the health routes above are what a chart would use.
+- For Kubernetes, use the Helm chart: [Deploy on Kubernetes with Helm](kubernetes-deployment.md).
 - One organization per deployment. Run one stack per customer.
 - The worker image runs compiled code; `npm run worker:tasks` from a checkout runs the same source through `tsx`. A file the worker reads only by a computed path at run time would be missing from the worker image; migrations are copied explicitly for that reason.
 - Replica loss and load have not been tested; see [Production deployment](production-deployment.md#scaling-and-availability).
 
 ## Related
 
+- [Deploy on Kubernetes with Helm](kubernetes-deployment.md)
 - [Production deployment](production-deployment.md)
 - [Deployment model](../concepts/deployment-model.md)
 - [Configuration reference](../reference/configuration.md)

@@ -1,0 +1,21 @@
+Agent Taskbay {{ .Chart.AppVersion }} is deploying as "{{ .Release.Name }}".
+
+1. The migration job ({{ include "taskbay.fullname" . }}-migrate-{{ .Release.Revision }}) applies the schema; web and worker pods
+   wait for it in their wait-for-schema init container.
+
+     kubectl -n {{ .Release.Namespace }} logs job/{{ include "taskbay.fullname" . }}-migrate-{{ .Release.Revision }}
+
+2. Check readiness:
+
+     kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "taskbay.fullname" . }}-web 3002:{{ .Values.service.port }}
+     curl -s http://127.0.0.1:3002/api/health/ready
+
+3. Provision the first administrator (the organization must equal A2A_AUTH_ORGANIZATION_SLUG):
+
+     kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "taskbay.fullname" . }}-worker -- ./worker-entrypoint.sh provision-identity \
+       --issuer https://idp.example.com --subject EXACT_SUBJECT --organization {{ .Values.config.A2A_AUTH_ORGANIZATION_SLUG | default "SLUG" }} --name "Ada Lovelace" --role admin
+{{- if and (gt (int .Values.web.replicas) 1) (not (has "ReadWriteMany" .Values.artifacts.accessModes)) (not .Values.artifacts.existingClaim) }}
+
+WARNING: {{ .Values.web.replicas }} web replicas share an artifact claim that is not ReadWriteMany. Pods on different nodes
+cannot mount it together. Use a ReadWriteMany storage class or one node.
+{{- end }}

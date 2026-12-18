@@ -1,0 +1,80 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "taskbay.fullname" . }}-web
+  labels:
+    {{- include "taskbay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  replicas: {{ .Values.web.replicas }}
+  selector:
+    matchLabels:
+      {{- include "taskbay.selector" (dict "root" . "component" "web") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "taskbay.labels" . | nindent 8 }}
+        app.kubernetes.io/component: web
+      annotations:
+        {{- include "taskbay.checksums" . | nindent 8 }}
+        {{- with .Values.web.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "taskbay.podSpecCommon" . | nindent 6 }}
+      # The live-update stream closes itself within 55 seconds; give open streams time to end on a rollout.
+      terminationGracePeriodSeconds: 60
+      initContainers:
+        {{- include "taskbay.waitForSchema" . | nindent 8 }}
+      containers:
+        - name: web
+          image: {{ include "taskbay.webImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          {{- include "taskbay.env" . | nindent 10 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.web.port }}
+          startupProbe:
+            httpGet: { path: /api/health/live, port: http }
+            periodSeconds: 2
+            failureThreshold: 30
+          livenessProbe:
+            httpGet: { path: /api/health/live, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /api/health/ready, port: http }
+            periodSeconds: 5
+            timeoutSeconds: 4
+            failureThreshold: 2
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.web.resources | nindent 12 }}
+          volumeMounts:
+            - { name: artifacts, mountPath: /var/lib/agent-taskbay/artifacts }
+            - { name: tmp, mountPath: /tmp }
+            - { name: next-cache, mountPath: /app/.next/cache }
+      volumes:
+        - name: artifacts
+          persistentVolumeClaim:
+            claimName: {{ include "taskbay.artifactsClaim" . }}
+        - { name: tmp, emptyDir: {} }
+        - { name: next-cache, emptyDir: {} }
+      {{- with .Values.web.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.web.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.web.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.web.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

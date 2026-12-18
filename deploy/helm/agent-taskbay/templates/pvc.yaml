@@ -1,0 +1,20 @@
+{{- if not .Values.artifacts.existingClaim }}
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: {{ include "taskbay.artifactsClaim" . }}
+  labels:
+    {{- include "taskbay.labels" . | nindent 4 }}
+  annotations:
+    # Artifacts are customer data: uninstalling the release keeps the claim.
+    helm.sh/resource-policy: keep
+spec:
+  accessModes:
+    {{- toYaml .Values.artifacts.accessModes | nindent 4 }}
+  {{- with .Values.artifacts.storageClassName }}
+  storageClassName: {{ . | quote }}
+  {{- end }}
+  resources:
+    requests:
+      storage: {{ .Values.artifacts.size }}
+{{- end }}

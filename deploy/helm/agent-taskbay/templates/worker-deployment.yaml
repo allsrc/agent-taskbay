@@ -1,0 +1,79 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "taskbay.fullname" . }}-worker
+  labels:
+    {{- include "taskbay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: worker
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels:
+      {{- include "taskbay.selector" (dict "root" . "component" "worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "taskbay.labels" . | nindent 8 }}
+        app.kubernetes.io/component: worker
+      annotations:
+        {{- include "taskbay.checksums" . | nindent 8 }}
+        {{- with .Values.worker.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      {{- include "taskbay.podSpecCommon" . | nindent 6 }}
+      # Loops finish their current pass and release their leases on SIGTERM; another worker takes over expired leases.
+      terminationGracePeriodSeconds: 60
+      initContainers:
+        {{- include "taskbay.waitForSchema" . | nindent 8 }}
+      containers:
+        - name: worker
+          image: {{ include "taskbay.workerImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["worker"]
+          {{- include "taskbay.env" . | nindent 10 }}
+          {{- if not .Values.extraEnv }}
+          env:
+          {{- end }}
+            - name: A2A_WORKER_HEALTH_PORT
+              value: {{ .Values.worker.healthPort | quote }}
+            - name: A2A_WORKER_HEALTH_HOST
+              value: "0.0.0.0"
+          ports:
+            - name: health
+              containerPort: {{ .Values.worker.healthPort }}
+          livenessProbe:
+            httpGet: { path: /health/live, port: health }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /health/ready, port: health }
+            periodSeconds: 10
+            timeoutSeconds: 4
+            failureThreshold: 3
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+          volumeMounts:
+            - { name: artifacts, mountPath: /var/lib/agent-taskbay/artifacts }
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: artifacts
+          persistentVolumeClaim:
+            claimName: {{ include "taskbay.artifactsClaim" . }}
+        - { name: tmp, emptyDir: {} }
+      {{- with .Values.worker.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
