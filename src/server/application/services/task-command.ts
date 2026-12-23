@@ -18,6 +18,8 @@ export interface CommandIntent {
   action: "send" | "cancelTask";
   idempotencyKey: string;
   params: Record<string, JsonValue>;
+  /** Sends sharing a key reach the agent one at a time, in the order they were accepted. */
+  orderingKey?: string | null;
 }
 
 export class TaskCommandService {
@@ -42,6 +44,7 @@ export class TaskCommandService {
     if (command.payloadDigest !== payloadDigest) throw new CommandError("This idempotency key already belongs to different command content.", 409);
     if (created) await this.outbox.enqueue({
       id: randomUUID(), organizationId: input.organizationId, topic: COMMAND_TOPIC, aggregateType: "TaskCommand", aggregateId: command.id,
+      orderingKey: input.orderingKey ?? null,
       payloadJson: { commandId: command.id }, availableAt: now, attempts: 0, status: "pending", leaseOwner: null,
       leaseUntil: null, lastError: null, createdAt: now, processedAt: null,
     });
