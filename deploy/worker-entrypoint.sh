@@ -4,7 +4,7 @@ set -eu
 command="${1:-worker}"
 [ "$#" -gt 0 ] && shift
 case "$command" in
-  worker|migrate|provision-identity|manage-credentials|rebuild-projections)
+  worker|migrate|wait-for-schema|provision-identity|manage-credentials|rebuild-projections)
     exec node --enable-source-maps "${command}.mjs" "$@"
     ;;
   *)

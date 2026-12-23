@@ -104,6 +104,39 @@ jobs:
       - if: always()
         run: docker compose -f compose.yaml -f compose.demo.yaml down -v
 
+  helm:
+    # Lints the chart, then installs it on a kind cluster with both images: migration job, schema wait, web and worker
+    # probes, then an upgrade that runs a second migration job.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v4
+      - run: helm lint deploy/helm/agent-taskbay --set secrets.values.A2A_DATABASE_URL=postgresql://u:p@h/d
+      - run: docker build --target web --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:22.19.0-bookworm-slim -t agent-taskbay-web:ci .
+      - run: docker build --target worker --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:22.19.0-bookworm-slim -t agent-taskbay-worker:ci .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: taskbay
+      - run: kind load docker-image agent-taskbay-web:ci agent-taskbay-worker:ci --name taskbay
+      - run: kubectl apply -f deploy/helm/ci/postgres.yaml && kubectl wait --for=condition=Ready pod/postgres --timeout=180s
+      - run: helm install taskbay deploy/helm/agent-taskbay -f deploy/helm/ci/values.yaml --wait --timeout 5m
+      - run: kubectl wait --for=condition=complete job/taskbay-agent-taskbay-migrate-1 --timeout=60s
+      - name: Web readiness through the service
+        run: |
+          kubectl port-forward svc/taskbay-agent-taskbay-web 3002:80 &
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:3002/api/health/ready && exit 0; sleep 2; done; exit 1
+      - run: kubectl exec deploy/taskbay-agent-taskbay-worker -- ./worker-entrypoint.sh provision-identity --issuer https://idp.example.com --subject ci --organization local --name CI --role viewer
+      - name: Upgrade runs a second migration job and rolls the pods
+        run: |
+          helm upgrade taskbay deploy/helm/agent-taskbay -f deploy/helm/ci/values.yaml --set web.podAnnotations.rollout=2 --wait --timeout 5m
+          kubectl wait --for=condition=complete job/taskbay-agent-taskbay-migrate-2 --timeout=60s
+          kubectl rollout status deploy/taskbay-agent-taskbay-web --timeout=120s
+      - if: failure()
+        run: |
+          kubectl get pods -o wide
+          kubectl describe pods
+          kubectl logs -l app.kubernetes.io/instance=taskbay --all-containers --prefix --tail=100
+
   platforms:
     # Informational: the console runs locally on macOS and Windows through `npx agent-taskbay`, and CI otherwise only covers Linux.
     # `continue-on-error` keeps a platform-specific failure visible without blocking a merge; remove it once this job has

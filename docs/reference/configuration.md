@@ -136,6 +136,7 @@ Format of a credential binding and the rotation procedure: [Agent credentials](.
 | `A2A_PUSH_ALLOW_LOOPBACK_HTTP` | `false` | `true` | Allows a plain `http://` callback origin, but only for `localhost`, `127.0.0.1` or `[::1]`. For local testing only. |
 | `A2A_WORKER_HEALTH_PORT` | unset (no listener); `3030` in the worker container image | A port, 1 to 65535 | The separate worker (`npm run worker:tasks`, the worker image) serves `GET /health/live` and `GET /health/ready` on this port. Any other value stops the worker with `Invalid A2A_WORKER_HEALTH_PORT: use a port from 1 to 65535.` See [Running and workers](../operations/running-and-workers.md#health-signals). |
 | `A2A_WORKER_HEALTH_HOST` | `127.0.0.1`; `0.0.0.0` in the worker container image | An address to listen on | Where the worker health listener binds. Use `0.0.0.0` only where the port is not reachable from outside, as in a container. |
+| `A2A_SCHEMA_WAIT_SECONDS` | `600` | A whole number of seconds, 1 or more | How long the worker image's `wait-for-schema` command waits for the database schema this release needs (the Helm chart sets it from `schemaWaitSeconds`). Any other value: `Invalid A2A_SCHEMA_WAIT_SECONDS: use a whole number of seconds, 1 or more.` |
 
 Setting up push end to end, including what the agent must send and how to check it: [Agent push callbacks](../guides/agent-push-callbacks.md).
 

@@ -1,0 +1,41 @@
+{{- if .Values.migration.enabled }}
+# One job per release revision: `helm upgrade` creates a new one, and web and worker pods wait (init container) until the
+# schema it applies is current. A plain resource rather than a Helm hook, so it also works with `helm template` and GitOps
+# tools; add their sync-hook annotation under migration.annotations if you want it ordered explicitly.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "taskbay.fullname" . }}-migrate-{{ .Release.Revision }}
+  labels:
+    {{- include "taskbay.labels" . | nindent 4 }}
+    app.kubernetes.io/component: migrate
+  {{- with .Values.migration.annotations }}
+  annotations:
+    {{- include "taskbay.annotations" . | trim | nindent 4 }}
+  {{- end }}
+spec:
+  backoffLimit: {{ .Values.migration.backoffLimit }}
+  ttlSecondsAfterFinished: {{ .Values.migration.ttlSecondsAfterFinished }}
+  template:
+    metadata:
+      labels:
+        {{- include "taskbay.labels" . | nindent 8 }}
+        app.kubernetes.io/component: migrate
+    spec:
+      {{- include "taskbay.podSpecCommon" . | nindent 6 }}
+      restartPolicy: Never
+      containers:
+        - name: migrate
+          image: {{ include "taskbay.workerImage" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["migrate"]
+          {{- include "taskbay.env" . | nindent 10 }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          resources:
+            {{- toYaml .Values.migration.resources | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+{{- end }}

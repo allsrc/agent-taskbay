@@ -1,0 +1,121 @@
+# Agent Taskbay Helm values. Every A2A_* setting is described in docs/reference/configuration.md; this chart only places them.
+# Guide: docs/guides/kubernetes-deployment.md.
+
+image:
+  web:
+    repository: agent-taskbay-web
+    # Defaults to the chart's appVersion.
+    tag: ""
+  worker:
+    repository: agent-taskbay-worker
+    tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Non-secret settings, rendered into a ConfigMap shared by every pod. Values must be strings.
+config:
+  A2A_TENANCY: "single"
+  A2A_AUTH_MODE: "oidc"
+  A2A_AUTH_ORIGIN: ""             # the exact HTTPS origin browsers use, for example https://taskbay.example.com
+  A2A_OIDC_ISSUER: ""
+  A2A_OIDC_CLIENT_ID: ""
+  A2A_AUTH_ORGANIZATION_SLUG: ""
+  A2A_ALLOWED_AGENT_ORIGINS: ""   # exact agent origins, comma-separated
+  A2A_VAULT_ACTIVE_KEY: ""
+
+# Secret settings. Name an existing Secret (recommended), or let the chart create one from `secrets.values`.
+# Keys read from it: A2A_DATABASE_URL (required), A2A_OIDC_CLIENT_SECRET, A2A_AUTH_FLOW_KEY, A2A_VAULT_KEYS, and any other
+# A2A_* secret such as A2A_PUSH_SIGNING_KEY or A2A_NOTIFY_WEBHOOK_SECRET.
+secrets:
+  existingSecret: ""
+  values: {}
+
+# Extra environment for every pod, as Kubernetes env entries.
+extraEnv: []
+
+web:
+  replicas: 2
+  port: 3002
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  # Keep at least this many web pods during voluntary disruptions (node drains). Only when replicas > 1.
+  podDisruptionBudget:
+    minAvailable: 1
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  topologySpreadConstraints: []
+  podAnnotations: {}
+
+worker:
+  replicas: 1
+  healthPort: 3030
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 1Gi }
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  podAnnotations: {}
+
+migration:
+  # Runs the worker image's `migrate` once per release revision. Web and worker pods wait for the schema before they start.
+  enabled: true
+  # For example argocd.argoproj.io/hook: PreSync, to order it explicitly under a GitOps tool.
+  annotations: {}
+  backoffLimit: 3
+  ttlSecondsAfterFinished: 86400
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+
+# How long web and worker pods wait for the database schema before they fail and restart.
+schemaWaitSeconds: 600
+
+# Binary artifacts and archived events. Web and worker read and write the same files, so with pods on several nodes the
+# claim needs ReadWriteMany (a network filesystem such as EFS, Azure Files or Filestore).
+artifacts:
+  existingClaim: ""
+  storageClassName: ""
+  accessModes: [ReadWriteMany]
+  size: 20Gi
+
+service:
+  type: ClusterIP
+  port: 80
+  annotations: {}
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  host: ""            # must match the host in config.A2A_AUTH_ORIGIN
+  tls: []             # - secretName: taskbay-tls
+                      #   hosts: [taskbay.example.com]
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+
+# Restricts traffic to the pods: web accepts its port from anywhere in the cluster (or from `allowedFrom`), the worker
+# accepts no connections (kubelet probes are not subject to network policy on most plugins). Outbound traffic is not
+# restricted, because agents can live anywhere.
+networkPolicy:
+  enabled: false
+  allowedFrom: []     # NetworkPolicyPeer entries allowed to reach web, for example the ingress controller's namespace
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]

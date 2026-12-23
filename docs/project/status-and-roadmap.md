@@ -58,14 +58,15 @@ Databases: embedded PGlite for local use and PostgreSQL for real deployments. CI
 | Browser tests | HTTP-level suites and fixture agents | A committed browser end-to-end suite ([#14](https://github.com/allsrc/agent-taskbay/issues/14)); UI behavior was checked by hand, not in CI |
 | Distribution | Published to npm from GitHub Actions with trusted publishing and provenance; the package installs and launches on Linux | Verification on macOS and Windows |
 | Agent authentication | Service credentials and visible `AUTH_REQUIRED` tasks; a person can authorize elsewhere and reply to resume | A guided authorization handoff and dedicated resume action; user-delegated OAuth ([#1](https://github.com/allsrc/agent-taskbay/issues/1)) |
-| Container deployment | A `Dockerfile` with separate web and worker images, and a Compose project with PostgreSQL in `deploy/compose/`. CI's `container` job builds both, starts the stack, checks both health listeners and the worker commands, and stops PostgreSQL to see readiness fail and recover. See [Run Agent Taskbay in containers](../guides/container-deployment.md). | Published, signed images; a Helm chart; a metrics endpoint; an end-to-end task through the containers in CI |
+| Kubernetes deployment | A Helm chart in `deploy/helm/agent-taskbay`: web and worker deployments, a migration job per revision, a schema wait in every pod, probes, a disruption budget, optional ingress and network policies, restricted pod security. CI's `helm` job lints it and installs and upgrades it on kind. See [Deploy on Kubernetes with Helm](../guides/kubernetes-deployment.md). | A published chart repository; PostgreSQL and backups are the operator's; an autoscaler; tests on more than one node |
+| Container deployment | A `Dockerfile` with separate web and worker images, and a Compose project with PostgreSQL in `deploy/compose/`. CI's `container` job builds both, starts the stack, checks both health listeners and the worker commands, and stops PostgreSQL to see readiness fail and recover. See [Run Agent Taskbay in containers](../guides/container-deployment.md). | Published, signed images; a metrics endpoint; an end-to-end task through the containers in CI |
 | Identifier naming | Some persisted and wire identifiers use the older `a2a-ops` slug in places | Rename ([#27](https://github.com/allsrc/agent-taskbay/issues/27)) |
 
 ## Planned
 
 Not started. Order and scope may change.
 
-- Hosting artifacts beyond the Dockerfile and Compose project: published images, a Helm chart, a metrics endpoint.
+- Hosting artifacts beyond the Dockerfile, Compose project and Helm chart: published images and chart, a metrics endpoint.
 - Multi-replica web and worker deployment with shared leases, tested for replica loss.
 - Serving several organizations from one deployment (`A2A_TENANCY=multi`, reserved): sign-in by organization, and per-organization allowlist, webhook, keys and rate limits. See [Deployment model](../concepts/deployment-model.md).
 - License-key verification for the features listed in the [deployment model](../concepts/deployment-model.md#licensed-features).
