@@ -359,6 +359,8 @@ const TaskProjectionSchema = defineEntity({
     taskId: () => p.manyToOne(TaskEntity).mapToPk().joinColumn("task_id"),
     projectionVersion: p.integer(),
     headerJson: p.json<JsonValue>(),
+    /** The projector's working state (`ProjectionState`); null means the next event replays the ledger. */
+    stateJson: p.json<JsonValue>().nullable(),
   },
   uniques: [{ name: "uq_task_projections_identity", properties: ["taskId", "projectionVersion"] }],
 });
@@ -374,6 +376,8 @@ const MessageProjectionSchema = defineEntity({
     taskId: () => p.manyToOne(TaskEntity).mapToPk().joinColumn("task_id"),
     projectionVersion: p.integer(),
     remoteMessageId: p.text(), position: p.integer(), contentJson: p.json<JsonValue>(),
+    /** When the stored content was said, in epoch milliseconds; an older copy never replaces it. */
+    clock: p.double().nullable(),
   },
   uniques: [{ name: "uq_message_projections_identity", properties: ["taskId", "projectionVersion", "remoteMessageId"] }],
 });
@@ -395,6 +399,22 @@ const ArtifactProjectionSchema = defineEntity({
 export class ArtifactProjectionEntity extends ArtifactProjectionSchema.class {}
 Object.defineProperty(ArtifactProjectionEntity, "name", { value: "ArtifactProjectionEntity" });
 ArtifactProjectionSchema.setClass(ArtifactProjectionEntity);
+
+/** What the projector has already seen for a task: statuses, chunk occurrences and artifact snapshots, looked up by digest. */
+const ProjectionMarkSchema = defineEntity({
+  name: "ProjectionMarkEntity", tableName: "projection_marks",
+  properties: {
+    taskId: () => p.manyToOne(TaskEntity).mapToPk().joinColumn("task_id").primary(),
+    projectionVersion: p.integer().primary(),
+    kind: p.string().length(16).primary(),
+    digest: p.string().length(64).primary(),
+    organizationId: () => p.manyToOne(OrganizationEntity).mapToPk().joinColumn("organization_id"),
+    valueJson: p.json<JsonValue>(),
+  },
+});
+export class ProjectionMarkEntity extends ProjectionMarkSchema.class {}
+Object.defineProperty(ProjectionMarkEntity, "name", { value: "ProjectionMarkEntity" });
+ProjectionMarkSchema.setClass(ProjectionMarkEntity);
 
 const OrganizationFreshnessSchema = defineEntity({
   name: "OrganizationFreshnessEntity", tableName: "organization_freshness",
@@ -741,5 +761,6 @@ export const persistenceEntities = [
   SyncCursorEntity,
   TaskProjectionEntity,
   MessageProjectionEntity,
+  ProjectionMarkEntity,
   ArtifactProjectionEntity,
 ];

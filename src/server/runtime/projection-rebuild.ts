@@ -35,7 +35,7 @@ export function createProjectionRebuilder(options: { orm?: MikroORM; store?: Art
         updatedAt: new Date(view.updatedAt), remoteUpdatedAt,
         terminalAt: terminal ? snapshot.task.terminalAt ?? new Date(view.updatedAt) : null,
       });
-      await recordTaskLinks(ports.taskLinks, snapshot.task, view, new Date());
+      await recordTaskLinks(ports.taskLinks, snapshot.task, view.messages.flatMap((message) => message.referenceTaskIds ?? []), new Date());
       for (const digest of binaryDigests) await tx.upsert(ArtifactAccessEntity, {id: randomUUID(), organizationId: snapshot.task.organizationId, taskId: snapshot.task.id, digest},
         {onConflictFields: ["taskId", "digest"], onConflictAction: "ignore"});
       await enqueueTaskFreshness(ports.outbox, snapshot.task.organizationId, snapshot.task.id, new Date());

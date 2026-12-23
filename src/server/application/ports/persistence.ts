@@ -1,3 +1,5 @@
+import type { ThreadMessage } from "../../../shared/task-types";
+import type { ProjectionWork, TouchedKeys } from "../services/projection-work";
 import type { TaskDiscoveryMode, TaskOrigin } from "../../domain/discovery-mode";
 import type { TaskListCursor } from "../../domain/task-cursor";
 import type {
@@ -79,8 +81,17 @@ export interface TaskRepository {
   /** Stable local-ID pagination includes direct Messages, without reading the ledger. */
   listContentPage(organizationId: string, limit: number, after?: string): Promise<TaskRecord[]>;
   /** Called within an ingestion transaction; returns a row locked for projection updates. */
-  getOrCreate(task: TaskRecord): Promise<TaskRecord>;
+  getOrCreate(task: TaskRecord, /** False leaves the content unread, so the call costs the same for any task. */ includeContent?: boolean): Promise<TaskRecord>;
+  /** Replaces the whole projection with `contentJson`. It saves no working state, so the next event replays the ledger once. */
   saveProjection(task: TaskRecord): Promise<TaskRecord>;
+  /** The saved working state of a task, or undefined when the ledger has to be replayed. Call it under the task lock. */
+  loadProjectionWork(task: TaskRecord): Promise<ProjectionWork | undefined>;
+  /** Reads the rows named by `keys` that are not in memory yet. */
+  loadProjectionRows(task: TaskRecord, work: ProjectionWork, keys: TouchedKeys): Promise<void>;
+  /** Writes what changed: the header, the state and the touched rows, or every row after a full replay. */
+  applyProjection(task: TaskRecord, work: ProjectionWork): Promise<void>;
+  /** The newest agent message that came with a status: what the agent is asking, when it waits for input. */
+  latestPrompt(task: Pick<TaskRecord, "id" | "organizationId" | "projectionVersion">): Promise<ThreadMessage | undefined>;
   /** Workflow views (mine, overdue, unassigned) are active-only and narrowed by task IDs supplied by the caller. */
   listByOrganization(organizationId: string, query: TaskListQuery): Promise<TaskSummaryRecord[]>;
   findById(

@@ -61,6 +61,7 @@ That runs, in order: `lint`, `test`, `test:db`, `db:migrate`, `db:schema:check`,
 | `npm run db:schema:check` | Migrations match the entities | Run `npm run db:migrate` first, as `check` does. |
 | `npm run build` | Production build (webpack) | |
 | `npm run test:http` | End-to-end HTTP suites (`scripts/verify-*-http.mjs`) | Needs the production build. Starts fixture agents and real production servers, and restarts them. Slow. The steering suite loads the shared browser restart helpers through `tsx` to check retry identity and attachment restoration against real HTTP commands. |
+| `npm run test:load` | Load test (`scripts/load-events.ts`) | Not part of `check`. See [Load test](#load-test). |
 | `npm run verify:package` | Packs the project, installs the tarball into an empty directory, launches it | Needs network access to install dependencies. |
 
 A new database-backed test goes in a `*.db.test.ts` file and must also be added to the explicit file list in the `test:db` script in `package.json`; the script does not glob. A new HTTP suite is added to the `test:http` chain the same way.
@@ -83,13 +84,29 @@ The test account must be able to create and drop temporary databases. Use a disp
 
 The `verify` and `package` jobs run on Linux. A `python` job installs `sdk/python` and runs its unit tests. An informational `platforms` job also runs lint, the unit tests, the embedded-database lock and people tests, and the production build on macOS and Windows; it is allowed to fail without blocking a merge until it has proved stable. The Python helper needs Python 3.10 or newer; CI uses 3.12.
 
+### Load test
+
+`npm run test:load` measures what one more event costs for a task that already holds 100, 1,000 and 10,000 of them, as artifact chunks and as status messages. It fails when the largest costs more than twice the smallest. Run it after changing ingestion or the projector, against PostgreSQL:
+
+```bash
+A2A_TEST_POSTGRES_URL=postgresql://postgres:postgres@127.0.0.1:55432/load_test npm run test:load
+```
+
+The database must exist, have `test` in its name, and be disposable: the script drops and recreates the schema. Without the variable it uses a temporary PGlite directory. Reference medians on one development machine with PostgreSQL 16, before and after the projector saved its state:
+
+| Stored events | Chunk, before | Chunk, after | Message, before | Message, after |
+| --- | --- | --- | --- | --- |
+| 100 | 48 ms | 31 ms | 61 ms | 23 ms |
+| 1,000 | 108 ms | 30 ms | 296 ms | 25 ms |
+| 10,000 | 706 ms | 35 ms | 11,749 ms | 23 ms |
+
 ### Test and verification variables
 
 These are read by the repository's tests and verification scripts, not by the application, so they are not in the [configuration reference](../reference/configuration.md).
 
 | Variable | Used by |
 | --- | --- |
-| `A2A_TEST_POSTGRES_URL` | Database tests (`npm run test:db`) and HTTP verification scripts; a PostgreSQL URL for a disposable test database. |
+| `A2A_TEST_POSTGRES_URL` | Database tests (`npm run test:db`), the load test and HTTP verification scripts; a PostgreSQL URL for a disposable test database. |
 | `A2A_HTTP_TEST_PROFILE`, `A2A_IDENTITY_HTTP_TEST_PROFILE`, `A2A_HTTP_TEST_KEEP_SERVER` | `scripts/verify-*-http.mjs` |
 | `A2A_*_HTTP_TEST_PORT` (`A2A_HTTP_TEST_PORT`, `A2A_AGUI_HTTP_TEST_PORT`, `A2A_A2UI_HTTP_TEST_PORT`, `A2A_FORMS_HTTP_TEST_PORT`, `A2A_DECISIONS_HTTP_TEST_PORT`, `A2A_IDENTITY_HTTP_TEST_PORT`, `A2A_WORKFLOW_HTTP_TEST_PORT`, `A2A_NOTIFICATIONS_HTTP_TEST_PORT`, `A2A_AGENT_APPROVALS_HTTP_TEST_PORT`, `A2A_PHASE6_EXIT_HTTP_TEST_PORT`, `A2A_DISCOVERY_HTTP_TEST_PORT`, `A2A_STEERING_HTTP_TEST_PORT`, `A2A_EXTENDED_CARD_HTTP_TEST_PORT`, `A2A_PYTHON_SDK_HTTP_TEST_PORT`) | Port overrides for the matching script. `verify-python-sdk-http.mjs` also needs Python 3.10 or newer on `PATH` (`PYTHON` to choose the interpreter). |
 | `A2A_SERVICE_FIXTURE_DIR` | `scripts/verify-service-security.mjs` |

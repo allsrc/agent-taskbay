@@ -49,7 +49,6 @@ async function contract(config: DatabaseConfig, directory: string) {
     const observe = (event: JsonValue, skillId: string | null = null) => createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID(), source: "stream", skillId }, { orm, store })(event);
     const live = await observe(snapshot("t1", ["u0", "a1", "u2"]));
     const forSkill = await observe(snapshot("t2", ["u0"]), "public");
-    expect(live.messages.map((item) => item.id)).toEqual(["u0", "a1", "u2"]);
     const direct = await createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID(), source: "command_response" }, { orm, store })({ message: { ...message("a-direct"), contextId: "c" } });
 
     // The agent holds ten history messages for t1.
@@ -64,6 +63,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const options = { orm, gateway: gateway as never, store };
     const refresh = (who: typeof admin, id: string, input: { historyLength?: number } = {}) => withPrincipal(who, () => refreshTaskHistory(id, input, options));
     const detail = (who: typeof admin, id: string) => withPrincipal(who, () => withTaskQueries((queries, organizationId) => queries.detail(organizationId, id), orm));
+    expect((await detail(admin, live.localId))!.messages.map((item) => item.id)).toEqual(["u0", "a1", "u2"]);
     const ledger = (id: string) => orm.em.fork().count(TaskEventEntity, { taskId: id });
 
     // Loading returns the seven entries Taskbay did not have, labelled; what it received live keeps its provenance.

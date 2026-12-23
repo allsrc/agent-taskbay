@@ -48,7 +48,7 @@ export async function receivePush(id: string, request: Request, options: PushOpt
       ...options, managePush: true, sourceKey, stableSourceIdentity: Boolean(deliveryId),
       beforeObserve: async (tx) => {
         const ports = createPersistenceRepositories(tx);
-        const lockedTask = await ports.tasks.getOrCreate(task);
+        const lockedTask = await ports.tasks.getOrCreate(task, false);
         const locked = await ports.push.findById(id, true);
         const agent = await ports.agents.findById(task.organizationId, task.agentId);
         if (!locked || locked.organizationId !== registration.organizationId || locked.taskId !== task.id ||
