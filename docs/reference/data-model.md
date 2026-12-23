@@ -43,6 +43,9 @@ Different agents or tenants can use the same remote task ID without colliding, b
 | `task_projections`, `message_projections`, `artifact_projections` | Normalized views rebuilt from the ledger | Keyed by `(task_id, projection_version)`; messages and artifacts carry their remote ID and a position. Projection version 2 is the active one for new events. `task_projections.state_json` is the projector's working state, null when the next event has to replay the ledger; `message_projections.clock` is when the stored copy was said, so an older one never replaces it. |
 | `projection_marks` | What the projector has already seen for a task, so repeats are recognized without reading the ledger | Primary key `(task_id, projection_version, kind, digest)`; `kind` is `status`, `chunk` or `artifact`; `value_json`. Holds digests and counts, no content. Derived, like the projections. |
 | `artifact_access` | Which tasks may download which stored artifact | Unique `(task_id, digest)`. A digest download is allowed only through a task the caller can read. |
+| `stored_objects` | Every file in the artifact store, whichever store is used | Primary key `(organization_id, digest)`; `status` (`live`, `deleting`, `deleted`). A deleted file's row is removed a day later. |
+| `object_refs` | What uses a stored file | Primary key `(organization_id, digest, kind, owner_id)`; `kind` is `artifact` or `original_event` (owner: the task) or `command_payload` (owner: the command). Written in the transaction that saves the row naming the file. A file without any is deleted; see [Unused files](../operations/running-and-workers.md#unused-files). |
+| `object_catalogs` | Per organization: how far rows from before the catalog were read, and when the store is listed next | `events_read_to`, `last_event_id`, `complete_at` (null until every earlier row was read), `next_listing_at`. |
 | `organization_freshness` | One opaque token per organization for live-update signals | Contains no task content. |
 
 Raw events that contain inline binary parts keep their complete original JSON in the artifact store; `payload_json` then holds the event with local download references plus the object key.
@@ -52,7 +55,7 @@ Raw events that contain inline binary parts keep their complete original JSON in
 | Table | Purpose | Notable columns and constraints |
 | --- | --- | --- |
 | `task_commands` | Durable intent to send or cancel | `action` (`send`, `cancelTask`), `idempotency_key`, `message_id`, `payload_digest`, `payload_object_key`, `status` (`pending`, `dispatching`, `succeeded`, `failed`, `uncertain`, `rejected`), `result_json`, `last_error`, `error_kind` (why an agent refused a `rejected` command), `skill_id`. Unique `(organization_id, idempotency_key)`. |
-| `outbox_messages` | Transactional outbox for background work | `topic`, `aggregate_type`, `aggregate_id`, `status` (`pending`, `processing`, `processed`, `failed`), `attempts`, `available_at`, `ordering_key` (rows sharing one are claimed one at a time, oldest first), `lease_owner`, `lease_until`, `last_error`. Written in the same transaction as the state that needs the side effect. |
+| `outbox_messages` | Transactional outbox for background work | `topic`, `aggregate_type`, `aggregate_id`, `status` (`pending`, `processing`, `processed`, `failed`), `attempts`, `available_at`, `ordering_key` (rows sharing one are claimed one at a time, oldest first), `lease_owner`, `lease_until`, `last_error`. Written in the same transaction as the state that needs the side effect. Finished rows are deleted 7 days after they were processed, or 30 days after they failed. |
 | `task_subscriptions` | Worker-owned stream observation per open task | `status` (`pending`, `streaming`, `stopped`), lease fields. Unique per task. |
 | `task_push_registrations` | Push-notification registration per task | `status` (`pending`, `registering`, `active`, `deleting`, `deleted`, `failed`), `desired`, lease fields, a per-registration rate window. Unique per task. No credentials are stored; tokens are derived from the signing key. |
 | `sync_cursors` | Polling reconciliation | `resource_key` empty for a ListTasks sweep or a local task ID for GetTask, `page_token`, `status` (`pending`, `syncing`, `stopped`, `unsupported`), `last_full_sweep_at` (when the whole agent was last listed without a time filter), and for a sweep in progress `sweep_started_at`, `sweep_found` and `sweep_after` (the time filter it uses; null means it lists everything), and `final_read_requested_at` (when the one read of a finished, chunked task was scheduled). `agents.stream_replays_chunks` marks an agent that resends chunks on a reopened stream. Unique `(organization_id, agent_id, tenant, resource_key)`. |
@@ -133,7 +136,7 @@ One baseline migration, `Migration0001_Baseline`, creates this schema (schema ve
 
 ## Limits
 
-- Retention, redaction of stored raw events and a data-export tool are not implemented. Raw events can contain sensitive agent content.
+- Files nothing uses are deleted, but retention of tasks, redaction of stored raw events and a data-export tool are not implemented. Raw events can contain sensitive agent content.
 - Task titles, summaries and note bodies are stored as typed or received; apply your own policy about what agents and people put in them.
 - The schema is internal. Do not read or write the tables directly from other software.
 

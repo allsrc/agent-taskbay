@@ -635,7 +635,7 @@ different decision is `409`. Observed: self-deciding with the default policy ret
 
 ### `GET /api/notifications/channel`
 
-`administer`. Webhook status: `{ configured, enabledForOrganization, host, counts: { pending, processing, delivered, failed }, lastFailure: { at, message } | null }`. Observed with no webhook set: `configured: false`.
+`administer`. Webhook status: `{ configured, enabledForOrganization, host, counts: { pending, processing, delivered, failed }, lastFailure: { at, message } | null }`. Finished deliveries are kept for a limited time, so `delivered` covers the last 7 days and `failed` the last 30. Observed with no webhook set: `configured: false`.
 
 ### `POST /api/notifications/test`
 

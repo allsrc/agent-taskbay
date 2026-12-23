@@ -31,6 +31,7 @@ The worker image's first argument chooses what it runs:
 | `manage-credentials` | Stores, rotates or revokes an agent credential | `npm run security:credentials --` |
 | `rebuild-projections` | Rebuilds task projections from stored events | `npm run db:projections:rebuild` |
 | `copy-artifacts` | Copies stored files between the filesystem, S3 and Azure Blob Storage | `npm run artifacts:copy --` |
+| `clean-artifacts` | Counts stored files that nothing uses; `--apply` deletes them | `npm run artifacts:clean --` |
 | anything else | That command, as given | |
 
 Both images set `NODE_ENV=production`, `A2A_DATABASE_PROFILE=postgresql`, `A2A_COMMAND_WORKER_MODE=external` and `A2A_ARTIFACT_DATA_DIR=/var/lib/agent-taskbay/artifacts`. The web image also sets `NEXT_TELEMETRY_DISABLED=1`; the worker image sets `A2A_WORKER_HEALTH_PORT=3030` and `A2A_WORKER_HEALTH_HOST=0.0.0.0`. Both run as the unprivileged `node` user (UID 1000). The application files are owned by root and read-only to that user; only the artifact directory (and the web's Next.js cache) is writable. Web and worker must mount the same artifact volume, unless they use [S3 or Azure Blob Storage](object-storage.md).
