@@ -34,7 +34,15 @@ jobs:
       # local PGlite directory that does not exist on a clean checkout.
       A2A_DATABASE_PROFILE: postgresql
       A2A_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/agent_taskbay_test
+      # The artifact store contract also runs against these two emulators. The keys are test values; Azurite's is published.
+      A2A_TEST_S3_URL: http://taskbay:taskbay-secret@127.0.0.1:7070
+      A2A_TEST_AZURE_URL: http://devstoreaccount1:Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq%2FK1SZFPTOtr%2FKBHBeksoGMGw%3D%3D@127.0.0.1:10000/devstoreaccount1
     steps:
+      - name: Start the S3 and Azure storage emulators
+        run: |
+          docker run -d -p 127.0.0.1:7070:7070 --entrypoint sh ghcr.io/versity/versitygw:v1.12.0 -c 'mkdir -p /data && exec versitygw --access taskbay --secret taskbay-secret posix /data'
+          docker run -d -p 127.0.0.1:10000:10000 mcr.microsoft.com/azure-storage/azurite:3.38.0 azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+          for port in 7070 10000; do timeout 60 sh -c "until curl -s -o /dev/null http://127.0.0.1:$port; do sleep 1; done"; done
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:

@@ -23,6 +23,7 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 
 ### Added
 
+- **S3 and Azure Blob Storage.** `A2A_ARTIFACT_STORE` keeps artifacts and event archives in a bucket or container instead of a directory, so web and workers no longer need a shared disk. `npm run artifacts:copy` copies existing files and checks every one. Readiness now reports `artifacts` and fails when the store cannot be reached. See [Move to object storage](docs/guides/object-storage.md) ([#96](https://github.com/allsrc/agent-taskbay/issues/96)).
 - **Web and worker container images and a Compose project.** One `Dockerfile` builds a web image (Next.js standalone output, about 460 MB) and a worker image (the worker and operator commands compiled to JavaScript with only the packages they load, about 360 MB, with `migrate`, `provision-identity`, `manage-credentials` and `rebuild-projections` commands). Neither carries development tools; both run as an unprivileged user. `deploy/compose/` runs them with PostgreSQL 18, a one-shot migration and health checks; `compose.demo.yaml` is a local trial without OIDC. See [Run Agent Taskbay in containers](docs/guides/container-deployment.md).
 - **Worker health listener.** With `A2A_WORKER_HEALTH_PORT` (the worker image sets `3030`), the worker answers `GET /health/live`, which fails naming any loop that has stopped starting passes, and `GET /health/ready`.
 - **`npm run build:worker`** compiles the worker for the container image.

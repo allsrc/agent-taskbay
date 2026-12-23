@@ -25,7 +25,7 @@ flowchart LR
 - **Worker** does everything that talks to agents: sending commands, long-lived streams, push registration, reconciliation polling, freshness signals, approval expiry and notification delivery. Workers coordinate
   through database leases, so you may run more than one. Detail: [Running and workers](../operations/running-and-workers.md).
 - **PostgreSQL** is the system of record. PGlite (the embedded default) allows a single owning process and cannot be shared by a separate worker, so it is not a production profile.
-- **Artifact directory** holds binary artifacts and archived protocol events on the filesystem. Web and worker must see the same directory.
+- **Artifact directory** holds binary artifacts and archived protocol events. Web and worker must see the same directory, or use [S3 or Azure Blob Storage](object-storage.md) instead and share nothing on disk.
 
 ## Before you start
 
@@ -158,7 +158,7 @@ migrations are pending. Use `GET /api/health/live` for liveness. Both are descri
 
 | Process | How many | Notes |
 |---|---|---|
-| Web | Any number | Stateless. Share `A2A_AUTH_FLOW_KEY`, the vault ring and the artifact directory. Leave `A2A_AUTO_MIGRATE` off. |
+| Web | Any number | Stateless. Share `A2A_AUTH_FLOW_KEY`, the vault ring and the artifact store. Leave `A2A_AUTO_MIGRATE` off. |
 | Worker | Any number | Each loop claims work with a database lease. Task streams are capped at 8 per process. |
 | PostgreSQL | One | High availability, backups and failover are yours. |
 
@@ -171,7 +171,6 @@ multi-replica operation as unproven.
 |---|---|---|
 | Published container images | Not published. A `Dockerfile` for web and worker images is in the repository | Build it from a checkout: [Run Agent Taskbay in containers](container-deployment.md). |
 | A Helm chart | Not in the repository. A Compose file is, in `deploy/compose/` | Use the two images, the worker image's `migrate` command and the health routes in your own manifests. |
-| S3 or Azure Blob artifact storage | Not implemented. The store is a port with one filesystem adapter, chosen in code with no setting | Use a shared volume: a network filesystem mounted into every web and worker host. |
 | KMS or secrets-manager integration | Not implemented. Vault keys come from `A2A_VAULT_KEYS` | Inject the variable from your own secret manager at process start. |
 | Backup and restore tooling | Not provided | Back up the database, the artifact directory and the vault keys together: [Upgrading and backups](./upgrading-and-backups.md). |
 | Metrics endpoint | Not provided. Liveness and readiness are (`/api/health/live`, `/api/health/ready`) | Use the health routes, process supervision and the worker's log lines. |

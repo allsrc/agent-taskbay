@@ -80,6 +80,7 @@
     "db:migration:pending": "mikro-orm migration:pending",
     "db:schema:check": "mikro-orm migration:check",
     "check": "npm run lint && npm run test && npm run test:db && npm run db:migrate && npm run db:schema:check && npm run build && npm run test:http",
+    "artifacts:copy": "tsx scripts/copy-artifacts.ts",
     "db:projections:rebuild": "tsx scripts/rebuild-projections.ts",
     "worker:commands": "tsx scripts/command-worker.ts",
     "worker:tasks": "tsx scripts/command-worker.ts",
@@ -90,6 +91,9 @@
   },
   "dependencies": {
     "@a2a-js/sdk": "^1.3.0",
+    "@aws-sdk/client-s3": "^3.1196.0",
+    "@azure/identity": "^4.14.1",
+    "@azure/storage-blob": "^12.34.0",
     "@base-ui/react": "^1.9.0",
     "@bufbuild/protobuf": "^2.13.0",
     "@grpc/grpc-js": "^1.14.7",

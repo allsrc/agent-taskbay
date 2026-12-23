@@ -122,7 +122,7 @@ Each row is explained, with its limits, in [Concepts](docs/concepts/overview.md)
 - **Local mode is not a security boundary.** It signs everyone in as an administrator. The `npx` launcher refuses non-loopback addresses
   without OIDC; `npm run dev` from a checkout has no such guard. Anything shared needs OIDC.
 - **Self-hosting is from source or a container you build.** There is a `Dockerfile` for separate web and worker images, a Compose project and health routes, but no published images, Helm chart, metrics endpoint or backup tooling.
-  One organization per deployment; artifacts are stored on the local filesystem. See [Production deployment](docs/guides/production-deployment.md).
+  One organization per deployment; artifacts are stored on the local filesystem, in S3 or in Azure Blob Storage. See [Production deployment](docs/guides/production-deployment.md).
 - **Service credentials only.** Agents are reached with credentials an administrator stores; per-user delegated OAuth is not built
   ([#1](https://github.com/allsrc/agent-taskbay/issues/1)).
 - **An approval is a record, not a lock.** A plain reply can still bypass an open approval request

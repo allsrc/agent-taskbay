@@ -3,6 +3,8 @@ export async function register() {
   // An unsupported deployment shape (for example A2A_TENANCY=multi) stops the server here rather than serving with it.
   const { loadDeploymentProfile } = await import("./server/runtime/deployment");
   loadDeploymentProfile();
+  const { loadArtifactStoreConfig } = await import("./server/runtime/artifact-store");
+  loadArtifactStoreConfig();
   if (process.env.A2A_COMMAND_WORKER_MODE === "external") {
     if ((process.env.A2A_DATABASE_PROFILE ?? "pglite") === "pglite") throw new Error("External command workers require PostgreSQL.");
     return;

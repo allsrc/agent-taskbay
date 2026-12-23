@@ -17,6 +17,7 @@ const entries = {
   "provision-identity": "scripts/provision-identity.ts",
   "manage-credentials": "scripts/manage-credentials.ts",
   "rebuild-projections": "scripts/rebuild-projections.ts",
+  "copy-artifacts": "scripts/copy-artifacts.ts",
 };
 const outdir = "dist/worker";
 rmSync(outdir, { recursive: true, force: true });
@@ -26,6 +27,9 @@ await build({
   outdir,
   outExtension: { ".js": ".mjs" },
   bundle: true,
+  // Keeps code behind a dynamic import (the cloud storage SDKs) unloaded until it is used.
+  splitting: true,
+  chunkNames: "chunks/[name]-[hash]",
   platform: "node",
   format: "esm",
   target: "node22",
@@ -45,5 +49,5 @@ for (const file of fileList) {
   cpSync(path.join(root, file), target, { dereference: true, recursive: true });
   copied++;
 }
-for (const warning of warnings) if (!String(warning.message ?? warning).includes("Failed to resolve dependency")) console.warn(String(warning.message ?? warning));
+for (const warning of warnings) if (!/Failed to resolve dependency|xdg-open/.test(String(warning.message ?? warning))) console.warn(String(warning.message ?? warning));
 console.info(`Worker built in ${outdir}: ${Object.keys(entries).length} entry points, ${copied} dependency files.`);
