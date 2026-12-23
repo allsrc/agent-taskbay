@@ -115,7 +115,7 @@ Because audit and decision rows cannot be deleted, removing a person's transcrip
 
 | Data | Where | Notes |
 | --- | --- | --- |
-| Binary artifacts, inline event bytes, command payloads and original event archives | Filesystem artifact store at `A2A_ARTIFACT_DATA_DIR` | One file per `(organization, SHA-256)`: `<dir>/<organization id>/<sha256>`. Content-addressed, written atomically, at most 16 MiB per object. Back it up with the database. |
+| Binary artifacts, inline event bytes, command payloads and original event archives | The artifact store: a directory, an S3 bucket or an Azure Blob container ([`A2A_ARTIFACT_STORE`](configuration.md#database-and-storage)) | One file per `(organization, SHA-256)`, named `<organization id>/<sha256>` in every store. Content-addressed, written atomically, at most 16 MiB per object. Back it up with the database. |
 | Vault keys | Environment (`A2A_VAULT_KEYS`) | Without the key that encrypted a credential, the credential is unrecoverable. |
 | Launcher secrets | `<data-dir>/secrets.json` | Generated vault key for local mode. |
 

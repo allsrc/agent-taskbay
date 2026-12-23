@@ -31,7 +31,7 @@ describe("loop heartbeats", () => {
 describe("worker health listener", () => {
   it("answers live while loops run and 503 with the stalled loops", async () => {
     let stalled: string[] = [];
-    const get = await listen({ stalled: () => stalled, readiness: async () => ({ status: "ready", checks: { configuration: "ok", database: "ok", schema: "ok" } }) });
+    const get = await listen({ stalled: () => stalled, readiness: async () => ({ status: "ready", checks: { configuration: "ok", database: "ok", schema: "ok", artifacts: "ok" } }) });
     let response = await get("/health/live");
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: "ok" });
@@ -44,8 +44,8 @@ describe("worker health listener", () => {
   it("answers ready with the shared readiness checks", async () => {
     let ready = true;
     const get = await listen({ stalled: () => [], readiness: async () => ready
-      ? { status: "ready", checks: { configuration: "ok", database: "ok", schema: "ok" } }
-      : { status: "not_ready", checks: { configuration: "ok", database: "failed", schema: "unknown" } } });
+      ? { status: "ready", checks: { configuration: "ok", database: "ok", schema: "ok", artifacts: "ok" } }
+      : { status: "not_ready", checks: { configuration: "ok", database: "failed", schema: "unknown", artifacts: "ok" } } });
     expect((await get("/health/ready")).status).toBe(200);
     ready = false;
     const response = await get("/health/ready");

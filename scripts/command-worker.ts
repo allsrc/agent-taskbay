@@ -3,6 +3,8 @@ nextEnvironment.loadEnvConfig(process.cwd());
 if (process.env.A2A_DATABASE_PROFILE !== "postgresql") throw new Error("The separate worker requires PostgreSQL; PGlite uses embedded dispatch.");
 const { loadDeploymentProfile } = await import("../src/server/runtime/deployment");
 loadDeploymentProfile();
+const { loadArtifactStoreConfig } = await import("../src/server/runtime/artifact-store");
+loadArtifactStoreConfig();
 const { startWorkerHealthServer } = await import("../src/server/workers/health-server");
 const stopHealth = await startWorkerHealthServer();
 const { startCommandLoop } = await import("../src/server/workers/command-loop");

@@ -208,16 +208,17 @@ Public. `200` when this process can serve requests, `503` when it cannot. Use it
 Observed (Compose stack, PostgreSQL 18):
 
 ```json
-{"status":"ready","checks":{"configuration":"ok","database":"ok","schema":"ok"}}
+{"status":"ready","checks":{"configuration":"ok","database":"ok","schema":"ok","artifacts":"ok"}}
 ```
 
 | Check | `ok` means | Other values |
 | --- | --- | --- |
-| `configuration` | The deployment, database and sign-in settings load and the task discovery cap is valid | `failed`: a setting is missing or invalid. The reason is in the server log, prefixed `[agent-taskbay] readiness:`. |
+| `configuration` | The deployment, database and sign-in and artifact store settings load and the task discovery cap is valid | `failed`: a setting is missing or invalid. The reason is in the server log, prefixed `[agent-taskbay] readiness:`. |
 | `database` | The database answered within 3 seconds | `failed`: unreachable, refused, or slower than 3 seconds. Also `failed` when the configuration check failed, because the database was not tried. |
 | `schema` | The newest applied migration is the one this release needs | `behind`: migrations are pending (run `npm run db:migrate`, or the image's `migrate` command). `ahead`: the database belongs to a newer release. `unknown`: the database was not read. |
+| `artifacts` | The [artifact store](configuration.md#database-and-storage) answered within 3 seconds: the directory is writable, or the bucket or container can be reached | `failed`: unreachable, refused, missing, or slower than 3 seconds. Also `failed` when the configuration check failed. |
 
-Observed with PostgreSQL stopped: `503 {"status":"not_ready","checks":{"configuration":"ok","database":"failed","schema":"unknown"}}`, and back to `200`
+Observed with PostgreSQL stopped: `503 {"status":"not_ready","checks":{"configuration":"ok","database":"failed","schema":"unknown","artifacts":"ok"}}`, and back to `200`
 once it was started again, with no restart of the web process. The checks run at most once a second per process; calls within that second share one result.
 
 The separate worker is not served under `/api`. With `A2A_WORKER_HEALTH_PORT` set (the worker image sets `3030`) it has its own listener with

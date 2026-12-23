@@ -38,7 +38,7 @@ The messages an agent retains for a task, which may be more or less than Taskbay
 A request for a person to authorize one proposed action on a task, stored as a `DecisionRequest` separate from the task itself. The outcomes are `approve`, `reject`, `edit`, `request_changes` and `delegate`, and an approval sends exactly the approved revision to the agent, once. An `INPUT_REQUIRED` or `AUTH_REQUIRED` task is never an approval. See [Human in the loop](../concepts/human-in-the-loop.md#approvals).
 
 **Artifact and artifact store**\
-An artifact is an output an agent attaches to a task, made of text, data or file parts. The artifact store is a directory (`A2A_ARTIFACT_DATA_DIR`) where the server keeps binary parts and the original protocol events, named by content digest; database rows hold only metadata. See [Rich content](../concepts/rich-content.md) and [Configuration](configuration.md#database-and-storage).
+An artifact is an output an agent attaches to a task, made of text, data or file parts. The artifact store is a directory, an S3 bucket or an Azure Blob container (`A2A_ARTIFACT_STORE`) where the server keeps binary parts and the original protocol events, named by content digest; database rows hold only metadata. See [Rich content](../concepts/rich-content.md) and [Configuration](configuration.md#database-and-storage).
 
 **Audit trail**\
 A read-only, newest-first timeline of who did what: approvals and their exact content, ownership changes, sign-ins, provisioning, agent and credential changes, and sent messages. Records are append-only by database trigger, which is immutability, not cryptographic tamper evidence. The organization-wide trail is for administrators. See [Human in the loop](../concepts/human-in-the-loop.md#audit-trail).

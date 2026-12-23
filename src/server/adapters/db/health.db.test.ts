@@ -11,17 +11,17 @@ import { createDatabaseOrm } from "./orm";
 async function readinessAgainst(config: DatabaseConfig, reset: boolean) {
   const orm = await createDatabaseOrm(config);
   try {
-    const ready = () => checkReadiness({ configuration: () => undefined, appliedMigrations: () => appliedMigrationNames(orm), log: () => undefined });
+    const ready = () => checkReadiness({ configuration: () => undefined, appliedMigrations: () => appliedMigrationNames(orm), artifactStore: async () => undefined, log: () => undefined });
     if (reset) {
       // A new database has no migrations table: that reads as a schema behind this release, not as a database failure.
       expect(await appliedMigrationNames(orm)).toEqual([]);
-      expect(await ready()).toEqual({ status: "not_ready", checks: { configuration: "ok", database: "ok", schema: "behind" } });
+      expect(await ready()).toEqual({ status: "not_ready", checks: { configuration: "ok", database: "ok", schema: "behind", artifacts: "ok" } });
       await orm.migrator.up({ to: "Migration0002_TaskDiscovery" });
       expect((await ready()).checks.schema).toBe("behind");
     }
     await orm.migrator.up();
     expect(await appliedMigrationNames(orm)).toEqual((await orm.migrator.getExecuted()).map(({ name }) => name));
-    expect(await ready()).toEqual({ status: "ready", checks: { configuration: "ok", database: "ok", schema: "ok" } });
+    expect(await ready()).toEqual({ status: "ready", checks: { configuration: "ok", database: "ok", schema: "ok", artifacts: "ok" } });
   } finally {
     await orm.close(true);
   }

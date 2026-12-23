@@ -10,7 +10,7 @@ import { ObserveTaskService, eventDigest } from "../application/services/observe
 import { TaskQueryService } from "../application/services/task-query";
 import { eventSubject } from "../application/services/task-projection";
 import { bootstrapDefaultLocalOrganization } from "../application/services/bootstrap-default-organization";
-import { FilesystemArtifactStore } from "../adapters/blob/filesystem-artifact-store";
+import { artifactStore } from "./artifact-store";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { withRequestEntityManager } from "../adapters/db/orm";
 import type { JsonValue, TaskEventSource } from "../domain/persistence-model";
@@ -19,7 +19,7 @@ import type { TaskOrigin } from "../domain/discovery-mode";
 import { requestAccessPolicy } from "../adapters/db/security-repository";
 import { currentPrincipal } from "../adapters/auth/principal-context";
 
-export const artifactStore = new FilesystemArtifactStore();
+export { artifactStore };
 
 export async function withTaskQueries<T>(work: (queries: TaskQueryService, organizationId: string) => Promise<T>, orm?: MikroORM, store: ArtifactStore = artifactStore) {
   return withRequestEntityManager(async (em) => {

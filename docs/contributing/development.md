@@ -84,6 +84,20 @@ The test account must be able to create and drop temporary databases. Use a disp
 
 The `verify` and `package` jobs run on Linux. A `python` job installs `sdk/python` and runs its unit tests. An informational `platforms` job also runs lint, the unit tests, the embedded-database lock and people tests, and the production build on macOS and Windows; it is allowed to fail without blocking a merge until it has proved stable. The Python helper needs Python 3.10 or newer; CI uses 3.12.
 
+### Object storage emulators
+
+CI runs the artifact store contract against S3 and Azure emulators. To run it locally, start both and run the test:
+
+```bash
+docker run -d -p 127.0.0.1:7070:7070 --entrypoint sh ghcr.io/versity/versitygw:v1.12.0 -c 'mkdir -p /data && exec versitygw --access taskbay --secret taskbay-secret posix /data'
+docker run -d -p 127.0.0.1:10000:10000 mcr.microsoft.com/azure-storage/azurite:3.38.0 azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+export A2A_TEST_S3_URL='http://taskbay:taskbay-secret@127.0.0.1:7070'
+export A2A_TEST_AZURE_URL='http://devstoreaccount1:Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq%2FK1SZFPTOtr%2FKBHBeksoGMGw%3D%3D@127.0.0.1:10000/devstoreaccount1'
+npx vitest run src/server/adapters/blob
+```
+
+The Azure key is the emulator's published one, the same on every machine.
+
 ### Load test
 
 `npm run test:load` measures what one more event costs for a task that already holds 100, 1,000 and 10,000 of them, as artifact chunks and as status messages. It fails when the largest costs more than twice the smallest. Run it after changing ingestion or the projector, against PostgreSQL:
@@ -107,6 +121,7 @@ These are read by the repository's tests and verification scripts, not by the ap
 | Variable | Used by |
 | --- | --- |
 | `A2A_TEST_POSTGRES_URL` | Database tests (`npm run test:db`), the load test and HTTP verification scripts; a PostgreSQL URL for a disposable test database. |
+| `A2A_TEST_S3_URL`, `A2A_TEST_AZURE_URL` | The artifact store contract in `npm test`: an emulator's URL with its test key as user name and password. Without them only the filesystem store is tested. See [Object storage emulators](#object-storage-emulators). |
 | `A2A_HTTP_TEST_PROFILE`, `A2A_IDENTITY_HTTP_TEST_PROFILE`, `A2A_HTTP_TEST_KEEP_SERVER` | `scripts/verify-*-http.mjs` |
 | `A2A_*_HTTP_TEST_PORT` (`A2A_HTTP_TEST_PORT`, `A2A_AGUI_HTTP_TEST_PORT`, `A2A_A2UI_HTTP_TEST_PORT`, `A2A_FORMS_HTTP_TEST_PORT`, `A2A_DECISIONS_HTTP_TEST_PORT`, `A2A_IDENTITY_HTTP_TEST_PORT`, `A2A_WORKFLOW_HTTP_TEST_PORT`, `A2A_NOTIFICATIONS_HTTP_TEST_PORT`, `A2A_AGENT_APPROVALS_HTTP_TEST_PORT`, `A2A_PHASE6_EXIT_HTTP_TEST_PORT`, `A2A_DISCOVERY_HTTP_TEST_PORT`, `A2A_STEERING_HTTP_TEST_PORT`, `A2A_EXTENDED_CARD_HTTP_TEST_PORT`, `A2A_PYTHON_SDK_HTTP_TEST_PORT`) | Port overrides for the matching script. `verify-python-sdk-http.mjs` also needs Python 3.10 or newer on `PATH` (`PYTHON` to choose the interpreter). |
 | `A2A_SERVICE_FIXTURE_DIR` | `scripts/verify-service-security.mjs` |

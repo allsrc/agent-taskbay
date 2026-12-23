@@ -117,6 +117,7 @@ Run from the repository root. Pass extra arguments after `--`.
 | `npm run worker:tasks` | `tsx scripts/command-worker.ts` | The separate background worker. [Details](#npm-run-workertasks). |
 | `npm run worker:commands` | Same script as `worker:tasks` | Older name for the same command. |
 | `npm run db:projections:rebuild` | `tsx scripts/rebuild-projections.ts` | [Details](#npm-run-dbprojectionsrebuild). |
+| `npm run artifacts:copy` | `tsx scripts/copy-artifacts.ts` | [Details](#npm-run-artifactscopy). |
 | `npm run auth:provision` | `tsx scripts/provision-identity.ts` | [Details](#npm-run-authprovision). |
 | `npm run security:credentials` | `tsx scripts/manage-credentials.ts` | [Details](#npm-run-securitycredentials). |
 | `npm run verify:package` | `node scripts/verify-package.mjs` | Packs the project, installs the tarball into an empty directory, launches it and drives the HTTP API. Needs network access to install dependencies. Set `A2A_PACKAGE_TARBALL` to reuse an existing tarball. Also run by CI. |
@@ -161,6 +162,22 @@ Output is one line per task, `Rebuilt task <id> with projector 2.`, and a final 
 Failure throws and exits non-zero. Messages you may see: `Stop the PGlite web process, then pass --offline-pglite; ...`,
 `Apply pending database migrations before rebuilding.`, `No local organization; specify --organization UUID.`, `Unknown task in organization.`
 Any other argument that is not one of the flags above or a UUID is a usage error.
+
+## `npm run artifacts:copy`
+
+Copies stored files between artifact stores. It reads the same `A2A_ARTIFACT_*` settings as the server, for both stores, and does not use the database.
+
+```bash
+npm run artifacts:copy -- --from filesystem --to s3
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--from`, `--to` | `filesystem`, `s3` or `azure-blob`. Both required, and different. |
+| `--verify` | Also read back files that are already in the target, and replace the damaged ones. |
+
+Each file is checked against the digest in its name before it is written and again after it is read back. Files already in the target with the same size are skipped, so the command can be repeated. The source is never changed.
+The last line is `Copied N files from STORE to STORE. N were already there, N failed.` Each failure prints `Not copied: <object>. <reason>`, the rest is still copied, and the command exits non-zero. See [Move to object storage](../guides/object-storage.md).
 
 ## `npm run auth:provision`
 

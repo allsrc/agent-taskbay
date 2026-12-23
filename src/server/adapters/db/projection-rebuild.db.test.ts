@@ -74,10 +74,11 @@ async function contract(config: DatabaseConfig, directory: string) {
     const entered = new Promise<void>((resolve) => { opened = resolve; });
     const hold = new Promise<void>((resolve) => { release = resolve; });
     let waits = 0;
-    const slowStore: ArtifactStore = { put: (organization, bytes) => store.put(organization, bytes), get: async (organization, digest) => {
+    const replaced = (changes: Partial<ArtifactStore>): ArtifactStore => Object.assign(Object.create(store) as ArtifactStore, changes);
+    const slowStore = replaced({ get: async (organization, digest) => {
       if (digest === safe.originalEventObjectKey!.split("/")[1] && waits++ === 0) { opened(); await hold; }
       return store.get(organization, digest);
-    } };
+    } });
     const pending = createProjectionRebuilder({ orm, store: slowStore }).rebuild(org.id, legacyId);
     await entered;
     expect(await read()).toEqual(rebuilt);
@@ -85,10 +86,10 @@ async function contract(config: DatabaseConfig, directory: string) {
     release();
     expect(await pending).toMatchObject({ state: "TASK_STATE_COMPLETED" });
     const beforeFailure = await read();
-    const badStore: ArtifactStore = { put: (organization, bytes) => store.put(organization, bytes), get: async () => undefined };
+    const badStore = replaced({ get: async () => undefined });
     await expect(createProjectionRebuilder({ orm, store: badStore }).rebuild(org.id, legacyId)).rejects.toThrow("missing or corrupt");
     expect(await read()).toEqual(beforeFailure);
-    const corruptStore: ArtifactStore = { ...badStore, get: async () => Buffer.from("corrupt") };
+    const corruptStore = replaced({ get: async () => Buffer.from("corrupt") });
     await expect(createProjectionRebuilder({ orm, store: corruptStore }).rebuild(org.id, legacyId)).rejects.toThrow("missing or corrupt");
     // Cross-source duplicate appends, distinct same-byte occurrences, stale
     // snapshots and authoritative replacement assembly.

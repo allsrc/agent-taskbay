@@ -17,7 +17,7 @@ The project is stable (1.0.0). Read the upgrade instructions for every release; 
 | Item | Where | Why it matters |
 |---|---|---|
 | Database | PostgreSQL, or the PGlite directory (`A2A_PGLITE_DATA_DIR`, default `.data/pglite`; launcher: `pglite/` in its data directory) | Tasks, protocol event ledger, projections, audit log, grants, sessions, encrypted credentials. |
-| Artifact directory | `A2A_ARTIFACT_DATA_DIR` (default `.data/artifacts`; launcher: `artifacts/`) | Binary artifacts and the archived original protocol events. A projection rebuild reads these archives; without them a task with binary content cannot be rebuilt. |
+| Artifact directory | `A2A_ARTIFACT_DATA_DIR` (default `.data/artifacts`; launcher: `artifacts/`), or the bucket or container of `A2A_ARTIFACT_STORE` | Binary artifacts and the archived original protocol events. A projection rebuild reads these archives; without them a task with binary content cannot be rebuilt. |
 | Vault keys | `A2A_VAULT_KEYS` and `A2A_VAULT_ACTIVE_KEY` (launcher: `secrets.json`) | Without the keys the encrypted credentials in the database cannot be read. Store this backup **apart** from the database backup. |
 | Other server secrets | `A2A_AUTH_FLOW_KEY`, `A2A_OIDC_CLIENT_SECRET`, `A2A_PUSH_SIGNING_KEY`, `A2A_NOTIFY_WEBHOOK_SECRET` | They live only in your environment. The flow key can be regenerated (pending logins are lost). Changing the push signing key invalidates existing push callbacks. |
 
@@ -30,7 +30,7 @@ For PGlite, stop the web process before copying the directory; only one process 
 pg_dump --format=custom --file=taskbay.dump "$A2A_DATABASE_URL"
 ```
 
-Then copy the artifact directory, for example with `rsync -a`, immediately after.
+Then copy the artifact directory, for example with `rsync -a`, immediately after. With [object storage](object-storage.md), use the provider's replication or versioning, or `npm run artifacts:copy`, instead.
 
 ## Upgrade
 
