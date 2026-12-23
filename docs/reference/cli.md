@@ -105,6 +105,7 @@ Run from the repository root. Pass extra arguments after `--`.
 | `npm test` | `vitest run`, excluding `*.db.test.ts` | Unit and component tests. No database needed. |
 | `npm run test:db` | Vitest over the database test files, one worker, 30 s timeout | Runs against PGlite. When `A2A_TEST_POSTGRES_URL` is set the PostgreSQL contract also runs; the URL's database name must contain `test`. If the `CI` variable is set the URL is required. |
 | `npm run test:http` | The `scripts/verify-*-http.mjs` chain | Starts real production servers against the build, so run `npm run build` first. Stops at the first failing script. |
+| `npm run test:load` | `tsx scripts/load-events.ts` | Measures the cost of one event at 100, 1,000 and 10,000 stored events. Drops and recreates the schema of the database in `A2A_TEST_POSTGRES_URL`, whose name must contain `test`; without it, uses a temporary PGlite directory. See [Development setup](../contributing/development.md#load-test). |
 | `npm run test:coverage` | `vitest run --coverage`, excluding database tests | |
 | `npm run db:migrate` | `mikro-orm migration:up` | Applies pending migrations to the configured database. |
 | `npm run db:migrate:down` | `mikro-orm migration:down` | Reverts the last migration. |

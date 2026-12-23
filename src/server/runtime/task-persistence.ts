@@ -4,7 +4,7 @@ import { externalizeBinary } from "../application/services/protocol-archive";
 import { loadPushCredentials } from "./push-config";
 import { randomUUID } from "node:crypto";
 import type { MikroORM, EntityManager } from "@mikro-orm/core";
-import type { DurableTaskView } from "../../shared/task-types";
+import type { TaskHead } from "../application/services/projection-work";
 import type { ArtifactStore } from "../application/ports/artifact-store";
 import { ObserveTaskService, eventDigest } from "../application/services/observe-task";
 import { TaskQueryService } from "../application/services/task-query";
@@ -52,7 +52,10 @@ export interface ObservationSession {
   streamMetadata?: StreamMetadata;
 }
 
-/** Shared command/worker ingestion adapter; callers never persist browser events. */
+/**
+ * Shared command/worker ingestion adapter; callers never persist browser events. It answers with the task's header: reading the
+ * content back would make every event cost as much as the task is long.
+ */
 export function createTaskObserver(session: ObservationSession, options: {
   orm?: MikroORM; store?: ArtifactStore;
   manageSubscription?: boolean;
@@ -65,11 +68,11 @@ export function createTaskObserver(session: ObservationSession, options: {
    */
   connectionId?: string;
   beforeObserve?: (transaction: EntityManager) => Promise<void>;
-  onObserved?: (view: DurableTaskView, event: JsonValue, transaction: EntityManager) => Promise<void>;
+  onObserved?: (view: TaskHead, event: JsonValue, transaction: EntityManager) => Promise<void>;
 } = {}) {
   const occurrences = new Map<string, number>();
   const directThreadId = randomUUID();
-  return async (event: JsonValue) => withRequestEntityManager(async (em) => {
+  return async (event: JsonValue): Promise<TaskHead> => withRequestEntityManager(async (em) => {
     const repositories = createPersistenceRepositories(em);
     const organization = session.organizationId ? await repositories.organizations.findById(session.organizationId) :
       await bootstrapDefaultLocalOrganization(repositories.organizations);
@@ -101,16 +104,21 @@ export function createTaskObserver(session: ObservationSession, options: {
           {onConflictFields: ["taskId", "digest"], onConflictAction: "ignore"});
       }
       await options.onObserved?.(view, archived.event, transaction);
-      await openAgentApprovalIfRequested(transaction, organization.id, view, options.store ?? artifactStore);
+      if (view.state.replace("TASK_STATE_", "") === "INPUT_REQUIRED") {
+        // Only the newest prompt can ask for an approval, so the rest of the content stays unread.
+        const waiting = await ports.tasks.findById(organization.id, view.localId, false);
+        const prompt = waiting && await ports.tasks.latestPrompt(waiting);
+        await openAgentApprovalIfRequested(transaction, organization.id, { ...view, messages: prompt ? [prompt] : [], artifacts: [] }, options.store ?? artifactStore);
+      }
       if (options.manageSubscription !== false) {
-        const task = await ports.tasks.findById(organization.id, view.localId);
+        const task = await ports.tasks.findById(organization.id, view.localId, false);
         if (task) await ports.subscriptions.sync(task, new Date());
       }
       if (options.managePush ?? Boolean(loadPushCredentials())) {
-        const task = await ports.tasks.findById(organization.id, view.localId);
+        const task = await ports.tasks.findById(organization.id, view.localId, false);
         if (task) await ports.push.sync(task, new Date());
       }
-      const reconciled = await ports.tasks.findById(organization.id, view.localId);
+      const reconciled = await ports.tasks.findById(organization.id, view.localId, false);
       if (reconciled) await ports.syncCursors.sync(reconciled, new Date());
       return view;
     });

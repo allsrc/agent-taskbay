@@ -11,6 +11,7 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 
 ### Changed
 
+- **Long tasks stay fast.** A new event is applied to saved state instead of replaying everything the task has stored. With 10,000 stored status messages, one more took about 11.7 s in our measurement and now takes about 25 ms. `npm run test:load` measures it. Requires **schema version 11**: apply the migration before deploying. No rebuild is needed ([#96](https://github.com/allsrc/agent-taskbay/issues/96)).
 - **Navigation has four destinations, one per job: Home, Work, Agents and Admin.** Home is the queue of what needs you (the former Inbox, at `/inbox`; `/` opens it), with recent conversations and agents beside it. Work is the task list (`/tasks`) with **New chat**, **Find** (the former Find tasks) and a link to Orchestration; chats belong to it. Notifications and Settings sit at the bottom of the sidebar, and on a phone under a **You** tab. Every URL still works.
 - **Approvals can be decided from the chat.** An open approval shows as a **Needs your approval** card under its task, with **Approve…** and **Review or reject**. The agent's raw approval payload is summarized in words and kept behind **Show the request as sent**.
 - **One decision is one item.** Under **Needs you**, a task waiting on an open approval is listed once, as that approval (`GET /api/inbox?view=needs-input` without `kind=task`).
@@ -33,6 +34,7 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 
 ### Fixed
 
+- Parts of an artifact assembled from chunks have unique IDs.
 - The Python helper and the plain-Python example were sending the approval as a text part, with field names the console does not read, so no decision opened. They now send a data part (`title`, `summary`, `risk`, `action.kind` of `send_message` or `send_data`) and advertise the extension as an object. A follow-up completes the task only when `metadata.approval` carries a revision whose digest matches the content that arrived. A chat reply leaves the task in `input-required`. Rejecting in the console still sends nothing.
 - Docs that named the wrong extension URIs, the wrong Agent Card path, `auth-required` as the approval state, signed decisions, a tamper-evident audit trail, an official Python SDK, and framework integrations that are not in this repository.
 - Security policy and guide wording that still described the project as pre-1.0.

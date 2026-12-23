@@ -1,5 +1,6 @@
 import { taskAccessFilter } from "./security-repository";
-import { replaceContentProjection, readContentProjection } from "./content-projections";
+import { applyProjectionWork, loadProjectionRows, loadProjectionWork, readContentProjection, readLatestPrompt, replaceContentProjection } from "./content-projections";
+import type { ProjectionWork, TouchedKeys } from "../../application/services/projection-work";
 import { MikroOrmSyncCursorRepository } from "./sync-repository";
 import { MikroOrmPushRepository } from "./push-repository";
 import { MikroOrmTaskLinkRepository } from "./task-link-repository";
@@ -324,7 +325,7 @@ export class MikroOrmTaskRepository implements TaskRepository {
     return record;
   }
 
-  async getOrCreate(task: TaskRecord) {
+  async getOrCreate(task: TaskRecord, includeContent = true) {
     await this.entityManager.upsert(TaskEntity, task, {
       disableIdentityMap: true, onConflictAction: "ignore",
       onConflictFields: task.remoteTaskId === null ? ["id"] : ["agentId", "tenant", "remoteTaskId"],
@@ -335,7 +336,21 @@ export class MikroOrmTaskRepository implements TaskRepository {
     const entity = await this.entityManager.findOneOrFail(TaskEntity, where, {
       lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true,
     });
-    return this.withContent(entity);
+    return includeContent ? this.withContent(entity) : taskRecord(entity);
+  }
+
+  loadProjectionWork(task: TaskRecord) { return loadProjectionWork(this.entityManager, task); }
+  loadProjectionRows(task: TaskRecord, work: ProjectionWork, keys: TouchedKeys) { return loadProjectionRows(this.entityManager, task, work, keys); }
+  latestPrompt(task: Pick<TaskRecord, "id" | "organizationId" | "projectionVersion">) { return readLatestPrompt(this.entityManager, task); }
+
+  async applyProjection(task: TaskRecord, work: ProjectionWork) {
+    const entity = await this.entityManager.findOneOrFail(TaskEntity, { id: task.id, organizationId: task.organizationId });
+    await applyProjectionWork(this.entityManager, task, work);
+    // Keep the legacy projection solely for explicit schema rollback.
+    const { contentJson, ...columns } = task;
+    void contentJson;
+    this.entityManager.assign(entity, columns);
+    await this.entityManager.flush();
   }
 
   async saveProjection(task: TaskRecord) {
