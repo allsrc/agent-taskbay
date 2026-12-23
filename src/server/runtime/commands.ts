@@ -11,6 +11,7 @@ import { TaskCommandService, CommandError } from "../application/services/task-c
 import { CommandDispatcher } from "../application/services/dispatch-command";
 import type { A2ACommandGateway, CommandUnitOfWork } from "../application/ports/command-dispatch";
 import type { ArtifactStore } from "../application/ports/artifact-store";
+import { commandsPerAgent } from "./command-limits";
 import { SdkCommandGateway } from "../adapters/a2a/command-gateway";
 import { artifactStore, createTaskObserver } from "./task-persistence";
 import { eventDigest } from "../application/services/observe-task";
@@ -22,6 +23,17 @@ import { DatabaseIdentityRepository } from "../adapters/db/identity-repository";
 
 export function compatibilityCommandKey(agentId: string, tenant = "", messageId?: string) {
   return messageId ? `message:${eventDigest({ agentId, tenant, messageId })}` : randomUUID();
+}
+
+/**
+ * Sends within one conversation (or to one task without a context) are delivered in order. A send that starts a new
+ * conversation depends on nothing, and a cancel must never wait behind a send that may be blocked on the agent.
+ */
+function commandOrderingKey(agentId: string, action: "send" | "cancelTask", task: { remoteContextId?: string | null; remoteTaskId?: string | null } | undefined,
+  input: { contextId?: string }) {
+  if (action !== "send") return null;
+  const scope = task?.remoteContextId || input.contextId || task?.remoteTaskId;
+  return scope ? `${agentId}:${eventDigest({ scope })}` : null;
 }
 
 const config = z.object({ returnImmediately: z.boolean().optional(), historyLength: z.number().int().nonnegative().optional(),
@@ -104,6 +116,7 @@ export async function acceptCommandWithin(transaction: EntityManager, scope: Acc
     delete params.requestMetadata[SKILL_ROUTING_EXTENSION];
   const command = await new TaskCommandService(ports.agents, ports.commands, ports.outbox, scope.store ?? artifactStore).accept({
     organizationId: organization.id, agentId, tenant, skillId, action, idempotencyKey, params,
+    orderingKey: commandOrderingKey(agentId, action, task, input),
   });
   if (principal) await new DatabaseIdentityRepository(transaction).appendAudit(principal,
     action === "send" ? "task.send.accepted" : "task.cancel.accepted", command.id, `command:${command.id}`);
@@ -143,7 +156,7 @@ export async function readCommand(id: string, orm?: MikroORM) {
   }, orm);
 }
 
-export function createCommandDispatcher(options: { orm?: MikroORM; store?: ArtifactStore; gateway?: A2ACommandGateway; owner?: string } = {}) {
+export function createCommandDispatcher(options: { orm?: MikroORM; store?: ArtifactStore; gateway?: A2ACommandGateway; owner?: string; perAgent?: number } = {}) {
   const owner = options.owner ?? randomUUID();
   const work: CommandUnitOfWork = { run: (callback) => withJobEntityManager((em) =>
     em.transactional((transaction) => callback(createPersistenceRepositories(transaction))), options.orm) };
@@ -164,7 +177,7 @@ export function createCommandDispatcher(options: { orm?: MikroORM; store?: Artif
         },
       })(event);
     },
-  }, owner);
+  }, owner, undefined, options.perAgent ?? commandsPerAgent());
 }
 
 export async function waitForCommand(id: string, signal?: AbortSignal) {

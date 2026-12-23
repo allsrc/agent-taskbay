@@ -252,6 +252,7 @@ async function verifyRepositoryContract(config: DatabaseConfig) {
       topic: "task.updated",
       aggregateType: "task",
       aggregateId: firstTask.id,
+      orderingKey: null,
       payloadJson: { taskId: firstTask.id },
       availableAt: fixedNow,
       attempts: 0,

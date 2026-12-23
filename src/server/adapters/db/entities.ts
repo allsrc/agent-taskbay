@@ -244,6 +244,7 @@ const OutboxMessageSchema = defineEntity({
     topic: p.string().length(255),
     aggregateType: p.string().length(100),
     aggregateId: p.uuid(),
+    orderingKey: p.string().length(320).nullable(),
     payloadJson: p.json<JsonValue>(),
     availableAt: p.datetime(),
     attempts: p.integer().default(0),
@@ -255,6 +256,10 @@ const OutboxMessageSchema = defineEntity({
     processedAt: p.datetime().nullable(),
   },
   indexes: [
+    {
+      name: "idx_outbox_messages_ordering",
+      properties: ["topic", "orderingKey", "status"],
+    },
     {
       name: "idx_outbox_messages_ready",
       properties: ["status", "availableAt"],
