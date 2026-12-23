@@ -118,6 +118,7 @@ Run from the repository root. Pass extra arguments after `--`.
 | `npm run worker:commands` | Same script as `worker:tasks` | Older name for the same command. |
 | `npm run db:projections:rebuild` | `tsx scripts/rebuild-projections.ts` | [Details](#npm-run-dbprojectionsrebuild). |
 | `npm run artifacts:copy` | `tsx scripts/copy-artifacts.ts` | [Details](#npm-run-artifactscopy). |
+| `npm run artifacts:clean` | `tsx scripts/clean-artifacts.ts` | [Details](#npm-run-artifactsclean). |
 | `npm run auth:provision` | `tsx scripts/provision-identity.ts` | [Details](#npm-run-authprovision). |
 | `npm run security:credentials` | `tsx scripts/manage-credentials.ts` | [Details](#npm-run-securitycredentials). |
 | `npm run verify:package` | `node scripts/verify-package.mjs` | Packs the project, installs the tarball into an empty directory, launches it and drives the HTTP API. Needs network access to install dependencies. Set `A2A_PACKAGE_TARBALL` to reuse an existing tarball. Also run by CI. |
@@ -128,7 +129,7 @@ load `.env` files.
 
 ## `npm run worker:tasks`
 
-Runs the background loops (command dispatch, task subscriptions, push, reconciliation, freshness, decision/escalation sweep, notifications) in a
+Runs the background loops (command dispatch, task subscriptions, push, reconciliation, freshness, decision/escalation sweep, notifications, maintenance) in a
 process of their own. Use it with `A2A_COMMAND_WORKER_MODE=external` on the web processes.
 
 ```bash
@@ -178,6 +179,22 @@ npm run artifacts:copy -- --from filesystem --to s3
 
 Each file is checked against the digest in its name before it is written and again after it is read back. Files already in the target with the same size are skipped, so the command can be repeated. The source is never changed.
 The last line is `Copied N files from STORE to STORE. N were already there, N failed.` Each failure prints `Not copied: <object>. <reason>`, the rest is still copied, and the command exits non-zero. See [Move to object storage](../guides/object-storage.md).
+
+## `npm run artifacts:clean`
+
+Counts the files in the artifact store that nothing uses, and with `--apply` deletes them. Workers already do this ([Unused files](../operations/running-and-workers.md#unused-files)); use the command to look first, or to clean up without waiting for the weekly listing.
+
+```bash
+npm run artifacts:clean
+npm run artifacts:clean -- --apply
+```
+
+| Flag | Meaning |
+| --- | --- |
+| `--apply` | Delete them. This cannot be undone. It works whatever `A2A_ARTIFACT_CLEANUP` says. |
+| `--offline-pglite` | Required when the profile is PGlite. Stop the web server first. |
+
+It prints `Found N unused files. Nothing was deleted; pass --apply to delete them.` or `Deleted N unused files.` Files younger than 24 hours that the database does not know are not counted. It can run while web and workers are running on PostgreSQL.
 
 ## `npm run auth:provision`
 

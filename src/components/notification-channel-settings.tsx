@@ -43,9 +43,9 @@ export function NotificationChannelSettings() {
         <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Webhook</dt>
           <dd data-testid="channel-state">{!status.configured ? "Not configured" : status.enabledForOrganization ? `On → ${status.host}` : "Configured for another organization"}</dd></div>
         {status.configured && (<>
-          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Delivered</dt><dd>{status.counts.delivered}</dd></div>
+          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Delivered (7 days)</dt><dd>{status.counts.delivered}</dd></div>
           <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Waiting / retrying</dt><dd>{status.counts.pending + status.counts.processing}</dd></div>
-          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Gave up</dt><dd className={status.counts.failed ? "text-danger" : undefined}>{status.counts.failed}</dd></div>
+          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Gave up (30 days)</dt><dd className={status.counts.failed ? "text-danger" : undefined}>{status.counts.failed}</dd></div>
         </>)}
       </dl>
       {status.lastFailure && <p className="text-danger mt-2 text-[12px]">Last failure: {status.lastFailure.message ?? "Delivery failed."}</p>}

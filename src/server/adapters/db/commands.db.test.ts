@@ -37,7 +37,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await expect(orm.em.fork().transactional(async (em) => {
       const ports = createPersistenceRepositories(em);
       ports.outbox.enqueue = async () => { throw new Error("Outbox failure"); };
-      return new TaskCommandService(ports.agents, ports.commands, ports.outbox, store).accept({ organizationId: org.id,
+      return new TaskCommandService(ports.agents, ports.commands, ports.outbox, ports.objects, store).accept({ organizationId: org.id,
         agentId: agent.id, tenant: "", action: "send", idempotencyKey: "rollback", params: { text: "Rollback" } });
     })).rejects.toThrow("Outbox failure");
     expect(await orm.em.fork().count(TaskCommandEntity, {})).toBe(1);
@@ -120,7 +120,7 @@ async function contract(config: DatabaseConfig, directory: string) {
       protocolSnapshotVersion: null, lastDiscoveryAt: null, lastHealthyAt: null, createdAt: new Date(), updatedAt: new Date() });
     const acceptOther = (agentId: string) => orm.em.fork().transactional((em) => {
       const ports = createPersistenceRepositories(em);
-      return new TaskCommandService(ports.agents, ports.commands, ports.outbox, store).accept({ organizationId: other.id,
+      return new TaskCommandService(ports.agents, ports.commands, ports.outbox, ports.objects, store).accept({ organizationId: other.id,
         agentId, tenant: "", action: "send", idempotencyKey: "one", params: { text: "Other" } });
     });
     await expect(acceptOther(agent.id)).rejects.toMatchObject({ status: 404 });

@@ -13,6 +13,7 @@ import { enqueueTaskFreshness } from "../application/services/task-freshness";
 import { recordTaskLinks } from "../application/services/task-links";
 
 export function createProjectionRebuilder(options: { orm?: MikroORM; store?: ArtifactStore } = {}) {
+  const store = options.store ?? artifactStore;
   const repository: ProjectionRebuildRepository = {
     capture: (organizationId, taskId) => withJobEntityManager((em) => em.transactional(async (tx) => {
       const ports = createPersistenceRepositories(tx);
@@ -21,6 +22,8 @@ export function createProjectionRebuilder(options: { orm?: MikroORM; store?: Art
       const agent = await ports.agents.findById(organizationId, task.agentId);
       return { task, agentName: agent?.nickname || agent?.displayName || "Agent", events: await ports.taskEvents.findByTaskId(organizationId, taskId) };
     }, { isolationLevel: IsolationLevel.REPEATABLE_READ }), options.orm),
+    claim: (snapshot, files) => withJobEntityManager((em) => em.transactional((tx) => createPersistenceRepositories(tx).objects.claim(snapshot.task.organizationId,
+      files.map((file) => ({ ...file, use: "artifact", ownerId: snapshot.task.id })), store)), options.orm),
     activate: (snapshot, view, binaryDigests = []) => withJobEntityManager((em) => em.transactional(async (tx) => {
       // Lock without attempting to repair or insert an unknown identity.
       const current = await tx.findOne(TaskEntity, { id: snapshot.task.id, organizationId: snapshot.task.organizationId },
@@ -42,5 +45,5 @@ export function createProjectionRebuilder(options: { orm?: MikroORM; store?: Art
       return true;
     }), options.orm),
   };
-  return new RebuildTaskProjectionService(repository, options.store ?? artifactStore);
+  return new RebuildTaskProjectionService(repository, store);
 }
