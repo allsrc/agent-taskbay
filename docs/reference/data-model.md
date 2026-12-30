@@ -65,10 +65,10 @@ Raw events that contain inline binary parts keep their complete original JSON in
 | Table | Purpose |
 | --- | --- |
 | `users` | A person: `display_name`, `enabled`. |
-| `external_identities` | `(issuer, subject)` to user, unique. |
+| `external_identities` | `(issuer, subject)` to user, unique. The subject is the Object ID for Microsoft Entra ID, and `sub` for other providers. A person may have both. |
 | `memberships` | A user in an organization with `role` (`admin`, `operator`, `viewer`) and `enabled`. Unique `(organization_id, user_id)`. |
 | `user_sessions` | Only the SHA-256 of the random opaque cookie value is stored (`token_hash`), with `expires_at`. Role and enabled state are read on every request, so revocation and demotion take effect immediately. |
-| `login_attempts` | Ten-minute login state, encrypted; consumed once. No provider token is stored. |
+| `login_attempts` | Login state, encrypted; valid for ten minutes and consumed once. An expired row stays for up to an hour, so that a late sign-in still leads to the page that was asked for. No provider token is stored. |
 | `teams`, `team_memberships` | Groups of people for grants. |
 | `access_grants` | `subject_type` (`organization`, `membership`, `team`), `subject_id`, `agent_id`, optional `skill_id`, `permission` (`read`, `operate`), `enabled`. |
 | `security_rate_buckets` | Fixed-window counters for rate limits; expire after 60 seconds. |
