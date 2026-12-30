@@ -94,6 +94,8 @@ migrations table is rewritten to the single baseline. It is shown as schema v0 i
 
 **Extended-card snapshots (schema version 7).** The new `kind` column defaults existing cards to `public`. Upgrade every web and worker instance before anyone uses **Fetch** for an extended card. Earlier code reads the latest snapshot without checking its kind and could mistake an extended card for the public one. Use the stop, migrate, then restart order above; mixed-version operation after the first extended fetch is unsupported.
 
+**File catalog (schema version 13).** The migration adds the tables `stored_objects`, `object_refs` and `object_catalogs`. Apply it before deploying. Workers then read the existing rows once and **start deleting files that nothing uses**; see [Unused files](../operations/running-and-workers.md#unused-files). To look first, start the new version with `A2A_ARTIFACT_CLEANUP=report` and run `npm run artifacts:clean`. Older instances can coexist: cleanup reads the rows they wrote before it deletes anything. Still, replace them promptly.
+
 **Command ordering (schema version 12).** The migration adds a nullable `outbox_messages.ordering_key` and an index. Apply it before deploying. While old and new workers run together, old ones ignore the order, so replace all workers promptly. Commands queued before the upgrade have no key. The console setting **Return immediately** is reset to on once in each browser.
 
 **Saved projector state (schema version 11).** The migration adds the table `projection_marks` and the nullable columns `task_projections.state_json` and `message_projections.clock`. Apply it before deploying new web and worker code. Nothing needs a rebuild: the first event for each existing task replays its stored events once, as every event did before, and saves the state. Older instances can coexist against the additive schema; an event handled by one clears the task's state, and the next event on an updated instance replays once more.
@@ -187,7 +189,9 @@ There is no tool to move data from PGlite to PostgreSQL, or back. Start producti
 ## Limits
 
 - No scripted backup, restore or retention. No online consistent snapshot across database and artifacts.
-- Artifacts are never deleted by Taskbay; the directory grows with use.
+- Only files that nothing uses are deleted. Tasks are kept forever, so the store still grows with use.
+- If you restore an older database with newer files, the files it does not know are deleted once they are 24 hours old. Set `A2A_ARTIFACT_CLEANUP=report` first if you may still go back to the newer database.
+- A second deployment made from a copy of the database must not use the same store. Copy the files too, or set `A2A_ARTIFACT_CLEANUP=report` in both.
 - Version 1.0.0 requires schema version 9. Follow the migration procedure above when upgrading from 0.2.0, and upgrade all instances before fetching extended cards. Agent nicknames are added by migration 9; existing agents keep their card names until a nickname is set. Earlier releases were 0.1.0, 0.1.1 and 0.2.0. 0.1.1 changed no runtime behavior. 0.2.0 redesigns the console and adds a Home screen; it changes no HTTP API, database schema or configuration, so there is nothing to migrate when upgrading from 0.1.x. The theme preference is stored under a new key, so the console falls back to your system theme once.
 
 ## Related

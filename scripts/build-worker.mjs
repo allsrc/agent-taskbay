@@ -18,6 +18,7 @@ const entries = {
   "manage-credentials": "scripts/manage-credentials.ts",
   "rebuild-projections": "scripts/rebuild-projections.ts",
   "copy-artifacts": "scripts/copy-artifacts.ts",
+  "clean-artifacts": "scripts/clean-artifacts.ts",
 };
 const outdir = "dist/worker";
 rmSync(outdir, { recursive: true, force: true });

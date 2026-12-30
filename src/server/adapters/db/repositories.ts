@@ -3,6 +3,7 @@ import { applyProjectionWork, loadProjectionRows, loadProjectionWork, readConten
 import type { ProjectionWork, TouchedKeys } from "../../application/services/projection-work";
 import { MikroOrmSyncCursorRepository } from "./sync-repository";
 import { MikroOrmPushRepository } from "./push-repository";
+import { MikroOrmObjectCatalog } from "./object-catalog";
 import { MikroOrmTaskLinkRepository } from "./task-link-repository";
 import { LockMode, type EntityManager, type QueryResult } from "@mikro-orm/core";
 import { randomUUID } from "node:crypto";
@@ -601,6 +602,7 @@ export function createPersistenceRepositories(entityManager: EntityManager) {
     taskEvents: new MikroOrmTaskEventRepository(entityManager),
     outbox: new MikroOrmOutboxRepository(entityManager),
     commands: new MikroOrmTaskCommandRepository(entityManager),
+    objects: new MikroOrmObjectCatalog(entityManager),
     subscriptions: new MikroOrmSubscriptionRepository(entityManager),
     push: new MikroOrmPushRepository(entityManager),
     syncCursors: new MikroOrmSyncCursorRepository(entityManager),

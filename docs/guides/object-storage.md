@@ -59,6 +59,7 @@ Keep the old directory until you are satisfied. To go back, copy in the other di
 
 ## Backups and deletion
 
+- Workers delete files that nothing uses; see [Unused files](../operations/running-and-workers.md#unused-files).
 - The database and the files must match. Restore files from the same time as the database or later; see [Upgrading and backups](upgrading-and-backups.md#what-to-back-up).
 - Bucket versioning and Azure soft delete protect against mistakes, but they also keep deleted content until it expires. Set a lifetime for old versions that fits your retention rules.
 

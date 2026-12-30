@@ -114,7 +114,7 @@ export async function acceptCommandWithin(transaction: EntityManager, scope: Acc
   // Scope-bearing routing metadata is constructed by the server, never accepted independently from callers.
   if (skillId === null && params.requestMetadata && typeof params.requestMetadata === "object" && !Array.isArray(params.requestMetadata))
     delete params.requestMetadata[SKILL_ROUTING_EXTENSION];
-  const command = await new TaskCommandService(ports.agents, ports.commands, ports.outbox, scope.store ?? artifactStore).accept({
+  const command = await new TaskCommandService(ports.agents, ports.commands, ports.outbox, ports.objects, scope.store ?? artifactStore).accept({
     organizationId: organization.id, agentId, tenant, skillId, action, idempotencyKey, params,
     orderingKey: commandOrderingKey(agentId, action, task, input),
   });

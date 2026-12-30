@@ -5,6 +5,8 @@ export async function register() {
   loadDeploymentProfile();
   const { loadArtifactStoreConfig } = await import("./server/runtime/artifact-store");
   loadArtifactStoreConfig();
+  const { loadArtifactCleanup } = await import("./server/runtime/maintenance");
+  loadArtifactCleanup();
   if (process.env.A2A_COMMAND_WORKER_MODE === "external") {
     if ((process.env.A2A_DATABASE_PROFILE ?? "pglite") === "pglite") throw new Error("External command workers require PostgreSQL.");
     return;
@@ -24,4 +26,6 @@ export async function register() {
   startEmbeddedDecisionLoop();
   const { startEmbeddedNotificationLoop } = await import("./server/workers/notification-loop");
   startEmbeddedNotificationLoop();
+  const { startEmbeddedMaintenanceLoop } = await import("./server/workers/maintenance-loop");
+  startEmbeddedMaintenanceLoop();
 }

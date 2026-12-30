@@ -545,6 +545,37 @@ export class ArtifactAccessEntity extends ArtifactAccessSchema.class {}
 Object.defineProperty(ArtifactAccessEntity, "name", {value: "ArtifactAccessEntity"});
 ArtifactAccessSchema.setClass(ArtifactAccessEntity);
 
+/** Every stored file. The rules for `status` are in `object-catalog.ts`. */
+const StoredObjectSchema = defineEntity({
+  name: "StoredObjectEntity", tableName: "stored_objects",
+  properties: { organizationId: () => p.manyToOne(OrganizationEntity).mapToPk().joinColumn("organization_id").primary(),
+    digest: p.string().length(64).primary(), status: p.string().length(16).$type<"live" | "deleting" | "deleted">(), updatedAt: p.datetime() },
+  indexes: [{name: "idx_stored_objects_status", properties: ["organizationId", "status"]}],
+});
+export class StoredObjectEntity extends StoredObjectSchema.class {}
+Object.defineProperty(StoredObjectEntity, "name", {value: "StoredObjectEntity"});
+StoredObjectSchema.setClass(StoredObjectEntity);
+
+/** What uses a stored file: a task (`artifact`, `original_event`) or a command (`command_payload`). */
+const ObjectRefSchema = defineEntity({
+  name: "ObjectRefEntity", tableName: "object_refs",
+  properties: { object: () => p.manyToOne(StoredObjectEntity).joinColumns("organization_id", "digest").primary(),
+    kind: p.string().length(32).primary(), ownerId: p.uuid().primary() },
+});
+export class ObjectRefEntity extends ObjectRefSchema.class {}
+Object.defineProperty(ObjectRefEntity, "name", {value: "ObjectRefEntity"});
+ObjectRefSchema.setClass(ObjectRefEntity);
+
+/** How far an organization's earlier rows were read into the catalog, and when its store is listed next. */
+const ObjectCatalogSchema = defineEntity({
+  name: "ObjectCatalogEntity", tableName: "object_catalogs",
+  properties: { organizationId: () => p.manyToOne(OrganizationEntity).mapToPk().joinColumn("organization_id").primary(),
+    eventsReadTo: p.datetime().nullable(), lastEventId: p.uuid().nullable(), completeAt: p.datetime().nullable(), nextListingAt: p.datetime() },
+});
+export class ObjectCatalogEntity extends ObjectCatalogSchema.class {}
+Object.defineProperty(ObjectCatalogEntity, "name", {value: "ObjectCatalogEntity"});
+ObjectCatalogSchema.setClass(ObjectCatalogEntity);
+
 const DecisionRequestSchema = defineEntity({
   name: "DecisionRequestEntity", tableName: "decision_requests",
   properties: {
@@ -749,7 +780,7 @@ export const persistenceEntities = [
   NotificationEntity, NotificationRecipientEntity,
   TaskAssignmentEntity, TaskAssignmentEventEntity, TaskNoteEntity, EscalationPolicyEntity,
   DecisionRequestEntity, DecisionRevisionEntity, DecisionEntity, DecisionExecutionEntity,
-  ArtifactAccessEntity,
+  ArtifactAccessEntity, StoredObjectEntity, ObjectRefEntity, ObjectCatalogEntity,
   TeamEntity, TeamMembershipEntity, AccessGrantEntity, AgentCredentialEntity, RateBucketEntity,
   UserEntity, ExternalIdentityEntity, MembershipEntity, UserSessionEntity, LoginAttemptEntity, SecurityAuditEntity,
   OrganizationFreshnessEntity,
