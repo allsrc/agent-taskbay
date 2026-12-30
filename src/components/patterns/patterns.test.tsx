@@ -1,0 +1,87 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { useConfirm, type ConfirmOptions } from "./confirm-dialog";
+import { FilterChips } from "./filter-chips";
+import { Pill } from "./status";
+import type { Tone } from "@/shared/tone";
+
+let desktop = true;
+vi.mock("@/hooks/use-media-query", () => ({ useIsDesktop: () => desktop }));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+let container: HTMLDivElement;
+let root: Root;
+beforeEach(() => { desktop = true; container = document.createElement("div"); document.body.append(container); root = createRoot(container); });
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); });
+
+describe("Pill", () => {
+  it("shows its tone in the border and the text, without a dot or an icon", () => {
+    const classes = (tone: Tone) => renderToStaticMarkup(<Pill tone={tone}>High risk</Pill>);
+    for (const tone of ["success", "warning", "danger", "info"] as const) {
+      expect(classes(tone)).toContain(`text-${tone}`);
+      expect(classes(tone)).toContain(`border-${tone}/35`);
+    }
+    expect(classes("brand")).toContain("text-brand-text");
+    expect(new Set((["brand", "success", "warning", "danger", "info", "neutral"] as const).map(classes)).size).toBe(6);
+  });
+});
+
+describe("FilterChips", () => {
+  const options = [{ value: "a", label: "A" }, { value: "b", label: "B" }];
+  async function press(label: string, multiple: boolean) {
+    const onValueChange = vi.fn();
+    await act(async () => root.render(<FilterChips label="View" options={options} value={["a"]} multiple={multiple} onValueChange={onValueChange} />));
+    await act(async () => [...container.querySelectorAll("button")].find((button) => button.textContent === label)!.click());
+    return onValueChange.mock.calls;
+  }
+  it("keeps the active filter when it is clicked again", async () => {
+    expect(await press("A", false)).toEqual([]);
+    expect(await press("B", false)).toEqual([[["b"]]]);
+  });
+  it("adds and removes when several may be chosen", async () => {
+    expect(await press("A", true)).toEqual([[[]]]);
+    expect(await press("B", true)).toEqual([[["a", "b"]]]);
+  });
+});
+
+describe("useConfirm", () => {
+  let ask: (options: ConfirmOptions) => Promise<boolean>;
+  function Asker() {
+    const { confirm, dialog } = useConfirm();
+    return <><button type="button" onClick={() => { answer = confirm(options); }}>Ask</button>{dialog}</>;
+  }
+  let options: ConfirmOptions;
+  let answer: Promise<boolean>;
+  const button = (label: string) => [...document.querySelectorAll("button")].find((element) => element.textContent === label)!;
+  beforeEach(() => {
+    ask = async (next) => {
+      options = next;
+      await act(async () => root.render(<Asker />));
+      await act(async () => button("Ask").click());
+      await vi.waitFor(() => expect(document.activeElement?.closest("[role=dialog]")).toBeTruthy());
+      return true;
+    };
+  });
+  const body = <a href="https://agent.example">A link in the body</a>;
+
+  it.each([true, false])("starts on Cancel when confirming cannot be undone (desktop: %s)", async (wide) => {
+    desktop = wide;
+    await ask({ title: "Approve?", body, confirmLabel: "Approve and send", irreversible: true });
+    expect(document.activeElement).toBe(button("Cancel"));
+    await act(async () => (document.activeElement as HTMLElement).click());
+    expect(await answer).toBe(false);
+  });
+  it("starts on Cancel for a destructive action", async () => {
+    await ask({ title: "Remove?", confirmLabel: "Remove", destructive: true });
+    expect(document.activeElement).toBe(button("Cancel"));
+  });
+  it("starts on the confirming button otherwise, not on the first link", async () => {
+    await ask({ title: "Continue?", body, confirmLabel: "Continue" });
+    expect(document.activeElement).toBe(button("Continue"));
+    await act(async () => button("Continue").click());
+    expect(await answer).toBe(true);
+  });
+});
