@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { ESLint } from "eslint";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -47,6 +47,22 @@ function cycles(): string[][] {
   return [...new Set(groups)].map((group) => group.split(" "));
 }
 
+/** The wrong imports that `eslint-suppressions.json` stands for. That file holds only a count per file, so without this list one of
+ * them could be swapped for another. The list only gets shorter; the last slice of stage 1 deletes it together with the file. */
+const SUPPRESSED: Record<string, string[]> = {
+  "src/app/api/admin/security/route.ts": ["auth/config", "auth/principal-context", "db/entities", "db/grant-repository", "db/identity-repository", "db/orm", "db/people-repository"].map((name) => `@/server/adapters/${name}`),
+  "src/app/api/agents/[agentId]/ag-ui/route.ts": ["@/server/adapters/agui/run-input", "@/server/adapters/agui/translator"],
+  "src/app/api/agents/preview/route.ts": ["@/server/adapters/a2a/gateway"],
+  "src/app/api/auth/callback/route.ts": ["auth/config", "auth/oidc", "db/identity-repository", "db/orm"].map((name) => `@/server/adapters/${name}`),
+  "src/app/api/auth/login/route.ts": ["auth/config", "auth/oidc", "db/identity-repository", "db/orm"].map((name) => `@/server/adapters/${name}`),
+  "src/app/api/auth/logout/route.ts": ["auth/oidc", "auth/principal-context", "db/identity-repository", "db/orm"].map((name) => `@/server/adapters/${name}`),
+  "src/app/api/auth/session/route.ts": ["@/server/adapters/auth/config", "@/server/adapters/auth/principal-context"],
+  "src/app/api/tasks/events/route.ts": ["@/server/adapters/live/freshness-stream"],
+  "src/app/identity-boundary.tsx": ["@/server/adapters/auth/config"],
+  "src/server/adapters/db/agent-registry.ts": ["../../application/services/access-policy", "../../application/services/agent-catalog", "../../application/services/authorization"],
+  "src/server/adapters/db/security-repository.ts": ["../../application/services/access-policy", "../auth/principal-context"],
+};
+
 describe("architecture", () => {
   const eslint = new ESLint({ cwd: ROOT });
 
@@ -56,6 +72,7 @@ describe("architecture", () => {
     ["src/server/adapters/a2a/probe.ts", 'export { withJobEntityManager } from "../db/orm";'],
     ["src/app/api/probe/route.ts", 'export { TeamEntity } from "@/server/adapters/db/entities";'],
     ["src/app/layout.tsx", 'export { loadAuthConfig } from "@/server/adapters/auth/config";'],
+    ["src/lib/probe.ts", 'export const a = () => import("@/server/runtime/identity");'],
     ["src/components/probe.tsx", 'export { resolvePrincipal } from "@/server/runtime/identity";'],
   ])("refuses a wrong import in %s", async (filePath, code) => {
     const [result] = await eslint.lintText(code, { filePath });
@@ -64,11 +81,31 @@ describe("architecture", () => {
 
   it.each([
     ["a package in domain code", "src/server/domain/probe.ts", 'export { z } from "zod";', "no-restricted-imports"],
-    ["the environment in a service", "src/server/application/services/probe.ts", "export const a = process.env.A;", "no-restricted-syntax"],
+    ["a package loaded later in domain code", "src/server/domain/probe.ts", 'export const a = () => import("zod");', "no-restricted-syntax"],
+    ["the ORM loaded later in a route", "src/app/api/probe/route.ts", 'export const a = () => import("@mikro-orm/core");', "no-restricted-syntax"],
+    ["a computed import path", "src/server/domain/probe.ts", "export const a = () => import(`../adapters/db/orm`);", "no-restricted-syntax"],
+    ["the environment in a service", "src/server/application/services/probe.ts", "export const a = process.env.A;", "no-restricted-globals"],
+    ["the environment by name", "src/server/domain/probe.ts", 'export const a = process["env"].A;', "no-restricted-globals"],
+    ["the environment taken apart", "src/server/application/ports/probe.ts", "export const { env } = process;", "no-restricted-globals"],
+    ["the environment of the global object", "src/shared/probe.ts", "export const a = globalThis.process.env.A;", "no-restricted-globals"],
+    ["a server import in a client page", "src/app/probe/page.tsx", '"use client"; import { a } from "@/server/runtime/identity"; export default a;', "no-restricted-syntax"],
+    ["a server export in a client page", "src/app/probe/page.tsx", '"use client"; export { resolvePrincipal } from "@/server/runtime/identity";', "no-restricted-syntax"],
+    ["a server module loaded later in a client page", "src/app/probe/page.tsx", '"use client"; export const a = () => import("@/server/runtime/identity");', "no-restricted-syntax"],
     ["an inline import type", "src/server/runtime/probe.ts", 'export type A = import("./audit").AuditPage;', "no-restricted-syntax"],
   ])("refuses %s", async (_name, filePath, code, rule) => {
     const [result] = await eslint.lintText(code, { filePath });
     expect(result.messages.map((message) => message.ruleId)).toContain(rule);
+  }, 60_000);
+
+  it("suppresses only the wrong imports that are listed", async () => {
+    const suppressed = Object.keys(JSON.parse(readFileSync(join(ROOT, "eslint-suppressions.json"), "utf8"))).filter((file) => files.includes(file));
+    const results = suppressed.length ? await eslint.lintFiles(suppressed) : []; // The ESLint class does not read the suppressions file.
+    const unlisted = results.flatMap(({ filePath, messages }) => {
+      const file = relative(ROOT, filePath).replaceAll("\\", "/");
+      return messages.filter(({ severity }) => severity === 2).filter(({ message }) => !SUPPRESSED[file]?.some((name) => message.startsWith(`Unexpected path "${name}" `)))
+        .map(({ message }) => `${file}: ${message}`);
+    });
+    expect(unlisted).toEqual([]);
   }, 60_000);
 
   it("puts every source file in a layer", async () => {

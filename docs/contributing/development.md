@@ -166,9 +166,9 @@ Every file under `src/` belongs to one layer, and a layer may import only what t
 | `src/components`, `src/hooks`, `src/store` | UI, `src/lib`, `src/shared` | No server packages |
 | `src/lib` | `src/lib`, `src/shared` | No server packages |
 
-Domain, application, ports and `src/shared` also never read `process.env`: read a setting in runtime or an adapter and pass it in. Write types as a top-level `import type`; an inline `import("…")` type is refused because the rules cannot see it. Tests are exempt.
+Domain, application, ports and `src/shared` also never use `process`: read a setting in runtime or an adapter and pass it in. Write types as a top-level `import type`, and the path of an `import()` as a plain string: the rules cannot see any other form, so lint refuses it. Tests are exempt.
 
-`eslint-suppressions.json` lists the violations that existed when the rules were added, as a count per file and rule. One more in the same file fails lint. The file may only get shorter: when you fix one, run `npx eslint --prune-suppressions`, and never add an entry.
+`eslint-suppressions.json` lists the violations that existed when the rules were added, as a count per file and rule. One more in the same file fails lint, and `src/architecture.test.ts` names the imports behind the counts, so one cannot be swapped for another. Both may only get shorter: when you fix one, run `npx eslint --prune-suppressions`, and never add an entry.
 
 - New persistence goes behind a port with an adapter.
 - Every route except the health, metrics, sign-in and webhook ones is wrapped in `authenticatedRoute(permission, handler, surface)` from `src/server/http/authenticated-route.ts`. The handler gets the signed-in person as its third argument, a `PersonActor`. `surface` says how people reach the route (`web`, or `ag-ui`) and is stored with audit entries.
