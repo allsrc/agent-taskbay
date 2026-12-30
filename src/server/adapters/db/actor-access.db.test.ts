@@ -184,6 +184,13 @@ function suite(open: (directory: string) => DatabaseConfig) {
     const other = await commands.acceptCommand(operator, agentId, { text: "Hi", taskId: "shared" }, randomUUID(), options());
     await dispatch(working("another-task"));
     expect(await command(other.id)).toMatchObject({ status: "succeeded", taskId: task.localId });
+    // The previous release stored no link. What it accepted still belongs to the named task when it is sent after the upgrade.
+    for (const answer of [{ message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text: "Another plain answer" }] } }, working("yet-another-task")]) {
+      const older = await commands.acceptCommand(operator, agentId, { text: "Hi", taskId: "shared" }, randomUUID(), options());
+      await orm.em.fork().nativeUpdate(TaskCommandEntity, { id: older.id }, { taskId: null });
+      await dispatch(answer);
+      expect(await command(older.id)).toMatchObject({ status: "succeeded", taskId: task.localId });
+    }
     const first = await commands.acceptCommand(operator, agentId, { text: "Hi" }, randomUUID(), options());
     expect((await command(first.id)).taskId).toBeNull();
     await dispatch(working("new-task"));

@@ -63,13 +63,17 @@ export function createCommandDispatcher(options: { orm?: MikroORM; store?: Artif
         requestId: command.id, source: "command_response", userMessage, skillId: command.skillId }, { orm: options.orm, store: options.store,
         onObserved: async (view, safeEvent, transaction) => {
           const ports = createPersistenceRepositories(transaction, await accessFor(transaction, systemActor("command-dispatch")));
+          // A message stays with the task it named, even when a direct message or another task answered it. One that the previous
+          // release accepted carries no link yet, so its task is looked up by the name it was sent with.
+          const named = (userMessage as { taskId?: string } | undefined)?.taskId;
+          const taskId = command.taskId ?? (named ? (await ports.tasks.findByRemoteIdentity({ organizationId: command.organizationId,
+            agentId: command.agentId, tenant: command.tenant, remoteTaskId: named }))?.id : view.localId);
           const now = new Date();
           if (!await ports.outbox.finish(message.id, command.organizationId, owner, now,
             { status: "processed", processedAt: now, availableAt: now, lastError: null })) throw new Error("Dispatch lease lost before completion.");
           await ports.commands.update(command.organizationId, command.id, { status: "succeeded", lastError: null, updatedAt: now,
             resultJson: { event: safeEvent, localId: view.localId, taskId: view.taskId, tenant: view.tenant },
-            // A message that named a task stays with that task, even when a direct message or another task answered it.
-            ...(command.taskId ? {} : { taskId: view.localId }) });
+            ...(taskId ? { taskId } : {}) });
         },
       })(event);
     },

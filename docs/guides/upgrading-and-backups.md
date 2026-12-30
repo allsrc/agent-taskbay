@@ -99,7 +99,7 @@ migrations table is rewritten to the single baseline. It is shown as schema v0 i
 - The supported order stays: stop the workers and the web process, migrate, start both.
 - If your installation rolls instead (Helm), replace the workers first. After the migration, web pods of the previous release report not ready (`schema: ahead`).
 - The updates and the two index builds run in one transaction and block writes to `task_commands` until they finish. Plan for that on a large installation: 100,000 commands took about 5 seconds on embedded PGlite; PostgreSQL was not timed.
-- A command that was answered by a direct message stays linked to no task, and one that was answered by another task stays linked to that one. New commands are linked exactly.
+- A command that was answered by a direct message before the upgrade stays linked to no task, and one that was answered by another task stays linked to that one. New commands are linked exactly, and so are messages that are still waiting to be sent when you upgrade.
 
 **File catalog (schema version 13).** The migration adds the tables `stored_objects`, `object_refs` and `object_catalogs`. Apply it before deploying. Workers then read the existing rows once and **start deleting files that nothing uses**; see [Unused files](../operations/running-and-workers.md#unused-files). To look first, start the new version with `A2A_ARTIFACT_CLEANUP=report` and run `npm run artifacts:clean`. Older instances can coexist: cleanup reads the rows they wrote before it deletes anything. Still, replace them promptly.
 
