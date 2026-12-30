@@ -141,6 +141,7 @@ A resume is **not** an approval. It answers an agent's own question like the com
 | `401`, `403`, `429` | Sign-in, role, grant, origin and rate-limit failures |
 | `404` | `The AG-UI adapter is not enabled.` / `Unknown agent.` / `Unknown interrupt.` |
 | `409` | `That interrupt is no longer open.` / idempotency conflict |
+| `503` | `The run could not be started. Try again with the same runId.` Taskbay itself failed, for example because the database was unavailable. The same `runId` never sends a second message |
 
 ## Limits
 

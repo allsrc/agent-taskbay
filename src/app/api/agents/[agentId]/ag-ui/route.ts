@@ -3,6 +3,7 @@ import { agentRegistry } from "@/server/runtime/agent-registry";
 import type { PersonActor } from "@/server/application/ports/actor";
 import { readJsonRequest } from "@/server/http/request-guard";
 import { apiError } from "@/server/http/api-response";
+import { CommandError } from "@/server/application/services/task-command";
 import { agUiEnabled, startAgUiRun } from "@/server/runtime/ag-ui";
 
 export const runtime = "nodejs";
@@ -16,7 +17,12 @@ async function handlePOST(request: Request, context: { params: Promise<{ agentId
   try {
     const events = await startAgUiRun(actor, agent.id, await readJsonRequest<unknown>(request), request.signal);
     return new Response(events, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" } });
-  } catch (error) { return apiError(error, 400); }
+  } catch (error) {
+    if (error instanceof Error && "status" in error) return apiError(error);
+    // Not a refusal but a failure of our own. Its text can name parts of the database, so it is neither sent nor logged.
+    console.error(`An AG-UI run could not be started. ${error instanceof Error ? error.name : "Error"}`);
+    return apiError(new CommandError("The run could not be started. Try again with the same runId.", 503));
+  }
 }
 
 export const POST = authenticatedRoute("operate", handlePOST, "ag-ui");
