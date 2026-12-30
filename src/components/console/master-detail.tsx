@@ -46,7 +46,7 @@ export function ListPane({
 }) {
   return (
     <>
-      <ScreenTitle title={title} />
+      <ScreenTitle title={title} level="list" />
       <header className="shrink-0 space-y-3 px-4 pt-5 pb-3 md:pt-6">
         <div className="flex items-center gap-2">
           <h1 className="min-w-0 flex-1 font-heading text-xl font-semibold tracking-tight">{title}</h1>
@@ -55,7 +55,7 @@ export function ListPane({
         {description && <p className="text-sm text-muted-foreground">{description}</p>}
         {controls}
       </header>
-      <div className="border-t md:min-h-0 md:flex-1 md:overflow-auto">{children}</div>
+      <div className="relative border-t md:min-h-0 md:flex-1 md:overflow-auto">{children}</div>
       {footer && <footer className="flex shrink-0 items-center justify-between gap-2 border-t px-4 py-2.5 text-sm">{footer}</footer>}
     </>
   );

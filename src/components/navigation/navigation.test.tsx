@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Page } from "@/components/console/page";
+import { ListPane, MasterDetail } from "@/components/console/master-detail";
+import { AppShell } from "@/components/app-shell";
+import { SESSION_ENDED } from "@/lib/api-fetch";
+import { useTaskStore } from "@/store/task-store";
+import { signInAgainHref } from "./session-ended";
+
+let path = "/inbox";
+let inbox: Array<{ barred?: string | null }> = [];
+vi.mock("next/navigation", () => ({ usePathname: () => path }));
+vi.mock("@/components/chat/durable-task-sync", () => ({ DurableTaskSync: () => null }));
+vi.mock("@/lib/use-server-resource", () => ({ useServerResource: (url: string) => ({ data: url.startsWith("/api/inbox") ? { items: inbox, next: null } : { unread: 0 }, loading: false, refresh: () => undefined }) }));
+vi.mock("@/store/agent-store", () => ({ useAgentStore: (select: (state: unknown) => unknown) => select({ agents: [{ view: { tenant: "acme" } }], refresh: async () => undefined }) }));
+vi.mock("@/components/theme/theme-toggle", () => ({ ThemeMenu: () => null, ThemeSegmented: () => null }));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
+
+let container: HTMLDivElement, root: Root;
+beforeEach(() => { path = "/inbox"; inbox = []; container = document.createElement("div"); document.body.append(container); root = createRoot(container); });
+afterEach(async () => { useTaskStore.setState({ error: undefined }); await act(async () => root.unmount()); container.remove(); });
+const render = (children: React.ReactNode) => act(async () => root.render(<AppShell identity={{ displayName: "Ada", role: "admin", development: false }}>{children}</AppShell>));
+const home = (detail: React.ReactNode) => <MasterDetail showDetail list={<ListPane title="Home">rows</ListPane>}>{detail}</MasterDetail>;
+
+describe("the browser title", () => {
+  it("names the open item, then the list, then the destination", async () => {
+    await render(home(<Page title="Deploy to production" />));
+    expect(document.title).toBe("Deploy to production · Agent Taskbay");
+    await render(home(null));
+    expect(document.title).toBe("Home · Agent Taskbay");
+    path = "/chat/c-1"; await render(null);
+    expect(document.title).toBe("Work · Agent Taskbay");
+  });
+});
+
+describe("the shell", () => {
+  it("counts only what waits for this person", async () => {
+    inbox = [{}, { barred: null }, { barred: "starter" }];
+    await render(null);
+    expect(container.querySelector('nav[aria-label="Primary"] [aria-label="2 items need you"]')).toBeTruthy();
+  });
+  it("shows the version and no tenant", async () => {
+    await render(null);
+    expect(container.textContent).toContain("Version");
+    expect(container.textContent).not.toMatch(/tenant|acme/i);
+  });
+  it("offers to sign in again on the same screen when the session ended", async () => {
+    useTaskStore.setState({ error: "Could not read tasks." });
+    await render("My unsent text");
+    expect(container.querySelector("main [role=alert]")?.textContent).toContain("Could not read tasks.");
+    await act(async () => { window.dispatchEvent(new Event(SESSION_ENDED)); });
+    const alerts = [...container.querySelectorAll("main [role=alert]")].map((element) => element.textContent);
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toContain("Your session ended.");
+    expect(container.textContent).toContain("My unsent text");
+    const link = [...container.querySelectorAll("a")].find((element) => element.textContent?.includes("Sign in again"))!;
+    window.history.replaceState(null, "", "/approvals/abc?from=mail");
+    link.addEventListener("click", (event) => event.preventDefault());
+    await act(async () => link.click());
+    expect(link.getAttribute("href")).toMatch(/\/api\/auth\/login\?returnTo=%2Fapprovals%2Fabc%3Ffrom%3Dmail$/);
+  });
+  it("encodes the address, so its own query stays part of it", () => {
+    expect(signInAgainHref({ pathname: "/inbox", search: "?kind=approval&view=all" })).toBe("/api/auth/login?returnTo=%2Finbox%3Fkind%3Dapproval%26view%3Dall");
+  });
+});

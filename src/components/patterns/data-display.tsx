@@ -241,7 +241,7 @@ export function Stepper({
               <span
                 className={cn(
                   "relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full border font-mono text-[11px]",
-                  step.state === "complete" && "border-brand bg-brand text-brand-foreground",
+                  step.state === "complete" && "border-brand bg-brand-strong text-brand-foreground",
                   step.state === "current" && "border-foreground bg-card text-foreground ring-4 ring-foreground/10",
                   step.state === "upcoming" && "bg-card text-muted-foreground",
                   step.state === "error" && "border-danger bg-danger text-white"
