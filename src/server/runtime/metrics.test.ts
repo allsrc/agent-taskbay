@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { endHeartbeat, heartbeat, reportRetry } from "./worker-report";
 import { cachedMetrics, collectMetrics, databaseFamilies, loopFamilies, metricsAccess, renderPrometheus } from "./metrics";
@@ -51,6 +51,16 @@ describe("loop metrics", () => {
     expect(families.taskbay_worker_loop_last_pass_age_seconds).toContainEqual({ labels: { loop: "metrics-test" }, value: 2 });
     expect(families.taskbay_worker_loop_stalled).toContainEqual({ labels: { loop: "metrics-test" }, value: 1 });
     expect(families.taskbay_worker_retries_total).toContainEqual({ labels: { loop: "metrics-test" }, value: 2 });
+  });
+});
+
+describe("a web process that runs the loops itself", () => {
+  it("reports them although the metrics route has its own copy of the module", async () => {
+    vi.resetModules();
+    const loops = await import("./worker-report");
+    expect(loops.heartbeat).not.toBe(heartbeat);
+    loops.heartbeat("metrics-test", 1000, 10_000);
+    expect(loopFamilies(10_500)[0]!.samples).toContainEqual({ labels: { loop: "metrics-test" }, value: 0.5 });
   });
 });
 

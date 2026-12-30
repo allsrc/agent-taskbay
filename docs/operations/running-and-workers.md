@@ -201,10 +201,10 @@ A single line is noise. The same line repeating means the process cannot reach P
 | Variable | Effect |
 |---|---|
 | `A2A_COMMAND_WORKER_MODE` | `embedded` or `external`, above. |
-| `A2A_COMMAND_CONCURRENCY`, `A2A_COMMAND_CONCURRENCY_PER_AGENT`, `A2A_STREAM_CONCURRENCY` | How many deliveries and open task streams one process handles at once. A bad value stops all loops at start with a named message. |
+| `A2A_COMMAND_CONCURRENCY`, `A2A_COMMAND_CONCURRENCY_PER_AGENT`, `A2A_STREAM_CONCURRENCY` | How many deliveries and open task streams one process handles at once. With a bad value no loop starts: the separate worker exits, and a web server that runs the loops itself answers every request with an error. Both log a message that names the variable. |
 | `A2A_DECISION_SWEEP_MS` | Interval of the approval and escalation sweep. |
 | `A2A_PUSH_CALLBACK_ORIGIN`, `A2A_PUSH_SIGNING_KEY`, `A2A_PUSH_ALLOW_LOOPBACK_HTTP` | Turn on push. Web and worker need identical values. An invalid push key or origin stops the process at start with a named message. |
-| `A2A_NOTIFY_WEBHOOK_URL`, `A2A_NOTIFY_WEBHOOK_SECRET`, `A2A_NOTIFY_WEBHOOK_ORGANIZATION` | Signed webhook channel. If misconfigured, the reason is logged once and people are notified in the app only. |
+| `A2A_NOTIFY_WEBHOOK_URL`, `A2A_NOTIFY_WEBHOOK_SECRET`, `A2A_NOTIFY_WEBHOOK_ORGANIZATION` | Signed webhook channel. If misconfigured, the reason is logged and people are notified in the app only. |
 | `A2A_ALLOWED_AGENT_ORIGINS`, `A2A_ALLOW_PRIVATE_NETWORKS`, `A2A_VAULT_KEYS`, `A2A_VAULT_ACTIVE_KEY` | Needed by the worker because it makes the outbound calls. |
 
 The complete list is in the [configuration reference](../reference/configuration.md).
