@@ -61,6 +61,7 @@ describe("database gauges", () => {
       if (sql.includes("from task_commands group by")) return [{ status: "pending", n: 3 }, { status: "succeeded", n: 7 }];
       if (sql.includes("min(created_at)")) return [{ at: "2026-01-01T00:00:00Z" }];
       if (sql.includes("min(available_at)")) return [{ at: null }];
+      if (sql.includes("from task_subscriptions")) return [{ n: 5 }];
       return [];
     }, now);
     const byName = Object.fromEntries(families.map((family) => [family.name, family.samples]));
@@ -68,6 +69,7 @@ describe("database gauges", () => {
     expect(byName.taskbay_commands).toContainEqual({ labels: { status: "uncertain" }, value: 0 });
     expect(byName.taskbay_decision_requests).toHaveLength(6);
     expect(byName.taskbay_oldest_pending_command_age_seconds).toEqual([{ value: 100 }]);
+    expect(byName.taskbay_streams_waiting).toEqual([{ value: 5 }]);
     expect(byName.taskbay_oldest_pending_outbox_age_seconds).toEqual([{ value: 0 }]);
   });
 });

@@ -25,9 +25,3 @@ export function startMaintenanceLoop() {
   running = tick();
   return async () => { stopping.abort(); clearTimeout(timer); await running; endHeartbeat("maintenance"); };
 }
-
-type WorkerGlobal = typeof globalThis & { __a2aMaintenanceLoopStop?: () => Promise<void> };
-export function startEmbeddedMaintenanceLoop() {
-  const state = globalThis as WorkerGlobal;
-  state.__a2aMaintenanceLoopStop ??= startMaintenanceLoop();
-}

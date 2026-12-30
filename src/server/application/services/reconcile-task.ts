@@ -17,10 +17,11 @@ export function validateReconciledTask(event: JsonValue, task: TaskRecord) {
 export class ReconciliationWorker {
   constructor(private readonly work: ReconciliationUnitOfWork, private readonly gateway: A2AReconciliationGateway,
     private readonly sink: ReconciliationSink, private readonly clock: Clock = { now: () => new Date() }, private readonly discovery?: DiscoveryPolicy) {}
-  async runOne(owner: string, shutdown: AbortSignal): Promise<boolean> {
+  async runOne(owner: string, shutdown: AbortSignal, onClaim?: () => void): Promise<boolean> {
     const now = this.clock.now();
     const cursor = await this.work.run((ports) => ports.syncCursors.claim(owner, now, new Date(now.getTime() + SYNC_LEASE_MS)));
     if (!cursor) return false;
+    onClaim?.();
     const controller = new AbortController();
     const signal = AbortSignal.any([shutdown, controller.signal]);
     let renewing = false;

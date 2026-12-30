@@ -26,9 +26,3 @@ export function startDecisionLoop() {
   running = tick();
   return async () => { stopped = true; clearTimeout(timer); await running; endHeartbeat("decisions"); };
 }
-
-type WorkerGlobal = typeof globalThis & { __a2aDecisionLoopStop?: () => Promise<void> };
-export function startEmbeddedDecisionLoop() {
-  const state = globalThis as WorkerGlobal;
-  state.__a2aDecisionLoopStop ??= startDecisionLoop();
-}
