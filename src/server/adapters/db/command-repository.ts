@@ -28,13 +28,14 @@ export class MikroOrmTaskCommandRepository implements TaskCommandRepository {
       { orderBy: { createdAt: "desc" }, limit, refresh: true });
     return rows.map((row) => this.record(row));
   }
-  async update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt"> & { errorKind?: string | null }) {
+  async update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt" | "errorKind" | "taskId">) {
     await this.entityManager.nativeUpdate(TaskCommandEntity, { organizationId, id }, changes);
   }
   private record(entity: TaskCommandEntity): TaskCommandRecord {
     return { skillId: entity.skillId ?? null, id: entity.id, organizationId: entity.organizationId, agentId: entity.agentId, tenant: entity.tenant,
       action: entity.action, idempotencyKey: entity.idempotencyKey, messageId: entity.messageId,
       payloadDigest: entity.payloadDigest, payloadObjectKey: entity.payloadObjectKey, status: entity.status,
-      resultJson: entity.resultJson ?? null, lastError: entity.lastError ?? null, errorKind: entity.errorKind ?? null, createdAt: entity.createdAt, updatedAt: entity.updatedAt };
+      resultJson: entity.resultJson ?? null, lastError: entity.lastError ?? null, errorKind: entity.errorKind ?? null,
+      actorUserId: entity.actorUserId ?? null, taskId: entity.taskId ?? null, createdAt: entity.createdAt, updatedAt: entity.updatedAt };
   }
 }

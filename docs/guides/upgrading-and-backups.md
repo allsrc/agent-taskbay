@@ -94,6 +94,13 @@ migrations table is rewritten to the single baseline. It is shown as schema v0 i
 
 **Extended-card snapshots (schema version 7).** The new `kind` column defaults existing cards to `public`. Upgrade every web and worker instance before anyone uses **Fetch** for an extended card. Earlier code reads the latest snapshot without checking its kind and could mistake an extended card for the public one. Use the stop, migrate, then restart order above; mixed-version operation after the first extended fetch is unsupported.
 
+**Command authors (schema version 14).** The migration adds nullable columns to `task_commands` (`actor_user_id`, `task_id`) and `security_audit_events` (`agent_id`, `task_id`, `surface`, `data_json`), and fills the two on `task_commands` from what is already stored. Audit rows are never changed.
+
+- The supported order stays: stop the workers and the web process, migrate, start both.
+- If your installation rolls instead (Helm), replace the workers first. After the migration, web pods of the previous release report not ready (`schema: ahead`).
+- The updates and the two index builds run in one transaction and block writes to `task_commands` until they finish. Plan for that on a large installation.
+- A command that was answered by a direct message stays linked to no task, and one that was answered by another task stays linked to that one. New commands are linked exactly.
+
 **File catalog (schema version 13).** The migration adds the tables `stored_objects`, `object_refs` and `object_catalogs`. Apply it before deploying. Workers then read the existing rows once and **start deleting files that nothing uses**; see [Unused files](../operations/running-and-workers.md#unused-files). To look first, start the new version with `A2A_ARTIFACT_CLEANUP=report` and run `npm run artifacts:clean`. Older instances can coexist: cleanup reads the rows they wrote before it deletes anything. Still, replace them promptly.
 
 **Command ordering (schema version 12).** The migration adds a nullable `outbox_messages.ordering_key` and an index. Apply it before deploying. While old and new workers run together, old ones ignore the order, so replace all workers promptly. Commands queued before the upgrade have no key. The console setting **Return immediately** is reset to on once in each browser.

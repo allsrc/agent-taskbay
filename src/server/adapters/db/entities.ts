@@ -292,9 +292,13 @@ const TaskCommandSchema = defineEntity({
     payloadDigest: p.string().length(64), payloadObjectKey: p.text(),
     status: p.string().length(32).$type<CommandStatus>(), resultJson: p.json<JsonValue>().nullable(),
     lastError: p.text().nullable(), errorKind: p.string().length(64).nullable(), createdAt: p.datetime(), updatedAt: p.datetime(),
+    actorUserId: () => p.manyToOne(UserEntity).mapToPk().joinColumn("actor_user_id").nullable().deleteRule("no action"),
+    // No foreign key: PostgreSQL would lock the task row on every insert, and approving a request while its task is updated could then deadlock.
+    taskId: p.uuid().nullable(),
   },
   uniques: [{ name: "uq_task_commands_org_key", properties: ["organizationId", "idempotencyKey"] }],
-  indexes: [{ name: "idx_task_commands_org_created", properties: ["organizationId", "createdAt"] }],
+  indexes: [{ name: "idx_task_commands_org_created", properties: ["organizationId", "createdAt"] },
+    { name: "idx_task_commands_task", properties: ["taskId", "createdAt"] }, { name: "idx_task_commands_agent_message", properties: ["agentId", "messageId"] }],
 });
 export class TaskCommandEntity extends TaskCommandSchema.class {}
 Object.defineProperty(TaskCommandEntity, "name", { value: "TaskCommandEntity" });
@@ -486,7 +490,8 @@ const SecurityAuditSchema = defineEntity({
   properties: { id: p.uuid().primary(), organizationId: () => p.manyToOne(OrganizationEntity).mapToPk().joinColumn("organization_id"),
     actorUserId: () => p.manyToOne(UserEntity).mapToPk().joinColumn("actor_user_id").nullable().deleteRule("no action"),
     actorType: p.string().length(32),
-    action: p.string().length(100), targetId: p.text(), eventKey: p.text().unique("uq_security_audit_event_key"), createdAt: p.datetime() },
+    action: p.string().length(100), targetId: p.text(), eventKey: p.text().unique("uq_security_audit_event_key"), createdAt: p.datetime(),
+    agentId: p.uuid().nullable(), taskId: p.uuid().nullable(), surface: p.string().length(32).nullable(), dataJson: p.json<JsonValue>().nullable() },
   indexes: [{ name: "idx_security_audit_org_time", properties: ["organizationId", "createdAt"] }],
   triggers: [{ name: "trg_security_audit_append_only", timing: "before", events: ["update", "delete"],
     body: "raise exception 'audit records are append-only' using errcode = '23000';" }],

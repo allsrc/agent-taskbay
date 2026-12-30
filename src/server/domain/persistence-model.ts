@@ -156,6 +156,10 @@ export interface TaskCommandRecord {
   lastError: string | null;
   /** Set when the status is `rejected`: why the agent refused (see `RemoteErrorKind`). */
   errorKind?: string | null;
+  /** The person who sent it. Null for commands of an older release that left no audit fact. */
+  actorUserId?: string | null;
+  /** The task it belongs to, by local ID: the one the message named, else the one that answered. */
+  taskId?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
