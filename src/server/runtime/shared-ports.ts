@@ -7,11 +7,15 @@ import { AccessPolicy } from "../application/services/access-policy";
 import { enqueueTaskFreshness } from "../application/services/task-freshness";
 import { enqueueNotificationEvent } from "../application/services/notification-fanout";
 import type { NotificationEvent } from "../domain/notification-model";
+import type { Access } from "../application/ports/access";
 import type { Principal } from "../application/ports/identity";
 
-/** Access, audit and freshness behavior shared by the approval and workflow units of work. */
-export function sharedPorts(em: EntityManager) {
-  const base = createPersistenceRepositories(em);
+/**
+ * Access, audit and freshness behavior shared by the approval and workflow units of work. `access` decides what is visible and allowed;
+ * without it the older hidden sign-in does.
+ */
+export function sharedPorts(em: EntityManager, access?: Access) {
+  const base = createPersistenceRepositories(em, access);
   const identity = new DatabaseIdentityRepository(em);
   /** Whether a member (not necessarily the caller) currently holds a permission, using their own grants. */
   async function membershipCan(organizationId: string, membershipId: string, agentId: string, skillId: string | null, permission: "read" | "operate") {
@@ -24,11 +28,11 @@ export function sharedPorts(em: EntityManager) {
   return {
     tasks: base.tasks, commands: base.commands, outbox: base.outbox,
     requireOperate: async (principal: Principal, agentId: string, skillId: string | null) => {
-      const policy = await requestAccessPolicy(em);
+      const policy = access ?? await requestAccessPolicy(em);
       (policy ?? new AccessPolicy(principal, [])).require(agentId, "operate", skillId);
     },
     canRead: async (principal: Principal, agentId: string, skillId: string | null) => {
-      const policy = await requestAccessPolicy(em);
+      const policy = access ?? await requestAccessPolicy(em);
       return (policy ?? new AccessPolicy(principal, [])).allows(agentId, "read", skillId);
     },
     canOperate: (organizationId: string, membershipId: string, agentId: string, skillId: string | null) => membershipCan(organizationId, membershipId, agentId, skillId, "operate"),

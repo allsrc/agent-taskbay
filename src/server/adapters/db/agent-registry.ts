@@ -1,17 +1,18 @@
-import { requestAccessPolicy } from "./security-repository";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 
 import type { MikroORM, EntityManager } from "@mikro-orm/core";
 
-import type { AgentRegistry, AgentDiscoverySnapshot } from "../../application/ports/agent-registry";
+import { systemActor, type Actor } from "../../application/ports/actor";
+import type { AgentDirectory, AgentRegistry } from "../../application/ports/agent-registry";
+import { AccessPolicy } from "../../application/services/access-policy";
 import { AgentCatalogService } from "../../application/services/agent-catalog";
+import { authorize } from "../../application/services/authorization";
+import { DatabaseAuditLog } from "./audit-log";
 import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { withRequestEntityManager } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
-import { currentPrincipal } from "../auth/principal-context";
-import { authorize } from "../../application/services/authorization";
-import { DatabaseIdentityRepository } from "./identity-repository";
+import { DatabaseAccessPolicyRepository } from "./security-repository";
 
 /** The legacy file is read for import only and is never overwritten. */
 export async function readLegacyAgentUrls(filePath: string): Promise<string[]> {
@@ -36,35 +37,80 @@ interface RegistryOptions {
   environmentUrls?: () => string[];
 }
 
-export class DatabaseAgentRegistry implements AgentRegistry {
+type Work<T> = (catalog: AgentCatalogService, transaction: EntityManager, organizationId: string) => Promise<T>;
+
+/** Adding and removing agents is for administrators and for Taskbay itself. */
+function administer(actor: Actor) { if (actor.kind !== "system") authorize(actor, "administer"); }
+
+async function visibleTo(actor: Actor, transaction: EntityManager): Promise<(agentId: string) => boolean> {
+  if (actor.kind === "system") return () => true;
+  const policy = new AccessPolicy(actor, await new DatabaseAccessPolicyRepository(transaction).grantsFor(actor));
+  return (agentId) => policy.discovers(agentId);
+}
+
+export class DatabaseAgentRegistry implements AgentDirectory {
   private importPromise?: Promise<void>;
 
   constructor(private readonly options: RegistryOptions = {}) {}
+
+  /** The catalog as this actor sees it. Every actor's view waits for the same one import of older agents. */
+  as(actor: Actor): AgentRegistry {
+    const execute = async <T>(work: Work<T>) => {
+      await this.ensureImported(actor);
+      return this.withCatalog(actor, work);
+    };
+    return {
+      list: () => execute(async (catalog, transaction) => {
+        const visible = await visibleTo(actor, transaction);
+        return (await catalog.list()).filter((agent) => visible(agent.id));
+      }),
+      get: (id) => execute(async (catalog, transaction) => {
+        const agent = await catalog.get(id);
+        return agent && (await visibleTo(actor, transaction))(agent.id) ? agent : undefined;
+      }),
+      add: async (cardUrl, nickname) => {
+        administer(actor);
+        return execute(async (catalog, transaction, organizationId) => {
+          const agent = await catalog.add(cardUrl, nickname);
+          await new DatabaseAuditLog(transaction).append(organizationId, actor, { action: "agent.registered", targetId: agent.id, agentId: agent.id });
+          return agent;
+        });
+      },
+      remove: async (id) => {
+        administer(actor);
+        return execute(async (catalog, transaction, organizationId) => {
+          const agent = await catalog.get(id);
+          const removed = await catalog.remove(id);
+          if (removed) await new DatabaseAuditLog(transaction).append(organizationId, actor, { action: "agent.removed", targetId: agent!.id, agentId: agent!.id });
+          return removed;
+        });
+      },
+      recordDiscovery: (id, snapshot) => execute((catalog) => catalog.recordDiscovery(id, snapshot)),
+    };
+  }
 
   private environmentUrls() {
     return this.options.environmentUrls?.() ??
       (process.env.A2A_REGISTERED_AGENTS ?? "").split(",").map((url) => url.trim()).filter(Boolean);
   }
 
-  private async withCatalog<T>(work: (catalog: AgentCatalogService, transaction: EntityManager) => Promise<T>) {
+  private async withCatalog<T>(actor: Actor, work: Work<T>) {
     return withRequestEntityManager((entityManager) => entityManager.transactional(async (transaction) => {
       const repositories = createPersistenceRepositories(transaction);
-      const principal = currentPrincipal();
-      const organization = principal ? await repositories.organizations.findById(principal.organizationId) :
-        await bootstrapDefaultLocalOrganization(repositories.organizations);
+      const organization = actor.kind === "system" ? await bootstrapDefaultLocalOrganization(repositories.organizations) :
+        await repositories.organizations.findById(actor.organizationId);
       if (!organization) throw new Error("Unknown catalog organization.");
       // Environment and legacy seeds belong only to the bootstrap local organization.
       const catalog = new AgentCatalogService(repositories.agents, organization.id, organization.slug === "local" ? this.environmentUrls() : []);
       await catalog.seedEnvironment();
-      return work(catalog, transaction);
+      return work(catalog, transaction, organization.id);
     }), this.options.orm);
   }
 
-  private async ensureImported() {
-    if (currentPrincipal()) {
-      const principal = currentPrincipal()!;
-      const local = await withRequestEntityManager((em) => createPersistenceRepositories(em).organizations.findById(principal.organizationId), this.options.orm);
-      if (local?.slug !== "local") return;
+  private async ensureImported(actor: Actor) {
+    if (actor.kind !== "system") {
+      const own = await withRequestEntityManager((em) => createPersistenceRepositories(em).organizations.findById(actor.organizationId), this.options.orm);
+      if (own?.slug !== "local") return;
     }
     if (!this.importPromise) {
       const attempt = (async () => {
@@ -73,7 +119,11 @@ export class DatabaseAgentRegistry implements AgentRegistry {
           resolve(/* turbopackIgnore: true */ process.env.A2A_DATA_DIR || join(process.cwd(), ".data")), "agents.json",
         );
         const urls = await readLegacyAgentUrls(filePath);
-        await this.withCatalog((catalog) => catalog.importLegacy(urls));
+        const importer = systemActor("registry-import");
+        await this.withCatalog(importer, async (catalog, transaction, organizationId) => {
+          for (const id of await catalog.importLegacy(urls))
+            await new DatabaseAuditLog(transaction).append(organizationId, importer, { action: "agent.registered", targetId: id, agentId: id });
+        });
       })();
       this.importPromise = attempt;
       void attempt.catch(() => {
@@ -81,42 +131,5 @@ export class DatabaseAgentRegistry implements AgentRegistry {
       });
     }
     await this.importPromise;
-  }
-
-  private async execute<T>(work: (catalog: AgentCatalogService, transaction: EntityManager) => Promise<T>) {
-    await this.ensureImported();
-    return this.withCatalog(work);
-  }
-
-  list() { return this.execute(async (catalog, tx) => {
-    const policy = await requestAccessPolicy(tx);
-    return (await catalog.list()).filter((agent) => !policy || policy.discovers(agent.id));
-  }); }
-  get(id: string) { return this.execute(async (catalog, tx) => {
-    const agent = await catalog.get(id);
-    const policy = await requestAccessPolicy(tx);
-    return agent && (!policy || policy.discovers(agent.id)) ? agent : undefined;
-  }); }
-  async add(cardUrl: string, nickname?: string | null) {
-    const principal = currentPrincipal();
-    if (principal) authorize(principal, "administer");
-    return this.execute(async (catalog, transaction) => {
-      const agent = await catalog.add(cardUrl, nickname);
-      if (principal) await new DatabaseIdentityRepository(transaction).appendAudit(principal, "agent.registered", agent.id);
-      return agent;
-    });
-  }
-  async remove(id: string) {
-    const principal = currentPrincipal();
-    if (principal) authorize(principal, "administer");
-    return this.execute(async (catalog, transaction) => {
-      const agent = await catalog.get(id);
-      const removed = await catalog.remove(id);
-      if (removed && principal) await new DatabaseIdentityRepository(transaction).appendAudit(principal, "agent.removed", agent!.id);
-      return removed;
-    });
-  }
-  recordDiscovery(id: string, snapshot: AgentDiscoverySnapshot) {
-    return this.execute((catalog) => catalog.recordDiscovery(id, snapshot));
   }
 }

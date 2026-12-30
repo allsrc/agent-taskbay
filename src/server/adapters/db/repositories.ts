@@ -1,5 +1,6 @@
 import type { EntityManager, QueryResult } from "@mikro-orm/core";
 import type { EntityManager as SqlEntityManager } from "@mikro-orm/sql";
+import type { Access } from "../../application/ports/access";
 import type { AgentRepository, OrganizationRepository, TaskEventRepository } from "../../application/ports/persistence";
 import { DEFAULT_TASK_DISCOVERY_HISTORY_DAYS, DEFAULT_TASK_DISCOVERY_MODE, MAX_TASK_DISCOVERY_HISTORY_DAYS, isTaskDiscoveryMode, type TaskDiscoveryMode } from "../../domain/discovery-mode";
 import type { AgentCardSnapshotRecord, AgentRecord, OrganizationRecord, TaskEventRecord } from "../../domain/persistence-model";
@@ -259,12 +260,13 @@ export class MikroOrmTaskEventRepository implements TaskEventRepository {
   }
 }
 
-export function createPersistenceRepositories(entityManager: EntityManager) {
+/** `access` decides which tasks are visible. Leaving it out keeps the older behavior, where a hidden sign-in decides; that form will go away. */
+export function createPersistenceRepositories(entityManager: EntityManager, access?: Access) {
   return {
     organizations: new MikroOrmOrganizationRepository(entityManager),
     agents: new MikroOrmAgentRepository(entityManager),
-    tasks: new MikroOrmTaskRepository(entityManager),
-    taskLinks: new MikroOrmTaskLinkRepository(entityManager),
+    tasks: new MikroOrmTaskRepository(entityManager, access),
+    taskLinks: new MikroOrmTaskLinkRepository(entityManager, access),
     taskEvents: new MikroOrmTaskEventRepository(entityManager),
     outbox: new MikroOrmOutboxRepository(entityManager),
     commands: new MikroOrmTaskCommandRepository(entityManager),

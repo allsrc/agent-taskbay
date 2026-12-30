@@ -9,6 +9,7 @@ import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
 import { DatabaseAgentRegistry } from "./agent-registry";
+import { systemActor } from "../../application/ports/actor";
 import { DecisionEntity, DecisionRequestEntity, TaskCommandEntity } from "./entities";
 import { withPrincipal } from "../auth/principal-context";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
@@ -39,7 +40,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
     const org = await bootstrapDefaultLocalOrganization(createPersistenceRepositories(orm.em.fork()).organizations);
-    const registry = new DatabaseAgentRegistry({ orm, environmentUrls: () => [], legacyFilePath: join(directory, "absent") });
+    const registry = new DatabaseAgentRegistry({ orm, environmentUrls: () => [], legacyFilePath: join(directory, "absent") }).as(systemActor("provisioning"));
     const agent = await registry.add("https://fixture.example.test/card");
     await registry.recordDiscovery(agent.id, { resolvedCardUrl: agent.cardUrl, rawCardJson: {}, complianceJson: {}, digest: "d".repeat(64), signatureStatus: "unsigned",
       normalizedCardJson: { skills: [{ id: "public" }], capabilities: { extensions: [{ uri: SKILL_ROUTING_EXTENSION }, { uri: APPROVAL_REQUEST_EXTENSION_URI }] } } } as never);

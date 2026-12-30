@@ -9,6 +9,7 @@ import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
 import { DatabaseAgentRegistry } from "./agent-registry";
+import { systemActor } from "../../application/ports/actor";
 import { SecurityAuditEntity, TaskEntity, TaskCommandEntity, DecisionExecutionEntity, DecisionEntity, DecisionRevisionEntity } from "./entities";
 import { withPrincipal } from "../auth/principal-context";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
@@ -31,7 +32,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const org = await bootstrapDefaultLocalOrganization(createPersistenceRepositories(orm.em.fork()).organizations);
     const foreign = await createPersistenceRepositories(orm.em.fork()).organizations.getOrCreate({ id: randomUUID(), slug: "foreign",
       name: "Foreign", createdAt: new Date(), updatedAt: new Date() });
-    const registry = new DatabaseAgentRegistry({ orm, environmentUrls: () => [], legacyFilePath: join(directory, "absent") });
+    const registry = new DatabaseAgentRegistry({ orm, environmentUrls: () => [], legacyFilePath: join(directory, "absent") }).as(systemActor("provisioning"));
     const agent = await registry.add("https://fixture.example.test/card");
     const otherAgent = await registry.add("https://other.example.test/card");
 

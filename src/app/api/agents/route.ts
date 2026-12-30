@@ -1,7 +1,8 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { NextResponse } from "next/server";
 import { discoverRegisteredAgent } from "@/server/runtime/agent-discovery";
 import { agentRegistry } from "@/server/runtime/agent-registry";
+import type { PersonActor } from "@/server/application/ports/actor";
 import { apiError } from "@/server/http/api-response";
 import type { CatalogEntry } from "@/shared/agent-types";
 import { readJsonRequest } from "@/server/http/request-guard";
@@ -16,11 +17,11 @@ export const dynamic = "force-dynamic";
  * fails discovery still appears, with `error` set, rather than disappearing
  * from the catalog silently.
  */
-async function handleGET() {
-  const agents = await agentRegistry().list();
+async function handleGET(_request: Request, _context: unknown, actor: PersonActor) {
+  const agents = await agentRegistry().as(actor).list();
   const entries: CatalogEntry[] = await Promise.all(agents.map(async (agent) => {
     try {
-      const discovery = await discoverRegisteredAgent(agent);
+      const discovery = await discoverRegisteredAgent(agent, agentRegistry().as(actor));
       const card = discovery.card as { name?: string; description?: string; skills?: CatalogEntry["skills"] };
       return { id: agent.id, cardUrl: agent.cardUrl, source: agent.source, nickname: agent.nickname, streamReplaysChunks: agent.streamReplaysChunks ?? false, name: card.name, description: card.description, skills: card.skills, card: discovery.card, trust: discovery.trust, connection: discovery.connection,
         extendedCard: await readExtendedCard(agent.id),
@@ -33,16 +34,16 @@ async function handleGET() {
 }
 
 /** Catalog management (design doc's "next features"): register a new agent by its Agent Card URL. */
-async function handlePOST(request: Request) {
+async function handlePOST(request: Request, _context: unknown, actor: PersonActor) {
   try {
     const body = await readJsonRequest<{ cardUrl?: string; nickname?: string | null }>(request);
     if (!body.cardUrl?.trim()) throw new Error("cardUrl is required.");
-    const agent = await agentRegistry().add(body.cardUrl, body.nickname);
+    const agent = await agentRegistry().as(actor).add(body.cardUrl, body.nickname);
     return NextResponse.json({ agent }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return apiError(error, 400);
   }
 }
 
-export const GET = authenticatedRoute("read", handleGET);
-export const POST = authenticatedRoute("administer", handlePOST);
+export const GET = authenticatedRoute("read", handleGET, "web");
+export const POST = authenticatedRoute("administer", handlePOST, "web");

@@ -10,6 +10,7 @@ import { createProjectionRebuilder } from "../../runtime/projection-rebuild";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { DatabaseAgentRegistry } from "./agent-registry";
+import { systemActor } from "../../application/ports/actor";
 import type { DatabaseConfig } from "./config";
 import { ProjectionMarkEntity, TaskProjectionEntity } from "./entities";
 import { createDatabaseOrm } from "./orm";
@@ -29,7 +30,7 @@ async function contract(config: DatabaseConfig, directory: string) {
   try {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
-    const agent = await new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).add("https://incremental.example.test/card");
+    const agent = await new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning")).add("https://incremental.example.test/card");
     const ports = () => createPersistenceRepositories(orm.em.fork());
     const org = (await ports().organizations.findBySlug("local"))!;
     const observe = createTaskObserver({ organizationId: org.id, agentId: agent.id, tenant: "", sessionId: randomUUID(), requestId: randomUUID(), source: "stream" }, { orm, store });

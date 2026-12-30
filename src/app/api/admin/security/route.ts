@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { currentPrincipal } from "@/server/adapters/auth/principal-context";
 import { withRequestEntityManager } from "@/server/adapters/db/orm";
 import { TeamEntity, TeamMembershipEntity, MembershipEntity, UserEntity, AccessGrantEntity, AgentCredentialEntity } from "@/server/adapters/db/entities";
@@ -90,5 +90,5 @@ async function handlePOST(request: Request) {
     return Response.json({updated: true}, {headers: {"Cache-Control": "no-store"}});
   } catch (error) { return apiError(error, 400); }
 }
-export const GET = authenticatedRoute("administer", handleGET);
-export const POST = authenticatedRoute("administer", handlePOST);
+export const GET = authenticatedRoute("administer", handleGET, "web");
+export const POST = authenticatedRoute("administer", handlePOST, "web");

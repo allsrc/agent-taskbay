@@ -1,4 +1,4 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { apiError } from "@/server/http/api-response";
 import { detailView, readDecision } from "@/server/runtime/decisions";
 export const runtime = "nodejs";
@@ -12,4 +12,4 @@ async function handleGET(_request: Request, context: { params: Promise<{ decisio
   } catch (error) { return apiError(error, 400); }
 }
 
-export const GET = authenticatedRoute("read", handleGET);
+export const GET = authenticatedRoute("read", handleGET, "web");

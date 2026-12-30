@@ -1,4 +1,5 @@
 import type { JsonValue } from "../../domain/persistence-model";
+import type { Actor } from "./actor";
 
 export interface RegisteredAgent {
   id: string;
@@ -24,6 +25,7 @@ export interface AgentDiscoverySnapshot {
   protocolSnapshotVersion: string | null;
 }
 
+/** The catalog as one actor sees it. Only administrators and Taskbay itself may add or remove an agent. */
 export interface AgentRegistry {
   list(): Promise<RegisteredAgent[]>;
   get(id: string): Promise<RegisteredAgent | undefined>;
@@ -31,3 +33,5 @@ export interface AgentRegistry {
   remove(id: string): Promise<boolean>;
   recordDiscovery(id: string, snapshot: AgentDiscoverySnapshot): Promise<void>;
 }
+
+export interface AgentDirectory { as(actor: Actor): AgentRegistry }

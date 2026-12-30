@@ -1,5 +1,5 @@
 import { authorizedArtifact } from "@/server/runtime/artifacts";
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { artifactStore, withTaskQueries } from "@/server/runtime/task-persistence";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -14,4 +14,4 @@ async function handleGET(_request: Request, context: { params: Promise<{ digest:
   } });
 }
 
-export const GET = authenticatedRoute("read", handleGET);
+export const GET = authenticatedRoute("read", handleGET, "web");

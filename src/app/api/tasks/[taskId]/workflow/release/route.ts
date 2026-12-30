@@ -1,4 +1,4 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { apiError } from "@/server/http/api-response";
 import { requirePrincipal } from "@/server/runtime/decisions";
 import { assignmentView, createWorkflowService } from "@/server/runtime/workflow";
@@ -12,4 +12,4 @@ async function handlePOST(_request: Request, context: { params: Promise<{ taskId
   } catch (error) { return apiError(error, 400); }
 }
 
-export const POST = authenticatedRoute("operate", handlePOST);
+export const POST = authenticatedRoute("operate", handlePOST, "web");

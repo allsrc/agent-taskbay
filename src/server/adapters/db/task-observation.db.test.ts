@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { describe, expect, it } from "vitest";
 import { DatabaseAgentRegistry } from "./agent-registry";
+import { systemActor } from "../../application/ports/actor";
 import { createDatabaseOrm } from "./orm";
 import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
@@ -22,7 +23,7 @@ async function contract(config: DatabaseConfig, directory: string) {
   try {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
-    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent.json"), environmentUrls: () => [] });
+    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent.json"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://one.example.test/card.json");
     const secondAgent = await registry.add("https://two.example.test/card.json");
     const store = new FilesystemArtifactStore(join(directory, "objects"));

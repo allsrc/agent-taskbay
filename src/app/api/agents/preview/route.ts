@@ -1,4 +1,4 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { NextResponse } from "next/server";
 import { discoverAgent } from "@/server/adapters/a2a/gateway";
 import { apiError } from "@/server/http/api-response";
@@ -22,4 +22,4 @@ async function handlePOST(request: Request) {
   }
 }
 
-export const POST = authenticatedRoute("administer", handlePOST);
+export const POST = authenticatedRoute("administer", handlePOST, "web");

@@ -1,4 +1,4 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { apiError } from "@/server/http/api-response";
 import { readJsonRequest } from "@/server/http/request-guard";
 import { markRead, markReadSchema } from "@/server/runtime/notifications";
@@ -14,4 +14,4 @@ async function handlePOST(request: Request) {
   } catch (error) { return apiError(error, 400); }
 }
 
-export const POST = authenticatedRoute("read", handlePOST);
+export const POST = authenticatedRoute("read", handlePOST, "web");

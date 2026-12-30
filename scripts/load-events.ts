@@ -7,6 +7,7 @@ import type { DatabaseConfig } from "../src/server/adapters/db/config";
 import type { JsonValue } from "../src/server/domain/persistence-model";
 import { FilesystemArtifactStore } from "../src/server/adapters/blob/filesystem-artifact-store";
 import { DatabaseAgentRegistry } from "../src/server/adapters/db/agent-registry";
+import { systemActor } from "../src/server/application/ports/actor";
 import { TaskEventEntity } from "../src/server/adapters/db/entities";
 import { createDatabaseOrm } from "../src/server/adapters/db/orm";
 import { createPersistenceRepositories } from "../src/server/adapters/db/repositories";
@@ -34,7 +35,7 @@ try {
   if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
   await orm.migrator.up();
   const store = new FilesystemArtifactStore(join(directory, "objects"));
-  const agent = await new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).add("https://load.example.test/card");
+  const agent = await new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning")).add("https://load.example.test/card");
   const organization = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
   const rows: Array<Record<string, string | number>> = [];
   for (const [shape, event] of Object.entries(SHAPES)) {

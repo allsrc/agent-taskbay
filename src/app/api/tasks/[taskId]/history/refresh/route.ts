@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { apiError } from "@/server/http/api-response";
 import { readJsonRequest } from "@/server/http/request-guard";
 import { MAX_HISTORY_LENGTH, refreshTaskHistory } from "@/server/runtime/task-history";
@@ -19,4 +19,4 @@ async function handlePOST(request: Request, context: { params: Promise<{ taskId:
   } catch (error) { return apiError(error, 502); }
 }
 
-export const POST = authenticatedRoute("operate", handlePOST);
+export const POST = authenticatedRoute("operate", handlePOST, "web");

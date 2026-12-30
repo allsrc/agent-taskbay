@@ -6,6 +6,8 @@ import { describe, expect, it } from "vitest";
 import { personActor, systemActor, type Actor } from "../../application/ports/actor";
 import { AuthenticationError, AuthorizationError, type OrganizationRole, type Principal } from "../../application/ports/identity";
 import { accessFor } from "../../runtime/access";
+import { sharedPorts } from "../../runtime/shared-ports";
+import { withPrincipal } from "../auth/principal-context";
 import { DatabaseAuditLog } from "./audit-log";
 import type { DatabaseConfig } from "./config";
 import { AccessGrantEntity, AgentEntity, MembershipEntity, SecurityAuditEntity, TaskEntity, UserEntity } from "./entities";
@@ -47,6 +49,18 @@ async function verifyAccess(config: DatabaseConfig) {
     expect(await seen(personActor(operator, "web"))).toEqual([skilled]);
     expect(await seen(personActor(nobody, "web"))).toEqual([]);
     expect(await seen(systemActor("reconciliation"))).toEqual([open, skilled, secret, outside].sort());
+
+    // Repositories bound to an access apply it, whoever else may be signed in.
+    const bound = async (actor: Actor) => { const em = orm.em.fork(); const access = await accessFor(em, actor); return { tasks: createPersistenceRepositories(em, access).tasks, shared: sharedPorts(em, access) }; };
+    const theirs = await bound(personActor(operator, "web"));
+    await withPrincipal(admin, async () => {
+      expect((await theirs.tasks.listByOrganization(org, { limit: 10 })).map((row) => row.id)).toEqual([skilled]);
+      expect(await theirs.tasks.findById(org, secret)).toBeUndefined();
+      expect(await theirs.shared.canRead(operator, hidden, null)).toBe(false); expect(await theirs.shared.canRead(operator, granted, "skill")).toBe(true);
+      await theirs.shared.requireOperate(operator, granted, "skill"); await expect(theirs.shared.requireOperate(operator, granted, null)).rejects.toThrow(AuthorizationError);
+    });
+    // Without one, the person signed in behind the scenes still decides.
+    expect((await withPrincipal(operator, () => createPersistenceRepositories(orm.em.fork()).tasks.listByOrganization(org, { limit: 10 }))).map((row) => row.id)).toEqual([skilled]);
 
     // Taskbay itself reads everything and sends nothing.
     const system = await accessFor(orm.em.fork(), systemActor("push"));

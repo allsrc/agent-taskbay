@@ -1,5 +1,6 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { agentRegistry } from "@/server/runtime/agent-registry";
+import type { PersonActor } from "@/server/application/ports/actor";
 import { readJsonRequest } from "@/server/http/request-guard";
 import { acceptCommand, waitForCommand, compatibilityCommandKey } from "@/server/runtime/commands";
 import { apiError } from "@/server/http/api-response";
@@ -39,9 +40,9 @@ const encoder = new TextEncoder();
 const frame = (event: string, data: unknown) => encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 
 /** Compatibility event view over committed state; workers own all remote streams. */
-async function handlePOST(request: Request, context: { params: Promise<{ agentId: string }> }) {
+async function handlePOST(request: Request, context: { params: Promise<{ agentId: string }> }, actor: PersonActor) {
   const { agentId } = await context.params;
-  const agent = await agentRegistry().get(agentId);
+  const agent = await agentRegistry().as(actor).get(agentId);
   if (!agent) return Response.json({ error: { message: "Unknown agent." } }, { status: 404 });
 
   let body: SendBody;
@@ -128,4 +129,4 @@ async function handlePOST(request: Request, context: { params: Promise<{ agentId
   });
 }
 
-export const POST = authenticatedRoute("operate", handlePOST);
+export const POST = authenticatedRoute("operate", handlePOST, "web");

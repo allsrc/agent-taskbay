@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { SESSION_COOKIE, authenticatedRoute } from "@/server/runtime/identity";
+import { SESSION_COOKIE } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { currentPrincipal } from "@/server/adapters/auth/principal-context";
 import { tokenHash } from "@/server/adapters/auth/oidc";
 import { DatabaseIdentityRepository } from "@/server/adapters/db/identity-repository";
@@ -18,4 +19,4 @@ export const POST = authenticatedRoute("read", async () => {
   const response = NextResponse.json({ signedOut: true }, { headers: { "Cache-Control": "no-store" } });
   response.cookies.set(SESSION_COOKIE, "", { httpOnly: true, secure: true, sameSite: "lax", path: "/", maxAge: 0 });
   return response;
-});
+}, "web");

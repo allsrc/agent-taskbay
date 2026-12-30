@@ -8,7 +8,6 @@ import { requestAccessPolicy } from "../adapters/db/security-repository";
 import { agentCredentials } from "./agent-credentials";
 import { ensureDiscoveryCursorsFor } from "./discovery-cursors";
 import { buildConnectionView } from "../../shared/connection-interface";
-import { agentRegistry } from "./agent-registry";
 import type { AgentRegistry, RegisteredAgent } from "../application/ports/agent-registry";
 import type { JsonValue } from "../domain/persistence-model";
 
@@ -27,7 +26,7 @@ export async function filterAgentCard(agentId: string, card: Record<string, unkn
 
 export async function discoverRegisteredAgent(
   agent: RegisteredAgent,
-  registry: AgentRegistry = agentRegistry(),
+  registry: AgentRegistry,
   connection = registeredAgentConnection,
 ) {
   const config = await connection(agent);

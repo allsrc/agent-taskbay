@@ -11,6 +11,7 @@ import { MembershipEntity, UserEntity, UserSessionEntity, LoginAttemptEntity, Se
 import { tokenHash, opaqueToken, sealFlow } from "../auth/oidc";
 import { withPrincipal } from "../auth/principal-context";
 import { DatabaseAgentRegistry } from "./agent-registry";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { acceptCommand, readCommand } from "../../runtime/commands";
 import { withTaskQueries } from "../../runtime/task-persistence";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
@@ -24,7 +25,8 @@ async function contract(config: DatabaseConfig, directory: string) {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
     const org = await bootstrapDefaultLocalOrganization(createPersistenceRepositories(orm.em.fork()).organizations);
-    const registry = new DatabaseAgentRegistry({ orm, environmentUrls: () => [], legacyFilePath: join(directory, "absent") });
+    const agents = new DatabaseAgentRegistry({ orm, environmentUrls: () => [], legacyFilePath: join(directory, "absent") });
+    const registry = agents.as(systemActor("provisioning"));
     const agent = await registry.add("https://fixture.example.test/card");
     const view = { localId: randomUUID() };
     await orm.em.getConnection().execute(
@@ -68,9 +70,9 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await withPrincipal(outsider, () => readCommand(command.id, orm))).toBeUndefined();
     expect(await withPrincipal(outsider, () => withTaskQueries((q, id) => q.detail(id, view.localId), orm))).toBeUndefined();
     expect(await withPrincipal(outsider, () => withTaskQueries((q, id) => q.contentPage(id), orm))).toEqual({ tasks: [], next: null });
-    expect(await withPrincipal(outsider, () => registry.get(agent.id))).toBeUndefined();
-    expect(await withPrincipal(outsider, () => registry.list())).toEqual([]);
-    await expect(withPrincipal(outsider, () => registry.add("https://forbidden.example.test"))).rejects.toMatchObject({ status: 403 });
+    expect(await agents.as(personActor(outsider, "web")).get(agent.id)).toBeUndefined();
+    expect(await agents.as(personActor(outsider, "web")).list()).toEqual([]);
+    await expect(agents.as(personActor(outsider, "web")).add("https://forbidden.example.test")).rejects.toMatchObject({ status: 403 });
     const binary = await store.put(org.id, Buffer.from("private"));
     expect(await store.get(foreign.id, binary.digest)).toBeUndefined();
     // Audit failure/transaction rollback cannot leave accepted unaudited work.

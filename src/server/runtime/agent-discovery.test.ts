@@ -3,7 +3,6 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("../adapters/a2a/gateway", () => ({ discoverAgent: vi.fn() }));
 vi.mock("../adapters/db/orm", () => ({ withRequestEntityManager: (work: (em: unknown) => unknown) => work({}) }));
-vi.mock("./agent-registry", () => ({ agentRegistry: vi.fn() }));
 
 import { discoverAgent } from "../adapters/a2a/gateway";
 import type { AgentRegistry, RegisteredAgent } from "../application/ports/agent-registry";

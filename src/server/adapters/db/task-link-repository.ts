@@ -1,14 +1,15 @@
 import { randomUUID } from "node:crypto";
 import type { EntityManager } from "@mikro-orm/core";
 import type { RelatedTask, RelatedTasks } from "../../../shared/task-types";
+import type { Access } from "../../application/ports/access";
 import type { TaskLinkRepository } from "../../application/ports/task-links";
 import type { TaskRecord } from "../../domain/persistence-model";
 import { AgentEntity, TaskEntity, TaskLinkEntity } from "./entities";
 import { terminalTask } from "../../domain/task-state";
-import { requestAccessPolicy, taskAccessFilter } from "./security-repository";
+import { requestAccessPolicy, taskAccessFilter, taskFilter } from "./security-repository";
 
 export class MikroOrmTaskLinkRepository implements TaskLinkRepository {
-  constructor(private readonly em: EntityManager) {}
+  constructor(private readonly em: EntityManager, private readonly access?: Access) {}
 
   async recordReferences(task: TaskRecord, remoteTaskIds: string[], now: Date) {
     if (!remoteTaskIds.length) return;
@@ -28,8 +29,9 @@ export class MikroOrmTaskLinkRepository implements TaskLinkRepository {
 
   async findRelated(organizationId: string, taskId: string): Promise<RelatedTasks> {
     const empty = { references: [], referencedBy: [] };
-    const access = await taskAccessFilter(this.em);
-    const policy = await requestAccessPolicy(this.em);
+    // Without an access the older hidden sign-in still decides.
+    const access = this.access ? taskFilter(this.access) : await taskAccessFilter(this.em);
+    const policy = this.access ?? await requestAccessPolicy(this.em);
     if (!await this.em.findOne(TaskEntity, { organizationId, id: taskId, $and: [access] }, { fields: ["id"] })) return empty;
     const links = await this.em.find(TaskLinkEntity, { organizationId, kind: "references", $or: [{ fromTaskId: taskId }, { toTaskId: taskId }] });
     const ids = [...new Set(links.map((link) => link.fromTaskId === taskId ? link.toTaskId : link.fromTaskId))];

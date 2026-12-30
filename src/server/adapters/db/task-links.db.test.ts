@@ -8,6 +8,7 @@ import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { DatabaseAgentRegistry } from "./agent-registry";
+import { systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
 import { SecurityAuditEntity, TaskLinkEntity } from "./entities";
@@ -25,7 +26,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up({ to: "Migration0007_ExtendedCardKind" });
     const repos = () => createPersistenceRepositories(orm.em.fork());
-    const registry = () => new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+    const registry = () => new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     // Written as SQL: this schema predates the entity's newest columns.
     const org = await bootstrapDefaultLocalOrganization(repos().organizations);
     const agent: { id: string; cardUrl: string } = { id: randomUUID(), cardUrl: "https://links.test/card.json" };

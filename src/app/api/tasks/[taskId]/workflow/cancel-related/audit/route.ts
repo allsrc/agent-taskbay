@@ -1,4 +1,4 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { requirePrincipal } from "@/server/runtime/decisions";
 import { recordCancelRelatedAudit } from "@/server/runtime/audit";
 import { readJsonRequest } from "@/server/http/request-guard";
@@ -12,4 +12,4 @@ async function handlePOST(request: Request, context: { params: Promise<{ taskId:
     return Response.json({ recorded: true }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return apiError(error, 400); }
 }
-export const POST = authenticatedRoute("operate", handlePOST);
+export const POST = authenticatedRoute("operate", handlePOST, "web");

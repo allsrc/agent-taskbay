@@ -7,6 +7,7 @@ import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
+import { systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
 import { AgentCardSnapshotEntity } from "./entities";
@@ -31,7 +32,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await orm.migrator.up();
     expect(await orm.em.fork().findOne(AgentCardSnapshotEntity, { id: oldId })).toMatchObject({ kind: "public" });
     expect(await orm.migrator.checkSchema()).toBe(false);
-    const registry = () => new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+    const registry = () => new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const repos = () => createPersistenceRepositories(orm.em.fork());
     await registry().recordDiscovery(agentId, { resolvedCardUrl: "https://agent.test/card.json", rawCardJson: {},
       normalizedCardJson: { skills: [{ id: "work", name: "Public" }], capabilities: { extendedAgentCard: true, extensions: [{ uri: SKILL_ROUTING_EXTENSION }] } },

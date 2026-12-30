@@ -1,4 +1,4 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { conditionalJson } from "@/server/http/conditional-json";
 import { apiError } from "@/server/http/api-response";
 import { inboxQuerySchema, listInbox } from "@/server/runtime/notifications";
@@ -13,4 +13,4 @@ async function handleGET(request: Request) {
   } catch (error) { return apiError(error, 400); }
 }
 
-export const GET = authenticatedRoute("read", handleGET);
+export const GET = authenticatedRoute("read", handleGET, "web");

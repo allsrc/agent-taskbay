@@ -1,4 +1,4 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { apiError } from "@/server/http/api-response";
 import { InboxError } from "@/server/application/services/inbox-query";
 import { readInbox } from "@/server/runtime/inbox";
@@ -19,4 +19,4 @@ async function handleGET(request: Request) {
   } catch (error) { return error instanceof InboxError ? Response.json({ error: { message: error.message } }, { status: error.status }) : apiError(error, 500); }
 }
 
-export const GET = authenticatedRoute("read", handleGET);
+export const GET = authenticatedRoute("read", handleGET, "web");

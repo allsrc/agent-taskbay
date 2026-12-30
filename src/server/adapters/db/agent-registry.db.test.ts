@@ -9,7 +9,9 @@ import { AgentCatalogService, legacyAgentIdFromCardUrl } from "../../application
 import type { AgentDiscoverySnapshot } from "../../application/ports/agent-registry";
 import type { DatabaseConfig } from "./config";
 import { DatabaseAgentRegistry } from "./agent-registry";
-import { AgentCardSnapshotEntity } from "./entities";
+import { personActor, systemActor } from "../../application/ports/actor";
+import { AgentCardSnapshotEntity, SecurityAuditEntity } from "./entities";
+import { provisionIdentity } from "./identity-repository";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 
@@ -35,7 +37,7 @@ async function registryContract(config: DatabaseConfig, legacyFilePath: string) 
     await writeFile(legacyFilePath, legacyContents);
     let environmentUrls = [envUrl, envUrl, sharedUrl];
     const options = () => ({ orm, legacyFilePath, environmentUrls: () => environmentUrls });
-    let registry = new DatabaseAgentRegistry(options());
+    let registry = new DatabaseAgentRegistry(options()).as(systemActor("provisioning"));
     const initial = await registry.list();
     expect(initial).toHaveLength(3);
     expect(initial.every((agent) => /^[0-9a-f-]{36}$/.test(agent.id))).toBe(true);
@@ -51,7 +53,7 @@ async function registryContract(config: DatabaseConfig, legacyFilePath: string) 
 
     const additions = await Promise.all([
       registry.add(" https://concurrent.example.test/card.json "),
-      new DatabaseAgentRegistry(options()).add("https://concurrent.example.test/card.json"),
+      new DatabaseAgentRegistry(options()).as(systemActor("provisioning")).add("https://concurrent.example.test/card.json"),
     ]);
     expect(additions[0]).toEqual(additions[1]);
     expect(await registry.list()).toHaveLength(4);
@@ -99,7 +101,7 @@ async function registryContract(config: DatabaseConfig, legacyFilePath: string) 
     expect(await readFile(legacyFilePath, "utf8")).toBe(legacyContents);
     await orm.close(true);
     orm = await createDatabaseOrm(config);
-    registry = new DatabaseAgentRegistry(options());
+    registry = new DatabaseAgentRegistry(options()).as(systemActor("provisioning"));
     const restarted = await registry.list();
     expect(restarted).toHaveLength(3);
     expect(await registry.get(managed.id)).toBeUndefined();
@@ -115,6 +117,21 @@ async function registryContract(config: DatabaseConfig, legacyFilePath: string) 
     expect(await registry.get(shared.id)).toEqual({ ...shared, source: "managed" });
     expect(await registry.add(envUrl)).toEqual({ ...env, source: "managed" });
     expect(await registry.remove(env.id)).toBe(true);
+    // Every change of the catalog leaves an entry, whoever made it; importing older agents says so, and only once.
+    const catalog = new DatabaseAgentRegistry(options());
+    const people = await Promise.all((["admin", "operator"] as const).map((role) => provisionIdentity(orm.em.fork(),
+      { issuer: "https://idp.example.test", subject: role, organizationId: organization.id, displayName: role, role })));
+    const [admin, operator] = people.map((person) => personActor(person, "web"));
+    await expect(catalog.as(operator).add("https://refused.example.test/card.json")).rejects.toMatchObject({ status: 403 });
+    await expect(catalog.as(operator).remove(shared.id)).rejects.toMatchObject({ status: 403 });
+    expect(await catalog.as(operator).list()).toEqual([]);
+    expect((await catalog.as(admin).list()).length).toBeGreaterThan(0);
+    const own = await catalog.as(admin).add("https://own.example.test/card.json");
+    expect(await catalog.as(admin).remove(own.id)).toBe(true); expect(await catalog.as(admin).remove(own.id)).toBe(false);
+    const entries = async (agentId: string) => (await orm.em.fork().find(SecurityAuditEntity, { agentId }, { orderBy: { createdAt: "asc" } }))
+      .map((row) => [row.action, row.actorUserId ?? row.actorType, row.surface ?? (row.dataJson as { reason: string }).reason]);
+    expect(await entries(own.id)).toEqual([["agent.registered", admin.userId, "web"], ["agent.removed", admin.userId, "web"]]);
+    expect((await entries(managed.id)).map((entry) => entry.join(" "))).toEqual(["agent.registered system registry-import", "agent.removed system provisioning", "agent.registered system provisioning"]);
     expect(await orm.migrator.checkSchema()).toBe(false);
   } finally {
     await orm.close(true);
@@ -140,7 +157,7 @@ describe("PGlite durable registry", () => {
       try {
         await orm.migrator.up();
         const legacyFilePath = join(directory, "agents.json");
-        const registry = new DatabaseAgentRegistry({ orm, legacyFilePath, environmentUrls: () => [] });
+        const registry = new DatabaseAgentRegistry({ orm, legacyFilePath, environmentUrls: () => [] }).as(systemActor("provisioning"));
         await writeFile(legacyFilePath, JSON.stringify([{ cardUrl: managedUrl }, { cardUrl: "file:///invalid" }]));
         await expect(registry.list()).rejects.toThrow();
         const repositories = createPersistenceRepositories(orm.em.fork());
@@ -161,10 +178,10 @@ describe("PGlite durable registry", () => {
       try {
         await orm.migrator.up();
         const options = { orm, legacyFilePath: join(directory, "missing.json"), environmentUrls: () => [] };
-        const registry = new DatabaseAgentRegistry(options);
+        const registry = new DatabaseAgentRegistry(options).as(systemActor("provisioning"));
         expect(await registry.list()).toEqual([]);
         const agent = await registry.add(managedUrl);
-        expect(await new DatabaseAgentRegistry(options).get(agent.id)).toEqual(agent);
+        expect(await new DatabaseAgentRegistry(options).as(systemActor("provisioning")).get(agent.id)).toEqual(agent);
       } finally { await orm.close(true); }
     });
   });

@@ -46,17 +46,21 @@ export class AgentCatalogService {
     };
   }
 
-  /** Replaying a legacy import never enables an existing removed record. */
-  async importLegacy(cardUrls: string[]) {
+  /** Replaying a legacy import never enables an existing removed record. Returns the IDs of the agents that are new. */
+  async importLegacy(cardUrls: string[]): Promise<string[]> {
+    const added: string[] = [];
     const validated = [...new Set(cardUrls.map(validateCardUrl))];
     for (const cardUrl of validated) {
-      const agent = await this.agents.getOrCreate(this.createAgent(cardUrl, "managed"));
+      const wanted = this.createAgent(cardUrl, "managed");
+      const agent = await this.agents.getOrCreate(wanted);
+      if (agent.id === wanted.id) added.push(agent.id);
       if (agent.source === "env") {
         await this.agents.updateRegistration(this.organizationId, agent.id, {
           source: "managed", enabled: agent.enabled, updatedAt: this.clock.now(),
         });
       }
     }
+    return added;
   }
 
   async seedEnvironment() {

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
-import { verifyMutationOrigin } from "./identity";
+import { verifyMutationOrigin } from "./authenticated-route";
 const config = { A2A_AUTH_MODE: "oidc", A2A_OIDC_ISSUER: "https://idp.test", A2A_OIDC_CLIENT_ID: "client",
   A2A_OIDC_CLIENT_SECRET: "secret", A2A_AUTH_ORIGIN: "https://console.test", A2A_AUTH_ORGANIZATION_SLUG: "local", A2A_AUTH_FLOW_KEY: "ab".repeat(32) };
 afterEach(() => vi.unstubAllEnvs());
@@ -46,7 +46,10 @@ describe("SEC-004 HTTP authentication coverage", () => {
         for (const [, module] of source.matchAll(/from "([^"]+)"/g)) expect(module, path).toBe("@/server/runtime/metrics");
         continue;
       }
-      expect(source, path).toContain("authenticatedRoute(");
+      // Every handler names how people reach it, and only AG-UI has a way in of its own.
+      const surfaces = [...source.matchAll(/^export const \w+ = authenticatedRoute\([\s\S]*?, "([\w-]+)"\);$/gm)].map(([, surface]) => surface);
+      expect(surfaces.length, path).toBe(source.match(/^export const (GET|POST|DELETE|PUT|PATCH) = /gm)?.length);
+      expect(new Set(surfaces), path).toEqual(new Set([path.endsWith("/ag-ui/route.ts") ? "ag-ui" : "web"]));
       expect(source, path).not.toMatch(/export async function (GET|POST|DELETE|PUT|PATCH)/);
     }
   });

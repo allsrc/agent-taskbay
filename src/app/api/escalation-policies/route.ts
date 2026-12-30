@@ -1,4 +1,4 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { apiError } from "@/server/http/api-response";
 import { readJsonRequest } from "@/server/http/request-guard";
 import { requirePrincipal } from "@/server/runtime/decisions";
@@ -17,5 +17,5 @@ async function handlePUT(request: Request) {
   } catch (error) { return apiError(error, 400); }
 }
 
-export const GET = authenticatedRoute("administer", handleGET);
-export const PUT = authenticatedRoute("administer", handlePUT);
+export const GET = authenticatedRoute("administer", handleGET, "web");
+export const PUT = authenticatedRoute("administer", handlePUT, "web");

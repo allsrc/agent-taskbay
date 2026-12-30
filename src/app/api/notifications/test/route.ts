@@ -1,4 +1,4 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { apiError } from "@/server/http/api-response";
 import { sendTestNotification } from "@/server/runtime/notifications";
 export const runtime = "nodejs";
@@ -9,4 +9,4 @@ async function handlePOST() {
   catch (error) { return apiError(error, 400); }
 }
 
-export const POST = authenticatedRoute("administer", handlePOST);
+export const POST = authenticatedRoute("administer", handlePOST, "web");

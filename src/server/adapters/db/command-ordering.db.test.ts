@@ -6,6 +6,7 @@ import type { JsonValue } from "../../domain/persistence-model";
 import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
 import { DatabaseAgentRegistry } from "./agent-registry";
+import { systemActor } from "../../application/ports/actor";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
 import { SafeDispatchRetry, type A2ACommandGateway } from "../../application/ports/command-dispatch";
@@ -16,7 +17,7 @@ async function contract(config: DatabaseConfig, directory: string) {
   try {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
-    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://ordering.example.test/card");
     let key = 0;
     const send = async (text: string, contextId?: string) => {

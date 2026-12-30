@@ -9,6 +9,7 @@ import type { JsonValue } from "../../domain/persistence-model";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
+import { systemActor } from "../../application/ports/actor";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { describeObject } from "../blob/object-identity";
 import { acceptCommand } from "../../runtime/commands";
@@ -27,7 +28,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
     const sql = <T = unknown>(text: string, values: unknown[] = []) => orm.em.getConnection().execute(text, values) as Promise<T[]>;
-    const agent = await new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).add("https://files.example.test/card");
+    const agent = await new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning")).add("https://files.example.test/card");
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!.id;
     const digestOf = (content: string) => describeObject(org, Buffer.from(content)).digest;
     const using = (changes: Partial<ArtifactStore>): ArtifactStore => Object.assign(Object.create(store) as ArtifactStore, changes);

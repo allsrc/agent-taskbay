@@ -1,4 +1,4 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { apiError } from "@/server/http/api-response";
 import { withTaskQueries } from "@/server/runtime/task-persistence";
 import { requirePrincipal } from "@/server/runtime/decisions";
@@ -44,4 +44,4 @@ async function handleGET(request: Request) {
   } catch (error) { return apiError(error, 500); }
 }
 
-export const GET = authenticatedRoute("read", handleGET);
+export const GET = authenticatedRoute("read", handleGET, "web");

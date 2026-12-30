@@ -1,4 +1,4 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { apiError } from "@/server/http/api-response";
 import { readJsonRequest } from "@/server/http/request-guard";
 import { createDecisionService, parseBody, toAction, requestView, requirePrincipal, reviseDecisionSchema, revisionView } from "@/server/runtime/decisions";
@@ -14,4 +14,4 @@ async function handlePOST(request: Request, context: { params: Promise<{ decisio
   } catch (error) { return apiError(error, 400); }
 }
 
-export const POST = authenticatedRoute("operate", handlePOST);
+export const POST = authenticatedRoute("operate", handlePOST, "web");

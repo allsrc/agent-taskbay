@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { agentRegistry } from "@/server/runtime/agent-registry";
+import type { PersonActor } from "@/server/application/ports/actor";
 import { readJsonRequest } from "@/server/http/request-guard";
 import { apiError } from "@/server/http/api-response";
 import { acceptCommand, waitForCommand } from "@/server/runtime/commands";
@@ -22,10 +23,10 @@ const frame = (event: AgUiEvent) => encoder.encode(`data: ${JSON.stringify(event
 const asking = (state: string) => ["INPUT_REQUIRED", "AUTH_REQUIRED"].includes(stateName(state));
 
 /** ADR 0021: one AG-UI run is one durable A2A command; events are translated from committed task state. */
-async function handlePOST(request: Request, context: { params: Promise<{ agentId: string }> }) {
+async function handlePOST(request: Request, context: { params: Promise<{ agentId: string }> }, actor: PersonActor) {
   if (process.env.A2A_AGUI_ENABLED !== "true") return Response.json({ error: { message: "The AG-UI adapter is not enabled." } }, { status: 404 });
   const { agentId } = await context.params;
-  const agent = await agentRegistry().get(agentId);
+  const agent = await agentRegistry().as(actor).get(agentId);
   if (!agent) return Response.json({ error: { message: "Unknown agent." } }, { status: 404 });
 
   let plan: RunPlan;
@@ -91,4 +92,4 @@ async function handlePOST(request: Request, context: { params: Promise<{ agentId
   return new Response(stream, { headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" } });
 }
 
-export const POST = authenticatedRoute("operate", handlePOST);
+export const POST = authenticatedRoute("operate", handlePOST, "ag-ui");

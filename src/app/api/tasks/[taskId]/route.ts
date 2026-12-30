@@ -1,4 +1,4 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { apiError } from "@/server/http/api-response";
 import { withTaskQueries } from "@/server/runtime/task-persistence";
 export const runtime = "nodejs";
@@ -12,4 +12,4 @@ async function handleGET(_request: Request, context: { params: Promise<{ taskId:
   } catch (error) { return apiError(error, 500); }
 }
 
-export const GET = authenticatedRoute("read", handleGET);
+export const GET = authenticatedRoute("read", handleGET, "web");
