@@ -192,7 +192,6 @@ There is no tool to move data from PGlite to PostgreSQL, or back. Start producti
 - Only files that nothing uses are deleted. Tasks are kept forever, so the store still grows with use.
 - If you restore an older database with newer files, the files it does not know are deleted once they are 24 hours old. Set `A2A_ARTIFACT_CLEANUP=report` first if you may still go back to the newer database.
 - A second deployment made from a copy of the database must not use the same store. Copy the files too, or set `A2A_ARTIFACT_CLEANUP=report` in both.
-- Artifacts are never deleted by Taskbay; the directory grows with use.
 - Version 1.1.0 requires schema version 12: apply migrations 10 to 12 before you deploy it. No projection rebuild is needed.
 - Version 1.0.0 requires schema version 9. Follow the migration procedure above when upgrading from 0.2.0, and upgrade all instances before fetching extended cards. Agent nicknames are added by migration 9; existing agents keep their card names until a nickname is set. Earlier releases were 0.1.0, 0.1.1 and 0.2.0. 0.1.1 changed no runtime behavior. 0.2.0 redesigns the console and adds a Home screen; it changes no HTTP API, database schema or configuration, so there is nothing to migrate when upgrading from 0.1.x. The theme preference is stored under a new key, so the console falls back to your system theme once.
 
