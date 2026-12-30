@@ -7,6 +7,7 @@ import { ArrowRight, MessageSquare, Workflow } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
 import { Chip, EmptyState, StateChip } from "@/components/a2a/primitives";
 import { Page, PageMessage } from "@/components/console/page";
+import { Identifier } from "@/components/patterns/identifier";
 import { cardSurface } from "@/components/patterns/card-surface";
 import { FilterChips } from "@/components/patterns/filter-chips";
 import { Panel } from "@/components/patterns/layout";
@@ -39,6 +40,9 @@ function TaskNode({ task, accent, refs }: { task: TrackedTask; accent?: "brand";
   );
 }
 
+const TITLE = "How tasks connect";
+const DESCRIPTION = "The tasks of one conversation, with an arrow from the earlier tasks to the ones that build on them.";
+
 export default function FlowsPage() {
   const tasks = useTaskStore(useShallow((state) => Object.values(state.tasks)));
   const conversations = useMemo(
@@ -49,28 +53,31 @@ export default function FlowsPage() {
   const [picked, setPicked] = useState<string | null>(null);
   const conversation = conversations.find((item) => item.key === picked) ?? [...conversations].sort((a, b) => b.tasks.length - a.tasks.length)[0];
 
-  if (!loaded) return <PageMessage>Loading orchestration…</PageMessage>;
+  if (!loaded) return <PageMessage>Loading your tasks…</PageMessage>;
 
   if (!conversation) {
     return (
-      <EmptyState icon={Workflow} title="No orchestration yet">
-        Tasks that share a contextId show up here, with later tasks pointing at earlier ones through referenceTaskIds.
-      </EmptyState>
+      <Page title={TITLE} size="wide" description={DESCRIPTION}>
+        <EmptyState icon={Workflow} title="No tasks to connect yet" action={<Link href={"/chat" as Route} className={buttonVariants({ variant: "outline" })}><MessageSquare /> New chat</Link>}>
+          Once an agent works on tasks in a conversation, they show up here with the links between them.
+        </EmptyState>
+      </Page>
     );
   }
 
+  const contextId = conversation.tasks.find((task) => task.contextId)?.contextId;
   const real = conversation.tasks.filter((task) => task.kind !== "message");
   const ids = new Set(real.map((task) => task.taskId));
   const refsOf = (task: TrackedTask) => referencesOf(task).filter((id) => ids.has(id));
   const dependents = real.filter((task) => refsOf(task).length > 0);
   const sources = real.filter((task) => !dependents.includes(task));
-  const arrow = <div className="hidden items-center text-muted-foreground lg:flex"><ArrowRight className="size-4" /></div>;
+  const arrow = <div className="hidden pt-6 text-muted-foreground lg:block"><ArrowRight className="size-4" /></div>;
 
   return (
     <Page
-      title="Orchestration"
+      title={TITLE}
       size="wide"
-      description="One context, several tasks. Later tasks point at earlier ones through referenceTaskIds."
+      description={DESCRIPTION}
       actions={<Link href={`/chat/${conversation.key}` as Route} className={buttonVariants({ variant: "outline" })}><MessageSquare /> Open chat</Link>}
       headerChildren={
         conversations.length > 1 ? (
@@ -84,16 +91,13 @@ export default function FlowsPage() {
         ) : undefined
       }
     >
-      <div className="mb-4 flex flex-wrap items-center gap-2.5">
-        <Chip>contextId</Chip>
-        <span className="font-mono text-sm break-all">{conversation.tasks.find((task) => task.contextId)?.contextId ?? conversation.key}</span>
-      </div>
+      {contextId && <Identifier kind="context" value={contextId} full className="mb-4" />}
 
       <div className="flex flex-col items-stretch gap-4 lg:flex-row">
-        <Panel title="Conversation agent" className="border-brand/50 lg:flex-1" bodyClassName="space-y-1">
+        <Panel title="Conversation agent" className="border-brand/50 lg:flex-1 lg:self-start" bodyClassName="space-y-1">
           <div className="text-sm font-medium">{conversation.agentName}</div>
           <p className="text-sm text-muted-foreground">
-            Sends SendMessage for each task in this context{dependents.length ? " and links results through referenceTaskIds." : "."}
+            Works on every task in this conversation{dependents.length ? ". Later tasks name the ones they build on." : "."}
           </p>
         </Panel>
         {arrow}
