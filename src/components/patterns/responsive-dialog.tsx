@@ -71,7 +71,7 @@ export function ResponsiveDialog({
           {description && <DrawerDescription>{description}</DrawerDescription>}
         </DrawerHeader>
         {children && <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4">{children}</div>}
-        {footer && <DrawerFooter className="pb-safe [&>*]:w-full">{footer}</DrawerFooter>}
+        {footer && <DrawerFooter className="pb-[calc(1rem+env(safe-area-inset-bottom))] [&>*]:w-full">{footer}</DrawerFooter>}
       </DrawerContent>
     </Drawer>
   )
