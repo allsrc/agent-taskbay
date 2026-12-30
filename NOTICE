@@ -15,7 +15,6 @@ branching removed and naming adapted for this project:
   src/shared/content.ts
   src/lib/rich-json.ts
   src/server/adapters/a2a/compliance.ts
-  src/lib/redact.ts
   src/server/adapters/outbound-http/url-safety.ts
   src/server/adapters/outbound-http/safe-fetch.ts
   src/server/http/request-guard.ts
