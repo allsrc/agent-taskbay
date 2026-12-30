@@ -1,9 +1,8 @@
 "use client";
 
-import type { DurableTaskView } from "../shared/task-types";
+import type { DurableTaskView, SendConfig, ThreadMessage, TrackedTask } from "../shared/task-types";
 import { sendAndStream } from "./client-stream";
 import type { OutgoingPart } from "./message-parts";
-import { type SendConfig, type ThreadMessage, type TrackedTask } from "../store/task-store";
 
 export { userThreadMessage } from "./track-events";
 

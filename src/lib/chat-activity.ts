@@ -2,7 +2,7 @@ import { isA2uiPart } from "@/shared/a2ui";
 import { describeData, taggedKind } from "@/lib/data-part";
 import type { AssembledArtifact, NormalizedPart } from "@/shared/parts";
 import { isActiveState, stateName } from "@/shared/task-view";
-import type { ThreadMessage, TrackedTask } from "@/store/task-store";
+import type { ThreadMessage, TrackedTask } from "@/shared/task-types";
 
 const isJsonPart = (part: NormalizedPart) => part.kind === "data" || /json/i.test(part.mediaType);
 

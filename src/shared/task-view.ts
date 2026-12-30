@@ -1,5 +1,5 @@
 import type { Tone } from "./tone";
-import type { ThreadMessage, TrackedTask } from "./task-types";
+import { MESSAGE_ONLY_STATE, type TaskBucket, type ThreadMessage, type TrackedTask } from "./task-types";
 
 const bare = (state: string) => state.replace("TASK_STATE_", "");
 
@@ -46,6 +46,15 @@ export function taskTitle(task: TrackedTask, max = 60): string {
 export const isActiveState = (state: string) =>
   ["SUBMITTED", "WORKING", "INPUT_REQUIRED", "AUTH_REQUIRED"].includes(bare(state));
 export const needsYou = (state: string) => ["INPUT_REQUIRED", "AUTH_REQUIRED"].includes(bare(state));
+
+export function taskBucket(state: string): TaskBucket {
+  if (state === MESSAGE_ONLY_STATE) return "replies";
+  const name = bare(state);
+  if (needsYou(name)) return "needs-input";
+  if (name === "COMPLETED") return "completed";
+  if (["FAILED", "CANCELED", "REJECTED"].includes(name)) return "failed";
+  return "in-progress";
+}
 
 export function referencesOf(task: TrackedTask): string[] {
   return [...new Set(task.messages.flatMap((message) => message.referenceTaskIds ?? []))];

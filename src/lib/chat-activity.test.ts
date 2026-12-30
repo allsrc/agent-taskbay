@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isActivityArtifact, isActivityMessage, isReasoningPart, planMessages, repeatsArtifact, settleArtifacts, statusAuthor } from "@/lib/chat-activity";
 import { describeData } from "@/lib/data-part";
-import type { ThreadMessage } from "@/store/task-store";
+import type { ThreadMessage } from "@/shared/task-types";
 import type { AssembledArtifact } from "@/shared/parts";
 
 const artifact = (parts: AssembledArtifact["parts"], extra: Partial<AssembledArtifact> = {}): AssembledArtifact => ({ artifactId: "a", parts, complete: true, updateCount: 1, ...extra });

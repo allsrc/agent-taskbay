@@ -14,7 +14,8 @@ import { Eyebrow } from "@/components/patterns/status";
 import { buttonVariants } from "@/components/ui/button";
 import { groupConversations } from "@/lib/conversations";
 import { referencesOf, taskTitle } from "@/shared/task-view";
-import { useTaskStore, type TrackedTask } from "@/store/task-store";
+import { useTaskStore } from "@/store/task-store";
+import type { TrackedTask } from "@/shared/task-types";
 import { cn } from "@/lib/utils";
 
 function TaskNode({ task, accent, refs }: { task: TrackedTask; accent?: "brand"; refs?: string[] }) {

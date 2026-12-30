@@ -1,5 +1,5 @@
-import { taskBucket, type TaskBucket, type TrackedTask } from "../store/task-store";
-import { taskTitle } from "../shared/task-view";
+import { taskBucket, taskTitle } from "../shared/task-view";
+import type { TaskBucket, TrackedTask } from "../shared/task-types";
 
 /** A2A groups tasks and messages by `contextId`; a direct reply with no context stands alone under its own id. */
 export const conversationKey = (task: TrackedTask) => {

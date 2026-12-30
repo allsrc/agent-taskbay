@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AgentBubble } from "@/components/chat/timeline";
 import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE } from "@/shared/structured-form";
-import type { ThreadMessage } from "@/store/task-store";
+import type { ThreadMessage } from "@/shared/task-types";
 
 const form = { title: "Deploy <b>now</b>", schema: { type: "object", required: ["env"], properties: {
   env: { type: "string", title: "Environment", enum: ["staging", "prod"] }, replicas: { type: "integer", minimum: 1 } } } };

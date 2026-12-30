@@ -9,7 +9,7 @@ import { AgentAvatar, StateChip } from "@/components/a2a/primitives";
 import { Pill } from "@/components/patterns/status";
 import { stateName, taskTitle, isActiveState } from "@/shared/task-view";
 import type { AssembledArtifact, NormalizedPart } from "@/shared/parts";
-import type { ThreadMessage, TrackedTask } from "@/store/task-store";
+import type { ThreadMessage, TrackedTask } from "@/shared/task-types";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { PartRenderer } from "@/components/PartRenderer";

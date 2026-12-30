@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AGENT_HISTORY_NOTE, AgentHistoryDivider, LoadAgentHistoryButton, canLoadAgentHistory, splitAgentHistory } from "@/components/chat/agent-history";
-import type { ThreadMessage } from "@/store/task-store";
+import type { ThreadMessage } from "@/shared/task-types";
 
 const message = (id: string, origin?: "agent-history") => ({ id, role: "agent", parts: [], timestamp: "2026-10-01T00:00:00Z", ...(origin ? { origin } : {}) }) as ThreadMessage;
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findConversation, groupConversations, isOpenTask, shouldAdoptConversationKey } from "./conversations";
-import type { TrackedTask } from "../store/task-store";
+import type { TrackedTask } from "../shared/task-types";
 
 const make = (over: Partial<TrackedTask>): TrackedTask => ({
   taskId: "t",
