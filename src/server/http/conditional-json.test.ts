@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { conditionalJson } from "./conditional-json";
-import { fetchJson } from "./conditional-fetch";
+import { fetchJson } from "../../lib/conditional-fetch";
 
 afterEach(() => vi.unstubAllGlobals());
 

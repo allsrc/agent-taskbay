@@ -1,5 +1,5 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { apiError } from "@/lib/api-response";
+import { apiError } from "@/server/http/api-response";
 import { requirePrincipal } from "@/server/runtime/decisions";
 import { auditView, createAuditService, parseAuditQuery } from "@/server/runtime/audit";
 export const runtime = "nodejs";

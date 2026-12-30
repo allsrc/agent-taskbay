@@ -1,8 +1,8 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
 import { NextResponse } from "next/server";
 import { discoverRegisteredAgent } from "@/server/runtime/agent-discovery";
-import { agentRegistry } from "@/lib/agent-registry";
-import { apiError } from "@/lib/api-response";
+import { agentRegistry } from "@/server/runtime/agent-registry";
+import { apiError } from "@/server/http/api-response";
 import { readExtendedCard } from "@/server/runtime/extended-card";
 
 export const runtime = "nodejs";

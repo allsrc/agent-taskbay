@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { legacyAgentIdFromCardUrl, validateCardUrl } from "../server/application/services/agent-catalog";
+import { legacyAgentIdFromCardUrl, validateCardUrl } from "./agent-catalog";
 
 describe("agent registration identity and validation", () => {
   it("retains the legacy URL hash as a compatibility alias", () => {

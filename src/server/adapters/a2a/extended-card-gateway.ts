@@ -1,4 +1,4 @@
-import { executeOperation } from "../../../lib/gateway";
+import { executeOperation } from "./gateway";
 import type { ExtendedCardGateway } from "../../application/ports/extended-card";
 import type { JsonValue } from "../../domain/persistence-model";
 import { agentConnection } from "./agent-connection";

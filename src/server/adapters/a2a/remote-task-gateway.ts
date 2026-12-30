@@ -1,6 +1,6 @@
 import { agentConnection } from "./agent-connection";
 import { classifyRemoteError } from "./remote-error-map";
-import { executeOperation } from "../../../lib/gateway";
+import { executeOperation } from "./gateway";
 import type { RemoteTaskGateway, RemoteTaskQuery } from "../../application/ports/remote-tasks";
 import { RemoteRejection } from "../../application/ports/remote-errors";
 import { ListTasksUnsupported } from "../../application/ports/reconciliation";

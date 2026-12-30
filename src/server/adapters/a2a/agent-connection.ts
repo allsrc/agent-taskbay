@@ -1,7 +1,7 @@
 import type { CredentialBinding } from "../../application/ports/security";
 import * as oauth from "openid-client";
-import type { ConnectionConfig } from "../../../lib/types";
-import { createSafeFetch } from "../../../lib/safe-fetch";
+import type { ConnectionConfig } from "../outbound-http/types";
+import { createSafeFetch } from "../outbound-http/safe-fetch";
 import { EncryptedDatabaseCredentialVault } from "../db/credential-vault";
 import { withJobEntityManager } from "../db/orm";
 

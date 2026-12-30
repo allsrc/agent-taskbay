@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 
-vi.mock("../../lib/gateway", () => ({ discoverAgent: vi.fn() }));
+vi.mock("../adapters/a2a/gateway", () => ({ discoverAgent: vi.fn() }));
 vi.mock("./security", () => ({registeredAgentConnection: vi.fn(async (agent) => ({cardUrl: agent.cardUrl, auth: {type: "none"}, headers: {}})), filterAgentCard: vi.fn(async (_id, card) => card)}));
-vi.mock("../../lib/agent-registry", () => ({ agentRegistry: vi.fn() }));
+vi.mock("./agent-registry", () => ({ agentRegistry: vi.fn() }));
 
-import { discoverAgent } from "../../lib/gateway";
+import { discoverAgent } from "../adapters/a2a/gateway";
 import type { AgentRegistry } from "../application/ports/agent-registry";
 import { discoverRegisteredAgent } from "./agent-discovery";
 

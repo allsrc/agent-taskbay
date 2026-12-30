@@ -2,7 +2,7 @@ import { AgentCard, canonicalizeAgentCard } from "@a2a-js/sdk";
 import { exportJWK, FlattenedSign, generateKeyPair } from "jose";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { executeOperation, validateExtendedCard } from "./gateway";
-import { startScenarioAgent } from "../../scripts/fixture-scenario-agent.mjs";
+import { startScenarioAgent } from "../../../../scripts/fixture-scenario-agent.mjs";
 
 afterEach(() => vi.unstubAllEnvs());
 const card = (extra: Record<string, unknown> = {}) => AgentCard.fromJSON({ name: "Extended", version: "1", skills: [], ...extra });

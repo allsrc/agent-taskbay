@@ -1,5 +1,5 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { apiError } from "@/lib/api-response";
+import { apiError } from "@/server/http/api-response";
 import { InboxError } from "@/server/application/services/inbox-query";
 import { readInbox } from "@/server/runtime/inbox";
 export const runtime = "nodejs";

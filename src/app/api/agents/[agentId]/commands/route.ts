@@ -1,7 +1,7 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { agentRegistry } from "@/lib/agent-registry";
-import { apiError } from "@/lib/api-response";
-import { readJsonRequest } from "@/lib/request-guard";
+import { agentRegistry } from "@/server/runtime/agent-registry";
+import { apiError } from "@/server/http/api-response";
+import { readJsonRequest } from "@/server/http/request-guard";
 import { acceptCommand, commandView } from "@/server/runtime/commands";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

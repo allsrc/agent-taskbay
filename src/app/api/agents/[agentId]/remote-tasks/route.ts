@@ -1,6 +1,6 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { agentRegistry } from "@/lib/agent-registry";
-import { apiError } from "@/lib/api-response";
+import { agentRegistry } from "@/server/runtime/agent-registry";
+import { apiError } from "@/server/http/api-response";
 import { browseRemoteTasks } from "@/server/runtime/discovery";
 
 export const runtime = "nodejs";

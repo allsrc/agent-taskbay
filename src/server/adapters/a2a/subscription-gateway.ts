@@ -1,6 +1,6 @@
-import { redactSecrets } from "../../../lib/safe-fetch";
+import { redactSecrets } from "../outbound-http/safe-fetch";
 import { agentConnection } from "./agent-connection";
-import { serializeStreamEvent, streamOperation } from "../../../lib/gateway";
+import { serializeStreamEvent, streamOperation } from "./gateway";
 import type { A2ASubscriptionGateway } from "../../application/ports/subscriptions";
 import { SubscriptionUnsupported } from "../../application/ports/subscriptions";
 import type { AgentRecord, JsonValue, TaskRecord } from "../../domain/persistence-model";

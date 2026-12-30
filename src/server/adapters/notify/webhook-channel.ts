@@ -1,7 +1,7 @@
 import { createHmac } from "node:crypto";
 import type { NotificationChannel } from "../../application/ports/notifications";
-import { createSafeFetch } from "../../../lib/safe-fetch";
-import { validateTargetUrl } from "../../../lib/url-safety";
+import { createSafeFetch } from "../outbound-http/safe-fetch";
+import { validateTargetUrl } from "../outbound-http/url-safety";
 
 export interface WebhookConfig { url: string; secret: string; organizationSlug: string }
 

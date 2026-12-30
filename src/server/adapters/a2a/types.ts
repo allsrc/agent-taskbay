@@ -1,23 +1,6 @@
-export type AuthConfig =
-  | { type: "none" }
-  | { type: "bearer"; token: string }
-  | { type: "basic"; username: string; password: string }
-  | { type: "apiKey"; name: string; value: string };
-
-export interface ConnectionConfig {
-  cardUrl: string;
-  auth: AuthConfig;
-  headers: Record<string, string>;
-  interfaceUrl?: string;
-  protocolBinding?: string;
-  protocolVersion?: string;
-  timeoutMs?: number;
-  diagnosticMode?: boolean;
-  /** Server-only resolved Plane B values. Never accepted from application request bodies. */
-  credentialOrigins?: string[];
-  secretValues?: string[];
-  tls?: { cert?: string; key?: string; ca?: string };
-}
+import type { SidebandEvent } from "../../../shared/types";
+import type { CardTrust } from "../auth/card-trust";
+import type { WireEvent } from "../outbound-http/types";
 
 export type ComplianceSeverity = "error" | "warning" | "info";
 
@@ -37,20 +20,8 @@ export interface ComplianceReport {
   passed: string[];
 }
 
-export interface WireEvent {
-  id: string;
-  timestamp: string;
-  phase: "request" | "response" | "stream" | "error";
-  method?: string;
-  url?: string;
-  status?: number;
-  durationMs?: number;
-  headers?: Record<string, string>;
-  body?: unknown;
-}
-
 export interface DiscoverResponse {
-  trust?: import("../server/adapters/auth/card-trust").CardTrust;
+  trust?: CardTrust;
   resolvedCardUrl?: string;
   card: Record<string, unknown>;
   rawCard: Record<string, unknown>;
@@ -81,7 +52,7 @@ export type OperationAction =
 export interface OperationResponse {
   /** Effective routing tenant, after resolving the selected AgentInterface's default. */
   tenant?: string;
-  cardTrust?: import("../server/adapters/auth/card-trust").CardTrust;
+  cardTrust?: CardTrust;
   result: unknown;
   telemetry: WireEvent[];
   latencyMs: number;
@@ -91,6 +62,6 @@ export interface OperationResponse {
   sessionId?: string;
   requestId?: string;
   negotiatedExtensions?: string[];
-  sidebandEvents?: import("@/shared/types").SidebandEvent[];
+  sidebandEvents?: SidebandEvent[];
   traceId?: string;
 }

@@ -1,8 +1,8 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { agentRegistry } from "@/lib/agent-registry";
-import { readJsonRequest } from "@/lib/request-guard";
+import { agentRegistry } from "@/server/runtime/agent-registry";
+import { readJsonRequest } from "@/server/http/request-guard";
 import { acceptCommand, waitForCommand, compatibilityCommandKey } from "@/server/runtime/commands";
-import { apiError } from "@/lib/api-response";
+import { apiError } from "@/server/http/api-response";
 import { CommandError } from "@/server/application/services/task-command";
 import { ensureTaskSubscription, readTaskFeed } from "@/server/runtime/subscriptions";
 import { observationPaused } from "@/server/application/services/subscription-state";

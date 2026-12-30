@@ -1,6 +1,6 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { apiError } from "@/lib/api-response";
-import { readJsonRequest } from "@/lib/request-guard";
+import { apiError } from "@/server/http/api-response";
+import { readJsonRequest } from "@/server/http/request-guard";
 import { markRead, markReadSchema } from "@/server/runtime/notifications";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

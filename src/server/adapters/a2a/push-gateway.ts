@@ -1,5 +1,5 @@
 import { agentConnection } from "./agent-connection";
-import { executeOperation, discoverAgent } from "../../../lib/gateway";
+import { executeOperation, discoverAgent } from "./gateway";
 import type { A2APushGateway, PushConfigSummary } from "../../application/ports/push";
 import { PushUnsupported } from "../../application/ports/push";
 import type { AgentRecord, TaskRecord } from "../../domain/persistence-model";

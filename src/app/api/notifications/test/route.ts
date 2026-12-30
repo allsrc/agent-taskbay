@@ -1,5 +1,5 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { apiError } from "@/lib/api-response";
+import { apiError } from "@/server/http/api-response";
 import { sendTestNotification } from "@/server/runtime/notifications";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

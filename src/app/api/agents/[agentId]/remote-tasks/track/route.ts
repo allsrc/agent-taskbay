@@ -1,8 +1,8 @@
 import { z } from "zod";
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { agentRegistry } from "@/lib/agent-registry";
-import { apiError } from "@/lib/api-response";
-import { readJsonRequest } from "@/lib/request-guard";
+import { agentRegistry } from "@/server/runtime/agent-registry";
+import { apiError } from "@/server/http/api-response";
+import { readJsonRequest } from "@/server/http/request-guard";
 import { trackRemoteTask } from "@/server/runtime/discovery";
 
 export const runtime = "nodejs";

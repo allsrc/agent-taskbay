@@ -1,10 +1,10 @@
 import { registeredAgentConnection, filterAgentCard } from "./security";
 import { createHash } from "node:crypto";
 
-import { discoverAgent } from "../../lib/gateway";
+import { discoverAgent } from "../adapters/a2a/gateway";
 import { ensureDiscoveryCursorsFor } from "./discovery-cursors";
 import { buildConnectionView } from "../../shared/connection-interface";
-import { agentRegistry } from "../../lib/agent-registry";
+import { agentRegistry } from "./agent-registry";
 import type { AgentRegistry, RegisteredAgent } from "../application/ports/agent-registry";
 import type { JsonValue } from "../domain/persistence-model";
 

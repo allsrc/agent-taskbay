@@ -1,6 +1,6 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { conditionalJson } from "@/lib/conditional-json";
-import { apiError } from "@/lib/api-response";
+import { conditionalJson } from "@/server/http/conditional-json";
+import { apiError } from "@/server/http/api-response";
 import { withTaskQueries } from "@/server/runtime/task-persistence";
 
 export const runtime = "nodejs";

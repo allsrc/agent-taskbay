@@ -1,6 +1,6 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { apiError } from "@/lib/api-response";
-import { readJsonRequest } from "@/lib/request-guard";
+import { apiError } from "@/server/http/api-response";
+import { readJsonRequest } from "@/server/http/request-guard";
 import { requirePrincipal } from "@/server/runtime/decisions";
 import { assignmentView, assignSchema, createWorkflowService, parseWorkflowBody } from "@/server/runtime/workflow";
 export const runtime = "nodejs";

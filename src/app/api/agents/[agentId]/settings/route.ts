@@ -1,7 +1,7 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { agentRegistry } from "@/lib/agent-registry";
-import { apiError } from "@/lib/api-response";
-import { readJsonRequest } from "@/lib/request-guard";
+import { agentRegistry } from "@/server/runtime/agent-registry";
+import { apiError } from "@/server/http/api-response";
+import { readJsonRequest } from "@/server/http/request-guard";
 import { currentPrincipal } from "@/server/adapters/auth/principal-context";
 import { agentSettingsSchema, changeAgentSettings } from "@/server/runtime/agent-settings";
 

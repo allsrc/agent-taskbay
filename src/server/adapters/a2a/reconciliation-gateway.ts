@@ -1,5 +1,5 @@
 import { agentConnection } from "./agent-connection";
-import { executeOperation } from "../../../lib/gateway";
+import { executeOperation } from "./gateway";
 import type { A2AReconciliationGateway } from "../../application/ports/reconciliation";
 import { ListTasksUnsupported, type ListOptions } from "../../application/ports/reconciliation";
 import type { AgentRecord, JsonValue, SyncCursorRecord, TaskRecord } from "../../domain/persistence-model";

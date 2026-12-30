@@ -1,5 +1,5 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { apiError } from "@/lib/api-response";
+import { apiError } from "@/server/http/api-response";
 import { commandView, readCommand } from "@/server/runtime/commands";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

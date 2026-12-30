@@ -25,14 +25,15 @@ import {
   type Client,
   type RequestOptions,
 } from "@a2a-js/sdk/client";
-import { verifyCardTrust } from "../server/adapters/auth/card-trust";
+import { verifyCardTrust } from "../auth/card-trust";
 import { validateAgentCard } from "./compliance";
-import { chooseConnectionInterface, selectAdvertisedInterface } from "../shared/connection-interface";
-import { createSafeFetch, redactSecrets } from "./safe-fetch";
-import { assertSafeAgentCard, assertSafeInterfaceUrl, assertSafeUrl } from "./url-safety";
-import type { ConnectionConfig, DiscoverResponse, OperationAction, OperationResponse, WireEvent } from "./types";
-import { advertisedExtensionUris, negotiateExtensions, requiredExtensionUris, understoodExtensionUris, unsupportedRequiredExtensionUris } from "../server/sideband/extension";
-import { extractSidebandEvents } from "../server/sideband/decoder";
+import { chooseConnectionInterface, selectAdvertisedInterface } from "../../../shared/connection-interface";
+import { createSafeFetch, redactSecrets } from "../outbound-http/safe-fetch";
+import { assertSafeAgentCard, assertSafeInterfaceUrl, assertSafeUrl } from "../outbound-http/url-safety";
+import type { ConnectionConfig, WireEvent } from "../outbound-http/types";
+import type { DiscoverResponse, OperationAction, OperationResponse } from "./types";
+import { advertisedExtensionUris, negotiateExtensions, requiredExtensionUris, understoodExtensionUris, unsupportedRequiredExtensionUris } from "../../sideband/extension";
+import { extractSidebandEvents } from "../../sideband/decoder";
 
 const DEFAULT_TIMEOUT = 60_000;
 const MAX_TIMEOUT = 180_000;

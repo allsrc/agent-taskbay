@@ -1,5 +1,5 @@
 import { agentConnection } from "./agent-connection";
-import { executeOperation } from "../../../lib/gateway";
+import { executeOperation } from "./gateway";
 import type { A2ACommandGateway } from "../../application/ports/command-dispatch";
 import { SafeDispatchRetry } from "../../application/ports/command-dispatch";
 import { classifyRemoteError } from "./remote-error-map";

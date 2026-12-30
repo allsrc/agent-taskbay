@@ -1,10 +1,10 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
 import { NextResponse } from "next/server";
 import { discoverRegisteredAgent } from "@/server/runtime/agent-discovery";
-import { agentRegistry } from "@/lib/agent-registry";
-import { apiError } from "@/lib/api-response";
+import { agentRegistry } from "@/server/runtime/agent-registry";
+import { apiError } from "@/server/http/api-response";
 import type { ConnectionView } from "@/shared/connection-interface";
-import { readJsonRequest } from "@/lib/request-guard";
+import { readJsonRequest } from "@/server/http/request-guard";
 import { readExtendedCard } from "@/server/runtime/extended-card";
 
 export const runtime = "nodejs";

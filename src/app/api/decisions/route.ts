@@ -1,7 +1,7 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { conditionalJson } from "@/lib/conditional-json";
-import { apiError } from "@/lib/api-response";
-import { readJsonRequest } from "@/lib/request-guard";
+import { conditionalJson } from "@/server/http/conditional-json";
+import { apiError } from "@/server/http/api-response";
+import { readJsonRequest } from "@/server/http/request-guard";
 import { createDecisionService, listDecisions, openDecisionSchema, parseBody, toAction, requestView, requirePrincipal } from "@/server/runtime/decisions";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

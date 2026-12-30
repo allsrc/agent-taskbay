@@ -11,9 +11,9 @@ import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { withJobEntityManager } from "../adapters/db/orm";
 import { createTaskObserver } from "./task-persistence";
 import { loadPushCredentials } from "./push-config";
-import { redactSecrets } from "../../lib/safe-fetch";
+import { redactSecrets } from "../adapters/outbound-http/safe-fetch";
 import { EncryptedDatabaseCredentialVault } from "../adapters/db/credential-vault";
-import { readJsonRequest } from "../../lib/request-guard";
+import { readJsonRequest } from "../http/request-guard";
 
 interface PushOptions { orm?: MikroORM; store?: ArtifactStore; credentials?: PushCredentials }
 function pushWork(orm?: MikroORM): PushUnitOfWork {

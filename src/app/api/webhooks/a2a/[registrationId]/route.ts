@@ -2,7 +2,7 @@ import { publicSecurityRateLimit } from "@/server/runtime/security";
 import { RateLimitError } from "@/server/adapters/db/security-repository";
 import { receivePush } from "@/server/runtime/push";
 import { PushReceiptError } from "@/server/application/ports/push";
-import { RequestValidationError } from "@/lib/request-guard";
+import { RequestValidationError } from "@/server/http/request-guard";
 
 export const runtime = "nodejs";
 export async function POST(request: Request, context: { params: Promise<{ registrationId: string }> }) {

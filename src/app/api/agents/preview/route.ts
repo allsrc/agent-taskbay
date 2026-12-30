@@ -1,8 +1,8 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
 import { NextResponse } from "next/server";
-import { discoverAgent } from "@/lib/gateway";
-import { apiError } from "@/lib/api-response";
-import { readJsonRequest } from "@/lib/request-guard";
+import { discoverAgent } from "@/server/adapters/a2a/gateway";
+import { apiError } from "@/server/http/api-response";
+import { readJsonRequest } from "@/server/http/request-guard";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

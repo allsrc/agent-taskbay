@@ -1,5 +1,5 @@
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { apiError } from "@/lib/api-response";
+import { apiError } from "@/server/http/api-response";
 import { withTaskQueries } from "@/server/runtime/task-persistence";
 import { requirePrincipal } from "@/server/runtime/decisions";
 import { decodeTaskCursor } from "@/server/domain/task-cursor";

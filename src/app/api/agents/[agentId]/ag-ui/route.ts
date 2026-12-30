@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
 import { authenticatedRoute } from "@/server/runtime/identity";
-import { agentRegistry } from "@/lib/agent-registry";
-import { readJsonRequest } from "@/lib/request-guard";
-import { apiError } from "@/lib/api-response";
+import { agentRegistry } from "@/server/runtime/agent-registry";
+import { readJsonRequest } from "@/server/http/request-guard";
+import { apiError } from "@/server/http/api-response";
 import { acceptCommand, waitForCommand } from "@/server/runtime/commands";
 import { readTaskFeed } from "@/server/runtime/subscriptions";
 import { withTaskQueries } from "@/server/runtime/task-persistence";

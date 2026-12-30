@@ -7,8 +7,8 @@ import { DatabaseIdentityRepository } from "@/server/adapters/db/identity-reposi
 import { createGrant } from "@/server/adapters/db/security-repository";
 import { PeopleError, changeMemberRole, deactivateMember, provisionMember, reactivateMember } from "@/server/adapters/db/people-repository";
 import { loadAuthConfig } from "@/server/adapters/auth/config";
-import { readJsonRequest } from "@/lib/request-guard";
-import { apiError } from "@/lib/api-response";
+import { readJsonRequest } from "@/server/http/request-guard";
+import { apiError } from "@/server/http/api-response";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
