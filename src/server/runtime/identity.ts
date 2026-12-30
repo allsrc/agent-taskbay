@@ -1,4 +1,4 @@
-import { takeRateLimit } from "../adapters/db/security-repository";
+import { takeRateLimit } from "../adapters/db/rate-limit";
 import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
 import type { MikroORM } from "@mikro-orm/core";

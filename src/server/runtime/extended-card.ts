@@ -8,7 +8,7 @@ import { SdkExtendedCardGateway } from "../adapters/a2a/extended-card-gateway";
 import { FetchExtendedCardService } from "../application/services/fetch-extended-card";
 import { viewExtendedCard } from "../../shared/extended-card";
 import { agentCredentials } from "./agent-credentials";
-import { publicSecurityRateLimit } from "./security";
+import { publicSecurityRateLimit } from "./rate-limit";
 
 export async function refreshExtendedCard(agentId: string) {
   const principal = currentPrincipal();

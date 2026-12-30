@@ -1,4 +1,4 @@
-import { publicSecurityRateLimit } from "@/server/runtime/security";
+import { publicSecurityRateLimit } from "@/server/runtime/rate-limit";
 import { RateLimitError } from "@/server/application/ports/rate-limit";
 import { receivePush } from "@/server/runtime/push";
 import { PushReceiptError } from "@/server/application/ports/push";

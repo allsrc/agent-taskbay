@@ -7,7 +7,7 @@ import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity } from "./identity-repository";
-import { createGrant } from "./security-repository";
+import { createGrant } from "./grant-repository";
 import { DatabaseAgentRegistry } from "./agent-registry";
 import { DecisionEntity, DecisionRequestEntity, TaskCommandEntity } from "./entities";
 import { withPrincipal } from "../auth/principal-context";

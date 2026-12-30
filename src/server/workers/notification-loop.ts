@@ -1,4 +1,4 @@
-import { createNotificationDelivery, createNotificationFanout } from "../runtime/notifications";
+import { createNotificationDelivery, createNotificationFanout } from "../runtime/notification-delivery";
 import { endHeartbeat, heartbeat, reportRetry } from "../runtime/worker-report";
 
 /** Turns queued events into inbox rows, then delivers each through the external channel when one is configured. */

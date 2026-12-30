@@ -1,5 +1,5 @@
 import { RateLimitError } from "@/server/application/ports/rate-limit";
-import { publicSecurityRateLimit } from "@/server/runtime/security";
+import { publicSecurityRateLimit } from "@/server/runtime/rate-limit";
 import { NextResponse } from "next/server";
 import { loadAuthConfig } from "@/server/adapters/auth/config";
 import { OidcIdentityAdapter, opaqueToken, tokenHash, sealFlow } from "@/server/adapters/auth/oidc";

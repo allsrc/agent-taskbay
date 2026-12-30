@@ -1,12 +1,29 @@
-import { registeredAgentConnection, filterAgentCard } from "./security";
 import { createHash } from "node:crypto";
-
+import { agentConnection } from "../adapters/a2a/agent-connection";
 import { discoverAgent } from "../adapters/a2a/gateway";
+import { currentPrincipal } from "../adapters/auth/principal-context";
+import { AgentEntity } from "../adapters/db/entities";
+import { withRequestEntityManager } from "../adapters/db/orm";
+import { requestAccessPolicy } from "../adapters/db/security-repository";
+import { agentCredentials } from "./agent-credentials";
 import { ensureDiscoveryCursorsFor } from "./discovery-cursors";
 import { buildConnectionView } from "../../shared/connection-interface";
 import { agentRegistry } from "./agent-registry";
 import type { AgentRegistry, RegisteredAgent } from "../application/ports/agent-registry";
 import type { JsonValue } from "../domain/persistence-model";
+
+export async function registeredAgentConnection(agent: RegisteredAgent) {
+  return withRequestEntityManager(async (em) => {
+    const principal = currentPrincipal();
+    const row = await em.findOne(AgentEntity, {id: agent.id, ...(principal ? {organizationId: principal.organizationId} : {})});
+    if (!row?.enabled || row.cardUrl !== agent.cardUrl) throw new Error("Unknown agent.");
+    return agentConnection(row, agentCredentials());
+  });
+}
+
+export async function filterAgentCard(agentId: string, card: Record<string, unknown>) {
+  return withRequestEntityManager(async (em) => (await requestAccessPolicy(em))?.filterCard(agentId, card) ?? card);
+}
 
 export async function discoverRegisteredAgent(
   agent: RegisteredAgent,

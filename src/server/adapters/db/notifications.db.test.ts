@@ -8,7 +8,7 @@ import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity } from "./identity-repository";
-import { createGrant } from "./security-repository";
+import { createGrant } from "./grant-repository";
 import { DatabaseAgentRegistry } from "./agent-registry";
 import { AccessGrantEntity, NotificationEntity, NotificationRecipientEntity, OutboxMessageEntity, TaskEntity } from "./entities";
 import { withPrincipal } from "../auth/principal-context";
@@ -21,7 +21,8 @@ import { MAX_DELIVERY_ATTEMPTS, MAX_FANOUT_ATTEMPTS, enqueueNotificationEvent } 
 import { NOTIFICATION_TOPIC, WEBHOOK_TOPIC } from "../../application/ports/notifications";
 import { decisionUnitOfWork } from "../../runtime/decisions";
 import { workflowUnitOfWork } from "../../runtime/workflow";
-import { channelStatus, createNotificationDelivery, createNotificationFanout, listInbox, markRead, sendTestNotification } from "../../runtime/notifications";
+import { channelStatus, listInbox, markRead, sendTestNotification } from "../../runtime/notifications";
+import { createNotificationDelivery, createNotificationFanout } from "../../runtime/notification-delivery";
 import type { Principal } from "../../application/ports/identity";
 
 const HOUR = 3_600_000;

@@ -1,5 +1,5 @@
 import { EncryptedDatabaseCredentialVault } from "../src/server/adapters/db/credential-vault.ts";
-import { createGrant } from "../src/server/adapters/db/security-repository.ts";
+import { createGrant } from "../src/server/adapters/db/grant-repository.ts";
 import assert from "node:assert/strict";
 import { createServer as createHttpsServer } from "node:https";
 import { mkdtemp, rm, readFile } from "node:fs/promises";

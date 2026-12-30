@@ -8,7 +8,7 @@ import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
 import { provisionIdentity } from "./identity-repository";
-import { createGrant } from "./security-repository";
+import { createGrant } from "./grant-repository";
 import { withPrincipal } from "../auth/principal-context";
 import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
 import { createProjectionRebuilder } from "../../runtime/projection-rebuild";

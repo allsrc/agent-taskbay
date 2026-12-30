@@ -9,14 +9,13 @@ import { createPersistenceRepositories } from "./repositories";
 import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { DatabaseAgentRegistry } from "./agent-registry";
 import { provisionIdentity } from "./identity-repository";
-import { createGrant } from "./security-repository";
+import { createGrant } from "./grant-repository";
 import { SecurityAuditEntity, TaskLinkEntity } from "./entities";
 import { withPrincipal } from "../auth/principal-context";
 import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
 import { createProjectionRebuilder } from "../../runtime/projection-rebuild";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
-import { recordCancelRelatedAudit } from "../../runtime/audit";
-import { createAuditService } from "../../runtime/audit";
+import { recordCancelRelatedAudit, createAuditService } from "../../runtime/audit";
 import { acceptCommand } from "../../runtime/commands";
 import type { JsonValue, TaskRecord } from "../../domain/persistence-model";
 

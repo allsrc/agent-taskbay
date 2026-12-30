@@ -8,7 +8,7 @@ import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
 import { provisionIdentity } from "./identity-repository";
-import { createGrant } from "./security-repository";
+import { createGrant } from "./grant-repository";
 import { AgentCardSnapshotEntity } from "./entities";
 import { withPrincipal } from "../auth/principal-context";
 import { FetchExtendedCardService } from "../../application/services/fetch-extended-card";

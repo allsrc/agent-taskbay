@@ -1,4 +1,4 @@
-import { authorizedArtifact } from "@/server/runtime/security";
+import { authorizedArtifact } from "@/server/runtime/artifacts";
 import { authenticatedRoute } from "@/server/runtime/identity";
 import { artifactStore, withTaskQueries } from "@/server/runtime/task-persistence";
 export const runtime = "nodejs";

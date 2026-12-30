@@ -7,7 +7,7 @@ import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity } from "./identity-repository";
-import { createGrant } from "./security-repository";
+import { createGrant } from "./grant-repository";
 import { DatabaseAgentRegistry } from "./agent-registry";
 import { MikroOrmWorkflowRepository } from "./workflow-repository";
 import { AccessGrantEntity, SecurityAuditEntity, TaskAssignmentEntity, TaskAssignmentEventEntity, TaskNoteEntity, TaskEntity } from "./entities";

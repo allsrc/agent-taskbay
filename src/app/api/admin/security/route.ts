@@ -4,7 +4,7 @@ import { currentPrincipal } from "@/server/adapters/auth/principal-context";
 import { withRequestEntityManager } from "@/server/adapters/db/orm";
 import { TeamEntity, TeamMembershipEntity, MembershipEntity, UserEntity, AccessGrantEntity, AgentCredentialEntity } from "@/server/adapters/db/entities";
 import { DatabaseIdentityRepository } from "@/server/adapters/db/identity-repository";
-import { createGrant } from "@/server/adapters/db/security-repository";
+import { createGrant } from "@/server/adapters/db/grant-repository";
 import { PeopleError, changeMemberRole, deactivateMember, provisionMember, reactivateMember } from "@/server/adapters/db/people-repository";
 import { loadAuthConfig } from "@/server/adapters/auth/config";
 import { readJsonRequest } from "@/server/http/request-guard";
