@@ -91,7 +91,8 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
         body: to ? `${quote(label)} moved from ${from} to ${to}` : `${quote(label)} is overdue; ${from} keeps it` };
     }
     case "task.needs_input": {
-      // The approval has a notice of its own. Being told twice about one question teaches people to skip both.
+      // The task's question is with whoever decides the approval, and that has its own notice. Being told twice about one question teaches people
+      // to skip both. An approval that was sent back for changes or ran out holds nothing, so then people hear about the question.
       if ((await ports.requests.listRequests(organizationId, { status: "pending", taskId: task.id }, 20)).some((open) => open.expiresAt > now)) return undefined;
       const owner = assignment?.assigneeMembershipId;
       const recipients = owner ? await filterReadable([owner], target) : (await eligibleReviewers(target, [actorMembership])).slice(0, MAX_NEEDS_INPUT_RECIPIENTS);

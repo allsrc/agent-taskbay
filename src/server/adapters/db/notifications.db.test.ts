@@ -285,6 +285,11 @@ async function contract(config: DatabaseConfig, directory: string) {
     const asked = await task("TASK_STATE_INPUT_REQUIRED");
     await open(asked, "asked", "Restart the queue"); await needsInput(asked); await drain();
     expect(await told(asked)).toEqual(["approval.requested"]);
+    // One that was sent back for changes waits for a new version, not for a decision, so the question is open to everyone again.
+    const returned = await task("TASK_STATE_INPUT_REQUIRED");
+    const sentBack = (await open(returned, "returned", "Restart everything")).request;
+    await decide(op2, sentBack.id, "changes-returned", { outcome: "request_changes", rationale: "Only the queue" }); await needsInput(returned); await drain();
+    expect(await told(returned)).toEqual(["approval.requested", "task.needs_input"]);
     // An approval that ran out answers nothing, even before the sweep has marked it, so people hear about the question again.
     const lapsed = await task("TASK_STATE_INPUT_REQUIRED");
     const earlier = new DecisionService(decisionUnitOfWork({ orm, store }), { now: () => new Date(Date.now() - HOUR) });
