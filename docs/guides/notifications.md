@@ -27,7 +27,7 @@ Open **Notifications**, at the bottom of the sidebar (or under **You** on a phon
 | Approval superseded | Approval superseded | The requester and the assignee |
 | Task assigned to you | Task assigned to you | The new assignee |
 | Overdue task escalated | Overdue task escalated | The new owner and the previous owner |
-| Task needs input or authorization | Input needed / Authorization needed | The owner, or if unowned, up to 25 eligible reviewers |
+| Task needs input or authorization | Input needed / Authorization needed | The owner, or if unowned, up to 25 eligible reviewers. Nobody while the task has an open approval: the approval has its own notice |
 | Task finished or failed | Task finished / Task failed | The owner only (nobody if unowned) |
 
 ### Tasks that were started outside Taskbay
@@ -69,7 +69,7 @@ A2A_NOTIFY_WEBHOOK_ORGANIZATION=local
 A2A_ALLOWED_AGENT_ORIGINS=https://hooks.example.com
 ```
 
-`A2A_NOTIFY_WEBHOOK_ORGANIZATION` is the slug of the one organization whose notifications are sent; it defaults to `local`. Setting `A2A_AUTH_ORIGIN` makes the `link` in each payload absolute; without it the link is a path such as `/approvals/<id>`. If the URL is set and the secret is shorter than 32 characters, the setting is rejected: the error is logged and only in-app notifications work. Every variable is listed in [Configuration](../reference/configuration.md).
+`A2A_NOTIFY_WEBHOOK_ORGANIZATION` is the slug of the one organization whose notifications are sent; it defaults to `local`. Setting `A2A_AUTH_ORIGIN` makes the `link` in each payload absolute; without it the link is a path such as `/approvals/<id>`. If the URL is set and the secret is shorter than 32 characters, the setting is rejected: the error is logged once and only in-app notifications work. Every variable is listed in [Configuration](../reference/configuration.md).
 
 4. Sign in as an administrator, open **Administration**, then **Policies & alerts**, and find **Notification channel**. It shows the webhook state ("Not configured", "On → host", or "Configured for another organization"), delivered, waiting/retrying and gave-up counts, and the last failure. The URL and secret are never shown.
 5. Choose **Send test notification**. A "Test notification" appears in your inbox and is posted to the webhook.
@@ -142,8 +142,10 @@ The 300-second window is a suggestion; the console does not define one.
 
 ## Retries and failure behavior
 
-- Creating the in-app notification and sending to the webhook are separate. A failing webhook never delays or blocks in-app notifications.
+- Creating the in-app notification and sending to the webhook are separate loops. A failing or slow webhook never delays or blocks in-app notifications.
+- Notifications are sent one after another, so a receiver that takes long to answer delays the ones behind it. Answer first, then do your work.
 - A failed delivery is retried with exponential backoff, starting at 5 seconds and capped at 10 minutes, and abandoned after 8 attempts. Abandoned deliveries count under "Gave up" and the card shows the last failure message. They are not resent automatically.
+- A request that is cut short because Taskbay is stopping goes back into the queue and does not count as an attempt. Your server may see it again.
 - Delivery is at least once. If your server processed a request but the response was lost, you will see the same `X-Agent-Taskbay-Delivery` again.
 - Order is not guaranteed.
 - If creating a notification itself fails, it is retried up to five times, then dropped with an internal "could not be created" error. No in-app item exists in that case.
