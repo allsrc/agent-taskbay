@@ -140,7 +140,7 @@ These are read by the repository's tests and verification scripts, not by the ap
 | `src/server/application/` | Use cases and services behind ports |
 | `src/server/adapters/` | Implementations: `db` (MikroORM, migrations), `a2a` (gateway, card checks), `outbound-http` (safe fetch, URL checks), `auth`, `blob`, `live`, `notify`, `agui` |
 | `src/server/runtime/` | Wiring of use cases to adapters per request |
-| `src/server/http/` | Helpers for route handlers: reading JSON, error responses, conditional responses |
+| `src/server/http/` | Helpers for route handlers: sign-in and who is acting (`authenticated-route.ts`), reading JSON, error and conditional responses |
 | `src/server/workers/` | Background loops (commands, subscriptions, push, reconciliation, decisions, notifications, freshness, maintenance) |
 | `bin/` | The `agent-taskbay` launcher |
 | `Dockerfile`, `deploy/` | The web and worker images, the worker image's entrypoint, and the Compose project; CI's `container` job builds and starts them. `deploy/helm/agent-taskbay` is the Helm chart; CI's `helm` job lints it and installs it on kind (`deploy/helm/ci/`). `scripts/build-worker.mjs` compiles the worker for its image; a new script the worker image should run is added there and to `deploy/worker-entrypoint.sh` |
