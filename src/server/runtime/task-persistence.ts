@@ -51,7 +51,7 @@ export interface ObservationSession {
 /**
  * Shared command/worker ingestion adapter; callers never persist browser events. It answers with the task's header: reading the
  * content back would make every event cost as much as the task is long. It always acts as Taskbay itself: what an agent reports is
- * stored whole, whoever's request happened to bring it in.
+ * stored whole, no matter whose request brought it in.
  */
 export function createTaskObserver(session: ObservationSession, options: {
   orm?: MikroORM; store?: ArtifactStore;
