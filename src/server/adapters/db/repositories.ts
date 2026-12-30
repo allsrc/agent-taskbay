@@ -1,7 +1,9 @@
 import { taskAccessFilter } from "./security-repository";
-import { replaceContentProjection, readContentProjection } from "./content-projections";
+import { applyProjectionWork, loadProjectionRows, loadProjectionWork, readContentProjection, readLatestPrompt, replaceContentProjection } from "./content-projections";
+import type { ProjectionWork, TouchedKeys } from "../../application/services/projection-work";
 import { MikroOrmSyncCursorRepository } from "./sync-repository";
 import { MikroOrmPushRepository } from "./push-repository";
+import { MikroOrmObjectCatalog } from "./object-catalog";
 import { MikroOrmTaskLinkRepository } from "./task-link-repository";
 import { LockMode, type EntityManager, type QueryResult } from "@mikro-orm/core";
 import { randomUUID } from "node:crypto";
@@ -146,6 +148,7 @@ function outboxMessageRecord(entity: OutboxMessageEntity): OutboxMessageRecord {
     topic: entity.topic,
     aggregateType: entity.aggregateType,
     aggregateId: entity.aggregateId,
+    orderingKey: entity.orderingKey ?? null,
     payloadJson: entity.payloadJson,
     availableAt: entity.availableAt,
     attempts: entity.attempts,
@@ -324,7 +327,7 @@ export class MikroOrmTaskRepository implements TaskRepository {
     return record;
   }
 
-  async getOrCreate(task: TaskRecord) {
+  async getOrCreate(task: TaskRecord, includeContent = true) {
     await this.entityManager.upsert(TaskEntity, task, {
       disableIdentityMap: true, onConflictAction: "ignore",
       onConflictFields: task.remoteTaskId === null ? ["id"] : ["agentId", "tenant", "remoteTaskId"],
@@ -335,7 +338,21 @@ export class MikroOrmTaskRepository implements TaskRepository {
     const entity = await this.entityManager.findOneOrFail(TaskEntity, where, {
       lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true,
     });
-    return this.withContent(entity);
+    return includeContent ? this.withContent(entity) : taskRecord(entity);
+  }
+
+  loadProjectionWork(task: TaskRecord) { return loadProjectionWork(this.entityManager, task); }
+  loadProjectionRows(task: TaskRecord, work: ProjectionWork, keys: TouchedKeys) { return loadProjectionRows(this.entityManager, task, work, keys); }
+  latestPrompt(task: Pick<TaskRecord, "id" | "organizationId" | "projectionVersion">) { return readLatestPrompt(this.entityManager, task); }
+
+  async applyProjection(task: TaskRecord, work: ProjectionWork) {
+    const entity = await this.entityManager.findOneOrFail(TaskEntity, { id: task.id, organizationId: task.organizationId });
+    await applyProjectionWork(this.entityManager, task, work);
+    // Keep the legacy projection solely for explicit schema rollback.
+    const { contentJson, ...columns } = task;
+    void contentJson;
+    this.entityManager.assign(entity, columns);
+    await this.entityManager.flush();
   }
 
   async saveProjection(task: TaskRecord) {
@@ -441,10 +458,23 @@ export class MikroOrmTaskEventRepository implements TaskEventRepository {
 export class MikroOrmOutboxRepository implements OutboxRepository {
   constructor(private readonly entityManager: EntityManager) {}
 
-  async claim(topic: string, owner: string, now: Date, leaseUntil: Date) {
-    const entity = await this.entityManager.findOne(OutboxMessageEntity, {
-      topic, $or: [{ status: "pending", availableAt: { $lte: now } }, { status: "processing", leaseUntil: { $lte: now } }],
-    }, { orderBy: { availableAt: "asc", id: "asc" }, lockMode: LockMode.PESSIMISTIC_PARTIAL_WRITE, refresh: true });
+  async claim(topic: string, owner: string, now: Date, leaseUntil: Date, perAgent?: number) {
+    // One claimer per topic at a time (until commit), so two workers cannot each take a row of the same ordering key.
+    const sql = this.entityManager as SqlEntityManager;
+    await sql.execute("select pg_advisory_xact_lock(hashtext(?))", [`outbox:${topic}`]);
+    // A pending row waits while its key has a row in flight or an older one still queued (including one backing off).
+    const [next] = await sql.execute<Array<{ id: string }>>(`select m.id from outbox_messages m where m.topic = ? and (
+        (m.status = 'processing' and m.lease_until <= ?) or
+        (m.status = 'pending' and m.available_at <= ? and (m.ordering_key is null or not exists (
+          select 1 from outbox_messages o where o.topic = m.topic and o.ordering_key = m.ordering_key and o.id <> m.id
+            and (o.status = 'processing' or (o.status = 'pending' and (o.created_at, o.id) < (m.created_at, m.id)))))${
+          perAgent === undefined ? "" : `
+          and not exists (select 1 from task_commands mine where mine.id = m.aggregate_id and mine.action = 'send' and ? <= (
+            select count(*) from outbox_messages f join task_commands theirs on theirs.id = f.aggregate_id
+            where f.topic = m.topic and f.status = 'processing' and f.lease_until > ? and theirs.agent_id = mine.agent_id
+              and theirs.action = 'send'))`}))
+      order by m.available_at, m.id limit 1 for update of m skip locked`, [topic, now, now, ...(perAgent === undefined ? [] : [perAgent, now])]);
+    const entity = next ? await this.entityManager.findOne(OutboxMessageEntity, { id: next.id }, { refresh: true }) : null;
     if (!entity) return undefined;
     const recovered = entity.status === "processing";
     this.entityManager.assign(entity, { status: "processing", leaseOwner: owner, leaseUntil, attempts: entity.attempts + 1 });
@@ -572,6 +602,7 @@ export function createPersistenceRepositories(entityManager: EntityManager) {
     taskEvents: new MikroOrmTaskEventRepository(entityManager),
     outbox: new MikroOrmOutboxRepository(entityManager),
     commands: new MikroOrmTaskCommandRepository(entityManager),
+    objects: new MikroOrmObjectCatalog(entityManager),
     subscriptions: new MikroOrmSubscriptionRepository(entityManager),
     push: new MikroOrmPushRepository(entityManager),
     syncCursors: new MikroOrmSyncCursorRepository(entityManager),

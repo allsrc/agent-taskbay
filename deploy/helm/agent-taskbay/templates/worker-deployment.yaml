@@ -58,12 +58,16 @@ spec:
           resources:
             {{- toYaml .Values.worker.resources | nindent 12 }}
           volumeMounts:
+            {{- if include "taskbay.artifactsVolume" . }}
             - { name: artifacts, mountPath: /var/lib/agent-taskbay/artifacts }
+            {{- end }}
             - { name: tmp, mountPath: /tmp }
       volumes:
+        {{- if include "taskbay.artifactsVolume" . }}
         - name: artifacts
           persistentVolumeClaim:
             claimName: {{ include "taskbay.artifactsClaim" . }}
+        {{- end }}
         - { name: tmp, emptyDir: {} }
       {{- with .Values.worker.nodeSelector }}
       nodeSelector:

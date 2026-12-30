@@ -1,5 +1,4 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { DurableTaskView } from "../../../shared/task-types";
 import type { JsonValue, TaskRecord, TaskEventSource } from "../../domain/persistence-model";
 import type { TaskOrigin } from "../../domain/discovery-mode";
 import type { AgentRepository, TaskRepository, TaskEventRepository, OutboxRepository } from "../ports/persistence";
@@ -13,7 +12,11 @@ import { eventDigest } from "./event-identity";
 import type { TaskLinkRepository } from "../ports/task-links";
 import { recordTaskLinks } from "./task-links";
 export { canonicalJson, eventDigest } from "./event-identity";
-import { reduceTaskLedger, TASK_PROJECTOR_VERSION } from "./versioned-task-projection";
+import { ReplayRequired, type ProjectionWork, type TaskHead } from "./projection-work";
+import { applyTaskEvent, replayTaskLedger, TASK_PROJECTOR_VERSION, touchedKeys } from "./versioned-task-projection";
+
+/** More unapplied rows than this are replayed from the start instead of applied one by one. */
+const CATCH_UP_LIMIT = 100;
 
 export interface TaskObservation {
   skillId?: string | null;
@@ -64,7 +67,7 @@ export class ObserveTaskService {
   ) {}
 
   /** The runtime adapter wraps this entire operation in one database transaction. */
-  async observe(input: TaskObservation): Promise<DurableTaskView> {
+  async observe(input: TaskObservation): Promise<TaskHead> {
     const agent = await this.agents.findById(input.organizationId, input.agentId);
     if (!agent) throw new Error("Unknown agent in organization.");
     const { subject, kind, remoteTaskId } = eventSubject(input.event);
@@ -82,21 +85,30 @@ export class ObserveTaskService {
       title: null, skillId: input.skillId ?? null, ownerUserId: null, ownerTeamId: null, createdAt: now, remoteCreatedAt: null,
       updatedAt: now, remoteUpdatedAt: null, terminalAt: null, version: 1, contentJson: {},
       ...(input.origin === "discovered" ? { origin: "discovered" as const, discoveredAt: now, trackedByUserId: input.trackedByUserId ?? null } : {}),
-    });
+    }, false);
     if (input.source === "command_response" && (input.skillId ?? null) !== (task.skillId ?? null))
       throw new Error("Agent response crossed a task skill boundary.");
-    let view: DurableTaskView = {
-      taskId: task.remoteTaskId ?? task.id, agentId: agent.id, agentName: agent.nickname || agent.displayName || "Agent",
-      kind: task.kind === "message" ? "message" : "task", state: task.state,
-      createdAt: task.createdAt.toISOString(), updatedAt: task.updatedAt.toISOString(), messages: [], artifacts: [],
-      ...object(task.contentJson), localId: task.id, tenant: task.tenant, referenceLinks: {},
-    } as DurableTaskView;
+    const agentName = agent.nickname || agent.displayName || "Agent";
+    // Usually the saved state answers everything. A task without one is read whole, once.
+    const saved = await this.tasks.loadProjectionWork(task);
+    const content = saved ? undefined : object((await this.tasks.findById(input.organizationId, task.id))?.contentJson);
+    let head: TaskHead;
+    if (saved) head = saved.head;
+    else {
+      const { messages, artifacts, ...header } = content!;
+      void messages; void artifacts;
+      head = {
+        taskId: task.remoteTaskId ?? task.id, agentId: agent.id, agentName, kind: task.kind === "message" ? "message" : "task", state: task.state,
+        createdAt: task.createdAt.toISOString(), updatedAt: task.updatedAt.toISOString(), ...header, localId: task.id, tenant: task.tenant, referenceLinks: {},
+      };
+    }
+    let lastUser = saved ? saved.state.lastUser ?? "no-user"
+      : String((Array.isArray(content!.messages) ? content!.messages.map(object) : []).filter((message) => message.role === "user").at(-1)?.id ?? "no-user");
     let changed = false;
     const append = async (event: JsonValue, source: TaskEventSource, sourceKey: string, digest = eventDigest(event), originalEventObjectKey?: string) => {
       const current = eventSubject(event);
       // A new user turn can repeat bytes or an untimestamped lifecycle prompt.
       // Reconnect replays within that turn keep the same epoch and occurrence.
-      const lastUser = view.messages.filter((message) => message.role === "user").at(-1)?.id ?? "no-user";
       const timestamp = object(current.subject.status).timestamp;
       const remoteTimestamp = typeof timestamp === "string" && Number.isFinite(Date.parse(timestamp)) ? new Date(timestamp) : null;
       const turnScoped = current.subject.append === true || !remoteTimestamp && ["task", "statusUpdate", "taskStatusUpdate"].includes(current.kind);
@@ -114,10 +126,8 @@ export class ObserveTaskService {
         sessionId: input.sessionId, requestId: input.requestId, traceId: null, projectionVersion: TASK_PROJECTOR_VERSION,
       });
       if (!inserted) return;
-      if (current.kind === "message" && ["ROLE_USER", "user"].includes(String(current.subject.role))) {
-        const id = String(current.subject.messageId ?? sourceKey);
-        view.messages = [...view.messages.filter((message) => message.id !== id), { id, role: "user", parts: [], timestamp: now.toISOString() }];
-      }
+      if (current.kind === "message" && ["ROLE_USER", "user"].includes(String(current.subject.role)))
+        lastUser = String(current.subject.messageId ?? sourceKey);
       changed = true;
     };
     if (input.userMessage) {
@@ -128,18 +138,17 @@ export class ObserveTaskService {
     }
     await append(input.event, input.source, input.sourceKey, input.payloadDigest, input.originalEventObjectKey);
     if (changed) {
-      const ledger = await this.events.findByTaskId(input.organizationId, task.id);
-      view = reduceTaskLedger(task, agent.nickname || agent.displayName || "Agent", ledger);
+      const work = (saved && await this.catchUp(task, agentName, saved)) ?? replayTaskLedger(task, agentName, await this.events.findByTaskId(input.organizationId, task.id));
+      const view = head = work.head;
       const terminal = ["COMPLETED", "FAILED", "CANCELED", "REJECTED"].includes(view.state.replace("TASK_STATE_", ""));
       const projection: TaskRecord = {
         ...task, state: view.state, remoteContextId: view.contextId ?? task.remoteContextId,
         title: view.title ?? task.title, updatedAt: now, terminalAt: terminal ? task.terminalAt ?? now : null,
         projectionVersion: TASK_PROJECTOR_VERSION,
-        remoteUpdatedAt: ledger.reduce<Date | null>((latest, row) => row.remoteTimestamp && (!latest || row.remoteTimestamp > latest) ? row.remoteTimestamp : latest, null),
-        contentJson: JSON.parse(JSON.stringify(view)) as JsonValue,
+        remoteUpdatedAt: work.state.remoteUpdatedAt ? new Date(work.state.remoteUpdatedAt) : null,
       };
-      await this.tasks.saveProjection(projection);
-      if (this.links) await recordTaskLinks(this.links, projection, view, now);
+      await this.tasks.applyProjection(projection, work);
+      if (this.links) await recordTaskLinks(this.links, projection, work.state.references, now);
       await enqueueTaskFreshness(this.outbox, input.organizationId, task.id, now);
       // Tell the responsible people when work needs them or ends; entering the same state again re-notifies, replays do not.
       const next = view.state.replace("TASK_STATE_", "");
@@ -150,6 +159,20 @@ export class ObserveTaskService {
       if (task.kind === "task" && task.state !== view.state && NOTIFY[next] && !suppressFirstSight(input, task.state, next, projection.remoteUpdatedAt, now))
         await enqueueNotificationEvent(this.outbox, input.organizationId, { ...NOTIFY[next], taskId: task.id }, now);
     }
-    return view;
+    return head;
+  }
+
+  /** Applies the ledger rows the saved state has not seen, normally just the new one. Undefined when only a full replay can. */
+  private async catchUp(task: TaskRecord, agentName: string, work: ProjectionWork): Promise<ProjectionWork | undefined> {
+    const rows = await this.events.readFeed(task.organizationId, task.id, work.state.sequence, CATCH_UP_LIMIT + 1);
+    if (rows.length > CATCH_UP_LIMIT) return undefined;
+    work.head = { ...work.head, agentName };
+    try {
+      for (const row of rows) {
+        await this.tasks.loadProjectionRows(task, work, touchedKeys(work, row));
+        applyTaskEvent(work, task, row);
+      }
+      return work;
+    } catch (error) { if (error instanceof ReplayRequired) return undefined; throw error; }
   }
 }

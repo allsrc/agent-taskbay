@@ -14,7 +14,7 @@ Agent Taskbay {{ .Chart.AppVersion }} is deploying as "{{ .Release.Name }}".
 
      kubectl -n {{ .Release.Namespace }} exec deploy/{{ include "taskbay.fullname" . }}-worker -- ./worker-entrypoint.sh provision-identity \
        --issuer https://idp.example.com --subject EXACT_SUBJECT --organization {{ .Values.config.A2A_AUTH_ORGANIZATION_SLUG | default "SLUG" }} --name "Ada Lovelace" --role admin
-{{- if and (gt (int .Values.web.replicas) 1) (not (has "ReadWriteMany" .Values.artifacts.accessModes)) (not .Values.artifacts.existingClaim) }}
+{{- if and (include "taskbay.artifactsVolume" .) (gt (int .Values.web.replicas) 1) (not (has "ReadWriteMany" .Values.artifacts.accessModes)) (not .Values.artifacts.existingClaim) }}
 
 WARNING: {{ .Values.web.replicas }} web replicas share an artifact claim that is not ReadWriteMany. Pods on different nodes
 cannot mount it together. Use a ReadWriteMany storage class or one node.

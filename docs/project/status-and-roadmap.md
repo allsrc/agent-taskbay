@@ -28,6 +28,7 @@ This page describes the current checkout. Features listed under **Unreleased** i
 | Select related tasks to cancel sequentially, with per-task permission checks and results, and a counts-only audit summary | `npm test` (`cancel-tasks-dialog.test.tsx`), `npm run test:db` (`task-links.db.test.ts`) and `npm run test:http` (`verify-steering-http.mjs`) |
 | Load the agent's retained history on demand, label newly found messages and preserve that provenance across projection rebuilds | `npm run test:db` (`task-history.db.test.ts`) and `npm run test:http` (`verify-history-http.mjs`) |
 | Remove Taskbay's leftover push configurations for finished tasks, leaving other callbacks alone | `npm test` (`push-lifecycle.test.ts`) and `npm run test:db` (`push-cleanup.db.test.ts`) |
+| One event costs about the same however many the task already holds; live processing and a full replay give the same projection | `npm test` (`projection-work.test.ts`), `npm run test:db` (`incremental-projection.db.test.ts`); `npm run test:load` measures it and is not part of CI |
 | Rebuilding task projections from retained events | `npm run test:db` (`projection-rebuild.db.test.ts`); CLI `npm run db:projections:rebuild` |
 | OIDC sign-in, roles, teams, per-agent and per-skill grants | `npm run test:http` (`verify-identity-http.mjs`), `npm run test:db` (`identity.db.test.ts`, `scoped-security.db.test.ts`) |
 | Encrypted agent credentials (API key, bearer, OAuth client credentials, mTLS), origin allowlist, SSRF controls, signed-card trust | `npm run test:http` (`verify-service-security.mjs`) |
@@ -40,7 +41,9 @@ This page describes the current checkout. Features listed under **Unreleased** i
 | A2UI rendering from an allowlisted component set; unknown parts shown as inert data | `npm run test:http` (`verify-a2ui-http.mjs`, `verify-phase6-exit-http.mjs`), `npm test` |
 | Optional AG-UI adapter (off by default) | `npm run test:http` (`verify-agui-http.mjs`) |
 | `npx agent-taskbay` launcher: install, launch, register an agent, restart | `npm run verify:package` |
-| Liveness and readiness routes: configuration, database reachability and schema version, with no error text exposed | `npm test` (`health.test.ts`, `health-server.test.ts`), `npm run test:db` (`health.db.test.ts`) |
+| Liveness and readiness routes: configuration, database and artifact store reachability, and schema version, with no error text exposed | `npm test` (`health.test.ts`, `health-server.test.ts`), `npm run test:db` (`health.db.test.ts`) |
+| Binary artifacts and event archives on the filesystem, S3 or Azure Blob Storage, and a command that copies them between stores | `npm test` (`artifact-store.test.ts`), run in CI against S3 and Azure emulators; not yet run against the real services |
+| Files that nothing uses are deleted, also while others are being written; finished delivery records are removed after 7 or 30 days | `npm run test:db` (`object-catalog.db.test.ts`) |
 | One organization per deployment, chosen at deploy time; `A2A_TENANCY=multi` refused at start; a catalog of features a license may later unlock, not enforced | `npm test` (`deployment.test.ts`) |
 
 Databases: embedded PGlite for local use and PostgreSQL for real deployments. CI runs the database contract tests against PostgreSQL 18 (`.github/workflows/ci.yml`); local `npm run test:db` uses PGlite unless `A2A_TEST_POSTGRES_URL` is set.
@@ -69,7 +72,7 @@ Not started. Order and scope may change.
 - Multi-replica web and worker deployment with shared leases, tested for replica loss.
 - Serving several organizations from one deployment (`A2A_TENANCY=multi`, reserved): sign-in by organization, and per-organization allowlist, webhook, keys and rate limits. See [Deployment model](../concepts/deployment-model.md).
 - License-key verification for the features listed in the [deployment model](../concepts/deployment-model.md#licensed-features).
-- Object storage beyond the local filesystem (S3, Azure Blob), KMS or external-secret key management, retention and deletion controls.
+- KMS or external-secret key management, task retention and purge.
 - Backup, restore and upgrade-rollback runbooks that have been exercised, plus load and failure testing.
 - Extension plugin contract and compatibility fixtures ([#26](https://github.com/allsrc/agent-taskbay/issues/26)).
 - gRPC transport, which needs a connection-bound resolver adapter.

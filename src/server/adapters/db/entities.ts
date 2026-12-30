@@ -244,6 +244,7 @@ const OutboxMessageSchema = defineEntity({
     topic: p.string().length(255),
     aggregateType: p.string().length(100),
     aggregateId: p.uuid(),
+    orderingKey: p.string().length(320).nullable(),
     payloadJson: p.json<JsonValue>(),
     availableAt: p.datetime(),
     attempts: p.integer().default(0),
@@ -255,6 +256,10 @@ const OutboxMessageSchema = defineEntity({
     processedAt: p.datetime().nullable(),
   },
   indexes: [
+    {
+      name: "idx_outbox_messages_ordering",
+      properties: ["topic", "orderingKey", "status"],
+    },
     {
       name: "idx_outbox_messages_ready",
       properties: ["status", "availableAt"],
@@ -359,6 +364,8 @@ const TaskProjectionSchema = defineEntity({
     taskId: () => p.manyToOne(TaskEntity).mapToPk().joinColumn("task_id"),
     projectionVersion: p.integer(),
     headerJson: p.json<JsonValue>(),
+    /** The projector's working state (`ProjectionState`); null means the next event replays the ledger. */
+    stateJson: p.json<JsonValue>().nullable(),
   },
   uniques: [{ name: "uq_task_projections_identity", properties: ["taskId", "projectionVersion"] }],
 });
@@ -374,6 +381,8 @@ const MessageProjectionSchema = defineEntity({
     taskId: () => p.manyToOne(TaskEntity).mapToPk().joinColumn("task_id"),
     projectionVersion: p.integer(),
     remoteMessageId: p.text(), position: p.integer(), contentJson: p.json<JsonValue>(),
+    /** When the stored content was said, in epoch milliseconds; an older copy never replaces it. */
+    clock: p.double().nullable(),
   },
   uniques: [{ name: "uq_message_projections_identity", properties: ["taskId", "projectionVersion", "remoteMessageId"] }],
 });
@@ -395,6 +404,22 @@ const ArtifactProjectionSchema = defineEntity({
 export class ArtifactProjectionEntity extends ArtifactProjectionSchema.class {}
 Object.defineProperty(ArtifactProjectionEntity, "name", { value: "ArtifactProjectionEntity" });
 ArtifactProjectionSchema.setClass(ArtifactProjectionEntity);
+
+/** What the projector has already seen for a task: statuses, chunk occurrences and artifact snapshots, looked up by digest. */
+const ProjectionMarkSchema = defineEntity({
+  name: "ProjectionMarkEntity", tableName: "projection_marks",
+  properties: {
+    taskId: () => p.manyToOne(TaskEntity).mapToPk().joinColumn("task_id").primary(),
+    projectionVersion: p.integer().primary(),
+    kind: p.string().length(16).primary(),
+    digest: p.string().length(64).primary(),
+    organizationId: () => p.manyToOne(OrganizationEntity).mapToPk().joinColumn("organization_id"),
+    valueJson: p.json<JsonValue>(),
+  },
+});
+export class ProjectionMarkEntity extends ProjectionMarkSchema.class {}
+Object.defineProperty(ProjectionMarkEntity, "name", { value: "ProjectionMarkEntity" });
+ProjectionMarkSchema.setClass(ProjectionMarkEntity);
 
 const OrganizationFreshnessSchema = defineEntity({
   name: "OrganizationFreshnessEntity", tableName: "organization_freshness",
@@ -519,6 +544,37 @@ const ArtifactAccessSchema = defineEntity({
 export class ArtifactAccessEntity extends ArtifactAccessSchema.class {}
 Object.defineProperty(ArtifactAccessEntity, "name", {value: "ArtifactAccessEntity"});
 ArtifactAccessSchema.setClass(ArtifactAccessEntity);
+
+/** Every stored file. The rules for `status` are in `object-catalog.ts`. */
+const StoredObjectSchema = defineEntity({
+  name: "StoredObjectEntity", tableName: "stored_objects",
+  properties: { organizationId: () => p.manyToOne(OrganizationEntity).mapToPk().joinColumn("organization_id").primary(),
+    digest: p.string().length(64).primary(), status: p.string().length(16).$type<"live" | "deleting" | "deleted">(), updatedAt: p.datetime() },
+  indexes: [{name: "idx_stored_objects_status", properties: ["organizationId", "status"]}],
+});
+export class StoredObjectEntity extends StoredObjectSchema.class {}
+Object.defineProperty(StoredObjectEntity, "name", {value: "StoredObjectEntity"});
+StoredObjectSchema.setClass(StoredObjectEntity);
+
+/** What uses a stored file: a task (`artifact`, `original_event`) or a command (`command_payload`). */
+const ObjectRefSchema = defineEntity({
+  name: "ObjectRefEntity", tableName: "object_refs",
+  properties: { object: () => p.manyToOne(StoredObjectEntity).joinColumns("organization_id", "digest").primary(),
+    kind: p.string().length(32).primary(), ownerId: p.uuid().primary() },
+});
+export class ObjectRefEntity extends ObjectRefSchema.class {}
+Object.defineProperty(ObjectRefEntity, "name", {value: "ObjectRefEntity"});
+ObjectRefSchema.setClass(ObjectRefEntity);
+
+/** How far an organization's earlier rows were read into the catalog, and when its store is listed next. */
+const ObjectCatalogSchema = defineEntity({
+  name: "ObjectCatalogEntity", tableName: "object_catalogs",
+  properties: { organizationId: () => p.manyToOne(OrganizationEntity).mapToPk().joinColumn("organization_id").primary(),
+    eventsReadTo: p.datetime().nullable(), lastEventId: p.uuid().nullable(), completeAt: p.datetime().nullable(), nextListingAt: p.datetime() },
+});
+export class ObjectCatalogEntity extends ObjectCatalogSchema.class {}
+Object.defineProperty(ObjectCatalogEntity, "name", {value: "ObjectCatalogEntity"});
+ObjectCatalogSchema.setClass(ObjectCatalogEntity);
 
 const DecisionRequestSchema = defineEntity({
   name: "DecisionRequestEntity", tableName: "decision_requests",
@@ -724,7 +780,7 @@ export const persistenceEntities = [
   NotificationEntity, NotificationRecipientEntity,
   TaskAssignmentEntity, TaskAssignmentEventEntity, TaskNoteEntity, EscalationPolicyEntity,
   DecisionRequestEntity, DecisionRevisionEntity, DecisionEntity, DecisionExecutionEntity,
-  ArtifactAccessEntity,
+  ArtifactAccessEntity, StoredObjectEntity, ObjectRefEntity, ObjectCatalogEntity,
   TeamEntity, TeamMembershipEntity, AccessGrantEntity, AgentCredentialEntity, RateBucketEntity,
   UserEntity, ExternalIdentityEntity, MembershipEntity, UserSessionEntity, LoginAttemptEntity, SecurityAuditEntity,
   OrganizationFreshnessEntity,
@@ -741,5 +797,6 @@ export const persistenceEntities = [
   SyncCursorEntity,
   TaskProjectionEntity,
   MessageProjectionEntity,
+  ProjectionMarkEntity,
   ArtifactProjectionEntity,
 ];

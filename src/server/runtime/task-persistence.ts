@@ -4,13 +4,13 @@ import { externalizeBinary } from "../application/services/protocol-archive";
 import { loadPushCredentials } from "./push-config";
 import { randomUUID } from "node:crypto";
 import type { MikroORM, EntityManager } from "@mikro-orm/core";
-import type { DurableTaskView } from "../../shared/task-types";
+import type { TaskHead } from "../application/services/projection-work";
 import type { ArtifactStore } from "../application/ports/artifact-store";
 import { ObserveTaskService, eventDigest } from "../application/services/observe-task";
 import { TaskQueryService } from "../application/services/task-query";
 import { eventSubject } from "../application/services/task-projection";
 import { bootstrapDefaultLocalOrganization } from "../application/services/bootstrap-default-organization";
-import { FilesystemArtifactStore } from "../adapters/blob/filesystem-artifact-store";
+import { artifactStore } from "./artifact-store";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { withRequestEntityManager } from "../adapters/db/orm";
 import type { JsonValue, TaskEventSource } from "../domain/persistence-model";
@@ -19,7 +19,7 @@ import type { TaskOrigin } from "../domain/discovery-mode";
 import { requestAccessPolicy } from "../adapters/db/security-repository";
 import { currentPrincipal } from "../adapters/auth/principal-context";
 
-export const artifactStore = new FilesystemArtifactStore();
+export { artifactStore };
 
 export async function withTaskQueries<T>(work: (queries: TaskQueryService, organizationId: string) => Promise<T>, orm?: MikroORM, store: ArtifactStore = artifactStore) {
   return withRequestEntityManager(async (em) => {
@@ -52,7 +52,10 @@ export interface ObservationSession {
   streamMetadata?: StreamMetadata;
 }
 
-/** Shared command/worker ingestion adapter; callers never persist browser events. */
+/**
+ * Shared command/worker ingestion adapter; callers never persist browser events. It answers with the task's header: reading the
+ * content back would make every event cost as much as the task is long.
+ */
 export function createTaskObserver(session: ObservationSession, options: {
   orm?: MikroORM; store?: ArtifactStore;
   manageSubscription?: boolean;
@@ -65,17 +68,18 @@ export function createTaskObserver(session: ObservationSession, options: {
    */
   connectionId?: string;
   beforeObserve?: (transaction: EntityManager) => Promise<void>;
-  onObserved?: (view: DurableTaskView, event: JsonValue, transaction: EntityManager) => Promise<void>;
+  onObserved?: (view: TaskHead, event: JsonValue, transaction: EntityManager) => Promise<void>;
 } = {}) {
   const occurrences = new Map<string, number>();
   const directThreadId = randomUUID();
-  return async (event: JsonValue) => withRequestEntityManager(async (em) => {
+  return async (event: JsonValue): Promise<TaskHead> => withRequestEntityManager(async (em) => {
     const repositories = createPersistenceRepositories(em);
     const organization = session.organizationId ? await repositories.organizations.findById(session.organizationId) :
       await bootstrapDefaultLocalOrganization(repositories.organizations);
     if (!organization) throw new Error("Unknown observation organization.");
-    const archived = await externalizeBinary(event, organization.id, options.store ?? artifactStore);
-    const user = session.userMessage ? await externalizeBinary(session.userMessage, organization.id, options.store ?? artifactStore) : undefined;
+    const store = options.store ?? artifactStore;
+    const archived = await externalizeBinary(event, organization.id, store);
+    const user = session.userMessage ? await externalizeBinary(session.userMessage, organization.id, store) : undefined;
     const digest = eventDigest(event);
     const { kind, subject } = eventSubject(event);
     const ordinal = subject.append === true ? (occurrences.get(digest) ?? 0) : 0;
@@ -96,21 +100,32 @@ export function createTaskObserver(session: ObservationSession, options: {
         userMessagePayloadDigest: session.userMessage ? eventDigest(session.userMessage) : undefined,
         userMessageOriginalObjectKey: user?.originalEventObjectKey,
       });
-      for (const digest of new Set([...archived.binaryDigests, ...(user?.binaryDigests ?? [])])) {
+      const files = [archived, ...(user ? [user] : [])];
+      const binaries = files.flatMap((file) => file.binaries);
+      await ports.objects.claim(organization.id, [
+        ...binaries.map((file) => ({ ...file, use: "artifact" as const, ownerId: view.localId })),
+        ...files.flatMap((file) => file.original ? [{ ...file.original, use: "original_event" as const, ownerId: view.localId }] : []),
+      ], store);
+      for (const digest of new Set(binaries.map((file) => file.digest))) {
         await transaction.upsert(ArtifactAccessEntity, {id: randomUUID(), organizationId: organization.id, taskId: view.localId, digest},
           {onConflictFields: ["taskId", "digest"], onConflictAction: "ignore"});
       }
       await options.onObserved?.(view, archived.event, transaction);
-      await openAgentApprovalIfRequested(transaction, organization.id, view, options.store ?? artifactStore);
+      if (view.state.replace("TASK_STATE_", "") === "INPUT_REQUIRED") {
+        // Only the newest prompt can ask for an approval, so the rest of the content stays unread.
+        const waiting = await ports.tasks.findById(organization.id, view.localId, false);
+        const prompt = waiting && await ports.tasks.latestPrompt(waiting);
+        await openAgentApprovalIfRequested(transaction, organization.id, { ...view, messages: prompt ? [prompt] : [], artifacts: [] }, store);
+      }
       if (options.manageSubscription !== false) {
-        const task = await ports.tasks.findById(organization.id, view.localId);
+        const task = await ports.tasks.findById(organization.id, view.localId, false);
         if (task) await ports.subscriptions.sync(task, new Date());
       }
       if (options.managePush ?? Boolean(loadPushCredentials())) {
-        const task = await ports.tasks.findById(organization.id, view.localId);
+        const task = await ports.tasks.findById(organization.id, view.localId, false);
         if (task) await ports.push.sync(task, new Date());
       }
-      const reconciled = await ports.tasks.findById(organization.id, view.localId);
+      const reconciled = await ports.tasks.findById(organization.id, view.localId, false);
       if (reconciled) await ports.syncCursors.sync(reconciled, new Date());
       return view;
     });

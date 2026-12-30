@@ -48,6 +48,11 @@ app.kubernetes.io/component: {{ .component }}
 {{- .Values.artifacts.existingClaim | default (printf "%s-artifacts" (include "taskbay.fullname" .)) -}}
 {{- end -}}
 
+{{/* "true" when artifacts live on a volume. S3 and Azure Blob Storage need none, unless artifacts.keepVolume asks for it while files are copied. */}}
+{{- define "taskbay.artifactsVolume" -}}
+{{- if or .Values.artifacts.keepVolume (not (has (toString .Values.config.A2A_ARTIFACT_STORE) (list "s3" "azure-blob"))) -}}true{{- end -}}
+{{- end -}}
+
 {{/* Settings every Taskbay container reads: the shared ConfigMap and Secret, then extraEnv. */}}
 {{- define "taskbay.env" -}}
 envFrom:

@@ -11,12 +11,14 @@ export const COMMAND_LEASE_MS = 60_000;
 export class CommandDispatcher {
   constructor(private readonly work: CommandUnitOfWork, private readonly gateway: A2ACommandGateway,
     private readonly store: ArtifactStore, private readonly sink: CommandResponseSink,
-    private readonly owner: string, private readonly clock: Clock = { now: () => new Date() }) {}
+    private readonly owner: string, private readonly clock: Clock = { now: () => new Date() },
+    private readonly perAgent?: number) {}
 
-  async runOne(): Promise<boolean> {
+  async runOne(onClaim?: () => void): Promise<boolean> {
     const now = this.clock.now();
-    const claim = await this.work.run((ports) => ports.outbox.claim(COMMAND_TOPIC, this.owner, now, new Date(now.getTime() + COMMAND_LEASE_MS)));
+    const claim = await this.work.run((ports) => ports.outbox.claim(COMMAND_TOPIC, this.owner, now, new Date(now.getTime() + COMMAND_LEASE_MS), this.perAgent));
     if (!claim) return false;
+    onClaim?.();
     const message = claim.message;
     const command = await this.work.run((ports) => ports.commands.findById(message.organizationId, message.aggregateId));
     if (!command) { await this.settle(message, "failed", "Command intent is missing."); return true; }

@@ -24,7 +24,7 @@ Taskbay's answer is to treat the console's own database as the record, not the b
 | Web UI and API (Next.js) | Agent catalog, chat, task detail, inbox, approvals, audit, settings. Checks who you are and what you may do on every request. |
 | Workers | Send commands to agents, keep subscriptions and push registrations alive, poll for missed changes, expire approvals, escalate overdue tasks, fan out notifications. |
 | Database | PGlite (embedded, file-backed) for local use, PostgreSQL for production. Holds the raw protocol events, the current-state projections, and the audit record. |
-| Artifact store | Files and binary parts, stored by content digest on the local filesystem. Database rows hold metadata only. |
+| Artifact store | Files and binary parts, stored by content digest on the local filesystem, in S3 or in Azure Blob Storage. Database rows hold metadata only. |
 | Credential vault | Per-agent credentials, encrypted in the database with a key you control. |
 
 ```mermaid

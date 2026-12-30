@@ -53,13 +53,17 @@ spec:
           resources:
             {{- toYaml .Values.web.resources | nindent 12 }}
           volumeMounts:
+            {{- if include "taskbay.artifactsVolume" . }}
             - { name: artifacts, mountPath: /var/lib/agent-taskbay/artifacts }
+            {{- end }}
             - { name: tmp, mountPath: /tmp }
             - { name: next-cache, mountPath: /app/.next/cache }
       volumes:
+        {{- if include "taskbay.artifactsVolume" . }}
         - name: artifacts
           persistentVolumeClaim:
             claimName: {{ include "taskbay.artifactsClaim" . }}
+        {{- end }}
         - { name: tmp, emptyDir: {} }
         - { name: next-cache, emptyDir: {} }
       {{- with .Values.web.nodeSelector }}

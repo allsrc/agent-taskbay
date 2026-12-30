@@ -74,8 +74,10 @@ migration:
 schemaWaitSeconds: 600
 
 # Binary artifacts and archived events. Web and worker read and write the same files, so with pods on several nodes the
-# claim needs ReadWriteMany (a network filesystem such as EFS, Azure Files or Filestore).
+# claim needs ReadWriteMany (a network filesystem such as EFS, Azure Files or Filestore). With config.A2A_ARTIFACT_STORE set to
+# "s3" or "azure-blob" no claim is created or mounted; set keepVolume while you copy existing files with copy-artifacts.
 artifacts:
+  keepVolume: false
   existingClaim: ""
   storageClassName: ""
   accessModes: [ReadWriteMany]

@@ -1,4 +1,4 @@
-{{- if not .Values.artifacts.existingClaim }}
+{{- if and (include "taskbay.artifactsVolume" .) (not .Values.artifacts.existingClaim) }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

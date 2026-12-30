@@ -10,7 +10,7 @@ The chart deploys the two [container images](container-deployment.md). It does n
 - The web and worker images in a registry, built as in [Run Agent Taskbay in containers](container-deployment.md#the-images).
 - PostgreSQL that the cluster can reach, and a role that can create tables. CI uses PostgreSQL 18.
 - An OIDC client and the settings in [Production deployment, step 2](production-deployment.md#2-write-the-environment).
-- For more than one node: a storage class with `ReadWriteMany` for the artifact volume (a network filesystem such as EFS, Azure Files or Filestore). Web and worker pods read and write the same files.
+- For files on a volume with more than one node: a storage class with `ReadWriteMany` for the artifact volume (a network filesystem such as EFS, Azure Files or Filestore). Web and worker pods read and write the same files. With [S3 or Azure Blob Storage](object-storage.md) you need no volume.
 
 ## What the chart creates
 
@@ -22,7 +22,7 @@ The chart deploys the two [container images](container-deployment.md). It does n
 | Init container `wait-for-schema` in every web and worker pod | Waits until the database schema is the one the release needs, so new code never runs before its migration. Gives up after `schemaWaitSeconds` (600 by default) and the pod restarts |
 | ConfigMap `<release>-agent-taskbay-config` | `config` values, plus the fixed settings `A2A_DATABASE_PROFILE=postgresql`, `A2A_COMMAND_WORKER_MODE=external`, `A2A_AUTO_MIGRATE=false` and the artifact path |
 | Secret `<release>-agent-taskbay-secrets` | Only when `secrets.existingSecret` is empty: `secrets.values` |
-| PersistentVolumeClaim `<release>-agent-taskbay-artifacts` | Unless `artifacts.existingClaim` is set. Kept when the release is uninstalled (`helm.sh/resource-policy: keep`) |
+| PersistentVolumeClaim `<release>-agent-taskbay-artifacts` | Unless `artifacts.existingClaim` is set or files are in S3 or Azure Blob Storage. Kept when the release is uninstalled (`helm.sh/resource-policy: keep`) |
 | Service, PodDisruptionBudget (web, when replicas > 1), ServiceAccount | The web service on port 80; at least one web pod during node drains; a service account with no API token mounted |
 | Ingress, NetworkPolicy | Optional (`ingress.enabled`, `networkPolicy.enabled`) |
 
@@ -119,6 +119,8 @@ The full list is in `deploy/helm/agent-taskbay/values.yaml`, with a comment on e
 | `secrets.existingSecret` / `secrets.values` | none | The Secret with `A2A_DATABASE_URL` and other secrets. Rendering fails with `Set secrets.existingSecret, or secrets.values.A2A_DATABASE_URL` when neither is given |
 | `web.replicas`, `worker.replicas` | `2`, `1` | Both may be scaled; workers coordinate through database leases |
 | `artifacts.existingClaim`, `.storageClassName`, `.accessModes`, `.size` | new claim, cluster default class, `ReadWriteMany`, `20Gi` | The shared artifact volume |
+| `config.A2A_ARTIFACT_STORE` | `filesystem` | `s3` or `azure-blob` stores files there, with the other `A2A_ARTIFACT_*` settings from [Move to object storage](object-storage.md). No volume is created or mounted, so give the pods an identity through `serviceAccount.annotations` |
+| `artifacts.keepVolume` | `false` | Keeps the volume mounted while you copy existing files with `copy-artifacts` |
 | `schemaWaitSeconds` | `600` | How long pods wait for the migration |
 | `migration.enabled` | `true` | Turn off only if you run `migrate` yourself before every upgrade |
 | `ingress.*` | off | `host` must match the host of `A2A_AUTH_ORIGIN` |
@@ -134,7 +136,7 @@ The full list is in `deploy/helm/agent-taskbay/values.yaml`, with a comment on e
 | `wait-for-schema` fails with `newer than the v<n> this release knows` | The database belongs to a newer release (for example after `helm rollback`) | Deploy the newer images, or restore the pre-upgrade backup. |
 | Web pods are not ready; `/api/health/ready` shows `"configuration":"failed"` | A setting is missing, usually an OIDC value or `A2A_TENANCY` | `kubectl logs` on a web pod shows the reason, prefixed `[agent-taskbay] readiness:`. |
 | Worker pods restart, liveness `503` with `stalledLoops` | A background loop stopped starting passes | Check worker logs; the restart is the intended recovery. |
-| A second web pod stays `ContainerCreating` with a multi-attach error | The artifact claim is `ReadWriteOnce` and pods are on different nodes | Use a `ReadWriteMany` storage class. |
+| A second web pod stays `ContainerCreating` with a multi-attach error | The artifact claim is `ReadWriteOnce` and pods are on different nodes | Use a `ReadWriteMany` storage class, or S3 or Azure Blob Storage. |
 | `helm install` fails with `chart requires kubeVersion` | Kubernetes older than 1.27 | Upgrade the cluster. |
 
 ## Limits
