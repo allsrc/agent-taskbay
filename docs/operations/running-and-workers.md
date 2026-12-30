@@ -31,6 +31,8 @@ Details:
 
 Stop a worker with SIGTERM or SIGINT. It stops each loop, waits for the current step, closes the database connection and exits. Open task streams are handed back at once for the next worker, and a webhook request that was cut short does not count as a failed attempt.
 
+In embedded mode the loops end with the web server and hand nothing back. The next process takes over work that was under way when its lease runs out (see the table below): a send that was being delivered becomes `uncertain` and is not resent, and a webhook request that was cut short is sent again and counts as an attempt.
+
 ## Start the web server and a separate worker
 
 Export the shared environment in the shell or the service definition of both processes. Both also read `.env.production.local`, `.env.local`, `.env.production` and `.env` from the working directory;
@@ -74,7 +76,7 @@ All loops are idempotent and retry after a database error, logging a single line
 | Freshness | Publishes a content-free "something changed" signal that wakes open browsers. | Polls every 250 ms. |
 | Approvals and escalation | Expires overdue approval requests, marks requests superseded when their task finished, refreshes in-flight approved deliveries, and escalates overdue owned tasks. | Every `A2A_DECISION_SWEEP_MS` (default 15000; values below 100, or not a number, fall back to 15000). |
 | Notifications | Turns events into inbox rows. | Looks every 250 to 500 ms. |
-| Outside delivery | Sends each notification to the signed webhook, one after another. Separate from the loop above, so a slow receiver does not delay anyone's inbox. Retries up to 8 times with backoff from 5 s to 10 min. Does nothing unless a webhook is configured. | Looks every 250 ms to 2 s. |
+| Outside delivery | Sends each notification to the signed webhook, one after another. Separate from the loop above, so a slow receiver does not delay anyone's inbox. Retries up to 8 times with backoff from 5 s to 10 min. Does nothing unless a webhook is configured. | Looks every 250 ms to 2 s. Lease 30 s. |
 | Maintenance | Deletes [unused files](#unused-files), and delivery records that were processed more than 7 days ago or failed more than 30 days ago. | At start, then every hour. |
 
 Where a range is given, the wait grows to the longer value while there is nothing to do and is back at the shorter one after the next piece of work. Each loop looks for work once per wait, whatever its number of slots.
