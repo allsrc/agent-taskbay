@@ -5,6 +5,10 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 
 ## [Unreleased]
 
+### Added
+
+- **Unused files are deleted.** The database now records what uses each stored file. Workers delete files nothing uses, and delivery records that finished 7 days ago or failed 30 days ago, so webhook delivery counts cover that window. `npm run artifacts:clean` shows what would be deleted, and `A2A_ARTIFACT_CLEANUP=report` turns deletion off. Requires **schema version 13**: apply the migration before deploying. See [Unused files](docs/operations/running-and-workers.md#unused-files) ([#96](https://github.com/allsrc/agent-taskbay/issues/96)).
+
 ## [1.1.0] - 2026-12-31
 
 **Long tasks stay fast, commands run side by side, and Taskbay can run in containers with files in S3 or Azure.** This release also fixes artifact text that could go missing after a reconnect, and known dependency vulnerabilities.

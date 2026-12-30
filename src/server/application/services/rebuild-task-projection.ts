@@ -14,7 +14,10 @@ export class RebuildTaskProjectionService {
       const restored = [];
       const binaryDigests = new Set<string>();
       // Bound object-store IO and memory; fail before touching the active generation.
-      for (const row of snapshot.events) restored.push(await restoreArchivedEvent(row, this.store, async (digests) => {for (const digest of digests) binaryDigests.add(digest);}));
+      for (const row of snapshot.events) restored.push(await restoreArchivedEvent(row, this.store, async (files) => {
+        await this.repository.claim(snapshot, files);
+        for (const { digest } of files) binaryDigests.add(digest);
+      }));
       const view = reduceTaskLedger(snapshot.task, snapshot.agentName, restored);
       if (await this.repository.activate(snapshot, view, [...binaryDigests])) return view;
     }

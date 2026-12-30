@@ -74,10 +74,24 @@ All loops are idempotent and retry after a database error, logging a single line
 | Freshness | Publishes a content-free "something changed" signal that wakes open browsers. | Polls every 250 ms. |
 | Approvals and escalation | Expires overdue approval requests, marks requests superseded when their task finished, refreshes in-flight approved deliveries, and escalates overdue owned tasks. | Every `A2A_DECISION_SWEEP_MS` (default 15000; values below 100, or not a number, fall back to 15000). |
 | Notifications | Turns events into inbox rows, then sends each to the signed webhook if one is configured. Webhook delivery retries up to 8 times with backoff from 5 s to 10 min. | Polls every 250 ms. |
+| Maintenance | Deletes [unused files](#unused-files), and delivery records that were processed more than 7 days ago or failed more than 30 days ago. | At start, then every hour. |
 
 The browser side: `GET /api/tasks/events` is a server-sent-events stream that sends `ready`, then `freshness` when something committed and `resync` about every 15 seconds. It closes itself after 40 to 55 seconds (randomized)
 and the browser reconnects. It carries no task content; the browser re-reads state from the API. With PostgreSQL, each web process polls the freshness token every 500 ms while a stream is open, so a change made by a worker on another host
 shows up without a message broker. Open streams in a process share those reads: the database sees at most one token read per organization per 400 ms per web process, however many browsers are connected.
+
+## Unused files
+
+The database records what uses each file in the artifact store: a task's artifact, the original of an event, or the payload of a command. The maintenance loop deletes two kinds of files:
+
+- Files whose last use is gone, on its next hourly pass.
+- Files the database never recorded, left when a request failed after its upload. The loop lists the store once a week and deletes the ones older than 24 hours.
+
+After an upgrade it first reads the existing events and commands, and deletes nothing until that is finished. In our test this took about 27 seconds for 300,000 events on a local PostgreSQL. It looks only at the organizations in this database; anything else in the store is left alone.
+
+Any number of workers can do this together. A file that is stored again while it is being deleted is kept.
+
+To see what would be deleted, run `npm run artifacts:clean`. To keep every file, set [`A2A_ARTIFACT_CLEANUP=report`](../reference/configuration.md#database-and-storage).
 
 ## Scaling and leases
 
@@ -96,7 +110,7 @@ There is no metrics export yet. What you have:
 |---|---|---|
 | Web process answers | `GET /api/health/live` | `200 {"status":"ok"}` |
 | Web ready: configuration, database and schema | `GET /api/health/ready` | `200` with every check `ok`; see the [HTTP API reference](../reference/http-api.md#health-routes) |
-| Worker loops still running | `GET http://WORKER:PORT/health/live`, when `A2A_WORKER_HEALTH_PORT` is set (the worker image sets `3030`) | `200 {"status":"ok"}`. `503 {"status":"stalled","stalledLoops":[...]}` names each loop that has not started a pass within 5 minutes (the decision sweep: 4 sweep intervals, if longer). Restart the worker. |
+| Worker loops still running | `GET http://WORKER:PORT/health/live`, when `A2A_WORKER_HEALTH_PORT` is set (the worker image sets `3030`) | `200 {"status":"ok"}`. `503 {"status":"stalled","stalledLoops":[...]}` names each loop that has not started a pass within 5 minutes (the decision sweep: 4 sweep intervals, if longer; maintenance: 2 hours). Restart the worker. |
 | Worker ready: configuration, database and schema | `GET http://WORKER:PORT/health/ready` | Same body and rules as the web's readiness route. |
 | Worker alive, without the listener | Your process supervisor | Running. Apart from the health line, a healthy worker is silent. |
 | Worker can reach the database | Worker log | No repeating `... could not access durable state; will retry.` lines. |
