@@ -1,7 +1,15 @@
 import { fileURLToPath } from "node:url";
 import { configDefaults, defineConfig } from "vitest/config";
 
+const exclude = [...configDefaults.exclude, ".claude/**"];
+
 export default defineConfig({
-  test: { exclude: [...configDefaults.exclude, ".claude/**"] },
+  test: {
+    // A test belongs to a group by its file name. Database files run one after another: embedded PGlite is slow to start.
+    projects: [
+      { extends: true, test: { name: "unit", include: ["**/*.test.{ts,tsx,mjs}"], exclude: [...exclude, "**/*.db.test.ts"] } },
+      { extends: true, test: { name: "db", include: ["src/**/*.db.test.ts"], exclude, testTimeout: 30_000, maxWorkers: 1 } },
+    ],
+  },
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
 });

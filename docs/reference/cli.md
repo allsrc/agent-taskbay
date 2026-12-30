@@ -102,18 +102,19 @@ Run from the repository root. Pass extra arguments after `--`.
 | `npm run build:worker` | `node scripts/build-worker.mjs` | Compiles the worker and the operator commands to `dist/worker/*.mjs` and copies only the installed files they load into `dist/worker/node_modules`. The worker container image runs these; see [Run in containers](../guides/container-deployment.md). |
 | `npm run start` | `next start -p 3002` | Serves the production build. Needs production configuration (see [Configuration](configuration.md)). |
 | `npm run lint` | `eslint` | |
-| `npm test` | `vitest run`, excluding `*.db.test.ts` | Unit and component tests. No database needed. |
-| `npm run test:db` | Vitest over the database test files, one worker, 30 s timeout | Runs against PGlite. When `A2A_TEST_POSTGRES_URL` is set the PostgreSQL contract also runs; the URL's database name must contain `test`. If the `CI` variable is set the URL is required. |
+| `npm run typecheck` | `tsc --noEmit` | Checks types in `src` and the TypeScript scripts. The plain `scripts/*.mjs` are not covered. |
+| `npm test` | `vitest run --project unit`: every test file except `*.db.test.ts` | Unit and component tests. No database needed. |
+| `npm run test:db` | `vitest run --project db`: every `src/**/*.db.test.ts`, one file at a time, 30 s timeout | Runs against PGlite. When `A2A_TEST_POSTGRES_URL` is set the PostgreSQL contract also runs; the URL's database name must contain `test`. If the `CI` variable is set the URL is required. |
 | `npm run test:http` | The `scripts/verify-*-http.mjs` chain | Starts real production servers against the build, so run `npm run build` first. Stops at the first failing script. |
 | `npm run test:load` | `tsx scripts/load-events.ts` | Measures the cost of one event at 100, 1,000 and 10,000 stored events. Drops and recreates the schema of the database in `A2A_TEST_POSTGRES_URL`, whose name must contain `test`; without it, uses a temporary PGlite directory. See [Development setup](../contributing/development.md#load-test). |
-| `npm run test:coverage` | `vitest run --coverage`, excluding database tests | |
+| `npm run test:coverage` | `vitest run --coverage --project unit` | |
 | `npm run db:migrate` | `mikro-orm migration:up` | Applies pending migrations to the configured database. |
 | `npm run db:migrate:down` | `mikro-orm migration:down` | Reverts the last migration. |
 | `npm run db:migration:create` | `mikro-orm migration:create` | For contributors; writes the next numbered file (`Migration<nnnn>_<name>`) in `src/server/adapters/db/migrations/`. Then raise `DB_SCHEMA_VERSION`. |
 | `npm run db:migration:list` | `mikro-orm migration:list` | Applied migrations. |
 | `npm run db:migration:pending` | `mikro-orm migration:pending` | Migrations not yet applied. |
 | `npm run db:schema:check` | `mikro-orm migration:check` | Fails if the entities and the migrations disagree. |
-| `npm run check` | lint, `test`, `test:db`, `db:migrate`, `db:schema:check`, `build`, `test:http`, in that order | The full pre-merge gate; the same command CI runs. |
+| `npm run check` | lint, `typecheck`, `test`, `test:db`, `db:migrate`, `db:schema:check`, `build`, `test:http`, in that order | The full pre-merge gate; the same command CI runs. |
 | `npm run worker:tasks` | `tsx scripts/command-worker.ts` | The separate background worker. [Details](#npm-run-workertasks). |
 | `npm run worker:commands` | Same script as `worker:tasks` | Older name for the same command. |
 | `npm run db:projections:rebuild` | `tsx scripts/rebuild-projections.ts` | [Details](#npm-run-dbprojectionsrebuild). |

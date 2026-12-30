@@ -51,20 +51,21 @@ If `npm run dev` fails on an in-use port, something else holds 3002 (the script 
 npm run check
 ```
 
-That runs, in order: `lint`, `test`, `test:db`, `db:migrate`, `db:schema:check`, `build`, `test:http`. You can run the parts alone:
+That runs, in order: `lint`, `typecheck`, `test`, `test:db`, `db:migrate`, `db:schema:check`, `build`, `test:http`. You can run the parts alone:
 
 | Command | Layer | Notes |
 | --- | --- | --- |
 | `npm run lint` | ESLint | |
-| `npm test` | Unit tests (Vitest), excluding `*.db.test.ts` | Pure logic, components, adapters with fakes. `npm run test:coverage` adds coverage. |
-| `npm run test:db` | Database contract tests (`src/server/adapters/db/*.db.test.ts`) | Run on PGlite; also on PostgreSQL when `A2A_TEST_POSTGRES_URL` is set. Single worker, 30 s timeout. |
+| `npm run typecheck` | TypeScript (`tsc --noEmit`) | Works on a fresh checkout, without a build. It does not cover the plain `scripts/*.mjs`. |
+| `npm test` | Unit tests (Vitest project `unit`): every test file except `*.db.test.ts` | Pure logic, components, adapters with fakes. `npm run test:coverage` adds coverage. |
+| `npm run test:db` | Database contract tests (Vitest project `db`): every `src/**/*.db.test.ts` | Run on PGlite; also on PostgreSQL when `A2A_TEST_POSTGRES_URL` is set. Single worker, 30 s timeout. |
 | `npm run db:schema:check` | Migrations match the entities | Run `npm run db:migrate` first, as `check` does. |
 | `npm run build` | Production build (webpack) | |
 | `npm run test:http` | End-to-end HTTP suites (`scripts/verify-*-http.mjs`) | Needs the production build. Starts fixture agents and real production servers, and restarts them. Slow. The steering suite loads the shared browser restart helpers through `tsx` to check retry identity and attachment restoration against real HTTP commands. |
 | `npm run test:load` | Load test (`scripts/load-events.ts`) | Not part of `check`. See [Load test](#load-test). |
 | `npm run verify:package` | Packs the project, installs the tarball into an empty directory, launches it | Needs network access to install dependencies. |
 
-A new database-backed test goes in a `*.db.test.ts` file and must also be added to the explicit file list in the `test:db` script in `package.json`; the script does not glob. A new HTTP suite is added to the `test:http` chain the same way.
+A test belongs to a group by its file name (`vitest.config.ts`): a database-backed test goes in a `*.db.test.ts` file under `src/` and is found by itself. A new HTTP suite must be added to the `test:http` chain in `package.json`.
 
 The shadcn generator is a development dependency: builds compile its stylesheet into the console; published installations do not need the generator. Run `npm audit --omit=dev` for runtime dependencies and `npm audit` separately for development tooling. Dependency patch reviews keep the MikroORM packages on the same version and align `eslint-config-next` with Next.js.
 
@@ -82,7 +83,7 @@ export A2A_TEST_POSTGRES_URL=postgresql://postgres:postgres@127.0.0.1:55432/post
 
 The test account must be able to create and drop temporary databases. Use a disposable server, never a real one.
 
-The `verify` and `package` jobs run on Linux. A `python` job installs `sdk/python` and runs its unit tests. An informational `platforms` job also runs lint, the unit tests, the embedded-database lock and people tests, and the production build on macOS and Windows; it is allowed to fail without blocking a merge until it has proved stable. The Python helper needs Python 3.10 or newer; CI uses 3.12.
+The `verify` and `package` jobs run on Linux. A `python` job installs `sdk/python` and runs its unit tests. An informational `platforms` job also runs lint, the type check, the unit tests, the embedded-database lock and people tests, and the production build on macOS and Windows; it is allowed to fail without blocking a merge until it has proved stable. The Python helper needs Python 3.10 or newer; CI uses 3.12.
 
 ### Object storage emulators
 
