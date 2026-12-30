@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import type { Clock } from "../ports/clock";
-import type { OrganizationRepository } from "../ports/persistence";
+import type { Clock } from "../../application/ports/clock";
+import type { OrganizationRepository } from "../../application/ports/persistence";
 
 export const DEFAULT_LOCAL_ORGANIZATION = {
   slug: "local",

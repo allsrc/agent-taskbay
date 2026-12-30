@@ -9,7 +9,7 @@ import { promisify } from "node:util";
 import { createDatabaseOrm } from "../src/server/adapters/db/orm.ts";
 import { createPersistenceRepositories } from "../src/server/adapters/db/repositories.ts";
 import { provisionIdentity } from "../src/server/adapters/db/identity-repository.ts";
-import { bootstrapDefaultLocalOrganization } from "../src/server/application/services/bootstrap-default-organization.ts";
+import { bootstrapDefaultLocalOrganization } from "../src/server/adapters/db/default-organization.ts";
 
 // NTF-001/002: real Next production HTTP, a fixture agent that doubles as the webhook receiver, and fresh PGlite.
 const directory = await mkdtemp(join(tmpdir(), "a2a-notifications-http-"));

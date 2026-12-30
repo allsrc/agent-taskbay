@@ -17,7 +17,8 @@ import { acceptCommand, readCommand } from "../../runtime/commands";
 import { authorizedArtifact } from "../../runtime/security";
 import { createProjectionRebuilder } from "../../runtime/projection-rebuild";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
-import { AccessPolicy, SKILL_ROUTING_EXTENSION } from "../../application/services/access-policy";
+import { AccessPolicy } from "../../application/services/access-policy";
+import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
 
 async function contract(config: DatabaseConfig, directory: string) {
   let orm = await createDatabaseOrm(config);

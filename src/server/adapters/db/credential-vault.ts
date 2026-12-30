@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { CompactEncrypt, compactDecrypt } from "jose";
 import type { EntityManager } from "@mikro-orm/core";
 import type { CredentialBinding, CredentialVault } from "../../application/ports/security";
-import { credentialBindingSchema } from "../auth/credential-schema";
+import { credentialBindingSchema } from "./credential-schema";
 import { AgentCredentialEntity, AgentEntity } from "./entities";
 import { DatabaseIdentityRepository } from "./identity-repository";
 

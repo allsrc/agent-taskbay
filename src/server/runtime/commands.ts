@@ -1,12 +1,12 @@
 import { requestAccessPolicy } from "../adapters/db/security-repository";
-import { SKILL_ROUTING_EXTENSION } from "../application/services/access-policy";
+import { SKILL_ROUTING_EXTENSION } from "../../shared/extensions/uris";
 import { randomUUID } from "node:crypto";
 import type { EntityManager, MikroORM } from "@mikro-orm/core";
 import { z } from "zod";
 import type { JsonValue, TaskCommandRecord } from "../domain/persistence-model";
 import { withRequestEntityManager, withJobEntityManager } from "../adapters/db/orm";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
-import { bootstrapDefaultLocalOrganization } from "../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "../adapters/db/default-organization";
 import { TaskCommandService, CommandError } from "../application/services/task-command";
 import { CommandDispatcher } from "../application/services/dispatch-command";
 import type { A2ACommandGateway, CommandUnitOfWork } from "../application/ports/command-dispatch";
@@ -18,7 +18,7 @@ import { eventDigest } from "../application/services/observe-task";
 import { currentPrincipal } from "../adapters/auth/principal-context";
 import { authorize } from "../application/services/authorization";
 import { terminalTask } from "../application/ports/reconciliation";
-import { unsupportedRequiredExtensionUris } from "../sideband/extension";
+import { unsupportedRequiredExtensionUris } from "../../shared/extensions/negotiation";
 import { DatabaseIdentityRepository } from "../adapters/db/identity-repository";
 
 export function compatibilityCommandKey(agentId: string, tenant = "", messageId?: string) {

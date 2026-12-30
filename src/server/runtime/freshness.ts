@@ -1,7 +1,7 @@
 import type { MikroORM } from "@mikro-orm/core";
 import type { RealtimePublisher } from "../application/ports/realtime";
 import { FreshnessDispatcher } from "../application/services/task-freshness";
-import { DatabaseFreshness } from "../adapters/live/database-freshness";
+import { DatabaseFreshness } from "../adapters/db/database-freshness";
 import { CoalescedFreshnessReader } from "../adapters/live/coalesced-freshness";
 import { localFreshness } from "../adapters/live/in-process-freshness";
 import { loadDatabaseConfig } from "../adapters/db/config";

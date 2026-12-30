@@ -7,7 +7,7 @@ import { CommandError } from "@/server/application/services/task-command";
 import { ensureTaskSubscription, readTaskFeed } from "@/server/runtime/subscriptions";
 import { observationPaused } from "@/server/application/services/subscription-state";
 import { object } from "@/server/application/services/task-projection";
-import { extractSidebandEvents } from "@/server/sideband/decoder";
+import { extractSidebandEvents } from "@/shared/extensions/sideband-events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

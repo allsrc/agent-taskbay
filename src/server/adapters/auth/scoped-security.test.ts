@@ -1,11 +1,12 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AgentCard, generateAgentCardSignature } from "@a2a-js/sdk";
 import { exportJWK, generateKeyPair } from "jose";
-import { AccessPolicy, SKILL_ROUTING_EXTENSION } from "../../application/services/access-policy";
-import { verifyCardTrust } from "./card-trust";
+import { AccessPolicy } from "../../application/services/access-policy";
+import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
+import { verifyCardTrust } from "../a2a/card-trust";
 import { addressAllowed, resolveTarget, validateTargetUrl } from "../outbound-http/url-safety";
 import { redactSecrets } from "../outbound-http/safe-fetch";
-import { credentialBindingSchema } from "./credential-schema";
+import { credentialBindingSchema } from "../db/credential-schema";
 import type { Principal } from "../../application/ports/identity";
 import type { AccessGrant } from "../../application/ports/security";
 const principal: Principal = {userId: "user", membershipId: "member", organizationId: "org", displayName: "User", role: "operator"};

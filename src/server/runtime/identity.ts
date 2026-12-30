@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import type { MikroORM } from "@mikro-orm/core";
 import type { Principal } from "../application/ports/identity";
 import { AuthenticationError, authorize, type Permission } from "../application/services/authorization";
-import { bootstrapDefaultLocalOrganization } from "../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "../adapters/db/default-organization";
 import { DatabaseIdentityRepository, provisionIdentity } from "../adapters/db/identity-repository";
 import { withRequestEntityManager } from "../adapters/db/orm";
 import { createPersistenceRepositories } from "../adapters/db/repositories";

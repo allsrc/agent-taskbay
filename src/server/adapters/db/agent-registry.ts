@@ -6,7 +6,7 @@ import type { MikroORM, EntityManager } from "@mikro-orm/core";
 
 import type { AgentRegistry, AgentDiscoverySnapshot } from "../../application/ports/agent-registry";
 import { AgentCatalogService } from "../../application/services/agent-catalog";
-import { bootstrapDefaultLocalOrganization } from "../../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { withRequestEntityManager } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { currentPrincipal } from "../auth/principal-context";

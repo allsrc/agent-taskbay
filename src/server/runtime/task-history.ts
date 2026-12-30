@@ -6,7 +6,7 @@ import { requestAccessPolicy, takeRateLimit } from "../adapters/db/security-repo
 import { currentPrincipal } from "../adapters/auth/principal-context";
 import { SdkReconciliationGateway } from "../adapters/a2a/reconciliation-gateway";
 import { classifyRemoteError } from "../adapters/a2a/remote-error-map";
-import { bootstrapDefaultLocalOrganization } from "../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "../adapters/db/default-organization";
 import { authorize } from "../application/services/authorization";
 import { validateReconciledTask } from "../application/services/reconcile-task";
 import type { A2AReconciliationGateway } from "../application/ports/reconciliation";

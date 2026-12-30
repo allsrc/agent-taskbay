@@ -5,7 +5,7 @@ import type { MikroORM } from "@mikro-orm/core";
 import packageJson from "../../../package.json";
 import { getDatabaseOrm } from "../adapters/db/orm";
 import { DB_SCHEMA_VERSION } from "../adapters/db/schema-version";
-import { loopHeartbeats, retryTotals } from "../workers/report";
+import { loopHeartbeats, retryTotals } from "./worker-report";
 import { cachedReadiness, type Readiness } from "./health";
 
 export type Sample = { labels?: Record<string, string>; value: number };

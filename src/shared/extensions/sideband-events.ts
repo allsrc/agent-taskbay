@@ -1,7 +1,7 @@
-import { normalizePart, normalizeParts } from "../../shared/content";
-import type { TaskReferences, SidebandEvent, SidebandLevel } from "../../shared/types";
-import { decodeExtensionArtifact } from "./adapters";
-import { sidebandExtensionUris } from "../runtime/runtime-config";
+import { normalizePart, normalizeParts } from "../content";
+import type { TaskReferences, SidebandEvent, SidebandLevel } from "../types";
+import { decodeExtensionArtifact } from "./sideband-artifacts";
+import { sidebandExtensionUris } from "@/server/runtime/runtime-config";
 
 type JsonObject = Record<string, unknown>;
 const isObject = (value: unknown): value is JsonObject => Boolean(value) && typeof value === "object" && !Array.isArray(value);

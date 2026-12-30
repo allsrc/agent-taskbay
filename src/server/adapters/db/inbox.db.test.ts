@@ -10,7 +10,7 @@ import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./security-repository";
 import { DatabaseAgentRegistry } from "./agent-registry";
 import { withPrincipal } from "../auth/principal-context";
-import { bootstrapDefaultLocalOrganization } from "../../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { readInbox } from "../../runtime/inbox";
 import type { Principal } from "../../application/ports/identity";
 import type { InboxItem } from "../../../shared/inbox-types";

@@ -6,7 +6,7 @@ import { DatabaseIdentityRepository } from "../adapters/db/identity-repository";
 import { requestAccessPolicy, takeRateLimit } from "../adapters/db/security-repository";
 import { currentPrincipal } from "../adapters/auth/principal-context";
 import { SdkRemoteTaskGateway } from "../adapters/a2a/remote-task-gateway";
-import { bootstrapDefaultLocalOrganization } from "../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "../adapters/db/default-organization";
 import { remoteTaskRows, validateTrackedTask, type RemoteTaskRow } from "../application/services/remote-task-rows";
 import { authorize } from "../application/services/authorization";
 import { DiscoveryError, type RemoteTaskGateway } from "../application/ports/remote-tasks";

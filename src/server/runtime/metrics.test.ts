@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 
-import { endHeartbeat, heartbeat, reportRetry } from "../workers/report";
+import { endHeartbeat, heartbeat, reportRetry } from "./worker-report";
 import { cachedMetrics, collectMetrics, databaseFamilies, loopFamilies, metricsAccess, renderPrometheus } from "./metrics";
 
 const TOKEN = "t".repeat(40);

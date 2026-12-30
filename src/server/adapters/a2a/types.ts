@@ -1,5 +1,5 @@
 import type { SidebandEvent } from "../../../shared/types";
-import type { CardTrust } from "../auth/card-trust";
+import type { CardTrust } from "./card-trust";
 import type { WireEvent } from "../outbound-http/types";
 
 export type ComplianceSeverity = "error" | "warning" | "info";

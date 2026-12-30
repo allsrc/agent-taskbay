@@ -1,5 +1,5 @@
 import { createNotificationDelivery, createNotificationFanout } from "../runtime/notifications";
-import { endHeartbeat, heartbeat, reportRetry } from "./report";
+import { endHeartbeat, heartbeat, reportRetry } from "../runtime/worker-report";
 
 /** Turns queued events into inbox rows, then delivers each through the external channel when one is configured. */
 export function startNotificationLoop() {

@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Space_Grotesk } from "next/font/google";
 
 import "@/styles/globals.css";
-import { IdentityBoundary } from "@/components/identity-boundary";
+import { IdentityBoundary } from "@/app/identity-boundary";
 import { ThemeProvider } from "@/components/theme/theme-provider";
 import { ThemeScript } from "@/components/theme/theme-script";
 import { Toaster } from "@/components/ui/sonner";

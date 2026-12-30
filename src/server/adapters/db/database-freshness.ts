@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { MikroORM } from "@mikro-orm/core";
 import type { FreshnessReader, RealtimePublisher } from "../../application/ports/realtime";
-import { withJobEntityManager } from "../db/orm";
+import { withJobEntityManager } from "./orm";
 
 /** Shared polling adapter: worker and web replicas never share an identity map. */
 export class DatabaseFreshness implements FreshnessReader, RealtimePublisher {

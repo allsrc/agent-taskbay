@@ -2,7 +2,8 @@ import type { EntityManager } from "@mikro-orm/core";
 import type { DurableTaskView } from "../../shared/task-types";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { DecisionError, DecisionService, actionDigest } from "../application/services/decisions";
-import { APPROVAL_REQUEST_EXTENSION_URI, findAgentApprovalRequest } from "../application/services/agent-approval";
+import { findAgentApprovalRequest } from "../application/services/agent-approval";
+import { APPROVAL_REQUEST_EXTENSION_URI } from "../../shared/extensions/uris";
 import type { ArtifactStore } from "../application/ports/artifact-store";
 import { decisionPorts } from "./decisions";
 

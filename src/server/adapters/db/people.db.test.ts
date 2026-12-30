@@ -9,7 +9,7 @@ import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity, DatabaseIdentityRepository } from "./identity-repository";
 import { changeMemberRole, deactivateMember, PeopleError, provisionMember, reactivateMember } from "./people-repository";
 import { MembershipEntity, SecurityAuditEntity, UserEntity, UserSessionEntity } from "./entities";
-import { bootstrapDefaultLocalOrganization } from "../../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { opaqueToken, tokenHash } from "../auth/oidc";
 
 const ISSUER = "https://idp.example.test";

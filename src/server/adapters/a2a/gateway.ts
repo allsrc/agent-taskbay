@@ -25,15 +25,15 @@ import {
   type Client,
   type RequestOptions,
 } from "@a2a-js/sdk/client";
-import { verifyCardTrust } from "../auth/card-trust";
+import { verifyCardTrust } from "./card-trust";
 import { validateAgentCard } from "./compliance";
 import { chooseConnectionInterface, selectAdvertisedInterface } from "../../../shared/connection-interface";
 import { createSafeFetch, redactSecrets } from "../outbound-http/safe-fetch";
 import { assertSafeAgentCard, assertSafeInterfaceUrl, assertSafeUrl } from "../outbound-http/url-safety";
 import type { ConnectionConfig, WireEvent } from "../outbound-http/types";
 import type { DiscoverResponse, OperationAction, OperationResponse } from "./types";
-import { advertisedExtensionUris, negotiateExtensions, requiredExtensionUris, understoodExtensionUris, unsupportedRequiredExtensionUris } from "../../sideband/extension";
-import { extractSidebandEvents } from "../../sideband/decoder";
+import { advertisedExtensionUris, negotiateExtensions, requiredExtensionUris, understoodExtensionUris, unsupportedRequiredExtensionUris } from "../../../shared/extensions/negotiation";
+import { extractSidebandEvents } from "../../../shared/extensions/sideband-events";
 
 const DEFAULT_TIMEOUT = 60_000;
 const MAX_TIMEOUT = 180_000;

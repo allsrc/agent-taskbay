@@ -2,7 +2,7 @@ import { createCommandDispatcher } from "../runtime/commands";
 import type { CommandDispatcher } from "../application/services/dispatch-command";
 import { commandConcurrency, commandsPerAgent } from "../runtime/command-limits";
 import { CommandPool } from "./command-pool";
-import { endHeartbeat, heartbeat, reportRetry } from "./report";
+import { endHeartbeat, heartbeat, reportRetry } from "../runtime/worker-report";
 
 /** Loop is shared by embedded local dispatch and the PostgreSQL worker. */
 export function startCommandLoop(concurrency = commandConcurrency()) {

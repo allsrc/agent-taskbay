@@ -1,5 +1,5 @@
 import { createArtifactCleaner, loadArtifactCleanup } from "../runtime/maintenance";
-import { endHeartbeat, heartbeat, reportRetry } from "./report";
+import { endHeartbeat, heartbeat, reportRetry } from "../runtime/worker-report";
 
 const INTERVAL_MS = 60 * 60_000;
 

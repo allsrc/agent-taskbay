@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { discoverAgent, executeOperation, streamOperation } from "./gateway";
-import { understoodExtensionUris } from "../../sideband/extension";
-import { extractSidebandEvents } from "../../sideband/decoder";
+import { understoodExtensionUris } from "../../../shared/extensions/negotiation";
+import { extractSidebandEvents } from "../../../shared/extensions/sideband-events";
 import { STRUCTURED_FORM_EXTENSION_URI } from "../../../shared/structured-form";
 import { startScenarioAgent } from "../../../../scripts/fixture-scenario-agent.mjs";
 

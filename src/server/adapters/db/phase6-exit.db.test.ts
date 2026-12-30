@@ -12,13 +12,13 @@ import { DatabaseAgentRegistry } from "./agent-registry";
 import { DecisionEntity, DecisionRequestEntity, TaskCommandEntity } from "./entities";
 import { withPrincipal } from "../auth/principal-context";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
-import { bootstrapDefaultLocalOrganization } from "../../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { DecisionService } from "../../application/services/decisions";
 import { acceptCommand } from "../../runtime/commands";
 import { decisionUnitOfWork, readDecision } from "../../runtime/decisions";
 import { openAgentApprovalIfRequested } from "../../runtime/agent-approvals";
-import { APPROVAL_REQUEST_EXTENSION_URI, APPROVAL_REQUEST_MEDIA_TYPE } from "../../application/services/agent-approval";
-import { SKILL_ROUTING_EXTENSION } from "../../application/services/access-policy";
+import { APPROVAL_REQUEST_MEDIA_TYPE } from "../../application/services/agent-approval";
+import { APPROVAL_REQUEST_EXTENSION_URI, SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
 import type { DurableTaskView } from "../../../shared/task-types";
 
 /**

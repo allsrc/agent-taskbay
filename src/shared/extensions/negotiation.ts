@@ -1,21 +1,22 @@
-import { STRUCTURED_FORM_EXTENSION_URI } from "../../shared/structured-form";
-import { A2UI_EXTENSION_URI } from "../../shared/a2ui";
-import { APPROVAL_REQUEST_EXTENSION_URI } from "../application/services/agent-approval";
-import { SKILL_ROUTING_EXTENSION } from "../application/services/access-policy";
-import type { AgentCard } from "@a2a-js/sdk";
-import { sidebandExtensionUris } from "../runtime/runtime-config";
+import { STRUCTURED_FORM_EXTENSION_URI } from "../structured-form";
+import { A2UI_EXTENSION_URI } from "../a2ui";
+import { APPROVAL_REQUEST_EXTENSION_URI, SKILL_ROUTING_EXTENSION } from "./uris";
+import { sidebandExtensionUris } from "@/server/runtime/runtime-config";
 
-export function advertisedExtensionUris(card: AgentCard): string[] {
+/** The part of an Agent Card that names its extensions. */
+export interface CardExtensions { capabilities?: { extensions?: ReadonlyArray<{ uri: string; required?: boolean }> } }
+
+export function advertisedExtensionUris(card: CardExtensions): string[] {
   return card.capabilities?.extensions?.map((extension) => extension.uri).filter(Boolean) ?? [];
 }
 
-export function negotiateSidebandExtensions(card: AgentCard): string[] {
+export function negotiateSidebandExtensions(card: CardExtensions): string[] {
   const understood = new Set(sidebandExtensionUris());
   return advertisedExtensionUris(card).filter((uri) => understood.has(uri));
 }
 
 /** Extensions Taskbay can honor on the wire, including required UI and routing extensions. */
-export function negotiateExtensions(card: AgentCard, supplied: readonly string[] = []): string[] {
+export function negotiateExtensions(card: CardExtensions, supplied: readonly string[] = []): string[] {
   const understood = new Set(understoodExtensionUris());
   const advertised = advertisedExtensionUris(card);
   const required = new Set(requiredExtensionUris(card));

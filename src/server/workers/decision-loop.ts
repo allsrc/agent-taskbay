@@ -1,6 +1,6 @@
 import { createDecisionService } from "../runtime/decisions";
 import { createWorkflowService } from "../runtime/workflow";
-import { endHeartbeat, heartbeat, reportRetry } from "./report";
+import { endHeartbeat, heartbeat, reportRetry } from "../runtime/worker-report";
 
 const interval = () => {
   const configured = Number(process.env.A2A_DECISION_SWEEP_MS);

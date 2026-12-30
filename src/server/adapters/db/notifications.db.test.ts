@@ -14,7 +14,7 @@ import { AccessGrantEntity, NotificationEntity, NotificationRecipientEntity, Out
 import { withPrincipal } from "../auth/principal-context";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { WebhookChannel, loadNotifyConfig } from "../notify/webhook-channel";
-import { bootstrapDefaultLocalOrganization } from "../../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { DecisionService } from "../../application/services/decisions";
 import { TaskWorkflowService } from "../../application/services/task-workflow";
 import { MAX_DELIVERY_ATTEMPTS, MAX_FANOUT_ATTEMPTS, enqueueNotificationEvent } from "../../application/services/notification-fanout";

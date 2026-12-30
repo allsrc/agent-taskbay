@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createReconciliationWorker } from "../runtime/reconciliation";
 import { ensureAutomaticDiscoveryCursors } from "../runtime/discovery-cursors";
-import { endHeartbeat, heartbeat, reportRetry } from "./report";
+import { endHeartbeat, heartbeat, reportRetry } from "../runtime/worker-report";
 
 export function startReconciliationLoop(concurrency = 2) {
   const worker = createReconciliationWorker();

@@ -1,5 +1,5 @@
 import { createFreshnessDispatcher } from "../runtime/freshness";
-import { endHeartbeat, heartbeat, reportRetry } from "./report";
+import { endHeartbeat, heartbeat, reportRetry } from "../runtime/worker-report";
 
 export function startFreshnessLoop() {
   const dispatcher = createFreshnessDispatcher();

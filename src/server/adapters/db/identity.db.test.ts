@@ -14,7 +14,7 @@ import { DatabaseAgentRegistry } from "./agent-registry";
 import { acceptCommand, readCommand } from "../../runtime/commands";
 import { withTaskQueries } from "../../runtime/task-persistence";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
-import { bootstrapDefaultLocalOrganization } from "../../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
 
 async function contract(config: DatabaseConfig, directory: string) {
   let orm = await createDatabaseOrm(config);

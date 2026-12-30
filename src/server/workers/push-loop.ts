@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createPushWorker } from "../runtime/push";
 import { loadPushCredentials } from "../runtime/push-config";
-import { endHeartbeat, heartbeat, reportRetry } from "./report";
+import { endHeartbeat, heartbeat, reportRetry } from "../runtime/worker-report";
 
 export function startPushLoop() {
   const credentials = loadPushCredentials();

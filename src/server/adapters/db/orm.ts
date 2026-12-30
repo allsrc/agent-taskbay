@@ -4,7 +4,7 @@ import {
   type EntityManager,
 } from "@mikro-orm/core";
 
-import { bootstrapDefaultLocalOrganization } from "../../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import {
   createMikroOrmOptions,
   loadDatabaseConfig,

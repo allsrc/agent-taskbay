@@ -12,7 +12,7 @@ import { createGrant } from "./security-repository";
 import { AgentCardSnapshotEntity } from "./entities";
 import { withPrincipal } from "../auth/principal-context";
 import { FetchExtendedCardService } from "../../application/services/fetch-extended-card";
-import { SKILL_ROUTING_EXTENSION } from "../../application/services/access-policy";
+import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
 import { readExtendedCard } from "../../runtime/extended-card";
 import { acceptCommand } from "../../runtime/commands";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";

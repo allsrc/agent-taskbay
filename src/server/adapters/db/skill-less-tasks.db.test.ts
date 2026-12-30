@@ -13,7 +13,7 @@ import { withPrincipal } from "../auth/principal-context";
 import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
 import { acceptCommand } from "../../runtime/commands";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
-import { SKILL_ROUTING_EXTENSION } from "../../application/services/access-policy";
+import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
 
 // A task with no skill (one started outside Taskbay, or sent without skill routing) must be visible to administrators and
 // whole-agent grants only, and must never become reachable through a skill-scoped grant.

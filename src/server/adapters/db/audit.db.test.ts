@@ -12,7 +12,7 @@ import { DatabaseAgentRegistry } from "./agent-registry";
 import { SecurityAuditEntity, TaskEntity, DecisionRequestEntity } from "./entities";
 import { withPrincipal } from "../auth/principal-context";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
-import { bootstrapDefaultLocalOrganization } from "../../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { DecisionService } from "../../application/services/decisions";
 import { TaskWorkflowService } from "../../application/services/task-workflow";
 import { decisionUnitOfWork } from "../../runtime/decisions";

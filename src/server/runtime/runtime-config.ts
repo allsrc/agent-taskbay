@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { BUILT_IN_SIDEBAND_EXTENSION_URIS } from "../sideband/adapters";
+import { BUILT_IN_SIDEBAND_EXTENSION_URIS } from "../../shared/extensions/sideband-artifacts";
 import { DEFAULT_TASK_DISCOVERY_MODE, TASK_DISCOVERY_MODES, type TaskDiscoveryMode } from "../domain/discovery-mode";
 
 export function sidebandExtensionUris() {

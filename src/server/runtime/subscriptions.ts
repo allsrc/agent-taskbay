@@ -8,7 +8,7 @@ import { observationPaused, SUBSCRIPTION_LEASE_MS } from "../application/service
 import { SdkSubscriptionGateway } from "../adapters/a2a/subscription-gateway";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { withJobEntityManager, withRequestEntityManager } from "../adapters/db/orm";
-import { bootstrapDefaultLocalOrganization } from "../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "../adapters/db/default-organization";
 import { createTaskObserver } from "./task-persistence";
 import { CommandError } from "../application/services/task-command";
 import { TaskQueryService } from "../application/services/task-query";

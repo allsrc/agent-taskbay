@@ -12,7 +12,7 @@ import { DatabaseAgentRegistry } from "./agent-registry";
 import { MikroOrmWorkflowRepository } from "./workflow-repository";
 import { AccessGrantEntity, SecurityAuditEntity, TaskAssignmentEntity, TaskAssignmentEventEntity, TaskNoteEntity, TaskEntity } from "./entities";
 import { withPrincipal } from "../auth/principal-context";
-import { bootstrapDefaultLocalOrganization } from "../../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { TaskWorkflowService } from "../../application/services/task-workflow";
 import { readWorkflow, workflowSummaries, workflowTaskIds, workflowUnitOfWork } from "../../runtime/workflow";
 import type { Principal } from "../../application/ports/identity";

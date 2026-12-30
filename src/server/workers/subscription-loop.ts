@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { createSubscriptionWorker } from "../runtime/subscriptions";
-import { reportRetry } from "./report";
+import { reportRetry } from "../runtime/worker-report";
 
 /** A bounded pool prevents a quiet long-lived stream from blocking other tasks. */
 export function startSubscriptionLoop(concurrency = 8) {

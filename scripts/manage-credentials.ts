@@ -5,7 +5,7 @@ import { createDatabaseOrm } from "../src/server/adapters/db/orm";
 import { loadDatabaseConfig } from "../src/server/adapters/db/config";
 import { createPersistenceRepositories } from "../src/server/adapters/db/repositories";
 import { EncryptedDatabaseCredentialVault } from "../src/server/adapters/db/credential-vault";
-import { credentialBindingSchema } from "../src/server/adapters/auth/credential-schema";
+import { credentialBindingSchema } from "../src/server/adapters/db/credential-schema";
 
 const {values} = parseArgs({options: {organization: {type: "string"}, agent: {type: "string"},
   action: {type: "string", default: "store"}, "offline-pglite": {type: "boolean"}}});

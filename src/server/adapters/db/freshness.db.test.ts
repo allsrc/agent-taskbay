@@ -10,7 +10,7 @@ import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
 import { OutboxMessageEntity, TaskEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
-import { DatabaseFreshness } from "../live/database-freshness";
+import { DatabaseFreshness } from "./database-freshness";
 import { InProcessFreshness } from "../live/in-process-freshness";
 import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
 import { createFreshnessDispatcher } from "../../runtime/freshness";

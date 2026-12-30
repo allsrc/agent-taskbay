@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { AppShell } from "./app-shell";
+import { AppShell } from "@/components/app-shell";
 import { Logo } from "@/components/brand/logo";
 import { Callout } from "@/components/patterns/data-display";
 import { buttonVariants } from "@/components/ui/button";

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { requiredExtensionUris, understoodExtensionUris, unsupportedRequiredExtensionUris } from "./extension";
-import { validateAgentCard } from "../adapters/a2a/compliance";
-import { A2UI_EXTENSION_URI } from "../../shared/a2ui";
+import { requiredExtensionUris, understoodExtensionUris, unsupportedRequiredExtensionUris } from "./negotiation";
+import { validateAgentCard } from "@/server/adapters/a2a/compliance";
+import { A2UI_EXTENSION_URI } from "../a2ui";
 
 const card = (...extensions: Array<Record<string, unknown>>) => ({ capabilities: { extensions } });
 const unknown = "https://example.test/extensions/needed/v1";
