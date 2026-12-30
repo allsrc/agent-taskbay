@@ -19,6 +19,7 @@ config:
   A2A_AUTH_ORIGIN: ""             # the exact HTTPS origin browsers use, for example https://taskbay.example.com
   A2A_OIDC_ISSUER: ""
   A2A_OIDC_CLIENT_ID: ""
+  # A2A_OIDC_CLIENT_AUTH: "client_secret_basic"   # how the client secret is sent; the default is client_secret_post
   A2A_AUTH_ORGANIZATION_SLUG: ""
   A2A_ALLOWED_AGENT_ORIGINS: ""   # exact agent origins, comma-separated
   A2A_VAULT_ACTIVE_KEY: ""
