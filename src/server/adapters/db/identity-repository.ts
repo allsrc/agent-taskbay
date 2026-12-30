@@ -2,12 +2,14 @@ import { randomUUID } from "node:crypto";
 import { LockMode, type EntityManager } from "@mikro-orm/core";
 import type { IdentityRepository, OrganizationRole, Principal } from "../../application/ports/identity";
 import { AuthenticationError } from "../../application/ports/identity";
+import { writeAudit } from "./audit-log";
 import { UserEntity, ExternalIdentityEntity, MembershipEntity, UserSessionEntity, LoginAttemptEntity,
-  SecurityAuditEntity, OrganizationEntity } from "./entities";
+  OrganizationEntity } from "./entities";
 
 export class DatabaseIdentityRepository implements IdentityRepository {
   constructor(private readonly em: EntityManager) {}
-  private async principal(membershipId: string): Promise<Principal | undefined> {
+  /** The person behind a membership as they are now, or undefined when the membership or the person is disabled. */
+  async resolveMembership(membershipId: string): Promise<Principal | undefined> {
     const membership = await this.em.findOne(MembershipEntity, { id: membershipId, enabled: true }, { refresh: true });
     if (!membership || !["admin", "operator", "viewer"].includes(membership.role)) return;
     const user = await this.em.findOne(UserEntity, { id: membership.userId, enabled: true }, { refresh: true });
@@ -20,14 +22,14 @@ export class DatabaseIdentityRepository implements IdentityRepository {
     const org = await this.em.findOne(OrganizationEntity, { slug: organizationSlug });
     if (!identity || !org) return;
     const membership = await this.em.findOne(MembershipEntity, { organizationId: org.id, userId: identity.userId, enabled: true });
-    return membership ? this.principal(membership.id) : undefined;
+    return membership ? this.resolveMembership(membership.id) : undefined;
   }
   async resolveSession(hash: string, now: Date) {
     const session = await this.em.findOne(UserSessionEntity, { tokenHash: hash, expiresAt: { $gt: now } }, { refresh: true });
-    return session ? this.principal(session.membershipId) : undefined;
+    return session ? this.resolveMembership(session.membershipId) : undefined;
   }
   async createSession(hash: string, principal: Principal, expiresAt: Date) {
-    const current = await this.principal(principal.membershipId);
+    const current = await this.resolveMembership(principal.membershipId);
     if (!current || current.organizationId !== principal.organizationId || current.userId !== principal.userId) throw new AuthenticationError();
     this.em.create(UserSessionEntity, { tokenHash: hash, membershipId: principal.membershipId, expiresAt, createdAt: new Date() });
     await this.em.flush();
@@ -48,21 +50,16 @@ export class DatabaseIdentityRepository implements IdentityRepository {
       return flow.expiresAt > now ? flow.encryptedFlow : undefined;
     });
   }
-  async appendAudit(principal: Principal, action: string, targetId: string, eventKey: string = randomUUID()) {
-    // Fixed facts only, never arbitrary request bodies, provider claims or exception messages.
-    await this.em.upsert(SecurityAuditEntity, { id: randomUUID(), organizationId: principal.organizationId,
-      actorUserId: principal.userId, actorType: "user", action, targetId, eventKey, createdAt: new Date() },
-    { onConflictFields: ["eventKey"], onConflictAction: "ignore" });
+  async appendAudit(principal: Principal, action: string, targetId: string, eventKey?: string) {
+    await writeAudit(this.em, { organizationId: principal.organizationId, actorType: "user", actorUserId: principal.userId, action, targetId, eventKey });
   }
   /** A fact caused by an agent (for example the request it opened); deterministic key so a replay writes it once. */
   async appendAgentAudit(organizationId: string, action: string, targetId: string, eventKey: string) {
-    await this.em.upsert(SecurityAuditEntity, { id: randomUUID(), organizationId, actorUserId: null, actorType: "agent", action, targetId, eventKey, createdAt: new Date() },
-      { onConflictFields: ["eventKey"], onConflictAction: "ignore" });
+    await writeAudit(this.em, { organizationId, actorType: "agent", action, targetId, eventKey });
   }
   async appendSystemAudit(organizationId: string, action: string, targetId: string) {
-    this.em.create(SecurityAuditEntity, { id: randomUUID(), organizationId, actorUserId: null, actorType: "system",
-      action, targetId, eventKey: randomUUID(), createdAt: new Date() });
-    await this.em.flush();
+    await writeAudit(this.em, { organizationId, actorType: "system", action, targetId });
+    await this.em.flush(); // Callers rely on it: their own pending changes are written here too.
   }
 }
 

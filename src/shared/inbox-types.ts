@@ -1,3 +1,5 @@
+import type { BarReason } from "./decision-types";
+
 /** Browser-facing shapes returned by /api/inbox. One row per task or approval request the caller may read. */
 export type InboxKind = "task" | "approval";
 export type InboxView = "all" | "active" | "needs-input" | "assigned" | "overdue" | "done";
@@ -17,6 +19,8 @@ export interface InboxItem {
   open: boolean;
   title: string;
   risk: "low" | "medium" | "high" | null;
+  /** For approvals: why the signed-in person may not decide it. */
+  barred?: BarReason | null;
   assigneeMembershipId: string | null;
   assigneeName: string | null;
   /** Task due time. Approvals carry `expiresAt` instead. */

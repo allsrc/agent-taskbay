@@ -3,31 +3,12 @@ import { NextResponse } from "next/server";
 import { discoverRegisteredAgent } from "@/server/runtime/agent-discovery";
 import { agentRegistry } from "@/server/runtime/agent-registry";
 import { apiError } from "@/server/http/api-response";
-import type { ConnectionView } from "@/shared/connection-interface";
-import type { ExtendedCardView } from "@/shared/extended-card";
+import type { CatalogEntry } from "@/shared/agent-types";
 import { readJsonRequest } from "@/server/http/request-guard";
 import { readExtendedCard } from "@/server/runtime/extended-card";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
-
-export interface CatalogEntry {
-  id: string;
-  cardUrl: string;
-  source: "env" | "managed";
-  /** The administrator's own name for this agent; `name` is what its card advertises. */
-  nickname?: string;
-  name?: string;
-  description?: string;
-  skills?: Array<{ id: string; name: string; description: string; tags: string[] }>;
-  card?: unknown;
-  extendedCard?: ExtendedCardView;
-  error?: string;
-  trust?: string;
-  /** Extensions the card requires: which ones Taskbay cannot honor, and whether an administrator allowed sending anyway. */
-  connection?: ConnectionView;
-  extensions?: { required: string[]; unsupportedRequired: string[]; override: boolean };
-}
 
 /**
  * Service-catalog view (design doc §7.2.1): admin-curated registry of the

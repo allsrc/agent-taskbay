@@ -10,6 +10,8 @@ export interface ThreadMessage {
   contextId?: string;
   taskId?: string;
   metadata?: Record<string, unknown>;
+  /** Who sent it from Taskbay. For an approved text, the approver, with the approval it came from. */
+  sender?: { userId: string | null; name: string; approvalId?: string };
   /** Tasks this message referenced via `referenceTaskIds`. */
   referenceTaskIds?: string[];
   /** True when the message arrived as a task status message (`status.message`), whatever the state. */

@@ -9,12 +9,14 @@ import { AgentAvatar, StateChip } from "@/components/a2a/primitives";
 import { Pill } from "@/components/patterns/status";
 import { stateName, taskTitle, isActiveState } from "@/shared/task-view";
 import type { AssembledArtifact, NormalizedPart } from "@/shared/parts";
+import type { DecisionRequestView } from "@/shared/decision-types";
 import type { ThreadMessage, TrackedTask } from "@/shared/task-types";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { PartRenderer } from "@/components/PartRenderer";
 import { ContentViewer } from "@/components/content-viewer";
 import { Clamp } from "@/components/long-content";
+import { useServerResource } from "@/lib/use-server-resource";
 import { cn } from "@/lib/utils";
 import { StructuredForm } from "@/components/chat/structured-form";
 import { formFromPart, type FormSubmission } from "@/shared/structured-form";
@@ -343,9 +345,15 @@ export function TaskCard({ task, canceling, onCancel }: { task: TrackedTask; can
           </li>
         ))}
       </ol>
-      {task.localId && isActiveState(task.state) && <ChatApprovals taskId={task.localId} refreshKey={`${task.state}:${task.updatedAt}`} />}
+      {task.localId && isActiveState(task.state) && <OpenApprovals taskId={task.localId} refreshKey={`${task.state}:${task.updatedAt}`} />}
     </motion.section>
   );
+}
+
+/** The approvals of one task, read again when the task changes. */
+function OpenApprovals({ taskId, refreshKey }: { taskId: string; refreshKey: string }) {
+  const resource = useServerResource<{ decisions: DecisionRequestView[] }>(`/api/decisions?taskId=${encodeURIComponent(taskId)}&_=${encodeURIComponent(refreshKey)}`);
+  return <ChatApprovals requests={resource.data?.decisions ?? []} onDecided={resource.refresh} />;
 }
 
 /**

@@ -21,6 +21,7 @@ import type { InboxPageView } from "@/shared/inbox-types";
 import { cn } from "@/lib/utils";
 import { buttonVariants } from "@/components/ui/button";
 import { IdentityMenu } from "./identity-menu";
+import { SessionProvider, type Session } from "./session-context";
 
 interface NavItem {
   href: Route;
@@ -82,7 +83,7 @@ function CountBadge({ count, label, children }: { count: number; label: string; 
 }
 
 export function AppShell({ children, identity }: { children: React.ReactNode;
-  identity: { displayName: string; role: string; development: boolean } }) {
+  identity: Session }) {
   const nav = NAV.filter((item) => !item.adminOnly || identity.role === "admin");
   const active = useActive(nav);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -186,7 +187,7 @@ export function AppShell({ children, identity }: { children: React.ReactNode;
               {taskError} Retrying server sync…
             </p>
           )}
-          {children}
+          <SessionProvider session={identity}>{children}</SessionProvider>
         </main>
       </div>
 

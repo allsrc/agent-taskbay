@@ -9,25 +9,21 @@ import { ProposedActionView } from "@/components/approvals/proposed-action";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { IdempotencyKeys, expiryLabel, isExpired, isOpen } from "@/lib/approvals";
-import { useServerResource } from "@/lib/use-server-resource";
 import { cn } from "@/lib/utils";
 import type { DecisionDetail, DecisionRequestView } from "@/shared/decision-types";
 
 /**
- * Open approvals for one task, shown where the person is already looking: in the chat, under the task.
+ * The open ones of these approvals, shown where the person is already looking: in the chat, under the task.
  * Approve sends the current revision after a confirmation that shows exactly what is sent; every other outcome
  * (edit, request changes, delegate, reject) needs a rationale and lives on the full review page.
  * The server decides who may approve; a refusal is shown inline with the way to the full page.
  */
-export function ChatApprovals({ taskId, refreshKey }: { taskId: string; refreshKey?: string }) {
-  const resource = useServerResource<{ decisions: DecisionRequestView[] }>(
-    `/api/decisions?taskId=${encodeURIComponent(taskId)}${refreshKey ? `&_=${encodeURIComponent(refreshKey)}` : ""}`
-  );
-  const open = (resource.data?.decisions ?? []).filter((request) => isOpen(request.status) && !isExpired(request.expiresAt));
+export function ChatApprovals({ requests, onDecided }: { requests: DecisionRequestView[]; onDecided: () => void }) {
+  const open = requests.filter((request) => isOpen(request.status) && !isExpired(request.expiresAt));
   if (open.length === 0) return null;
   return (
     <div className="flex flex-col gap-2" data-testid="chat-approvals">
-      {open.map((request) => <ApprovalCard key={request.id} request={request} onDecided={resource.refresh} />)}
+      {open.map((request) => <ApprovalCard key={request.id} request={request} onDecided={onDecided} />)}
     </div>
   );
 }
