@@ -80,7 +80,14 @@ async function login(subject, returnTo = "/tasks", badState = false) {
   const code = opaqueToken(); codes.set(code, { subject, nonce: authorize.searchParams.get("nonce"), challenge: authorize.searchParams.get("code_challenge") });
   const callback = `/api/auth/callback?code=${code}&state=${badState ? "wrong" : authorize.searchParams.get("state")}`;
   const response = await request(callback, flowCookie);
-  return { response, callback, flowCookie, session: cookie(response, "__Host-a2a-session") };
+  return { response, callback, flowCookie, state: authorize.searchParams.get("state"), session: cookie(response, "__Host-a2a-session") };
+}
+/** A failed sign-in ends on the sign-in page with a reason, without a session and without anything the provider said. */
+function refusedSignIn(response, reason, returnTo) {
+  assert.equal(response.status, 303);
+  const page = new URL(response.headers.get("location"), base);
+  assert.deepEqual([page.origin, page.pathname, Object.fromEntries(page.searchParams)], [base, "/sign-in", { reason, ...(returnTo ? { returnTo } : {}) }]);
+  assert.equal(cookie(response, "__Host-a2a-session"), undefined); assert.equal(response.headers.get("cache-control"), "no-store");
 }
 try {
   if (process.env.A2A_IDENTITY_HTTP_TEST_PROFILE === "postgresql") {
@@ -146,7 +153,10 @@ try {
     await new DatabaseIdentityRepository(orm.em.fork()).createSession(tokenHash(foreignToken), grants.get("org-b-operator"), new Date(Date.now() + 300_000));
   } finally { await orm.close(true); }
   await start({ A2A_AUTH_MODE: "", A2A_OIDC_ISSUER: "" });
-  assert.equal((await request("/api/tasks")).status, 503); await stop();
+  assert.equal((await request("/api/tasks")).status, 503);
+  // One API call is enough for the log to name the setting.
+  assert.match(log, /identity service unavailable: Authentication is not configured correctly\. A2A_OIDC_ISSUER/);
+  refusedSignIn(await request("/api/auth/login?returnTo=%2Fapprovals"), "configuration", "/approvals"); await stop();
   await start();
   const publicRoutes = ["/api/agents", `/api/agents/${agent.id}`, "/api/tasks", `/api/tasks/${privateView.localId}`, "/api/task-views", "/api/tasks/events", `/api/artifacts/${digest}`, `/api/commands/${randomUUID()}`, "/api/auth/session", "/api/notifications", "/api/notifications/channel", "/api/audit", "/api/decisions", "/api/escalation-policies"];
   for (const path of publicRoutes) assert.equal((await request(path)).status, 401, path);
@@ -156,9 +166,28 @@ try {
   const signedIn = await login("org-a-admin", "//evil.test"); assert.equal(signedIn.response.status, 303); assert.equal(signedIn.response.headers.get("location"), `${origin}/tasks`);
   assert.ok(signedIn.session); noSecrets(signedIn.session);
   const adminSession = signedIn.session;
-  assert.equal((await request(signedIn.callback, signedIn.flowCookie)).status, 401, "Callback replay succeeded");
-  assert.equal((await login("org-a-admin", "/tasks", true)).response.status, 401);
-  assert.equal((await login("not-provisioned")).response.status, 401);
+  refusedSignIn(await request(signedIn.callback, signedIn.flowCookie), "expired");
+  const wrongState = await login("org-a-admin", "/approvals?tab=a", true);
+  refusedSignIn(wrongState.response, "expired", "/approvals?tab=a");
+  // Two tabs share one cookie: the answer to the earlier one leaves the attempt of the later one alone.
+  assert.equal(wrongState.response.headers.get("set-cookie"), null);
+  const later = await request(wrongState.callback.replace("state=wrong", `state=${wrongState.state}`), wrongState.flowCookie);
+  assert.equal(later.headers.get("location"), `${origin}/approvals?tab=a`); assert.ok(cookie(later, "__Host-a2a-session"));
+  refusedSignIn((await login("not-provisioned", "/agents")).response, "not_a_member", "/agents");
+  assert.match(log, /sign-in failed: reason=not_a_member attempt=[0-9a-f]{12} error=/);
+  // The provider refuses: the log names its error code and a class name that a production build has not shortened.
+  const begun = await request("/api/auth/login?returnTo=%2Fagents");
+  const denial = new URLSearchParams({ error: "access_denied", error_description: accessToken, state: new URL(begun.headers.get("location")).searchParams.get("state") });
+  refusedSignIn(await request(`/api/auth/callback?${denial}`, cookie(begun, "__Host-a2a-login")), "denied", "/agents");
+  assert.match(log, /reason=denied attempt=[0-9a-f]{12} provider_code=access_denied error=AuthorizationResponseError\//);
+  // Without a session every page is the sign-in card, and it leads back to that page. With one, the sign-in page has nothing to show.
+  const card = await (await request("/approvals?tab=a")).text();
+  assert.ok(card.includes('href="/api/auth/login?returnTo=%2Fapprovals%3Ftab%3Da"'));
+  assert.match(await (await request("/sign-in?reason=not_a_member")).text(), /This account has no access yet/);
+  const otherAlphabet = await request(`/sign-in?returnTo=${encodeURIComponent("/agents?q=日本")}`, adminSession);
+  assert.ok(otherAlphabet.status < 500); assert.ok(`${otherAlphabet.headers.get("location")} ${await otherAlphabet.text()}`.includes("/agents?q=%E6%97%A5%E6%9C%AC"));
+  const already = await request("/sign-in?reason=expired&returnTo=%2Fagents", adminSession);
+  assert.ok(already.headers.get("location")?.endsWith("/agents") || /url=\/agents/.test(await already.text()));
   assert.equal((await json("/api/auth/session", adminSession)).user.role, "admin");
   assert.equal((await json(`/api/tasks/${privateView.localId}?organizationId=foreign`, adminSession)).task.taskId, "private-task");
   assert.equal(await (await request(`/api/artifacts/${digest}`, adminSession)).text(), "private");
