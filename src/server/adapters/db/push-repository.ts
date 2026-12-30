@@ -6,13 +6,14 @@ import type { PushRegistrationRecord, TaskRecord } from "../../domain/persistenc
 import { PushRegistrationEntity, RateBucketEntity } from "./entities";
 
 import { DatabaseIdentityRepository } from "./identity-repository";
-import { pushTerminal } from "../../application/services/push-lifecycle";
+import { terminalTask } from "../../domain/task-state";
+import { TERMINAL_STATES_SQL } from "./task-state-sql";
 
 export class MikroOrmPushRepository implements PushRepository {
   constructor(private readonly em: EntityManager) {}
   async sync(task: TaskRecord, now: Date) {
     if (task.kind !== "task" || !task.remoteTaskId) return;
-    const terminal = pushTerminal(task.state);
+    const terminal = terminalTask(task.state);
     if (!terminal) await this.em.upsert(PushRegistrationEntity, {
       id: randomUUID(), organizationId: task.organizationId, taskId: task.id, status: "pending", desired: true,
       availableAt: now, attempts: 0, leaseOwner: null, leaseUntil: null, lastError: null,
@@ -32,7 +33,7 @@ export class MikroOrmPushRepository implements PushRepository {
       select gen_random_uuid(), t.organization_id, t.id, 'pending', true, ?, 0, ?, 0, ?, ? from tasks t
       join agents a on a.id = t.agent_id and a.organization_id = t.organization_id
       where a.enabled = true and t.kind = 'task' and t.remote_task_id is not null
-      and t.state not in ('TASK_STATE_COMPLETED', 'TASK_STATE_FAILED', 'TASK_STATE_CANCELED', 'TASK_STATE_REJECTED')
+      and t.state not in ${TERMINAL_STATES_SQL}
       on conflict (task_id) do nothing`, [now, now, now, now]);
   }
   async retireDisabled(now: Date) {

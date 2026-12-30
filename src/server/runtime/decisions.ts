@@ -5,7 +5,7 @@ import { MikroOrmDecisionRepository } from "../adapters/db/decision-repository";
 import { requestAccessPolicy } from "../adapters/db/security-repository";
 import { AgentEntity, MembershipEntity, TaskEntity, UserEntity } from "../adapters/db/entities";
 import { currentPrincipal } from "../adapters/auth/principal-context";
-import { AuthenticationError } from "../application/services/authorization";
+import { AuthenticationError } from "../application/ports/identity";
 import { DecisionError, DecisionService, loadDecisionDetail } from "../application/services/decisions";
 import type { DecisionPorts, DecisionUnitOfWork } from "../application/ports/decisions";
 import type { Principal } from "../application/ports/identity";

@@ -7,10 +7,9 @@ import { MikroOrmWorkflowRepository } from "../adapters/db/workflow-repository";
 import { OrganizationEntity, OutboxMessageEntity } from "../adapters/db/entities";
 import { loadNotifyConfig, WebhookChannel } from "../adapters/notify/webhook-channel";
 import { WEBHOOK_TOPIC, type DeliveryUnitOfWork, type FanoutPorts, type FanoutUnitOfWork } from "../application/ports/notifications";
-import { NotificationDelivery, NotificationFanout } from "../application/services/notification-fanout";
+import { NotificationDelivery, NotificationFanout, enqueueNotificationEvent } from "../application/services/notification-fanout";
 import type { InboxItem } from "../domain/notification-model";
-import { AuthorizationError } from "../application/services/authorization";
-import { enqueueNotificationEvent } from "../application/services/notification-fanout";
+import { AuthorizationError } from "../application/ports/identity";
 import { requirePrincipal } from "./decisions";
 import { sharedPorts } from "./shared-ports";
 

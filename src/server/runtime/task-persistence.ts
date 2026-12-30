@@ -4,7 +4,7 @@ import { externalizeBinary } from "../application/services/protocol-archive";
 import { loadPushCredentials } from "./push-config";
 import { randomUUID } from "node:crypto";
 import type { MikroORM, EntityManager } from "@mikro-orm/core";
-import type { TaskHead } from "../application/services/projection-work";
+import type { TaskHead } from "../application/ports/projection";
 import type { ArtifactStore } from "../application/ports/artifact-store";
 import { ObserveTaskService, eventDigest } from "../application/services/observe-task";
 import { TaskQueryService } from "../application/services/task-query";

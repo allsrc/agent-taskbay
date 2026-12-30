@@ -2,13 +2,13 @@ import type { Clock } from "../ports/clock";
 import type { A2APushGateway, PushConfigSummary, PushCredentials, PushUnitOfWork } from "../ports/push";
 import { PushUnsupported } from "../ports/push";
 import type { PushRegistrationRecord } from "../../domain/persistence-model";
+import { terminalTask } from "../../domain/task-state";
 
 export const PUSH_LEASE_MS = 15_000;
 export const PUSH_CLEANUP_INTERVAL_MS = 5 * 60_000;
 export const PUSH_CLEANUP_RECHECK_MS = 24 * 60 * 60_000;
 export const PUSH_CLEANUP_WINDOW_MS = 30 * 24 * 60 * 60_000;
 export const PUSH_CLEANUP_BATCH = 50;
-export const pushTerminal = (state: string) => ["COMPLETED", "FAILED", "CANCELED", "REJECTED"].includes(state.replace("TASK_STATE_", ""));
 
 /**
  * Taskbay's own configuration: the id of a registration it issued for this task, or a callback URL under its own webhook path.
@@ -44,7 +44,7 @@ export class PushLifecycleWorker {
       const task = await this.work.run((ports) => ports.tasks.findById(lease.organizationId, lease.taskId));
       const agent = task && await this.work.run((ports) => ports.agents.findById(lease.organizationId, task.agentId));
       if (!task?.remoteTaskId || !agent) throw new PushUnsupported();
-      if (lease.desired && agent.enabled && !pushTerminal(task.state)) {
+      if (lease.desired && agent.enabled && !terminalTask(task.state)) {
         await this.gateway.register(agent, task, lease.id, this.credentials.callbackUrl(lease), this.credentials.token(lease), signal);
         await this.finish(lease, "active", null);
       } else {

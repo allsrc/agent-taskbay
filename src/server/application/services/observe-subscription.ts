@@ -3,7 +3,8 @@ import type { A2ASubscriptionGateway, SubscriptionEventSink, SubscriptionUnitOfW
 import { SubscriptionUnsupported } from "../ports/subscriptions";
 import type { SubscriptionRecord } from "../../domain/persistence-model";
 import { eventSubject } from "./task-projection";
-import { observationPaused, SUBSCRIPTION_LEASE_MS } from "./subscription-state";
+import { SUBSCRIPTION_LEASE_MS } from "../ports/subscriptions";
+import { observationPaused } from "../../domain/task-state";
 
 export class SubscriptionWorker {
   constructor(private readonly work: SubscriptionUnitOfWork, private readonly gateway: A2ASubscriptionGateway,

@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import type { ArtifactStore } from "../application/ports/artifact-store";
 import type { A2APushGateway, PushCredentials, PushUnitOfWork } from "../application/ports/push";
 import { PushReceiptError } from "../application/ports/push";
-import { PushLifecycleWorker, pushTerminal } from "../application/services/push-lifecycle";
+import { terminalTask } from "../domain/task-state";
+import { PushLifecycleWorker } from "../application/services/push-lifecycle";
 import { PushReceiptService, validatePushEvent } from "../application/services/receive-push";
 import { eventDigest } from "../application/services/observe-task";
 import { SdkPushGateway } from "../adapters/a2a/push-gateway";
@@ -55,7 +56,7 @@ export async function receivePush(id: string, request: Request, options: PushOpt
           !credentials.authenticate(locked, authorization) || ["deleted", "failed"].includes(locked.status) || !agent?.enabled)
           throw new PushReceiptError("Invalid push authentication.", 401);
         validatePushEvent(event, lockedTask);
-        if (pushTerminal(lockedTask.state)) throw new LatePush();
+        if (terminalTask(lockedTask.state)) throw new LatePush();
       },
     })(event);
   } catch (error) { if (!(error instanceof LatePush)) throw error; }

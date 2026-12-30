@@ -1,5 +1,5 @@
 import { publicSecurityRateLimit } from "@/server/runtime/security";
-import { RateLimitError } from "@/server/adapters/db/security-repository";
+import { RateLimitError } from "@/server/application/ports/rate-limit";
 import { receivePush } from "@/server/runtime/push";
 import { PushReceiptError } from "@/server/application/ports/push";
 import { RequestValidationError } from "@/server/http/request-guard";

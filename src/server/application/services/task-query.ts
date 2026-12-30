@@ -5,7 +5,7 @@ import type { TaskOrigin } from "../../domain/discovery-mode";
 import { encodeTaskCursor } from "../../domain/task-cursor";
 import { object } from "./task-projection";
 import { readSteering, type SteeringSources } from "./steering";
-import { terminalTask } from "../ports/reconciliation";
+import { terminalTask } from "../../domain/task-state";
 import type { TaskLinkRepository } from "../ports/task-links";
 
 export class TaskQueryService {

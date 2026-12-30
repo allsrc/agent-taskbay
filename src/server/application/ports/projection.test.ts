@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue, TaskEventRecord, TaskEventSource, TaskRecord } from "../../domain/persistence-model";
-import { eventDigest } from "./event-identity";
-import { ProjectionWork, ReplayRequired, type ProjectionState, type TaskHead } from "./projection-work";
-import { applyTaskEvent, replayTaskLedger, startProjection, touchedKeys } from "./versioned-task-projection";
+import { eventDigest } from "../services/event-identity";
+import { ProjectionWork, ReplayRequired, type ProjectionState, type TaskHead } from "./projection";
+import { applyTaskEvent, replayTaskLedger, startProjection, touchedKeys } from "../services/versioned-task-projection";
 
 // Live processing applies one event to saved rows; a rebuild replays the ledger. Whatever arrives, both must end in the same projection.
 const task: TaskRecord = {

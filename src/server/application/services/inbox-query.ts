@@ -1,6 +1,7 @@
 import type { InboxItem, InboxKind, InboxPageView, InboxView } from "../../../shared/inbox-types";
 import type { InboxQuery, InboxRepository, InboxRow } from "../ports/inbox";
 import type { Clock } from "../ports/clock";
+import { terminalTask } from "../../domain/task-state";
 
 export class InboxError extends Error {
   constructor(message: string, readonly status = 400) { super(message); }
@@ -44,7 +45,6 @@ export function parseInboxRequest(request: InboxRequest): Omit<InboxQuery, "orga
 }
 
 const OPEN_APPROVAL = new Set(["pending", "changes_requested"]);
-const TERMINAL_TASK = new Set(["TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"]);
 
 /** One authorized, indexed read over tasks and approvals; no event payload or content projection is touched. */
 export class InboxQueryService {
@@ -61,7 +61,7 @@ export class InboxQueryService {
     ]);
     const items = shown.map((row): InboxItem => ({
       kind: row.kind, id: row.id, taskId: row.taskId, agentId: row.agentId, agentName: agents[row.agentId] ?? "Agent", skillId: row.skillId, status: row.status,
-      open: row.kind === "approval" ? OPEN_APPROVAL.has(row.status) : !TERMINAL_TASK.has(row.status),
+      open: row.kind === "approval" ? OPEN_APPROVAL.has(row.status) : !terminalTask(row.status),
       title: row.title?.trim() || (row.kind === "approval" ? "Approval request" : "Untitled task"), risk: row.risk,
       assigneeMembershipId: row.assigneeMembershipId, assigneeName: row.assigneeMembershipId ? people[row.assigneeMembershipId] ?? null : null,
       dueAt: row.dueAt?.toISOString() ?? null, expiresAt: row.expiresAt?.toISOString() ?? null, escalationLevel: row.escalationLevel, updatedAt: row.updatedAt.toISOString(),

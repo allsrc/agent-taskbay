@@ -18,3 +18,12 @@ export interface IdentityRepository {
   consumeLogin(tokenHash: string, now: Date): Promise<string | undefined>;
   appendAudit(principal: Principal, action: string, targetId: string, eventKey?: string): Promise<void>;
 }
+
+export class AuthenticationError extends Error {
+  readonly status = 401;
+  constructor() { super("Sign in to continue."); }
+}
+export class AuthorizationError extends Error {
+  readonly status = 403;
+  constructor() { super("This action is not permitted."); }
+}

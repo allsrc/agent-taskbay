@@ -1,4 +1,4 @@
-import { RateLimitError } from "@/server/adapters/db/security-repository";
+import { RateLimitError } from "@/server/application/ports/rate-limit";
 import { publicSecurityRateLimit } from "@/server/runtime/security";
 import { NextResponse } from "next/server";
 import { loadAuthConfig } from "@/server/adapters/auth/config";

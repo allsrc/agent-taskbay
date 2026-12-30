@@ -1,6 +1,6 @@
 import { taskAccessFilter } from "./security-repository";
 import { applyProjectionWork, loadProjectionRows, loadProjectionWork, readContentProjection, readLatestPrompt, replaceContentProjection } from "./content-projections";
-import type { ProjectionWork, TouchedKeys } from "../../application/services/projection-work";
+import type { ProjectionWork, TouchedKeys } from "../../application/ports/projection";
 import { MikroOrmSyncCursorRepository } from "./sync-repository";
 import { MikroOrmPushRepository } from "./push-repository";
 import { MikroOrmObjectCatalog } from "./object-catalog";
@@ -8,7 +8,7 @@ import { MikroOrmTaskLinkRepository } from "./task-link-repository";
 import { LockMode, type EntityManager, type QueryResult } from "@mikro-orm/core";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_TASK_DISCOVERY_HISTORY_DAYS, DEFAULT_TASK_DISCOVERY_MODE, MAX_TASK_DISCOVERY_HISTORY_DAYS, isTaskDiscoveryMode, type TaskDiscoveryMode } from "../../domain/discovery-mode";
-import { observationPaused } from "../../application/services/subscription-state";
+import { observationPaused, TERMINAL_TASK_STATES, WAITING_TASK_STATES } from "../../domain/task-state";
 import type { EntityManager as SqlEntityManager } from "@mikro-orm/sql";
 
 import type {
@@ -369,9 +369,9 @@ export class MikroOrmTaskRepository implements TaskRepository {
 
   async listByOrganization(organizationId: string, query: TaskListQuery) {
     const { limit, offset = 0, filter = "all", restriction, origin, contextId, agentId, tenant, updatedAfter, after } = query;
-    const terminal = ["TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"];
+    const terminal = [...TERMINAL_TASK_STATES];
     const ids = [...(restriction?.include ? [{ id: { $in: restriction.include } }] : []), ...(restriction?.exclude?.length ? [{ id: { $nin: restriction.exclude } }] : [])];
-    const state = filter === "active" || ["mine", "overdue", "unassigned"].includes(filter) ? { $nin: terminal } : filter === "needs-input" ? { $in: ["TASK_STATE_INPUT_REQUIRED", "TASK_STATE_AUTH_REQUIRED"] } : filter === "done" ? { $in: terminal } : undefined;
+    const state = filter === "active" || ["mine", "overdue", "unassigned"].includes(filter) ? { $nin: terminal } : filter === "needs-input" ? { $in: [...WAITING_TASK_STATES] } : filter === "done" ? { $in: terminal } : undefined;
     // Ties on updated_at break by id ascending, so the cursor condition mirrors the ordering exactly.
     const position = after ? [{ $or: [{ updatedAt: { $lt: after.updatedAt } }, { updatedAt: after.updatedAt, id: { $gt: after.id } }] }] : [];
     const narrowing = [...ids, ...position, ...(updatedAfter ? [{ updatedAt: { $gt: updatedAfter } }] : [])];

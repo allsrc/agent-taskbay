@@ -1,5 +1,5 @@
 import type { ThreadMessage } from "../../../shared/task-types";
-import type { ProjectionWork, TouchedKeys } from "../services/projection-work";
+import type { ProjectionWork, TouchedKeys } from "./projection";
 import type { TaskDiscoveryMode, TaskOrigin } from "../../domain/discovery-mode";
 import type { TaskListCursor } from "../../domain/task-cursor";
 import type {

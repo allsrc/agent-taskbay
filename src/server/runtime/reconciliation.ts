@@ -1,7 +1,8 @@
 import type { MikroORM } from "@mikro-orm/core";
 import type { ArtifactStore } from "../application/ports/artifact-store";
 import type { A2AReconciliationGateway, ReconciliationUnitOfWork } from "../application/ports/reconciliation";
-import { SYNC_LEASE_MS, terminalTask } from "../application/ports/reconciliation";
+import { SYNC_LEASE_MS } from "../application/ports/reconciliation";
+import { terminalTask } from "../domain/task-state";
 import { ReconciliationWorker, validateReconciledTask } from "../application/services/reconcile-task";
 import { SdkReconciliationGateway } from "../adapters/a2a/reconciliation-gateway";
 import { createPersistenceRepositories } from "../adapters/db/repositories";

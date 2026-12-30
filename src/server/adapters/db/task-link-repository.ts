@@ -4,7 +4,7 @@ import type { RelatedTask, RelatedTasks } from "../../../shared/task-types";
 import type { TaskLinkRepository } from "../../application/ports/task-links";
 import type { TaskRecord } from "../../domain/persistence-model";
 import { AgentEntity, TaskEntity, TaskLinkEntity } from "./entities";
-import { terminalTask } from "../../application/ports/reconciliation";
+import { terminalTask } from "../../domain/task-state";
 import { requestAccessPolicy, taskAccessFilter } from "./security-repository";
 
 export class MikroOrmTaskLinkRepository implements TaskLinkRepository {

@@ -2,13 +2,13 @@ import { createHash } from "node:crypto";
 import { extractMessages, normalizeParts } from "../../../shared/content";
 import type { DurableTaskView } from "../../../shared/task-types";
 import type { JsonValue, TaskEventRecord, TaskRecord } from "../../domain/persistence-model";
+import { terminalTask } from "../../domain/task-state";
 import { eventDigest } from "./event-identity";
-import { ProjectionWork, type TouchedKeys } from "./projection-work";
+import { ProjectionWork, type TouchedKeys } from "../ports/projection";
 import { eventSubject, object, projectTaskEvent, titleFrom } from "./task-projection";
 
 export const TASK_PROJECTOR_VERSION = 2;
 const json = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value));
-const terminal = (state: string) => ["COMPLETED", "FAILED", "CANCELED", "REJECTED"].includes(state.replace("TASK_STATE_", ""));
 const isUser = (role: unknown) => ["user", "ROLE_USER"].includes(String(role));
 const text = (value: string) => createHash("sha256").update(value).digest("hex");
 
@@ -88,7 +88,7 @@ export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: Task
   if (task.remoteContextId && subject.contextId && subject.contextId !== task.remoteContextId) throw new Error("Projection context mismatch.");
   const receivedAt = row.receivedAt.toISOString();
   work.received(row, receivedAt);
-  const stale = row.remoteTimestamp !== null && stamp < (work.state.watermark ?? -Infinity) || terminal(work.head.state) && state !== undefined && state !== work.head.state;
+  const stale = row.remoteTimestamp !== null && stamp < (work.state.watermark ?? -Infinity) || terminalTask(work.head.state) && state !== undefined && state !== work.head.state;
   // Old snapshots must not replace newer message or artifact content.
   if (stale && kind === "task") return;
 

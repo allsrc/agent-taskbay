@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { LockMode, type EntityManager } from "@mikro-orm/core";
 import type { IdentityRepository, OrganizationRole, Principal } from "../../application/ports/identity";
-import { AuthenticationError } from "../../application/services/authorization";
+import { AuthenticationError } from "../../application/ports/identity";
 import { UserEntity, ExternalIdentityEntity, MembershipEntity, UserSessionEntity, LoginAttemptEntity,
   SecurityAuditEntity, OrganizationEntity } from "./entities";
 

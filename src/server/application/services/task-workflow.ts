@@ -4,16 +4,14 @@ import type { Principal } from "../ports/identity";
 import type { WorkflowPorts, WorkflowUnitOfWork } from "../ports/workflow";
 import type { Clock } from "../ports/clock";
 import type { TaskRecord } from "../../domain/persistence-model";
+import { finishedTask } from "../../domain/task-state";
 import { authorize } from "./authorization";
 
 export class WorkflowError extends Error {
   constructor(message: string, public readonly status: number) { super(message); }
 }
-const TERMINAL_STATES = ["COMPLETED", "FAILED", "CANCELED", "REJECTED"];
 const MAX_DUE_MS = 365 * 24 * 60 * 60 * 1000;
 export const MAX_NOTE_LENGTH = 4000;
-
-const finished = (task: Pick<TaskRecord, "state" | "terminalAt">) => task.terminalAt !== null || TERMINAL_STATES.includes(task.state.replace("TASK_STATE_", ""));
 
 /** Assignment, claiming, due times, escalation and internal notes: all independent of the remote A2A task state. */
 export class TaskWorkflowService {
@@ -47,7 +45,7 @@ export class TaskWorkflowService {
     if (!task) throw new WorkflowError("Task not found.", 404);
     if (task.kind !== "task") throw new WorkflowError("Only A2A tasks can be assigned.", 409);
     await ports.requireOperate(principal, task.agentId, task.skillId ?? null);
-    if (options.open && finished(task)) throw new WorkflowError("The task is already finished.", 409);
+    if (options.open && finishedTask(task)) throw new WorkflowError("The task is already finished.", 409);
     return task;
   }
 
@@ -160,7 +158,7 @@ export class TaskWorkflowService {
         const assignment = await ports.workflow.lockAssignment(candidate.organizationId, candidate.taskId, now);
         if (!assignment.dueAt || assignment.dueAt > now || assignment.escalatedAt) continue;
         const task = await ports.tasks.findById(assignment.organizationId, assignment.taskId);
-        if (!task || finished(task)) continue;
+        if (!task || finishedTask(task)) continue;
         const policy = await ports.workflow.policyFor(assignment.organizationId, task.agentId);
         if (!policy) continue;
         const eligible = await ports.canOperate(assignment.organizationId, policy.targetMembershipId, task.agentId, task.skillId ?? null);

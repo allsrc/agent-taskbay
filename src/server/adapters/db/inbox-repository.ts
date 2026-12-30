@@ -1,7 +1,7 @@
 import type { EntityManager } from "@mikro-orm/core";
 import type { InboxQuery, InboxRepository, InboxRow } from "../../application/ports/inbox";
+import { TERMINAL_STATES_SQL } from "./task-state-sql";
 
-const TERMINAL = "('TASK_STATE_COMPLETED', 'TASK_STATE_FAILED', 'TASK_STATE_CANCELED', 'TASK_STATE_REJECTED')";
 const NEEDS_INPUT = "('TASK_STATE_INPUT_REQUIRED', 'TASK_STATE_AUTH_REQUIRED')";
 const OPEN_APPROVAL = "('pending', 'changes_requested')";
 
@@ -21,7 +21,7 @@ function scopeFragment(scope: InboxQuery["scope"], agent: string, skill: string)
 function taskBranch(query: InboxQuery): Fragment | undefined {
   if (query.kind === "approval" || query.risk) return undefined;
   const parts: Fragment[] = [{ sql: "t.organization_id = ?", args: [query.organizationId] }, { sql: "t.kind = 'task'", args: [] }, scopeFragment(query.scope, "t.agent_id", "t.skill_id")];
-  const live = { sql: `t.terminal_at is null and t.state not in ${TERMINAL}`, args: [] };
+  const live = { sql: `t.terminal_at is null and t.state not in ${TERMINAL_STATES_SQL}`, args: [] };
   switch (query.view) {
     case "active": parts.push(live); break;
     case "needs-input":
@@ -31,7 +31,7 @@ function taskBranch(query: InboxQuery): Fragment | undefined {
       break;
     case "assigned": parts.push(live, { sql: "a.assignee_membership_id = ?", args: [query.membershipId] }); break;
     case "overdue": parts.push(live, { sql: "a.due_at <= ?", args: [query.now] }); break;
-    case "done": parts.push({ sql: `(t.terminal_at is not null or t.state in ${TERMINAL})`, args: [] }); break;
+    case "done": parts.push({ sql: `(t.terminal_at is not null or t.state in ${TERMINAL_STATES_SQL})`, args: [] }); break;
     case "all": break;
   }
   if (query.agentId) parts.push({ sql: "t.agent_id = ?", args: [query.agentId] });

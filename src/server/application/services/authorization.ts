@@ -1,13 +1,4 @@
-import type { Principal } from "../ports/identity";
-
-export class AuthenticationError extends Error {
-  readonly status = 401;
-  constructor() { super("Sign in to continue."); }
-}
-export class AuthorizationError extends Error {
-  readonly status = 403;
-  constructor() { super("This action is not permitted."); }
-}
+import { AuthorizationError, type Principal } from "../ports/identity";
 
 export type Permission = "read" | "operate" | "administer";
 

@@ -1,7 +1,8 @@
 import type { Clock } from "../ports/clock";
 import type { A2AReconciliationGateway, DiscoveryPolicy, ReconciliationSink, ReconciliationUnitOfWork } from "../ports/reconciliation";
 import { AGENT_LIMIT, DISCOVERED_HISTORY_PAGE, FIRST_SWEEP_LIMIT, SWEEP_LIMIT, judgeDiscovered, planSweep } from "./discover-tasks";
-import { FINAL_READ_ATTEMPTS, ListTasksUnsupported, SYNC_LEASE_MS, terminalTask } from "../ports/reconciliation";
+import { FINAL_READ_ATTEMPTS, ListTasksUnsupported, SYNC_LEASE_MS } from "../ports/reconciliation";
+import { terminalTask } from "../../domain/task-state";
 import type { JsonValue, SyncCursorRecord, TaskRecord } from "../../domain/persistence-model";
 import { eventSubject } from "./task-projection";
 

@@ -18,7 +18,7 @@ import { artifactStore, createTaskObserver } from "./task-persistence";
 import { eventDigest } from "../application/services/observe-task";
 import { currentPrincipal } from "../adapters/auth/principal-context";
 import { authorize } from "../application/services/authorization";
-import { terminalTask } from "../application/ports/reconciliation";
+import { terminalTask } from "../domain/task-state";
 import { unsupportedRequiredExtensionUris } from "../../shared/extensions/negotiation";
 import { DatabaseIdentityRepository } from "../adapters/db/identity-repository";
 

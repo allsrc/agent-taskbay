@@ -13,6 +13,7 @@ import { DiscoveryError, type RemoteTaskGateway } from "../application/ports/rem
 import { RemoteRejection } from "../application/ports/remote-errors";
 import { ListTasksUnsupported } from "../application/ports/reconciliation";
 import { effectiveTaskDiscovery, DEFAULT_TASK_DISCOVERY_MODE } from "../domain/discovery-mode";
+import { TASK_STATES } from "../domain/task-state";
 import { taskDiscoveryCap } from "./runtime-config";
 import { artifactStore, createTaskObserver } from "./task-persistence";
 import type { ArtifactStore } from "../application/ports/artifact-store";
@@ -23,7 +24,6 @@ export const BROWSE_PAGE_SIZE = 25;
 export const MAX_BROWSE_PAGE_SIZE = 50;
 const BROWSE_LIMIT_PER_MINUTE = 30;
 const TRACK_LIMIT_PER_MINUTE = 20;
-const STATUS_FILTER = new Set(["TASK_STATE_SUBMITTED", "TASK_STATE_WORKING", "TASK_STATE_INPUT_REQUIRED", "TASK_STATE_AUTH_REQUIRED", "TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"]);
 
 export interface BrowseQuery { tenant?: string; contextId?: string; status?: string; pageToken?: string; pageSize?: number }
 export interface BrowseRow extends RemoteTaskRow { tracked: boolean; localId: string | null }
@@ -51,7 +51,7 @@ async function authorizeDiscovery(em: Parameters<Parameters<typeof withRequestEn
 export async function browseRemoteTasks(agentId: string, query: BrowseQuery, options: DiscoveryOptions = {}) {
   let tenant = query.tenant ?? "";
   if (tenant.length > 255 || (query.contextId?.length ?? 0) > 255 || (query.pageToken?.length ?? 0) > 4096) throw new DiscoveryError("A filter is too long.", 400, "invalid_request");
-  if (query.status && !STATUS_FILTER.has(query.status)) throw new DiscoveryError("Unknown task state.", 400, "invalid_request");
+  if (query.status && !TASK_STATES.includes(query.status)) throw new DiscoveryError("Unknown task state.", 400, "invalid_request");
   const pageSize = Math.min(Math.max(Math.trunc(query.pageSize ?? BROWSE_PAGE_SIZE), 1), MAX_BROWSE_PAGE_SIZE);
   const { organizationId, agent } = await withRequestEntityManager(async (em) => {
     const context = await authorizeDiscovery(em, agentId, "browse");

@@ -7,7 +7,7 @@ import { acceptCommand, waitForCommand } from "@/server/runtime/commands";
 import { readTaskFeed } from "@/server/runtime/subscriptions";
 import { withTaskQueries } from "@/server/runtime/task-persistence";
 import { advertisedExtensionUris } from "@/server/runtime/agent-extensions";
-import { observationPaused } from "@/server/application/services/subscription-state";
+import { observationPaused } from "@/server/domain/task-state";
 import { answerParts, planRun, type RunPlan } from "@/server/adapters/agui/run-input";
 import { RunTranslator, type AgUiEvent } from "@/server/adapters/agui/translator";
 import { stateName } from "@/shared/task-view";

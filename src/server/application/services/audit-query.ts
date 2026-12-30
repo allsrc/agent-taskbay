@@ -1,6 +1,6 @@
 import type { Principal } from "../ports/identity";
 import type { AuditPorts, AuditQuery, AuditRow, AuditUnitOfWork } from "../ports/audit";
-import { AuthorizationError } from "./authorization";
+import { AuthorizationError } from "../ports/identity";
 
 export const MAX_AUDIT_PAGE = 200;
 export class AuditError extends Error {

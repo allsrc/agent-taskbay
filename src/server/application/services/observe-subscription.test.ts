@@ -3,7 +3,7 @@ import type { AgentRecord, SubscriptionRecord, TaskRecord } from "../../domain/p
 import type { SubscriptionRepository } from "../ports/persistence";
 import type { SubscriptionUnitOfWork } from "../ports/subscriptions";
 import { SubscriptionWorker } from "./observe-subscription";
-import { SUBSCRIPTION_LEASE_MS } from "./subscription-state";
+import { SUBSCRIPTION_LEASE_MS } from "../ports/subscriptions";
 
 afterEach(() => vi.useRealTimers());
 

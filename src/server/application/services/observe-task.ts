@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { JsonValue, TaskRecord, TaskEventSource } from "../../domain/persistence-model";
 import type { TaskOrigin } from "../../domain/discovery-mode";
+import { terminalTask } from "../../domain/task-state";
 import type { AgentRepository, TaskRepository, TaskEventRepository, OutboxRepository } from "../ports/persistence";
 import { enqueueTaskFreshness } from "./task-freshness";
 import { enqueueNotificationEvent } from "./notification-fanout";
@@ -12,7 +13,7 @@ import { eventDigest } from "./event-identity";
 import type { TaskLinkRepository } from "../ports/task-links";
 import { recordTaskLinks } from "./task-links";
 export { canonicalJson, eventDigest } from "./event-identity";
-import { ReplayRequired, type ProjectionWork, type TaskHead } from "./projection-work";
+import { ReplayRequired, type ProjectionWork, type TaskHead } from "../ports/projection";
 import { applyTaskEvent, replayTaskLedger, TASK_PROJECTOR_VERSION, touchedKeys } from "./versioned-task-projection";
 
 /** More unapplied rows than this are replayed from the start instead of applied one by one. */
@@ -140,7 +141,7 @@ export class ObserveTaskService {
     if (changed) {
       const work = (saved && await this.catchUp(task, agentName, saved)) ?? replayTaskLedger(task, agentName, await this.events.findByTaskId(input.organizationId, task.id));
       const view = head = work.head;
-      const terminal = ["COMPLETED", "FAILED", "CANCELED", "REJECTED"].includes(view.state.replace("TASK_STATE_", ""));
+      const terminal = terminalTask(view.state);
       const projection: TaskRecord = {
         ...task, state: view.state, remoteContextId: view.contextId ?? task.remoteContextId,
         title: view.title ?? task.title, updatedAt: now, terminalAt: terminal ? task.terminalAt ?? now : null,

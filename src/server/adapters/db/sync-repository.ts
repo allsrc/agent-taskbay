@@ -1,7 +1,7 @@
 import { LockMode, type EntityManager } from "@mikro-orm/core";
 import { randomUUID } from "node:crypto";
 import type { CursorFinish, SyncCursorRepository } from "../../application/ports/reconciliation";
-import { terminalTask } from "../../application/ports/reconciliation";
+import { terminalTask } from "../../domain/task-state";
 import type { SyncCursorRecord, TaskRecord } from "../../domain/persistence-model";
 import { AgentEntity, SyncCursorEntity, TaskEntity } from "./entities";
 

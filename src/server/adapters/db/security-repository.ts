@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { LockMode, type EntityManager, type FilterQuery } from "@mikro-orm/core";
 import type { Principal } from "../../application/ports/identity";
 import type { AccessGrant, AccessPolicyRepository } from "../../application/ports/security";
+import { RateLimitError } from "../../application/ports/rate-limit";
 import { AccessPolicy } from "../../application/services/access-policy";
 import { currentPrincipal } from "../auth/principal-context";
 import { AccessGrantEntity, TeamEntity, TeamMembershipEntity, MembershipEntity, AgentEntity, TaskEntity, RateBucketEntity } from "./entities";
@@ -60,7 +61,6 @@ export async function createGrant(em: EntityManager, principal: Principal, input
   return grant;
 }
 
-export class RateLimitError extends Error { readonly status = 429; constructor() { super("Too many requests. Try again shortly."); } }
 export async function takeRateLimit(em: EntityManager, id: string, limit: number, now = new Date()) {
   return em.transactional(async (tx) => {
     await tx.upsert(RateBucketEntity, { id, count: 0, expiresAt: new Date(now.getTime() + 60_000) },

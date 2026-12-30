@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { EntityManager } from "@mikro-orm/core";
-import { PROJECTION_STATE_VERSION, ProjectionWork, type ProjectionRows, type ProjectionState, type TaskHead, type TouchedKeys } from "../../application/services/projection-work";
+import { PROJECTION_STATE_VERSION, ProjectionWork, type ProjectionRows, type ProjectionState, type TaskHead, type TouchedKeys } from "../../application/ports/projection";
 import type { JsonValue, TaskRecord } from "../../domain/persistence-model";
 import type { DurableTaskView, ThreadMessage } from "../../../shared/task-types";
 import type { AssembledArtifact } from "../../../shared/parts";

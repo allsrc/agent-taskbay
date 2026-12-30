@@ -1,6 +1,7 @@
 import type { Principal } from "../ports/identity";
 import type { AccessGrant, AgentPermission } from "../ports/security";
-import { AuthorizationError, authorize } from "./authorization";
+import { authorize } from "./authorization";
+import { AuthorizationError } from "../ports/identity";
 
 /** Fail closed. A skill grant never authorizes an unrestricted generic send. */
 export class AccessPolicy {

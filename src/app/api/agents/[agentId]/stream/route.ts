@@ -5,7 +5,7 @@ import { acceptCommand, waitForCommand, compatibilityCommandKey } from "@/server
 import { apiError } from "@/server/http/api-response";
 import { CommandError } from "@/server/application/services/task-command";
 import { ensureTaskSubscription, readTaskFeed } from "@/server/runtime/subscriptions";
-import { observationPaused } from "@/server/application/services/subscription-state";
+import { observationPaused } from "@/server/domain/task-state";
 import { object } from "@/server/application/services/task-projection";
 import { sidebandExtensionUris } from "@/server/runtime/agent-extensions";
 import { extractSidebandEvents } from "@/shared/extensions/sideband-events";

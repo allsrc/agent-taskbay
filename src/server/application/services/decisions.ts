@@ -9,6 +9,7 @@ import type { Clock } from "../ports/clock";
 import { authorize } from "./authorization";
 import { eventDigest } from "./event-identity";
 import type { JsonValue } from "../../domain/persistence-model";
+import { finishedTask } from "../../domain/task-state";
 import type { NotificationEvent } from "../../domain/notification-model";
 import { parseFormDefinition, validateForm } from "../../../shared/structured-form";
 
@@ -19,7 +20,6 @@ export class DecisionError extends Error {
 export const MAX_DECISION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 export const ALL_OUTCOMES: DecisionOutcome[] = ["approve", "reject", "edit", "request_changes", "delegate"];
 export const DEFAULT_POLICY: DecisionPolicy = { allowedOutcomes: ALL_OUTCOMES, separationOfDuties: true };
-const TERMINAL_STATES = ["COMPLETED", "FAILED", "CANCELED", "REJECTED"];
 const MAX_ACTION_DATA_BYTES = 64 * 1024;
 /** Deliveries stop being refreshed this long after approval, even if the task never finishes. */
 const EXECUTION_WATCH_MS = 7 * 24 * 60 * 60 * 1000;
@@ -58,9 +58,6 @@ export function validateAction(action: ProposedAction): ProposedAction {
   return { kind: "send_message", text: action.text, ...(action.data ? { data: action.data } : {}) };
 }
 
-function terminalTask(task: { state: string; terminalAt: Date | null }) {
-  return task.terminalAt !== null || TERMINAL_STATES.includes(task.state.replace("TASK_STATE_", ""));
-}
 const ACTIVE = ["pending", "changes_requested"];
 
 export interface OpenDecisionInput {
@@ -120,7 +117,7 @@ export class DecisionService {
       if (!task) throw new DecisionError("Task not found.", 404);
       if (task.kind !== "task" || !task.remoteTaskId) throw new DecisionError("Decisions apply only to A2A tasks.", 409);
       await ports.requireOperate(input.principal, task.agentId, task.skillId ?? null);
-      if (terminalTask(task)) throw new DecisionError("The task is already finished.", 409);
+      if (finishedTask(task)) throw new DecisionError("The task is already finished.", 409);
       if (input.assignedMembershipId && !await ports.canOperate(task.organizationId, input.assignedMembershipId, task.agentId, task.skillId ?? null))
         throw new DecisionError("The assignee cannot operate this agent.", 422);
       return this.persist(ports, task, { principal: input.principal, requestKey: input.requestKey, title: input.title.trim(), summary: input.summary, risk: input.risk,
@@ -142,7 +139,7 @@ export class DecisionService {
     const now = this.clock.now();
     const task = await ports.tasks.findById(input.organizationId, input.taskId);
     if (!task || task.kind !== "task" || !task.remoteTaskId) throw new DecisionError("Decisions apply only to A2A tasks.", 409);
-    if (terminalTask(task)) throw new DecisionError("The task is already finished.", 409);
+    if (finishedTask(task)) throw new DecisionError("The task is already finished.", 409);
     return this.persist(ports, task, { principal: null, requestKey: input.requestKey, title: input.title.trim(), summary: input.summary, risk: input.risk, action,
       policy: DEFAULT_POLICY, assignedMembershipId: null, expiresAt: new Date(now.getTime() + input.lifetimeMs), now });
   }
@@ -242,7 +239,7 @@ export class DecisionService {
         return { kind: "refused", reason: "expired", request: expired };
       }
       const task = await ports.tasks.findById(org, request.taskId);
-      if (!task || terminalTask(task) || !task.remoteTaskId) {
+      if (!task || finishedTask(task) || !task.remoteTaskId) {
         const superseded = await ports.decisions.updateRequest({ ...request, status: "superseded", updatedAt: now });
         await this.record(ports, request.taskId, null, org, "decision.superseded", request.id, `decision-superseded:${request.id}`, { kind: "approval.superseded", taskId: request.taskId, subjectId: request.id });
         return { kind: "refused", reason: "superseded", request: superseded };
@@ -341,7 +338,7 @@ export class DecisionService {
         const locked = await ports.decisions.lockRequest(candidate.organizationId, candidate.id);
         if (!locked || !ACTIVE.includes(locked.status)) continue;
         const task = await ports.tasks.findById(locked.organizationId, locked.taskId);
-        if (task && !terminalTask(task)) continue;
+        if (task && !finishedTask(task)) continue;
         await ports.decisions.updateRequest({ ...locked, status: "superseded", updatedAt: now });
         await this.record(ports, locked.taskId, null, locked.organizationId, "decision.superseded", locked.id, `decision-superseded:${locked.id}`, { kind: "approval.superseded", taskId: locked.taskId, subjectId: locked.id });
         count += 1;
