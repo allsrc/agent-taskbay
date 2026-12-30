@@ -149,6 +149,26 @@ jobs:
           kubectl describe pods
           kubectl logs -l app.kubernetes.io/instance=taskbay --all-containers --prefix --tail=100
 
+  keycloak:
+    # Signs in through a real OpenID provider: Keycloak over HTTPS, its own login page and tokens, and the production build.
+    # A job of its own, so a problem with the provider cannot hide the result of `verify`.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22.19.0
+          cache: npm
+      - run: npm ci
+      - run: npm run build
+      - run: bash scripts/keycloak/start.sh "$RUNNER_TEMP/keycloak"
+      - run: npm run test:keycloak
+        env:
+          NODE_EXTRA_CA_CERTS: ${{ runner.temp }}/keycloak/ca.pem
+          A2A_KEYCLOAK_ISSUER: https://localhost:8443/realms/taskbay
+      - if: failure()
+        run: docker logs --tail 200 taskbay-keycloak
+
   platforms:
     # Informational: the console runs locally on macOS and Windows through `npx agent-taskbay`, and CI otherwise only covers Linux.
     # `continue-on-error` keeps a platform-specific failure visible without blocking a merge; remove it once this job has
