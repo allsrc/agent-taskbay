@@ -57,8 +57,8 @@ That runs, in order: `lint`, `typecheck`, `test`, `test:db`, `db:migrate`, `db:s
 | --- | --- | --- |
 | `npm run lint` | ESLint | |
 | `npm run typecheck` | TypeScript (`tsc --noEmit`) | Works on a fresh checkout, without a build. It does not cover the plain `scripts/*.mjs`. |
-| `npm test` | Unit tests (Vitest project `unit`): every test file except `*.db.test.ts` | Pure logic, components, adapters with fakes. `npm run test:coverage` adds coverage. |
-| `npm run test:db` | Database contract tests (Vitest project `db`): every `src/**/*.db.test.ts` | Run on PGlite; also on PostgreSQL when `A2A_TEST_POSTGRES_URL` is set. Single worker, 30 s timeout. |
+| `npm test` | Unit tests (Vitest project `unit`): every test file except `*.db.test.*` | Pure logic, components, adapters with fakes. `npm run test:coverage` adds coverage. |
+| `npm run test:db` | Database contract tests (Vitest project `db`): every `*.db.test.*` | Run on PGlite; also on PostgreSQL when `A2A_TEST_POSTGRES_URL` is set. Single worker, 30 s timeout. |
 | `npm run db:schema:check` | Migrations match the entities | Run `npm run db:migrate` first, as `check` does. |
 | `npm run build` | Production build (webpack) | |
 | `npm run test:http` | End-to-end HTTP suites (`scripts/verify-*-http.mjs`) | Needs the production build. Starts fixture agents and real production servers, and restarts them. Slow. The steering suite loads the shared browser restart helpers through `tsx` to check retry identity and attachment restoration against real HTTP commands. |
