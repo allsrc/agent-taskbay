@@ -5,7 +5,7 @@ import Link from "next/link";
 import type { Route } from "next";
 import { ArrowRight, MessageSquare, Workflow } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
-import { Chip, EmptyState, StateChip } from "@/components/a2a/primitives";
+import { EmptyState, StateChip } from "@/components/a2a/primitives";
 import { Page, PageMessage } from "@/components/console/page";
 import { Identifier } from "@/components/patterns/identifier";
 import { cardSurface } from "@/components/patterns/card-surface";
@@ -19,7 +19,7 @@ import { useTaskStore } from "@/store/task-store";
 import type { TrackedTask } from "@/shared/task-types";
 import { cn } from "@/lib/utils";
 
-function TaskNode({ task, accent, refs }: { task: TrackedTask; accent?: "brand"; refs?: string[] }) {
+function TaskNode({ task, accent, refs }: { task: TrackedTask; accent?: "brand"; /** The titles of the tasks this one builds on. */ refs?: string[] }) {
   return (
     <Link
       href={(task.localId ? `/tasks/${task.localId}` : "/tasks") as Route}
@@ -32,8 +32,8 @@ function TaskNode({ task, accent, refs }: { task: TrackedTask; accent?: "brand";
       <span className="font-mono text-[11px] text-muted-foreground">Task {task.taskId.slice(0, 8)} · {task.agentName}</span>
       {refs && refs.length > 0 && (
         <div className="mt-2 space-y-1.5">
-          <Eyebrow>Builds on <span className="font-mono normal-case">referenceTaskIds</span></Eyebrow>
-          <div className="flex flex-wrap gap-1.5">{refs.map((id) => <Chip key={id}>Task {id.slice(0, 8)}</Chip>)}</div>
+          <Eyebrow>Builds on</Eyebrow>
+          <ul className="space-y-0.5 text-xs text-muted-foreground">{refs.map((title, index) => <li key={index} className="truncate">{title}</li>)}</ul>
         </div>
       )}
     </Link>
@@ -67,8 +67,8 @@ export default function FlowsPage() {
 
   const contextId = conversation.tasks.find((task) => task.contextId)?.contextId;
   const real = conversation.tasks.filter((task) => task.kind !== "message");
-  const ids = new Set(real.map((task) => task.taskId));
-  const refsOf = (task: TrackedTask) => referencesOf(task).filter((id) => ids.has(id));
+  const titles = new Map(real.map((task) => [task.taskId, taskTitle(task, 60)]));
+  const refsOf = (task: TrackedTask) => referencesOf(task).flatMap((id) => titles.get(id) ?? []);
   const dependents = real.filter((task) => refsOf(task).length > 0);
   const sources = real.filter((task) => !dependents.includes(task));
   const arrow = <div className="hidden pt-6 text-muted-foreground lg:block"><ArrowRight className="size-4" /></div>;
