@@ -9,6 +9,9 @@ export class Migration0014_CommandAuthorship extends Migration {
   async up() {
     this.addSql(`alter table "security_audit_events" add "agent_id" uuid null, add "task_id" uuid null, add "surface" varchar(32) null, add "data_json" jsonb null;`);
     this.addSql(`alter table "task_commands" add "actor_user_id" uuid null, add "task_id" uuid null;`);
+    // Embedded PGlite never collects table statistics by itself, and PostgreSQL has none right after a restore. Without them the updates
+    // below compare every command with every task, which takes minutes from about ten thousand tasks on.
+    for (const table of ["tasks", "task_commands", "security_audit_events"]) this.addSql(`analyze "${table}";`);
     this.addSql(`update "task_commands" c set "actor_user_id" = a."actor_user_id" from "security_audit_events" a where a."event_key" = 'command:' || c."id"::text and a."actor_user_id" is not null;`);
     // An approval's delivery belongs to the task of its request, whatever became of it.
     this.addSql(`update "task_commands" c set "task_id" = r."task_id" from "decision_executions" x join "decisions" d on d."id" = x."decision_id" join "decision_requests" r on r."id" = d."request_id" where x."command_id" = c."id";`);

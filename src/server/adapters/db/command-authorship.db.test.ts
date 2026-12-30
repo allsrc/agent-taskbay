@@ -51,6 +51,12 @@ async function verifyCommandAuthorship(config: DatabaseConfig) {
     await sql(`insert into decision_executions (id, organization_id, decision_id, revision_id, revision_digest, command_id, message_id, status, created_at, updated_at)
       values (?, ?, ?, ?, ?, ?, 'm', 'succeeded', now(), now())`, [randomUUID(), org, decision, revision, digest, delivery]);
 
+    // Enough history that comparing every command with every task would take far longer than the limit below.
+    await sql(`insert into tasks (id, organization_id, agent_id, tenant, remote_task_id, kind, state, created_at, updated_at)
+      select gen_random_uuid(), ?, ?, '', 'bulk-' || i, 'task', 'TASK_STATE_COMPLETED', now(), now() from generate_series(1, 8000) i`, [org, agent]);
+    await sql(`insert into task_commands (id, organization_id, agent_id, tenant, action, idempotency_key, message_id, payload_digest, payload_object_key, status, result_json, created_at, updated_at)
+      select gen_random_uuid(), organization_id, agent_id, '', 'send', remote_task_id, remote_task_id, ?, 'key', 'succeeded', jsonb_build_object('localId', id), now(), now() from tasks where remote_task_id like 'bulk-%'`, [digest]);
+
     const filled = async () => {
       const commands = createPersistenceRepositories(orm.em.fork()).commands;
       const author = async (id: string) => { const row = (await commands.findById(org, id))!; return { actorUserId: row.actorUserId, taskId: row.taskId }; };
@@ -63,7 +69,10 @@ async function verifyCommandAuthorship(config: DatabaseConfig) {
     };
     const auditRows = () => sql<{ id: string }>("select id from security_audit_events order by id");
     const before = await auditRows();
+    const started = Date.now();
     await orm.migrator.up();
+    expect(Date.now() - started).toBeLessThan(8_000);
+    expect(await sql("select count(*)::int as count from task_commands c join tasks t on t.id = c.task_id where c.message_id = t.remote_task_id")).toEqual([{ count: 8000 }]);
     await filled();
     expect(await orm.migrator.checkSchema()).toBe(false);
     // Audit rows are never backfilled, and stay append-only in their new columns too.
