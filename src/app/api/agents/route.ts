@@ -4,6 +4,7 @@ import { discoverRegisteredAgent } from "@/server/runtime/agent-discovery";
 import { agentRegistry } from "@/server/runtime/agent-registry";
 import { apiError } from "@/server/http/api-response";
 import type { ConnectionView } from "@/shared/connection-interface";
+import type { ExtendedCardView } from "@/shared/extended-card";
 import { readJsonRequest } from "@/server/http/request-guard";
 import { readExtendedCard } from "@/server/runtime/extended-card";
 
@@ -20,7 +21,7 @@ export interface CatalogEntry {
   description?: string;
   skills?: Array<{ id: string; name: string; description: string; tags: string[] }>;
   card?: unknown;
-  extendedCard?: import("@/shared/extended-card").ExtendedCardView;
+  extendedCard?: ExtendedCardView;
   error?: string;
   trust?: string;
   /** Extensions the card requires: which ones Taskbay cannot honor, and whether an administrator allowed sending anyway. */

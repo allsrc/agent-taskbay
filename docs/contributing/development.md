@@ -133,12 +133,14 @@ These are read by the repository's tests and verification scripts, not by the ap
 | Path | Contents |
 | --- | --- |
 | `src/app/` | Next.js routes: pages, and HTTP handlers under `src/app/api/` |
-| `src/components/`, `src/store/`, `src/lib/` | UI, client state and shared helpers (gateway, URL safety, A2UI, rendering) |
+| `src/components/`, `src/store/`, `src/hooks/`, `src/lib/` | UI, client state and browser helpers |
+| `src/shared/` | Pure code and types that the server and the browser both use: content, cards, forms, A2UI, task views, extension addresses |
 | `src/components/ui/`, `patterns/`, `theme/`, `navigation/`, `brand/`, `src/styles/globals.css` | The http2xx design system (see [User interface](#user-interface)) |
 | `src/server/domain/` | Domain models and rules; no framework or database imports |
 | `src/server/application/` | Use cases and services behind ports |
-| `src/server/adapters/` | Implementations: `db` (MikroORM, migrations), `a2a`, `auth`, `blob`, `live`, `notify`, `agui` |
+| `src/server/adapters/` | Implementations: `db` (MikroORM, migrations), `a2a` (gateway, card checks), `outbound-http` (safe fetch, URL checks), `auth`, `blob`, `live`, `notify`, `agui` |
 | `src/server/runtime/` | Wiring of use cases to adapters per request |
+| `src/server/http/` | Helpers for route handlers: reading JSON, error responses, conditional responses |
 | `src/server/workers/` | Background loops (commands, subscriptions, push, reconciliation, decisions, notifications, freshness, maintenance) |
 | `bin/` | The `agent-taskbay` launcher |
 | `Dockerfile`, `deploy/` | The web and worker images, the worker image's entrypoint, and the Compose project; CI's `container` job builds and starts them. `deploy/helm/agent-taskbay` is the Helm chart; CI's `helm` job lints it and installs it on kind (`deploy/helm/ci/`). `scripts/build-worker.mjs` compiles the worker for its image; a new script the worker image should run is added there and to `deploy/worker-entrypoint.sh` |
@@ -148,7 +150,27 @@ These are read by the repository's tests and verification scripts, not by the ap
 
 ## Boundaries
 
-- Domain and application code never import React, Next.js, MikroORM or a database driver. New persistence goes behind a port with an adapter.
+Every file under `src/` belongs to one layer, and a layer may import only what this table lists. `npm run lint` enforces it (`eslint.boundaries.mjs`), and `src/architecture.test.ts` checks that every file is in a layer, that no new group of modules imports each other at run time, and that the imports in `scripts/` point at files that exist.
+
+| Layer | May import | Packages |
+| --- | --- | --- |
+| `src/shared` | `src/shared` | None |
+| `src/server/domain` | Domain | None |
+| `src/server/application/ports` | Domain, ports, `src/shared` | None |
+| `src/server/application` (services) | Domain, application, `src/shared` | `node:crypto` and `zod` only |
+| `src/server/adapters/<kind>` | Domain, ports, `src/shared`, its own kind, `adapters/outbound-http` | Any; MikroORM only in `db` |
+| `src/server/runtime` | Everything in `src/server` except workers and HTTP helpers, and `src/shared` | Any |
+| `src/server/workers`, `src/server/http` | Domain, application, `src/shared`, runtime, its own folder | No MikroORM |
+| `src/app/api` (routes) | Domain, application, `src/shared`, runtime, `src/server/http`, other routes | No MikroORM |
+| `src/app` (pages) | UI, `src/shared`, and runtime in server components only | No MikroORM |
+| `src/components`, `src/hooks`, `src/store` | UI, `src/lib`, `src/shared` | No server packages |
+| `src/lib` | `src/lib`, `src/shared` | No server packages |
+
+Domain, application, ports and `src/shared` also never read `process.env`: read a setting in runtime or an adapter and pass it in. Write types as a top-level `import type`; an inline `import("…")` type is refused because the rules cannot see it. Tests are exempt.
+
+`eslint-suppressions.json` lists the violations that existed when the rules were added, as a count per file and rule. One more in the same file fails lint. The file may only get shorter: when you fix one, run `npx eslint --prune-suppressions`, and never add an entry.
+
+- New persistence goes behind a port with an adapter.
 - Migrations are additive. Create one with `npm run db:migration:create`. Migrations are numbered, not timestamped: the generator names the next one `Migration<nnnn>_<name>`. The generator writes a CommonJS `.cjs` file; rename it to `.js` and change it to ESM (`import { Migration } from "@mikro-orm/migrations"` and `export class …`), as `Migration0001_Baseline.js` and `Migration0002_TaskDiscovery.js` are, so migration names are recorded the same way. Raise `DB_SCHEMA_VERSION` in `src/server/adapters/db/schema-version.ts` to that number in the same change (a test fails otherwise). Do not edit a released migration, the baseline included.
 - Browser code never receives agent credentials; credentials are resolved on the server.
 - Security-relevant changes (authentication, credentials, outbound requests, webhooks, artifacts) update the [threat model](../security/threat-model.md) and add a regression test.

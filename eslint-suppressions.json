@@ -1,0 +1,67 @@
+{
+  "src/app/api/admin/security/route.ts": {
+    "import/no-restricted-paths": {
+      "count": 7
+    }
+  },
+  "src/app/api/agents/[agentId]/ag-ui/route.ts": {
+    "import/no-restricted-paths": {
+      "count": 2
+    }
+  },
+  "src/app/api/agents/[agentId]/discovery/route.ts": {
+    "import/no-restricted-paths": {
+      "count": 1
+    }
+  },
+  "src/app/api/agents/[agentId]/settings/route.ts": {
+    "import/no-restricted-paths": {
+      "count": 1
+    }
+  },
+  "src/app/api/agents/preview/route.ts": {
+    "import/no-restricted-paths": {
+      "count": 1
+    }
+  },
+  "src/app/api/auth/callback/route.ts": {
+    "import/no-restricted-paths": {
+      "count": 4
+    }
+  },
+  "src/app/api/auth/login/route.ts": {
+    "import/no-restricted-paths": {
+      "count": 4
+    }
+  },
+  "src/app/api/auth/logout/route.ts": {
+    "import/no-restricted-paths": {
+      "count": 4
+    }
+  },
+  "src/app/api/auth/session/route.ts": {
+    "import/no-restricted-paths": {
+      "count": 2
+    }
+  },
+  "src/app/api/tasks/events/route.ts": {
+    "import/no-restricted-paths": {
+      "count": 1
+    }
+  },
+  "src/app/identity-boundary.tsx": {
+    "import/no-restricted-paths": {
+      "count": 1
+    }
+  },
+  "src/server/adapters/db/agent-registry.ts": {
+    "import/no-restricted-paths": {
+      "count": 3
+    }
+  },
+  "src/server/adapters/db/security-repository.ts": {
+    "import/no-restricted-paths": {
+      "count": 2
+    }
+  }
+}

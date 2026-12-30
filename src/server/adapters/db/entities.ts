@@ -11,6 +11,7 @@ import type {
   CommandStatus,
   SubscriptionStatus,
   PushStatus,
+  SyncCursorRecord,
 } from "../../domain/persistence-model";
 
 // Entity names must remain stable across independently minified Next.js chunks.
@@ -343,7 +344,7 @@ const SyncCursorSchema = defineEntity({
     agentId: () => p.manyToOne(AgentEntity).mapToPk().joinColumn("agent_id"),
     tenant: p.string().length(255), resourceKey: p.string().length(36),
     taskId: () => p.manyToOne(TaskEntity).mapToPk().joinColumn("task_id").nullable(),
-    status: p.string().length(32).$type<import("../../domain/persistence-model").SyncCursorRecord["status"]>(),
+    status: p.string().length(32).$type<SyncCursorRecord["status"]>(),
     pageToken: p.text(), availableAt: p.datetime(), attempts: p.integer().default(0),
     leaseOwner: p.string().length(255).nullable(), leaseUntil: p.datetime().nullable(), lastError: p.text().nullable(),
     lastSyncedAt: p.datetime().nullable(), lastFullSweepAt: p.datetime().nullable(), sweepStartedAt: p.datetime().nullable(), sweepFound: p.integer().default(0), sweepAfter: p.datetime().nullable(), finalReadRequestedAt: p.datetime().nullable(), createdAt: p.datetime(), updatedAt: p.datetime(),

@@ -6,11 +6,10 @@ import { buttonVariants } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { resolvePrincipal, SESSION_COOKIE } from "@/server/runtime/identity";
 import { loadAuthConfig } from "@/server/adapters/auth/config";
-import type { Principal } from "@/server/application/ports/identity";
 
 export async function IdentityBoundary({ children }: { children: React.ReactNode }) {
   const jar = await cookies();
-  let principal: Principal | undefined;
+  let principal: Awaited<ReturnType<typeof resolvePrincipal>>;
   let development = false;
   let unavailable = false;
   try {

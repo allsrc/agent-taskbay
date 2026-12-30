@@ -2,10 +2,11 @@
 
 import { create } from "zustand";
 import type { ConnectionView } from "@/shared/connection-interface";
+import type { ExtendedCardView } from "@/shared/extended-card";
 import { viewAgentCard, type AgentView } from "@/shared/agent-card";
 
 export interface CatalogAgent {
-  extendedCard?: import("@/shared/extended-card").ExtendedCardView;
+  extendedCard?: ExtendedCardView;
   id: string;
   cardUrl: string;
   source: "env" | "managed";

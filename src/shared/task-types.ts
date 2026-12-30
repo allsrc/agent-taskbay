@@ -1,4 +1,5 @@
 import type { AssembledArtifact, NormalizedPart } from "./parts";
+import type { WorkflowSummary } from "./workflow-types";
 
 export interface ThreadMessage {
   /** A2A `messageId` when the wire message carried one; otherwise a UI-local id. */
@@ -119,7 +120,7 @@ export interface DurableTaskView extends TrackedTask {
   tenant: string;
   referenceLinks: Record<string, string>;
   /** Ownership and due time, present on Tasks list rows. */
-  workflow?: import("./workflow-types").WorkflowSummary | null;
+  workflow?: WorkflowSummary | null;
 }
 
 export function taskStorageKey(task: TrackedTask): string {
