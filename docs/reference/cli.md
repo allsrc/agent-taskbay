@@ -122,7 +122,7 @@ Run from the repository root. Pass extra arguments after `--`.
 | `npm run artifacts:clean` | `tsx scripts/clean-artifacts.ts` | [Details](#npm-run-artifactsclean). |
 | `npm run auth:provision` | `tsx scripts/provision-identity.ts` | [Details](#npm-run-authprovision). |
 | `npm run security:credentials` | `tsx scripts/manage-credentials.ts` | [Details](#npm-run-securitycredentials). |
-| `npm run verify:package` | `node scripts/verify-package.mjs` | Packs the project, installs the tarball into an empty directory, launches it and drives the HTTP API. Needs network access to install dependencies. Set `A2A_PACKAGE_TARBALL` to reuse an existing tarball. Also run by CI. |
+| `npm run verify:package` | `node scripts/verify-package.mjs` | Packs the project, installs the tarball into an empty directory, launches it and drives the HTTP API. Needs network access to install dependencies. Set `A2A_PACKAGE_TARBALL` to reuse an existing tarball. Also run by CI. On Windows it does not check the secrets file permissions or that a stopped launcher removes its pid file. |
 | `npm run prepack` | `npm run build` | Runs automatically before `npm pack` and `npm publish`. |
 
 The `db:*` scripts read the database settings from the shell environment (`A2A_DATABASE_PROFILE`, `A2A_DATABASE_URL`, `A2A_PGLITE_DATA_DIR`) and do not
