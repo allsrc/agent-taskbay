@@ -5,6 +5,17 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-31
+
+**Long tasks stay fast, commands run side by side, and Taskbay can run in containers with files in S3 or Azure.** This release also fixes artifact text that could go missing after a reconnect, and known dependency vulnerabilities.
+
+### Upgrading from 1.0.0
+
+- Back up the database, artifact directory and vault keys, then stop web and workers. This release requires **schema version 12**. The local launcher migrates by itself and backs up an existing PGlite directory; for PostgreSQL run `npm run db:migrate` before you deploy.
+- No projection rebuild is needed. The next event of each existing task reads its stored history once and is then fast.
+- If you ran `main` between 1.0.0 and this release, your database may record `Migration0011_CommandOrdering`, which is now `Migration0012_CommandOrdering`. Rename that row in `agent_taskbay_migrations` before you migrate, or the migration stops because the column already exists.
+- See [Upgrading and backups](docs/guides/upgrading-and-backups.md) for the full procedure.
+
 ### Security
 
 - Updated Next.js to 16.5.0, DOMPurify to 3.5.1 and Vitest to 4.1.12, and refreshed vulnerable transitive dependencies (including `cross-spawn`). `npm audit` reported no known vulnerabilities after the update.
@@ -30,7 +41,7 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 - **Health routes.** `GET /api/health/live` answers while the process serves HTTP. `GET /api/health/ready` answers `200` only when configuration loads, the database answers within 3 seconds and its schema is the one the release needs, and `503` otherwise, naming the failing check without error text.
 - **`A2A_TENANCY`.** One organization per deployment (`single`) is the default and the only mode built; `multi` is reserved and refused at start. Features that a license may unlock later are listed in code and gated by one check, which is not enforced. See [Deployment model](docs/concepts/deployment-model.md).
 - **Repository index for agents and search tools.** `llms.txt` and `llms-full.txt` describe the console, the real extension URIs, the approval data part, and the limits in the glossary and threat model.
-- **Citation file.** `CITATION.cff` records the 1.0.0 release.
+- **Citation file.** `CITATION.cff` records the current release.
 - **Experimental Python agent helper** (`sdk/python`, version 0.1.0). It serves an A2A agent that asks for an approval in the shape the console opens. It is not published on PyPI and it is not the client SDK ([#31](https://github.com/allsrc/agent-taskbay/issues/31)). Install it from a checkout or from git. `examples/python-requests-taskbay` is a small agent built with it.
 - **Illustrative sketches** for LangGraph, CrewAI, and Google ADK under `examples/`. They do not contact Taskbay. An ADK adapter remains [#18](https://github.com/allsrc/agent-taskbay/issues/18).
 

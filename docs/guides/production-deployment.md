@@ -2,7 +2,7 @@
 
 > For operators putting Agent Taskbay on a shared server. At the end you will have a web process, a worker process and a PostgreSQL database running behind HTTPS, with people signing in through OIDC.
 
-Agent Taskbay is stable (version 1.0.0). You deploy it from a source checkout with a process supervisor, as this page describes, or from the web and worker container images
+Agent Taskbay is stable (version 1.1.0). You deploy it from a source checkout with a process supervisor, as this page describes, or from the web and worker container images
 and Compose file in the repository, as [Run Agent Taskbay in containers](container-deployment.md) describes. There are no published images and no Helm chart. This page
 says exactly what a deployment involves and what is missing. If you only want to try it on your own machine, use the [quickstart](../quickstart.md) instead.
 

@@ -1,6 +1,6 @@
 # Agent Taskbay
 
-Factual summary of the repository at the current checkout. The console package on npm is `agent-taskbay` 1.0.0. Features listed under Unreleased in CHANGELOG.md are in the source tree and are not in that npm release until a later release says so. Prefer the docs in `docs/` when this file and a doc disagree; the code is the authority.
+Factual summary of the repository at the current checkout. The console package on npm is `agent-taskbay` 1.1.0. Features listed under Unreleased in CHANGELOG.md are in the source tree and are not in that npm release until a later release says so. Prefer the docs in `docs/` when this file and a doc disagree; the code is the authority.
 
 Agent Taskbay is a self-hosted console for A2A agents. People start work, follow it after closing the browser, answer questions, and approve specific actions. Taskbay does not run the agents. It is an A2A client: the web process writes commands, workers send them, and the screens read the database.
 
@@ -49,7 +49,7 @@ Extension entries are objects: `{ "uri", "required", "params"? }`. These URIs ar
 {
   "name": "Database migration agent",
   "description": "Asks a person before applying a migration.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "supportedInterfaces": [
     {
       "url": "http://127.0.0.1:5050/a2a",
