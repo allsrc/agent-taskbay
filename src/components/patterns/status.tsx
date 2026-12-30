@@ -23,7 +23,7 @@ const pillTone: Record<Tone, string> = {
 const toneBg: Record<Tone, string> = {
   brand: "bg-brand",
   success: "bg-signal",
-  warning: "bg-warning",
+  warning: "bg-attention",
   danger: "bg-danger",
   info: "bg-info",
   neutral: "bg-neutral",

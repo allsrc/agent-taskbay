@@ -56,6 +56,7 @@
   --color-brand-text: var(--brand-text);
   --color-brand-soft: var(--brand-soft);
   --color-signal: var(--signal);
+  --color-attention: var(--attention);
 
   /* Status. Each one is a text colour: at least 4.5:1 on every surface and on its own 10% tint (contrast.test.ts) */
   --color-success: var(--success);
@@ -147,6 +148,8 @@
 
   /* Signal green #10B981 — live / healthy (non-text use) */
   --signal: oklch(0.696 0.149 162.5);
+  /* Amber — waiting for someone (non-text use) */
+  --attention: oklch(0.7 0.16 62);
 
   --success: oklch(0.485 0.115 162);
   --warning: oklch(0.505 0.125 62);
@@ -220,6 +223,7 @@
 
   /* Signal green #00F59B */
   --signal: oklch(0.854 0.2 157.9);
+  --attention: var(--warning);
 
   --success: oklch(0.82 0.19 158);
   --warning: oklch(0.82 0.14 75);
@@ -263,8 +267,9 @@
     /* App-like: no rubber-band bounce revealing the browser behind the UI */
     overscroll-behavior-y: none;
   }
-  /* Reserve scrollbar space only where scrollbars take space (mouse devices) */
-  @media (hover: hover) and (pointer: fine) {
+  /* Reserve scrollbar space only where scrollbars take space (mouse devices) and the document scrolls: from `md` up each pane
+     scrolls on its own, and the space would be an empty strip beside the real scrollbar */
+  @media (hover: hover) and (pointer: fine) and (width < 48rem) {
     html {
       scrollbar-gutter: stable;
     }
