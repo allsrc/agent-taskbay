@@ -18,7 +18,7 @@ import { TaskNotes, TaskOwnership } from "@/components/workflow/task-ownership";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { conversationKey } from "@/lib/conversations";
 import { runResubscribe } from "@/lib/run-message";
-import { isActiveState, referencesOf, STATE_TONE, stateLabel, stateName, taskTitle } from "@/lib/task-view";
+import { isActiveState, referencesOf, STATE_TONE, stateLabel, stateName, taskTitle } from "@/shared/task-view";
 import { useServerResource } from "@/lib/use-server-resource";
 import type { DurableTaskView } from "@/shared/task-types";
 import { useTaskStore } from "@/store/task-store";

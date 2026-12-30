@@ -6,7 +6,7 @@ import { currentPrincipal } from "../adapters/auth/principal-context";
 import { authorize } from "../application/services/authorization";
 import { extendedCardGateway } from "../adapters/a2a/extended-card-gateway";
 import { FetchExtendedCardService } from "../application/services/fetch-extended-card";
-import { viewExtendedCard } from "../../lib/extended-card";
+import { viewExtendedCard } from "../../shared/extended-card";
 import { publicSecurityRateLimit } from "./security";
 
 export async function refreshExtendedCard(agentId: string) {

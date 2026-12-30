@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AgentBubble } from "@/components/chat/timeline";
-import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE } from "@/lib/structured-form";
+import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE } from "@/shared/structured-form";
 import type { ThreadMessage } from "@/store/task-store";
 
 const form = { title: "Deploy <b>now</b>", schema: { type: "object", required: ["env"], properties: {

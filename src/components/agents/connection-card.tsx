@@ -3,7 +3,7 @@
 import { Chip, InfoCard } from "@/components/a2a/primitives";
 import { DefinitionList } from "@/components/patterns/layout";
 import { Eyebrow, Pill } from "@/components/patterns/status";
-import type { ConnectionView } from "@/lib/connection-interface";
+import type { ConnectionView } from "@/shared/connection-interface";
 
 const count = (n: number, word: string) => `${n} ${word}`;
 

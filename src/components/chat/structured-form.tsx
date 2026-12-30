@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { initialValues, validateForm, type FormDefinition, type FormErrors, type FormField, type FormSubmission, type FormValues } from "@/lib/structured-form";
+import { initialValues, validateForm, type FormDefinition, type FormErrors, type FormField, type FormSubmission, type FormValues } from "@/shared/structured-form";
 
 /**
  * Renders an agent-supplied form from the allowlisted field kinds only. Every string is rendered as text; the

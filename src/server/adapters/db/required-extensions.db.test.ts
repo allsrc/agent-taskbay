@@ -11,7 +11,7 @@ import { createTaskObserver } from "../../runtime/task-persistence";
 import { acceptCommand } from "../../runtime/commands";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { TaskCommandEntity } from "./entities";
-import { A2UI_EXTENSION_URI } from "../../../lib/a2ui";
+import { A2UI_EXTENSION_URI } from "../../../shared/a2ui";
 import { provisionIdentity } from "./identity-repository";
 import { changeAgentSettings } from "../../runtime/agent-settings";
 import { SecurityAuditEntity } from "./entities";

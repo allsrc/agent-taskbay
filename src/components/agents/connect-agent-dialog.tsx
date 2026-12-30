@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { ArrowLeft, Link2, Loader2, ShieldCheck, Zap } from "lucide-react";
 import { toast } from "sonner";
-import { viewAgentCard, type AgentView } from "@/lib/agent-card";
+import { viewAgentCard, type AgentView } from "@/shared/agent-card";
 import { AgentAvatar, Chip } from "@/components/a2a/primitives";
 import { Callout, Stepper, type StepState } from "@/components/patterns/data-display";
 import { DefinitionList } from "@/components/patterns/layout";

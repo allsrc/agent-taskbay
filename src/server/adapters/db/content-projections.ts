@@ -3,7 +3,7 @@ import type { EntityManager } from "@mikro-orm/core";
 import { PROJECTION_STATE_VERSION, ProjectionWork, type ProjectionRows, type ProjectionState, type TaskHead, type TouchedKeys } from "../../application/services/projection-work";
 import type { JsonValue, TaskRecord } from "../../domain/persistence-model";
 import type { DurableTaskView, ThreadMessage } from "../../../shared/task-types";
-import type { AssembledArtifact } from "../../../lib/types";
+import type { AssembledArtifact } from "../../../shared/parts";
 import { ArtifactProjectionEntity, MessageProjectionEntity, ProjectionMarkEntity, TaskProjectionEntity } from "./entities";
 
 type ProjectionScope = Pick<TaskRecord, "id" | "organizationId" | "projectionVersion">;

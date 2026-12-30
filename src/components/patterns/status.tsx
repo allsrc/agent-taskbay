@@ -1,6 +1,6 @@
 import { cn } from "@/lib/utils"
 
-import type { Tone } from "@/lib/tone"
+import type { Tone } from "@/shared/tone"
 
 const toneText: Record<Tone, string> = {
   brand: "text-brand-text",

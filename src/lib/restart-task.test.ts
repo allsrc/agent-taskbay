@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CommandFailureError } from "@/lib/command-failure";
 import { cancelOverHttp, initialRestart, outgoingFromParts, restartMessageId, restoreRestartAttachments, runRestart, type RestartProgress, type RestartSteps } from "@/lib/restart-task";
 import { externalizeBinary } from "@/server/application/services/protocol-archive";
-import { normalizeParts } from "@/lib/content";
+import { normalizeParts } from "@/shared/content";
 import type { ArtifactStore } from "@/server/application/ports/artifact-store";
 
 const refuse = (kind: string) => new CommandFailureError("agent said no", { kind });

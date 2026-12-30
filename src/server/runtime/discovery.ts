@@ -16,7 +16,7 @@ import { effectiveTaskDiscovery, DEFAULT_TASK_DISCOVERY_MODE } from "../domain/d
 import { taskDiscoveryCap } from "./runtime-config";
 import { artifactStore, createTaskObserver } from "./task-persistence";
 import type { ArtifactStore } from "../application/ports/artifact-store";
-import { cardDefaultTenant } from "../../lib/connection-interface";
+import { cardDefaultTenant } from "../../shared/connection-interface";
 import { object } from "../application/services/task-projection";
 
 export const BROWSE_PAGE_SIZE = 25;

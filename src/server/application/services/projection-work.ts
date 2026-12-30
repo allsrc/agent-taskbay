@@ -1,4 +1,4 @@
-import type { AssembledArtifact } from "../../../lib/types";
+import type { AssembledArtifact } from "../../../shared/parts";
 import type { DurableTaskView, ThreadMessage } from "../../../shared/task-types";
 import type { JsonValue, TaskEventRecord } from "../../domain/persistence-model";
 

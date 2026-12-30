@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { extractMessages, normalizeParts } from "../../../lib/content";
+import { extractMessages, normalizeParts } from "../../../shared/content";
 import type { DurableTaskView } from "../../../shared/task-types";
 import type { JsonValue, TaskEventRecord, TaskRecord } from "../../domain/persistence-model";
 import { eventDigest } from "./event-identity";

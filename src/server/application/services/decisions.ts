@@ -10,7 +10,7 @@ import { authorize } from "./authorization";
 import { eventDigest } from "./event-identity";
 import type { JsonValue } from "../../domain/persistence-model";
 import type { NotificationEvent } from "../../domain/notification-model";
-import { parseFormDefinition, validateForm } from "../../../lib/structured-form";
+import { parseFormDefinition, validateForm } from "../../../shared/structured-form";
 
 export class DecisionError extends Error {
   constructor(message: string, public readonly status: number) { super(message); }

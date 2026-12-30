@@ -11,7 +11,7 @@ import { eventDigest } from "../application/services/event-identity";
 import { DatabaseIdentityRepository } from "../adapters/db/identity-repository";
 import { effectiveTaskDiscovery, DEFAULT_TASK_DISCOVERY_MODE } from "../domain/discovery-mode";
 import { taskDiscoveryCap } from "./runtime-config";
-import { cardDefaultTenant } from "../../lib/connection-interface";
+import { cardDefaultTenant } from "../../shared/connection-interface";
 import { eventSubject } from "../application/services/task-projection";
 
 /** What mode an agent is in now: its own setting under the deployment cap, read each time so a change takes effect without a restart. */

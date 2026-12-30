@@ -1,6 +1,6 @@
-import { assembleArtifacts, assembleTasks, normalizeParts } from "./content";
+import { assembleArtifacts, assembleTasks, normalizeParts } from "../shared/content";
 import type { OutgoingPart } from "./message-parts";
-import type { AssembledArtifact } from "./types";
+import type { AssembledArtifact } from "../shared/parts";
 import type { SendConfig, StatusTransition, ThreadMessage, TrackedTask } from "../shared/task-types";
 
 type JsonObject = Record<string, unknown>;

@@ -1,11 +1,11 @@
 "use client";
 
 import { create } from "zustand";
-import type { ConnectionView } from "@/lib/connection-interface";
-import { viewAgentCard, type AgentView } from "@/lib/agent-card";
+import type { ConnectionView } from "@/shared/connection-interface";
+import { viewAgentCard, type AgentView } from "@/shared/agent-card";
 
 export interface CatalogAgent {
-  extendedCard?: import("@/lib/extended-card").ExtendedCardView;
+  extendedCard?: import("@/shared/extended-card").ExtendedCardView;
   id: string;
   cardUrl: string;
   source: "env" | "managed";

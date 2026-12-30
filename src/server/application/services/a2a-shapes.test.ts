@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { isActivityArtifact, planMessages, settleArtifacts } from "../../../lib/chat-activity";
-import { isActiveState } from "../../../lib/task-view";
+import { isActiveState } from "../../../shared/task-view";
 import type { DurableTaskView } from "../../../shared/task-types";
 import type { JsonValue, TaskEventRecord, TaskRecord } from "../../domain/persistence-model";
 import { eventDigest } from "./event-identity";

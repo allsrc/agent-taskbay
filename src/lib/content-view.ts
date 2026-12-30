@@ -1,4 +1,4 @@
-import { parseCsv } from "@/lib/content";
+import { parseCsv } from "@/shared/content";
 import { detectContentKind, parseJsonObject, type ContentKind, type Detection } from "@/lib/content-sniff";
 
 export type ViewKind = "text" | "markdown" | "json" | "csv" | "html";

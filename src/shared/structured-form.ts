@@ -1,4 +1,4 @@
-import type { NormalizedPart } from "@/lib/types";
+import type { NormalizedPart } from "@/shared/parts";
 
 /** Extension an agent advertises to opt in to console-rendered input forms. Negotiation stays URI-based and opt-in. */
 export const STRUCTURED_FORM_EXTENSION_URI = "https://extensions.allsrc.dev/agent-taskbay/structured-form/v1";

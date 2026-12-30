@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Pill } from "@/components/patterns/status";
-import type { Tone } from "@/lib/tone";
+import type { Tone } from "@/shared/tone";
 import type { SteeringEntry } from "@/shared/task-types";
 
 /** After this long without anything from the agent, "Waiting for a response" becomes "No response yet". Decided in the browser; the server does not change. */

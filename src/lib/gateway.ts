@@ -27,7 +27,7 @@ import {
 } from "@a2a-js/sdk/client";
 import { verifyCardTrust } from "../server/adapters/auth/card-trust";
 import { validateAgentCard } from "./compliance";
-import { chooseConnectionInterface, selectAdvertisedInterface } from "./connection-interface";
+import { chooseConnectionInterface, selectAdvertisedInterface } from "../shared/connection-interface";
 import { createSafeFetch, redactSecrets } from "./safe-fetch";
 import { assertSafeAgentCard, assertSafeInterfaceUrl, assertSafeUrl } from "./url-safety";
 import type { ConnectionConfig, DiscoverResponse, OperationAction, OperationResponse, WireEvent } from "./types";

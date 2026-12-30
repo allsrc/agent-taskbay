@@ -10,7 +10,7 @@ import { advertisedExtensionUris } from "@/server/runtime/agent-extensions";
 import { observationPaused } from "@/server/application/services/subscription-state";
 import { answerParts, planRun, type RunPlan } from "@/server/adapters/agui/run-input";
 import { RunTranslator, type AgUiEvent } from "@/server/adapters/agui/translator";
-import { stateName } from "@/lib/task-view";
+import { stateName } from "@/shared/task-view";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";

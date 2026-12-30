@@ -1,5 +1,5 @@
-import { STRUCTURED_FORM_EXTENSION_URI } from "../../lib/structured-form";
-import { A2UI_EXTENSION_URI } from "../../lib/a2ui";
+import { STRUCTURED_FORM_EXTENSION_URI } from "../../shared/structured-form";
+import { A2UI_EXTENSION_URI } from "../../shared/a2ui";
 import { APPROVAL_REQUEST_EXTENSION_URI } from "../application/services/agent-approval";
 import { SKILL_ROUTING_EXTENSION } from "../application/services/access-policy";
 import type { AgentCard } from "@a2a-js/sdk";

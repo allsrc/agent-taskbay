@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { discoverAgent, executeOperation, streamOperation } from "./gateway";
 import { understoodExtensionUris } from "../server/sideband/extension";
 import { extractSidebandEvents } from "../server/sideband/decoder";
-import { STRUCTURED_FORM_EXTENSION_URI } from "./structured-form";
+import { STRUCTURED_FORM_EXTENSION_URI } from "../shared/structured-form";
 import { startScenarioAgent } from "../../scripts/fixture-scenario-agent.mjs";
 
 describe("required extensions on the wire", () => {

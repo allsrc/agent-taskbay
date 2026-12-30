@@ -18,7 +18,7 @@ import { StreamReplayCard } from "@/components/agents/stream-replay-card";
 import { RequiredExtensionsNotice } from "@/components/agents/required-extensions-notice";
 import { TaskDiscoveryCard } from "@/components/agents/task-discovery-card";
 import { ExtendedCardRow } from "@/components/agents/extended-card-row";
-import { mergeExtendedSkills } from "@/lib/extended-card";
+import { mergeExtendedSkills } from "@/shared/extended-card";
 import type { DiscoveryStatusView } from "@/lib/browse-tasks";
 import { useServerResource } from "@/lib/use-server-resource";
 import { Button, buttonVariants } from "@/components/ui/button";

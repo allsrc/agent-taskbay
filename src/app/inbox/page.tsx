@@ -11,7 +11,7 @@ import { ListSkeleton } from "@/components/patterns/collections";
 import { Panel } from "@/components/patterns/layout";
 import { buttonVariants } from "@/components/ui/button";
 import { groupConversations } from "@/lib/conversations";
-import { relativeTime } from "@/lib/task-view";
+import { relativeTime } from "@/lib/format-time";
 import { useServerResource } from "@/lib/use-server-resource";
 import type { InboxPageView } from "@/shared/inbox-types";
 import { useAgentStore } from "@/store/agent-store";

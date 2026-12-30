@@ -1,6 +1,6 @@
 import { CommandFailureError, failureFromError, failureFromResponse, type CommandFailure } from "./command-failure";
 import type { OutgoingPart } from "./message-parts";
-import type { NormalizedPart } from "./types";
+import type { NormalizedPart } from "../shared/parts";
 
 /**
  * "Stop and restart with this instruction": two ordinary commands in sequence, driven from the browser. Step 1 cancels the running task.

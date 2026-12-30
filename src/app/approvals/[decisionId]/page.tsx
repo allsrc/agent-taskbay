@@ -14,7 +14,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { IdempotencyKeys, OUTCOME_LABEL, canDecide, executionSummary, expiryLabel, isExpired, isOpen, shortDigest } from "@/lib/approvals";
-import { stateLabel } from "@/lib/task-view";
+import { stateLabel } from "@/shared/task-view";
 import { useServerResource } from "@/lib/use-server-resource";
 import type { DecisionDetail, DecisionOutcome, ProposedAction, ReviewerOption } from "@/shared/decision-types";
 import { Identifier } from "@/components/patterns/identifier";

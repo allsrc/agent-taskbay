@@ -1,4 +1,4 @@
-import type { NormalizedPart } from "@/lib/types";
+import type { NormalizedPart } from "@/shared/parts";
 
 /** A2UI v0.9 (a2ui.org). Opt-in by Agent Card extension, Basic Catalog only, an allowlisted component subset (ADR 0022). */
 export const A2UI_EXTENSION_URI = "https://a2ui.org/a2a-extension/a2ui/v0.9";

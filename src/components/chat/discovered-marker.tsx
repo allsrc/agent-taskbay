@@ -1,4 +1,4 @@
-import { relativeTime } from "@/lib/task-view";
+import { relativeTime } from "@/lib/format-time";
 import type { TrackedTask } from "@/shared/task-types";
 
 /** Shown at the start of a conversation about a task another system started, where there is no first message from a person. */

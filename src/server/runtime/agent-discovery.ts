@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 
 import { discoverAgent } from "../../lib/gateway";
 import { ensureDiscoveryCursorsFor } from "./discovery-cursors";
-import { buildConnectionView } from "../../lib/connection-interface";
+import { buildConnectionView } from "../../shared/connection-interface";
 import { agentRegistry } from "../../lib/agent-registry";
 import type { AgentRegistry, RegisteredAgent } from "../application/ports/agent-registry";
 import type { JsonValue } from "../domain/persistence-model";

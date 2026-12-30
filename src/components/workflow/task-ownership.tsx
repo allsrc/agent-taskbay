@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { assigneeLabel, canManage, canOperate, dueLabel, eventSummary, fromLocalInput, isOverdue, toLocalInput } from "@/lib/workflow";
-import { relativeTime } from "@/lib/task-view";
+import { relativeTime } from "@/lib/format-time";
 import { useServerResource } from "@/lib/use-server-resource";
 import type { ReviewerOption } from "@/shared/decision-types";
 import type { WorkflowDetail } from "@/shared/workflow-types";

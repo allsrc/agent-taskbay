@@ -3,7 +3,7 @@
 import { ContentViewer } from "@/components/content-viewer";
 import { PartRenderer } from "@/components/PartRenderer";
 import { Chip } from "@/components/a2a/primitives";
-import type { NormalizedPart } from "@/lib/types";
+import type { NormalizedPart } from "@/shared/parts";
 
 /** A message part inside a chat bubble: text through the shared content viewer, everything else via the full part renderer. */
 export function BubblePart({ part, onUser = false }: { part: NormalizedPart; onUser?: boolean }) {

@@ -1,4 +1,4 @@
-import type { NormalizedPart } from "@/lib/types";
+import type { NormalizedPart } from "@/shared/parts";
 
 export interface TaskReferences {
   contextId?: string;

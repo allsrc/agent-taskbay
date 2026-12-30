@@ -7,7 +7,7 @@ import { currentPrincipal } from "../auth/principal-context";
 import { AccessGrantEntity, TeamEntity, TeamMembershipEntity, MembershipEntity, AgentEntity, TaskEntity, RateBucketEntity } from "./entities";
 import { DatabaseIdentityRepository } from "./identity-repository";
 import { createPersistenceRepositories } from "./repositories";
-import { viewAgentCard } from "../../../lib/agent-card";
+import { viewAgentCard } from "../../../shared/agent-card";
 
 export class DatabaseAccessPolicyRepository implements AccessPolicyRepository {
   constructor(private readonly em: EntityManager) {}

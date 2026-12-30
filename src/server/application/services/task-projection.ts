@@ -1,4 +1,4 @@
-import { assembleArtifacts, extractMessages, normalizeParts } from "../../../lib/content";
+import { assembleArtifacts, extractMessages, normalizeParts } from "../../../shared/content";
 import type { DurableTaskView, ThreadMessage } from "../../../shared/task-types";
 import type { JsonValue } from "../../domain/persistence-model";
 

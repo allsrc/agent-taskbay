@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { useServerResource } from "@/lib/use-server-resource";
 import { FormFields } from "@/components/chat/structured-form";
-import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE, formFromPart, initialValues, validateForm, type FormValues } from "@/lib/structured-form";
+import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE, formFromPart, initialValues, validateForm, type FormValues } from "@/shared/structured-form";
 import type { DecisionRisk, ProposedAction, ReviewerOption } from "@/shared/decision-types";
 import type { DurableTaskView } from "@/shared/task-types";
 

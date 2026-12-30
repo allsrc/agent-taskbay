@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/patterns/status";
-import type { ExtendedCardView } from "@/lib/extended-card";
+import type { ExtendedCardView } from "@/shared/extended-card";
 
 export function ExtendedCardStatus({ advertised, admin, card, busy, unavailable, failed, onFetch }: {
   advertised: boolean; admin: boolean; card?: ExtendedCardView; busy: boolean; unavailable: boolean; failed: boolean; onFetch: () => void;

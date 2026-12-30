@@ -13,7 +13,7 @@ import { Panel } from "@/components/patterns/layout";
 import { Eyebrow } from "@/components/patterns/status";
 import { buttonVariants } from "@/components/ui/button";
 import { groupConversations } from "@/lib/conversations";
-import { referencesOf, taskTitle } from "@/lib/task-view";
+import { referencesOf, taskTitle } from "@/shared/task-view";
 import { useTaskStore, type TrackedTask } from "@/store/task-store";
 import { cn } from "@/lib/utils";
 

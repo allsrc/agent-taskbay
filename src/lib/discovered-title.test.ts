@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { groupConversations } from "./conversations";
-import { taskTitle } from "./task-view";
+import { taskTitle } from "../shared/task-view";
 import type { DurableTaskView } from "../shared/task-types";
 
 const task = (extra: Partial<DurableTaskView> = {}): DurableTaskView => ({ localId: "l", taskId: "3f9a2c1d-0000", tenant: "", agentId: "a", agentName: "Billing agent", kind: "task",

@@ -3,7 +3,7 @@
 import type { ReactNode } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import { FormFields } from "@/components/chat/structured-form";
-import { parseFormDefinition, validateForm, type FormValues } from "@/lib/structured-form";
+import { parseFormDefinition, validateForm, type FormValues } from "@/shared/structured-form";
 import type { ProposedAction } from "@/shared/decision-types";
 
 /**

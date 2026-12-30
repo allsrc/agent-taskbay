@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { discoverAgent, executeOperation, streamOperation } from "./gateway";
-import { buildConnectionView } from "./connection-interface";
+import { buildConnectionView } from "../shared/connection-interface";
 import type { ConnectionConfig } from "./types";
 import { startScenarioAgent } from "../../scripts/fixture-scenario-agent.mjs";
 

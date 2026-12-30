@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { discoverRegisteredAgent } from "@/server/runtime/agent-discovery";
 import { agentRegistry } from "@/lib/agent-registry";
 import { apiError } from "@/lib/api-response";
-import type { ConnectionView } from "@/lib/connection-interface";
+import type { ConnectionView } from "@/shared/connection-interface";
 import { readJsonRequest } from "@/lib/request-guard";
 import { readExtendedCard } from "@/server/runtime/extended-card";
 
@@ -20,7 +20,7 @@ export interface CatalogEntry {
   description?: string;
   skills?: Array<{ id: string; name: string; description: string; tags: string[] }>;
   card?: unknown;
-  extendedCard?: import("@/lib/extended-card").ExtendedCardView;
+  extendedCard?: import("@/shared/extended-card").ExtendedCardView;
   error?: string;
   trust?: string;
   /** Extensions the card requires: which ones Taskbay cannot honor, and whether an administrator allowed sending anyway. */

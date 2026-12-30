@@ -1,4 +1,4 @@
-import { normalizeParts } from "../../lib/content";
+import { normalizeParts } from "../../shared/content";
 import type { TaskReferences, SidebandEvent, SidebandLevel } from "../../shared/types";
 
 type JsonObject = Record<string, unknown>;

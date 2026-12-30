@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
 import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { groupConversations } from "@/lib/conversations";
-import { relativeTime } from "@/lib/task-view";
+import { relativeTime } from "@/lib/format-time";
 import { advertisedName, useAgentStore } from "@/store/agent-store";
 import { useTaskStore } from "@/store/task-store";
 

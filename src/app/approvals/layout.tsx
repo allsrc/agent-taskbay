@@ -7,7 +7,7 @@ import { FilterChips } from "@/components/patterns/filter-chips";
 import { Button } from "@/components/ui/button";
 import { DecisionStatusChip, RiskChip } from "@/components/approvals/badges";
 import { expiryLabel, isOpen } from "@/lib/approvals";
-import { relativeTime } from "@/lib/task-view";
+import { relativeTime } from "@/lib/format-time";
 import { useServerResource } from "@/lib/use-server-resource";
 import type { DecisionRequestView } from "@/shared/decision-types";
 

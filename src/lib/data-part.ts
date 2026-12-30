@@ -1,4 +1,4 @@
-import type { NormalizedPart } from "@/lib/types";
+import type { NormalizedPart } from "@/shared/parts";
 
 /**
  * A one-line summary of a structured part, for progress and activity logs. A2A data parts carry any JSON, so this

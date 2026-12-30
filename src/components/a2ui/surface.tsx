@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import {
   A2UI_LIMITS, asText, buildActionMessage, effectiveModel, isBinding, readEvent, resolveValue,
   type A2uiState, type A2uiSurface, type Edits,
-} from "@/lib/a2ui";
+} from "@/shared/a2ui";
 
 const JUSTIFY: Record<string, string> = { start: "justify-start", center: "justify-center", end: "justify-end", spaceBetween: "justify-between", spaceAround: "justify-around", spaceEvenly: "justify-evenly", stretch: "justify-stretch" };
 const ALIGN: Record<string, string> = { start: "items-start", center: "items-center", end: "items-end", stretch: "items-stretch" };

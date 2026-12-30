@@ -1,7 +1,7 @@
 import type { DurableTaskView, ThreadMessage } from "@/shared/task-types";
-import type { NormalizedPart } from "@/lib/types";
-import { stateName } from "@/lib/task-view";
-import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE, formFromPart } from "@/lib/structured-form";
+import type { NormalizedPart } from "@/shared/parts";
+import { stateName } from "@/shared/task-view";
+import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE, formFromPart } from "@/shared/structured-form";
 import { interruptIdFor } from "./run-input";
 
 export type AgUiEvent = { type: string; timestamp: number; [key: string]: unknown };

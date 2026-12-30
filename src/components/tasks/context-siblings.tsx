@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { InfoCard, StateChip } from "@/components/a2a/primitives";
-import { relativeTime } from "@/lib/task-view";
+import { relativeTime } from "@/lib/format-time";
 import { contextListHref } from "@/lib/task-list-query";
 import type { ContextSibling } from "@/shared/task-types";
 

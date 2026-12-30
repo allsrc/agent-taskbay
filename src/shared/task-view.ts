@@ -1,5 +1,5 @@
 import type { Tone } from "./tone";
-import type { ThreadMessage, TrackedTask } from "../shared/task-types";
+import type { ThreadMessage, TrackedTask } from "./task-types";
 
 const bare = (state: string) => state.replace("TASK_STATE_", "");
 
@@ -41,16 +41,6 @@ export function taskTitle(task: TrackedTask, max = 60): string {
   const fallback = task.origin === "discovered" ? firstText(task.messages) ?? `Task ${task.taskId.slice(0, 8)}` : task.agentName;
   const text = task.title ?? firstText(task.messages, "user") ?? fallback;
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
-}
-
-export function relativeTime(iso: string, now = Date.now()): string {
-  const seconds = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000));
-  if (seconds < 45) return "now";
-  const minutes = Math.round(seconds / 60);
-  if (minutes < 60) return `${minutes}m`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours}h`;
-  return `${Math.round(hours / 24)}d`;
 }
 
 export const isActiveState = (state: string) =>

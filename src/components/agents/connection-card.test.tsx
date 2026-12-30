@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ConnectionCard } from "./connection-card";
 import { OptionsPanel, type OptionsPanelProps } from "@/components/chat/options-panel";
-import type { ConnectionView } from "@/lib/connection-interface";
+import type { ConnectionView } from "@/shared/connection-interface";
 
 const connection = (extra: Partial<ConnectionView> = {}): ConnectionView => ({
   binding: "JSONRPC", interfaceUrl: "https://agent.test/a2a", protocolVersion: "1.0", tenant: "", tenants: [], pinned: false,

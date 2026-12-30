@@ -1,6 +1,6 @@
 import type { DecisionExecutionView, DecisionOutcome, DecisionRisk, DecisionStatus, ExecutionStatus } from "@/shared/decision-types";
-import type { Tone } from "./tone";
-import { stateName } from "./task-view";
+import type { Tone } from "../shared/tone";
+import { stateName } from "../shared/task-view";
 
 export const STATUS_LABEL: Record<DecisionStatus, string> = {
   pending: "Pending", approved: "Approved", rejected: "Rejected", changes_requested: "Changes requested",

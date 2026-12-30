@@ -1,7 +1,7 @@
 import { ArrowDownRightIcon, ArrowUpRightIcon, CheckIcon, MinusIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 
-import type { Tone } from "@/lib/tone"
+import type { Tone } from "@/shared/tone"
 
 import { toneBg, toneText } from "./status"
 

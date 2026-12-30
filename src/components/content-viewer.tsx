@@ -18,7 +18,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { ResponsiveDialog } from "@/components/patterns/responsive-dialog";
-import { isTabular, parseCsv } from "@/lib/content";
+import { isTabular, parseCsv } from "@/shared/content";
 import { formattedView, profileContent, resolveView, VIEW_LABEL, type ContentProfile, type ViewKind, type ViewMode } from "@/lib/content-view";
 import { htmlPreviewDocument, sanitizeHtml } from "@/lib/html-preview";
 import { remarkExplicitLinksOnly } from "@/lib/markdown-links";

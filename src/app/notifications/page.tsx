@@ -11,7 +11,7 @@ import { FilterChips } from "@/components/patterns/filter-chips";
 import { Pill, StatusDot } from "@/components/patterns/status";
 import { Button } from "@/components/ui/button";
 import { KIND_LABEL, NOTIFICATIONS_CHANGED, needsAction, safeLink } from "@/lib/notification-view";
-import { relativeTime } from "@/lib/task-view";
+import { relativeTime } from "@/lib/format-time";
 import { useServerResource } from "@/lib/use-server-resource";
 import type { InboxPage, NotificationView } from "@/shared/notification-types";
 import { cn } from "@/lib/utils";

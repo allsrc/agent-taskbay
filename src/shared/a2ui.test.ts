@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { NormalizedPart } from "@/lib/types";
+import type { NormalizedPart } from "@/shared/parts";
 import { A2UI_BASIC_CATALOG_ID, A2UI_LIMITS, applyMessage, buildActionMessage, effectiveModel, getPointer, isA2uiPart, newA2uiState, parsePointer, readEvent, resolveValue, setPointer, surfacesFromParts } from "./a2ui";
 
 const part = (value: unknown, mediaType = "application/a2ui+json", metadata?: Record<string, unknown>): NormalizedPart => ({ id: "p", kind: "data", value, mediaType, metadata });

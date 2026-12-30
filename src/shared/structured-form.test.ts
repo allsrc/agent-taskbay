@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { NormalizedPart } from "@/lib/types";
+import type { NormalizedPart } from "@/shared/parts";
 import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE, formFromPart, initialValues, parseFormDefinition, startFormFromCard, validateForm } from "./structured-form";
 
 const definition = {

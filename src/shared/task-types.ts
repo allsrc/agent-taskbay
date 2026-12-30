@@ -1,4 +1,4 @@
-import type { AssembledArtifact, NormalizedPart } from "../lib/types";
+import type { AssembledArtifact, NormalizedPart } from "./parts";
 
 export interface ThreadMessage {
   /** A2A `messageId` when the wire message carried one; otherwise a UI-local id. */

@@ -1,4 +1,4 @@
-import { normalizePart, normalizeParts } from "../../lib/content";
+import { normalizePart, normalizeParts } from "../../shared/content";
 import type { TaskReferences, SidebandEvent, SidebandLevel } from "../../shared/types";
 import { decodeExtensionArtifact } from "./adapters";
 import { sidebandExtensionUris } from "../runtime/runtime-config";

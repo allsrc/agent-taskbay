@@ -1,4 +1,4 @@
-import type { AssembledArtifact, NormalizedPart } from "./types";
+import type { AssembledArtifact, NormalizedPart } from "./parts";
 
 type JsonObject = Record<string, unknown>;
 const isObject = (value: unknown): value is JsonObject => Boolean(value) && typeof value === "object" && !Array.isArray(value);

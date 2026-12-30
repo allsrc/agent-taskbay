@@ -158,7 +158,7 @@ These are read by the repository's tests and verification scripts, not by the ap
 The console uses the http2xx design system: Tailwind 4 with Base UI primitives, tokens in `src/styles/globals.css`, and a light and dark theme stored under `agent-taskbay-theme`. Rules when you change the UI:
 
 - Take colors from the semantic tokens (`bg-card`, `text-muted-foreground`, `text-brand-text`, `bg-signal`). Do not write hex values, `oklch()` or Tailwind palette classes.
-- Status colors are tones (`brand`, `success`, `warning`, `danger`, `info`, `neutral`). Task and approval states map onto them in `src/lib/task-view.ts` and `src/lib/approvals.ts`.
+- Status colors are tones (`brand`, `success`, `warning`, `danger`, `info`, `neutral`). Task and approval states map onto them in `src/shared/task-view.ts` and `src/lib/approvals.ts`.
 - Use the existing primitives and patterns (`Button`, `Dialog`/`ResponsiveDialog`, `Panel`, `EmptyState`, `Pill`). Buttons that navigate use `buttonVariants` on a link; Base UI has no `asChild`, it uses `render`.
 - Components in `ui/`, `patterns/`, `theme/` and `navigation/` come from the design system. Add product-specific components next to the feature that needs them. The one addition to `ui/` is `NativeSelect`, for plain forms that read values with `FormData`.
 - Screens are built from `src/components/console/`. `Page` is a full page (design-system header, width-limited container). `MasterDetail`, `ListPane`, `ListRow` and `ListStatus` build list-and-detail screens (Tasks, Inbox, Approvals, Agents). Do not hand-roll a scroll container.

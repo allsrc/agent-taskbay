@@ -1,5 +1,5 @@
-import { agentBadge } from "@/lib/agent-card";
-import { STATE_TONE, stateLabel, stateName } from "@/lib/task-view";
+import { agentBadge } from "@/shared/agent-card";
+import { STATE_TONE, stateLabel, stateName } from "@/shared/task-view";
 import { cn } from "@/lib/utils";
 import { Panel } from "@/components/patterns/layout";
 import { Pill, Tag } from "@/components/patterns/status";
