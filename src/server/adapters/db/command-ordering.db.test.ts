@@ -5,8 +5,10 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue } from "../../domain/persistence-model";
 import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
+import { createPersistenceRepositories } from "./repositories";
+import { provisionIdentity } from "./identity-repository";
 import { DatabaseAgentRegistry } from "./agent-registry";
-import { systemActor } from "../../application/ports/actor";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
 import { SafeDispatchRetry, type A2ACommandGateway } from "../../application/ports/command-dispatch";
@@ -19,9 +21,11 @@ async function contract(config: DatabaseConfig, directory: string) {
     await orm.migrator.up();
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://ordering.example.test/card");
+    const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     let key = 0;
     const send = async (text: string, contextId?: string) => {
-      await acceptCommand(agent.id, { text, ...(contextId ? { contextId } : {}) }, String(key++), { orm, store });
+      await acceptCommand(admin, agent.id, { text, ...(contextId ? { contextId } : {}) }, String(key++), { orm, store });
       await new Promise((resolve) => setTimeout(resolve, 5));
     };
     const delivered: string[] = [];
@@ -91,10 +95,10 @@ async function contract(config: DatabaseConfig, directory: string) {
     const occupying = limited();
     await until("slow-e");
     expect(await limited()).toBe(false);
-    await acceptCommand(second.id, { text: "elsewhere" }, String(key++), { orm, store });
+    await acceptCommand(admin, second.id, { text: "elsewhere" }, String(key++), { orm, store });
     expect(await limited()).toBe(true);
     expect(delivered.at(-1)).toBe("elsewhere");
-    await acceptCommand(agent.id, { action: "cancelTask", taskId: open }, String(key++), { orm, store });
+    await acceptCommand(admin, agent.id, { action: "cancelTask", taskId: open }, String(key++), { orm, store });
     expect(await limited()).toBe(true);
     expect(delivered).not.toContain("queued-e");
     held.get("slow-e")!();

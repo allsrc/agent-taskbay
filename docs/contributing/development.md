@@ -150,7 +150,7 @@ These are read by the repository's tests and verification scripts, not by the ap
 
 ## Boundaries
 
-Every file under `src/` belongs to one layer, and a layer may import only what this table lists. `npm run lint` enforces it (`eslint.boundaries.mjs`), and `src/architecture.test.ts` checks that every file is in a layer, that no new group of modules imports each other at run time, and that the imports in `scripts/` point at files that exist.
+Every file under `src/` belongs to one layer, and a layer may import only what this table lists. `npm run lint` enforces it (`eslint.boundaries.mjs`), and `src/architecture.test.ts` checks that every file is in a layer, that no modules import each other at run time, and that the imports in `scripts/` point at files that exist.
 
 | Layer | May import | Packages |
 | --- | --- | --- |
@@ -173,6 +173,7 @@ Domain, application, ports and `src/shared` also never use `process`: read a set
 - New persistence goes behind a port with an adapter.
 - Every route except the health, metrics, sign-in and webhook ones is wrapped in `authenticatedRoute(permission, handler, surface)` from `src/server/http/authenticated-route.ts`. The handler gets the signed-in person as its third argument, a `PersonActor`. `surface` says how people reach the route (`web`, or `ag-ui`) and is stored with audit entries.
 - Code that acts for Taskbay itself, such as a worker, uses `systemActor(reason)` with a reason from the list in `src/server/application/ports/actor.ts`. `accessFor(em, actor)` in `src/server/runtime/access.ts` loads what an actor may see and do; pass the result to `createPersistenceRepositories(em, access)`.
+- A runtime function that reads or changes data for a person takes the `PersonActor` as its first argument and loads access inside. A function that is polled loads it on every call. Add it to the table in `src/server/adapters/db/actor-access.db.test.ts`; that test fails for one that is missing.
 - A new kind of audit entry is added to `src/shared/audit-actions.ts` first.
 - Migrations are additive. Create one with `npm run db:migration:create`. Migrations are numbered, not timestamped: the generator names the next one `Migration<nnnn>_<name>`. The generator writes a CommonJS `.cjs` file; rename it to `.js` and change it to ESM (`import { Migration } from "@mikro-orm/migrations"` and `export class …`), as `Migration0001_Baseline.js` and `Migration0002_TaskDiscovery.js` are, so migration names are recorded the same way. Raise `DB_SCHEMA_VERSION` in `src/server/adapters/db/schema-version.ts` to that number in the same change (a test fails otherwise). Do not edit a released migration, the baseline included.
 - Browser code never receives agent credentials; credentials are resolved on the server.

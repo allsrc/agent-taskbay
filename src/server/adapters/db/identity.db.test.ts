@@ -9,8 +9,8 @@ import { createPersistenceRepositories } from "./repositories";
 import { DatabaseIdentityRepository, provisionIdentity } from "./identity-repository";
 import { MembershipEntity, UserEntity, UserSessionEntity, LoginAttemptEntity, SecurityAuditEntity } from "./entities";
 import { tokenHash, opaqueToken, sealFlow } from "../auth/oidc";
-import { withPrincipal } from "../auth/principal-context";
 import { DatabaseAgentRegistry } from "./agent-registry";
+import type { Principal } from "../../application/ports/identity";
 import { personActor, systemActor } from "../../application/ports/actor";
 import { acceptCommand, readCommand } from "../../runtime/commands";
 import { withTaskQueries } from "../../runtime/task-persistence";
@@ -33,12 +33,13 @@ async function contract(config: DatabaseConfig, directory: string) {
       "insert into tasks (id, organization_id, agent_id, tenant, remote_task_id, kind, state, created_at, updated_at) values (?, ?, ?, '', 'retained', 'task', 'TASK_STATE_WORKING', now(), now())",
       [view.localId, org.id, agent.id]);
     expect(await orm.migrator.checkSchema()).toBe(false);
-    expect((await withTaskQueries((q) => q.detail(org.id, view.localId), orm))?.taskId).toBe("retained");
     const foreign = await createPersistenceRepositories(orm.em.fork()).organizations.getOrCreate({ id: randomUUID(), slug: "foreign",
       name: "Foreign", createdAt: new Date(), updatedAt: new Date() });
     const input = { issuer: "https://idp.example.test", subject: "subject", displayName: "Operator", organizationId: org.id, role: "admin" as const };
     const [admin, duplicate] = await Promise.all([provisionIdentity(orm.em.fork(), input), provisionIdentity(orm.em.fork(), input)]);
     expect(admin).toEqual(duplicate);
+    const web = (principal: Principal) => personActor(principal, "web");
+    expect((await withTaskQueries(web(admin), (q, id) => q.detail(id, view.localId), orm))?.taskId).toBe("retained");
     expect(await orm.em.fork().count(UserEntity, {})).toBe(1);
     expect(await identities().resolveExternal(input.issuer, input.subject, "foreign")).toBeUndefined();
     expect(await identities().resolveExternal("https://other-idp.example.test", input.subject, "local")).toBeUndefined();
@@ -59,20 +60,20 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(consumed.filter(Boolean)).toEqual([encrypted]);
     await identities().saveLogin(tokenHash(login), encrypted, new Date(0));
     expect(await identities().consumeLogin(tokenHash(login), new Date())).toBeUndefined();
-    const command = await withPrincipal(admin, () => acceptCommand(agent.id, { text: "Start" }, "one", { orm, store }));
-    await withPrincipal(admin, () => acceptCommand(agent.id, { text: "Start" }, "one", { orm, store }));
+    const command = await acceptCommand(web(admin), agent.id, { text: "Start" }, "one", { orm, store });
+    await acceptCommand(web(admin), agent.id, { text: "Start" }, "one", { orm, store });
     expect(await orm.em.fork().count(SecurityAuditEntity, { eventKey: `command:${command.id}` })).toBe(1);
     const audit = await orm.em.fork().findOneOrFail(SecurityAuditEntity, { eventKey: `command:${command.id}` });
     expect(audit.actorUserId).toBe(admin.userId); expect(audit.organizationId).toBe(org.id);
     expect(audit.action).toBe("task.send.accepted");
-    await expect(withPrincipal(viewer, () => acceptCommand(agent.id, { text: "Forbidden" }, "denied", { orm, store }))).rejects.toMatchObject({ status: 403 });
-    await expect(withPrincipal(outsider, () => acceptCommand(agent.id, { text: "Foreign" }, "foreign", { orm, store }))).rejects.toMatchObject({ status: 404 });
-    expect(await withPrincipal(outsider, () => readCommand(command.id, orm))).toBeUndefined();
-    expect(await withPrincipal(outsider, () => withTaskQueries((q, id) => q.detail(id, view.localId), orm))).toBeUndefined();
-    expect(await withPrincipal(outsider, () => withTaskQueries((q, id) => q.contentPage(id), orm))).toEqual({ tasks: [], next: null });
-    expect(await agents.as(personActor(outsider, "web")).get(agent.id)).toBeUndefined();
-    expect(await agents.as(personActor(outsider, "web")).list()).toEqual([]);
-    await expect(agents.as(personActor(outsider, "web")).add("https://forbidden.example.test")).rejects.toMatchObject({ status: 403 });
+    await expect(acceptCommand(web(viewer), agent.id, { text: "Forbidden" }, "denied", { orm, store })).rejects.toMatchObject({ status: 403 });
+    await expect(acceptCommand(web(outsider), agent.id, { text: "Foreign" }, "foreign", { orm, store })).rejects.toMatchObject({ status: 404 });
+    expect(await readCommand(web(outsider), command.id, orm)).toBeUndefined();
+    expect(await withTaskQueries(web(outsider), (q, id) => q.detail(id, view.localId), orm)).toBeUndefined();
+    expect(await withTaskQueries(web(outsider), (q, id) => q.contentPage(id), orm)).toEqual({ tasks: [], next: null });
+    expect(await agents.as(web(outsider)).get(agent.id)).toBeUndefined();
+    expect(await agents.as(web(outsider)).list()).toEqual([]);
+    await expect(agents.as(web(outsider)).add("https://forbidden.example.test")).rejects.toMatchObject({ status: 403 });
     const binary = await store.put(org.id, Buffer.from("private"));
     expect(await store.get(foreign.id, binary.digest)).toBeUndefined();
     // Audit failure/transaction rollback cannot leave accepted unaudited work.

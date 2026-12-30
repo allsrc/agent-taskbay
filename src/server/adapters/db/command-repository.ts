@@ -17,6 +17,10 @@ export class MikroOrmTaskCommandRepository implements TaskCommandRepository {
     const entity = await this.entityManager.findOne(TaskCommandEntity, { organizationId, id }, { refresh: true });
     return entity ? this.record(entity) : undefined;
   }
+  async findByIdempotencyKey(organizationId: string, idempotencyKey: string) {
+    const entity = await this.entityManager.findOne(TaskCommandEntity, { organizationId, idempotencyKey }, { refresh: true });
+    return entity ? this.record(entity) : undefined;
+  }
   async findSendsByMessageIds(organizationId: string, agentId: string, tenant: string, messageIds: string[]) {
     if (!messageIds.length) return [];
     const rows = await this.entityManager.find(TaskCommandEntity, { organizationId, agentId, tenant, action: "send", messageId: { $in: messageIds } }, { refresh: true });

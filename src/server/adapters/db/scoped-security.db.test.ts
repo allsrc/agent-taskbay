@@ -35,11 +35,11 @@ async function contract(config: DatabaseConfig, directory: string) {
     const agent = await registry.add("https://agent.test/card");
     const ports = createPersistenceRepositories(orm.em.fork());
     const org = (await ports.organizations.findBySlug("local"))!;
-    const admin = await provisionIdentity(orm.em.fork(), {issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin"});
-    const member = await provisionIdentity(orm.em.fork(), {issuer: "https://idp.test", subject: "operator", organizationId: org.id, displayName: "Operator", role: "operator"});
+    const admin = personActor(await provisionIdentity(orm.em.fork(), {issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin"}), "web");
+    const member = personActor(await provisionIdentity(orm.em.fork(), {issuer: "https://idp.test", subject: "operator", organizationId: org.id, displayName: "Operator", role: "operator"}), "web");
     expect(await agents.as(personActor(member, "web")).get(agent.id)).toBeUndefined();
     expect(await agents.as(personActor(member, "web")).list()).toEqual([]);
-    await expect(withPrincipal(member, () => acceptCommand(agent.id, {text: "denied"}, "denied", {orm}))).rejects.toMatchObject({status: 403});
+    await expect(acceptCommand(member, agent.id, {text: "denied"}, "denied", {orm})).rejects.toMatchObject({status: 403});
     const teamId = randomUUID();
     await orm.em.fork().insert(TeamEntity, {id: teamId, organizationId: org.id, name: "Operations", enabled: true});
     await orm.em.fork().insert(TeamMembershipEntity, {id: randomUUID(), teamId, membershipId: member.membershipId});
@@ -52,18 +52,18 @@ async function contract(config: DatabaseConfig, directory: string) {
     const hiddenTask = await observe("private")({task: {id: "private-task", status: {state: "TASK_STATE_COMPLETED"}, artifacts: [{artifactId: "file", parts: [{raw: "cHJpdmF0ZQ=="}]}]}});
     const publicDigest = (await store.put(org.id, Buffer.from("public"))).digest;
     const privateDigest = (await store.put(org.id, Buffer.from("private"))).digest;
-    expect(await withPrincipal(member, () => withTaskQueries((q, id) => q.detail(id, hiddenTask.localId), orm))).toBeUndefined();
-    expect((await withPrincipal(member, () => withTaskQueries((q, id) => q.contentPage(id, 1), orm))).tasks.map((task) => task.localId)).toEqual([publicTask.localId]);
+    expect(await withTaskQueries(member, (q, id) => q.detail(id, hiddenTask.localId), orm)).toBeUndefined();
+    expect((await withTaskQueries(member, (q, id) => q.contentPage(id, 1), orm)).tasks.map((task) => task.localId)).toEqual([publicTask.localId]);
     expect(await withPrincipal(member, () => authorizedArtifact(org.id, publicDigest, orm))).toBe(true);
     expect(await withPrincipal(member, () => authorizedArtifact(org.id, privateDigest, orm))).toBe(false);
     // Forged local URLs/metadata do not grant access to stored bytes.
     await observe("public")({task: {id: "forged", status: {state: "TASK_STATE_COMPLETED"}, artifacts: [{artifactId: "forged", parts: [{url: `/api/artifacts/${privateDigest}`, metadata: {agentTaskbayObject: {digest: privateDigest}}}]}]}});
     expect(await withPrincipal(member, () => authorizedArtifact(org.id, privateDigest, orm))).toBe(false);
-    await expect(withPrincipal(member, () => acceptCommand(agent.id, {text: "generic"}, "generic", {orm, store}))).rejects.toMatchObject({status: 403});
-    await expect(withPrincipal(member, () => acceptCommand(agent.id, {text: "bad", skillId: "private"}, "private", {orm, store}))).rejects.toMatchObject({status: 403});
-    await expect(withPrincipal(member, () => acceptCommand(agent.id, {text: "bad", skillId: "public", contextId: "private-context"}, "context", {orm, store}))).rejects.toMatchObject({status: 403});
-    await expect(withPrincipal(member, () => acceptCommand(agent.id, {text: "bad", skillId: "public", config: {referenceTaskIds: ["private-task"]}}, "reference", {orm, store}))).rejects.toMatchObject({status: 404});
-    const command = await withPrincipal(member, () => acceptCommand(agent.id, {text: "allowed", skillId: "public", config: {requestMetadata: {[SKILL_ROUTING_EXTENSION]: {skillId: "private"}}}}, "public-command", {orm, store}));
+    await expect(acceptCommand(member, agent.id, {text: "generic"}, "generic", {orm, store})).rejects.toMatchObject({status: 403});
+    await expect(acceptCommand(member, agent.id, {text: "bad", skillId: "private"}, "private", {orm, store})).rejects.toMatchObject({status: 403});
+    await expect(acceptCommand(member, agent.id, {text: "bad", skillId: "public", contextId: "private-context"}, "context", {orm, store})).rejects.toMatchObject({status: 403});
+    await expect(acceptCommand(member, agent.id, {text: "bad", skillId: "public", config: {referenceTaskIds: ["private-task"]}}, "reference", {orm, store})).rejects.toMatchObject({status: 404});
+    const command = await acceptCommand(member, agent.id, {text: "allowed", skillId: "public", config: {requestMetadata: {[SKILL_ROUTING_EXTENSION]: {skillId: "private"}}}}, "public-command", {orm, store});
     const params = JSON.parse(Buffer.from((await store.get(org.id, command.payloadObjectKey.split("/")[1]))!).toString());
     expect(params.requestMetadata[SKILL_ROUTING_EXTENSION]).toEqual({skillId: "public"});
     const vault = () => new EncryptedDatabaseCredentialVault(orm.em.fork());
@@ -102,7 +102,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await expect(vault().resolve(org.id, agent.id)).rejects.toThrow("disabled");
     await orm.em.fork().nativeUpdate(TeamEntity, {id: teamId}, {enabled: false});
     expect(await agents.as(personActor(member, "web")).get(agent.id)).toBeUndefined();
-    expect(await withPrincipal(member, () => readCommand(command.id, orm))).toBeUndefined();
+    expect(await readCommand(member, command.id, orm)).toBeUndefined();
     await orm.em.fork().nativeUpdate(AccessGrantEntity, {id: grant.id}, {enabled: false});
     expect(await orm.migrator.checkSchema()).toBe(false);
   } finally {
