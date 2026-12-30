@@ -6,6 +6,7 @@
 // console does not know and sends form, A2UI and approval parts anyway, `approver` advertises the approval-request extension and asks a person to approve an
 // action (`rogue` sends the same request without advertising it),  `a2ui` advertises the A2UI v0.9 extension and asks for confirmation with a surface. Tests import startFormAgent() to run one in-process.
 import { createServer } from "node:http";
+import { pathToFileURL } from "node:url";
 
 export const FORM_EXTENSION_URI = "https://extensions.allsrc.dev/agent-taskbay/structured-form/v1";
 export const A2UI_EXTENSION_URI = "https://a2ui.org/a2a-extension/a2ui/v0.9";
@@ -244,7 +245,7 @@ export async function startFormAgent(port = 0) {
   return { origin, received, cancelled, cardUrl: (variant) => `${origin}/${variant}/card.json`, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const agent = await startFormAgent(Number(process.argv[2] ?? 4010));
   for (const variant of ["form", "plain", "invalid"]) console.log(agent.cardUrl(variant));
 }
