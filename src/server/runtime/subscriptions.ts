@@ -7,6 +7,7 @@ import { SubscriptionWorker } from "../application/services/observe-subscription
 import { SUBSCRIPTION_LEASE_MS } from "../application/ports/subscriptions";
 import { observationPaused } from "../domain/task-state";
 import { SdkSubscriptionGateway } from "../adapters/a2a/subscription-gateway";
+import { agentCredentials } from "./agent-credentials";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { withJobEntityManager, withRequestEntityManager } from "../adapters/db/orm";
 import { bootstrapDefaultLocalOrganization } from "../adapters/db/default-organization";
@@ -19,7 +20,7 @@ import { authorize } from "../application/services/authorization";
 export function createSubscriptionWorker(options: { orm?: MikroORM; store?: ArtifactStore; gateway?: A2ASubscriptionGateway } = {}) {
   const work: SubscriptionUnitOfWork = { run: (callback) => withJobEntityManager((em) =>
     em.transactional((transaction) => callback(createPersistenceRepositories(transaction))), options.orm) };
-  return new SubscriptionWorker(work, options.gateway ?? new SdkSubscriptionGateway(), {
+  return new SubscriptionWorker(work, options.gateway ?? new SdkSubscriptionGateway(agentCredentials()), {
     open: (lease, task, agent, streamMetadata) => {
       let paused = false;
       const observer = createTaskObserver({ organizationId: task.organizationId, agentId: task.agentId, tenant: task.tenant,

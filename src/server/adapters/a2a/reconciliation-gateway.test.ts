@@ -12,10 +12,10 @@ describe("INT-001 REL-002 reconciliation gateway", () => {
   it("uses scoped SDK reads, requests artifacts and preserves pagination", async () => {
     const signal = new AbortController().signal;
     execute.mockResolvedValueOnce({ result: { id: "remote" } });
-    expect(await new SdkReconciliationGateway().get(agent, task, signal)).toEqual({ task: { id: "remote" } });
+    expect(await new SdkReconciliationGateway({ resolve: async () => undefined }).get(agent, task, signal)).toEqual({ task: { id: "remote" } });
     expect(execute.mock.lastCall![0]).toMatchObject({ action: "getTask", params: { taskId: "remote", tenant: "tenant-a" }, signal });
     execute.mockResolvedValueOnce({ result: { tasks: [{ id: "remote" }], nextPageToken: "next" } });
-    expect(await new SdkReconciliationGateway().list(agent, cursor, signal)).toEqual({ tasks: [{ task: { id: "remote" } }], nextPageToken: "next", tenant: "tenant-a" });
+    expect(await new SdkReconciliationGateway({ resolve: async () => undefined }).list(agent, cursor, signal)).toEqual({ tasks: [{ task: { id: "remote" } }], nextPageToken: "next", tenant: "tenant-a" });
     expect(execute.mock.lastCall![0]).toMatchObject({ action: "listTasks", params: { tenant: "tenant-a", pageToken: "page-2", pageSize: 100, includeArtifacts: true } });
     expect(execute.mock.lastCall![0].params.historyLength).toBeUndefined();
   });
@@ -24,9 +24,9 @@ describe("INT-001 REL-002 reconciliation gateway", () => {
       Object.assign(new Error("v0.3"), { name: "UnsupportedOperationError" }),
       Object.assign(new Error("not implemented"), { name: "JsonRpcUnsupportedOperationError" })]) {
       execute.mockRejectedValueOnce(error);
-      await expect(new SdkReconciliationGateway().list(agent, cursor, new AbortController().signal)).rejects.toBeInstanceOf(ListTasksUnsupported);
+      await expect(new SdkReconciliationGateway({ resolve: async () => undefined }).list(agent, cursor, new AbortController().signal)).rejects.toBeInstanceOf(ListTasksUnsupported);
     }
     execute.mockRejectedValueOnce(new Error("network unavailable"));
-    await expect(new SdkReconciliationGateway().list(agent, cursor, new AbortController().signal)).rejects.toThrow("network unavailable");
+    await expect(new SdkReconciliationGateway({ resolve: async () => undefined }).list(agent, cursor, new AbortController().signal)).rejects.toThrow("network unavailable");
   });
 });

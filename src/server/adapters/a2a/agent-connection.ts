@@ -1,14 +1,14 @@
-import type { CredentialBinding } from "../../application/ports/security";
+import type { CredentialBinding, CredentialVault } from "../../application/ports/security";
 import * as oauth from "openid-client";
 import type { ConnectionConfig } from "../outbound-http/types";
 import { createSafeFetch } from "../outbound-http/safe-fetch";
-import { EncryptedDatabaseCredentialVault } from "../db/credential-vault";
-import { withJobEntityManager } from "../db/orm";
+
+/** All a gateway needs to reach an agent as itself. The vault is wired in runtime. */
+export type AgentCredentials = Pick<CredentialVault, "resolve">;
 
 /** Credentials never enter a command, protocol params, browser connection or wire view. */
-export async function agentConnection(agent: {id: string; organizationId: string; cardUrl: string}): Promise<ConnectionConfig> {
-  const binding = await withJobEntityManager((em) => new EncryptedDatabaseCredentialVault(em).resolve(agent.organizationId, agent.id));
-  return connectionForBinding(agent.cardUrl, binding);
+export async function agentConnection(agent: {id: string; organizationId: string; cardUrl: string}, credentials: AgentCredentials): Promise<ConnectionConfig> {
+  return connectionForBinding(agent.cardUrl, await credentials.resolve(agent.organizationId, agent.id));
 }
 
 export async function connectionForBinding(cardUrl: string, binding?: CredentialBinding): Promise<ConnectionConfig> {

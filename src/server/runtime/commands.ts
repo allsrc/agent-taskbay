@@ -14,6 +14,7 @@ import type { ArtifactStore } from "../application/ports/artifact-store";
 import { understoodExtensions } from "./agent-extensions";
 import { commandsPerAgent } from "./command-limits";
 import { SdkCommandGateway } from "../adapters/a2a/command-gateway";
+import { agentCredentials } from "./agent-credentials";
 import { artifactStore, createTaskObserver } from "./task-persistence";
 import { eventDigest } from "../application/services/observe-task";
 import { currentPrincipal } from "../adapters/auth/principal-context";
@@ -161,7 +162,7 @@ export function createCommandDispatcher(options: { orm?: MikroORM; store?: Artif
   const owner = options.owner ?? randomUUID();
   const work: CommandUnitOfWork = { run: (callback) => withJobEntityManager((em) =>
     em.transactional((transaction) => callback(createPersistenceRepositories(transaction))), options.orm) };
-  return new CommandDispatcher(work, options.gateway ?? new SdkCommandGateway(), options.store ?? artifactStore, {
+  return new CommandDispatcher(work, options.gateway ?? new SdkCommandGateway(agentCredentials()), options.store ?? artifactStore, {
     commit: async (message, command, event, userMessage) => {
       // The first send may precede any stored card. The gateway reports the default it actually used for new work.
       const effectiveTenant = !command.tenant && userMessage && !((userMessage as { taskId?: unknown }).taskId) &&

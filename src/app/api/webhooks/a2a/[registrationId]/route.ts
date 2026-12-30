@@ -2,14 +2,14 @@ import { publicSecurityRateLimit } from "@/server/runtime/security";
 import { RateLimitError } from "@/server/application/ports/rate-limit";
 import { receivePush } from "@/server/runtime/push";
 import { PushReceiptError } from "@/server/application/ports/push";
-import { RequestValidationError } from "@/server/http/request-guard";
+import { readJsonRequest, RequestValidationError } from "@/server/http/request-guard";
 
 export const runtime = "nodejs";
 export async function POST(request: Request, context: { params: Promise<{ registrationId: string }> }) {
   try {
     await publicSecurityRateLimit("webhook");
     const { registrationId } = await context.params;
-    await receivePush(registrationId, request);
+    await receivePush(registrationId, { headers: request.headers, readBody: () => readJsonRequest(request) });
     return new Response(null, { status: 204, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     const expected = error instanceof PushReceiptError || error instanceof RequestValidationError || error instanceof RateLimitError;

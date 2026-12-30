@@ -19,7 +19,7 @@ const open = () => ({ cardUrl: agent.cardUrl, auth: { type: "none" }, headers: {
 // Any secret value makes the connection "protected": errors are replaced by a generic one that keeps only machine-readable identity.
 const protectedConnection = () => ({ ...open(), credentialOrigins: [agent.origin], secretValues: ["not-in-the-card-but-present"] });
 const dispatch = (action: "send" | "cancelTask" = "send", extra: Record<string, unknown> = {}) =>
-  new SdkCommandGateway().dispatch(record, { ...command, action }, { text: "hello", tenant: "", ...extra });
+  new SdkCommandGateway({ resolve: async () => undefined }).dispatch(record, { ...command, action }, { text: "hello", tenant: "", ...extra });
 
 describe.each([["open", open], ["protected", protectedConnection]] as const)("SdkCommandGateway over a %s connection", (_label, make) => {
   beforeEach(() => { connectionFor = make; });

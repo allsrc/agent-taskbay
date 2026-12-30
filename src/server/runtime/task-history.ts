@@ -5,6 +5,7 @@ import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { requestAccessPolicy, takeRateLimit } from "../adapters/db/security-repository";
 import { currentPrincipal } from "../adapters/auth/principal-context";
 import { SdkReconciliationGateway } from "../adapters/a2a/reconciliation-gateway";
+import { agentCredentials } from "./agent-credentials";
 import { classifyRemoteError } from "../adapters/a2a/remote-error-map";
 import { bootstrapDefaultLocalOrganization } from "../adapters/db/default-organization";
 import { authorize } from "../application/services/authorization";
@@ -62,7 +63,7 @@ export async function refreshTaskHistory(taskId: string, input: { historyLength?
 
   let event;
   try {
-    event = await (options.gateway ?? new SdkReconciliationGateway()).get(context.agent, context.task, AbortSignal.timeout(AGENT_TIMEOUT_MS), historyLength);
+    event = await (options.gateway ?? new SdkReconciliationGateway(agentCredentials())).get(context.agent, context.task, AbortSignal.timeout(AGENT_TIMEOUT_MS), historyLength);
   } catch (error) {
     const refusal = classifyRemoteError(error);
     if (refusal?.kind === "task_not_found") throw new TaskHistoryError("The agent no longer has this task.", 409, "task_not_found");

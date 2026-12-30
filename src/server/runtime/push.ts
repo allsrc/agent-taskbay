@@ -8,13 +8,12 @@ import { PushLifecycleWorker } from "../application/services/push-lifecycle";
 import { PushReceiptService, validatePushEvent } from "../application/services/receive-push";
 import { eventDigest } from "../application/services/observe-task";
 import { SdkPushGateway } from "../adapters/a2a/push-gateway";
+import { agentCredentials } from "./agent-credentials";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { withJobEntityManager } from "../adapters/db/orm";
 import { createTaskObserver } from "./task-persistence";
 import { loadPushCredentials } from "./push-config";
 import { redactSecrets } from "../adapters/outbound-http/safe-fetch";
-import { EncryptedDatabaseCredentialVault } from "../adapters/db/credential-vault";
-import { readJsonRequest } from "../http/request-guard";
 
 interface PushOptions { orm?: MikroORM; store?: ArtifactStore; credentials?: PushCredentials }
 function pushWork(orm?: MikroORM): PushUnitOfWork {
@@ -23,24 +22,24 @@ function pushWork(orm?: MikroORM): PushUnitOfWork {
 export function createPushWorker(options: PushOptions & { gateway?: A2APushGateway } = {}) {
   const credentials = options.credentials ?? loadPushCredentials();
   if (!credentials) throw new Error("Push delivery is not configured.");
-  return new PushLifecycleWorker(pushWork(options.orm), options.gateway ?? new SdkPushGateway(), credentials);
+  return new PushLifecycleWorker(pushWork(options.orm), options.gateway ?? new SdkPushGateway(agentCredentials()), credentials);
 }
 class LatePush extends Error {}
 
-/** Auth runs before body parsing; the transaction rechecks credentials and scope. */
-export async function receivePush(id: string, request: Request, options: PushOptions = {}) {
+/** `readBody` runs only after the delivery is authenticated; the transaction rechecks credentials and scope. */
+export async function receivePush(id: string, delivery: { headers: Headers; readBody: () => Promise<unknown> }, options: PushOptions = {}) {
   const credentials = options.credentials ?? loadPushCredentials();
   if (!credentials) throw new PushReceiptError("Push delivery is not configured.", 503);
   if (!/^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id)) throw new PushReceiptError("Invalid push authentication.", 401);
-  const authorization = request.headers.get("authorization");
+  const authorization = delivery.headers.get("authorization");
   const { registration, task } = await new PushReceiptService(pushWork(options.orm), credentials).authorize(id, authorization);
-  const type = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+  const type = delivery.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
   if (!["application/json", "application/a2a+json"].includes(type ?? "")) throw new PushReceiptError("Push requires a JSON content type.", 415);
-  const binding = await withJobEntityManager((em) => new EncryptedDatabaseCredentialVault(em).resolve(task.organizationId, task.agentId), options.orm);
+  const binding = await agentCredentials(options.orm).resolve(task.organizationId, task.agentId);
   const serviceSecrets = binding ? Object.entries(binding.credential).filter(([key]) => ["token", "value", "clientSecret", "key", "cert"].includes(key)).map(([, value]) => value as string) : [];
-  const event = validatePushEvent(redactSecrets(await readJsonRequest(request),
+  const event = validatePushEvent(redactSecrets(await delivery.readBody(),
     [...serviceSecrets, ...(authorization ? [authorization, authorization.replace(/^Bearer /i, "")] : [])]), task);
-  const deliveryId = request.headers.get("x-a2a-delivery-id");
+  const deliveryId = delivery.headers.get("x-a2a-delivery-id");
   if (deliveryId && (deliveryId.length > 255 || !/^[\x21-\x7e]+$/.test(deliveryId))) throw new PushReceiptError("Invalid push delivery ID.", 400);
   const sourceKey = `push:${registration.id}:${deliveryId ? createHash("sha256").update(deliveryId).digest("hex") : eventDigest(event)}`;
   try {

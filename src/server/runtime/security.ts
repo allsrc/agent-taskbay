@@ -4,6 +4,7 @@ import { withRequestEntityManager } from "../adapters/db/orm";
 import { ArtifactAccessEntity, TaskEntity, AgentEntity } from "../adapters/db/entities";
 import { requestAccessPolicy, taskAccessFilter, takeRateLimit } from "../adapters/db/security-repository";
 import { agentConnection } from "../adapters/a2a/agent-connection";
+import { agentCredentials } from "./agent-credentials";
 import type { RegisteredAgent } from "../application/ports/agent-registry";
 import { currentPrincipal } from "../adapters/auth/principal-context";
 
@@ -12,7 +13,7 @@ export async function registeredAgentConnection(agent: RegisteredAgent) {
     const principal = currentPrincipal();
     const row = await em.findOne(AgentEntity, {id: agent.id, ...(principal ? {organizationId: principal.organizationId} : {})});
     if (!row?.enabled || row.cardUrl !== agent.cardUrl) throw new Error("Unknown agent.");
-    return agentConnection(row);
+    return agentConnection(row, agentCredentials());
   });
 }
 export async function filterAgentCard(agentId: string, card: Record<string, unknown>) {

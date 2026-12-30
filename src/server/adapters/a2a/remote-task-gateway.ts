@@ -1,4 +1,4 @@
-import { agentConnection } from "./agent-connection";
+import { agentConnection, type AgentCredentials } from "./agent-connection";
 import { classifyRemoteError } from "./remote-error-map";
 import { executeOperation } from "./gateway";
 import type { RemoteTaskGateway, RemoteTaskQuery } from "../../application/ports/remote-tasks";
@@ -7,9 +7,10 @@ import { ListTasksUnsupported } from "../../application/ports/reconciliation";
 import type { AgentRecord, JsonValue } from "../../domain/persistence-model";
 
 export class SdkRemoteTaskGateway implements RemoteTaskGateway {
+  constructor(private readonly credentials: AgentCredentials) {}
   async list(agent: AgentRecord, query: RemoteTaskQuery) {
     try {
-      const response = await executeOperation({ connection: await agentConnection(agent), action: "listTasks",
+      const response = await executeOperation({ connection: await agentConnection(agent, this.credentials), action: "listTasks",
         params: { tenant: query.tenant, contextId: query.contextId, status: query.status, pageToken: query.pageToken ?? "", pageSize: query.pageSize,
           historyLength: 1, includeArtifacts: false } });
       const result = response.result as { tasks?: JsonValue[]; nextPageToken?: string };
@@ -26,7 +27,7 @@ export class SdkRemoteTaskGateway implements RemoteTaskGateway {
 
   async get(agent: AgentRecord, tenant: string, taskId: string) {
     try {
-      const response = await executeOperation({ connection: await agentConnection(agent), action: "getTask", params: { taskId, tenant } });
+      const response = await executeOperation({ connection: await agentConnection(agent, this.credentials), action: "getTask", params: { taskId, tenant } });
       return { task: response.result as JsonValue, tenant: response.tenant ?? tenant };
     } catch (error) {
       const refusal = classifyRemoteError(error);

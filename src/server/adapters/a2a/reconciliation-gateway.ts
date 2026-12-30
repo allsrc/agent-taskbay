@@ -1,11 +1,12 @@
-import { agentConnection } from "./agent-connection";
+import { agentConnection, type AgentCredentials } from "./agent-connection";
 import { executeOperation } from "./gateway";
 import type { A2AReconciliationGateway } from "../../application/ports/reconciliation";
 import { ListTasksUnsupported, type ListOptions } from "../../application/ports/reconciliation";
 import type { AgentRecord, JsonValue, SyncCursorRecord, TaskRecord } from "../../domain/persistence-model";
 
 export class SdkReconciliationGateway implements A2AReconciliationGateway {
-  private connection(agent: AgentRecord) { return agentConnection(agent); }
+  constructor(private readonly credentials: AgentCredentials) {}
+  private connection(agent: AgentRecord) { return agentConnection(agent, this.credentials); }
   async get(agent: AgentRecord, task: TaskRecord, signal: AbortSignal, historyLength?: number): Promise<JsonValue> {
     const response = await executeOperation({ connection: await this.connection(agent), signal, action: "getTask",
       params: { taskId: task.remoteTaskId, tenant: task.tenant, ...(historyLength !== undefined ? { historyLength } : {}) } });

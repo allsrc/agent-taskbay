@@ -4,9 +4,10 @@ import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { requestAccessPolicy } from "../adapters/db/security-repository";
 import { currentPrincipal } from "../adapters/auth/principal-context";
 import { authorize } from "../application/services/authorization";
-import { extendedCardGateway } from "../adapters/a2a/extended-card-gateway";
+import { SdkExtendedCardGateway } from "../adapters/a2a/extended-card-gateway";
 import { FetchExtendedCardService } from "../application/services/fetch-extended-card";
 import { viewExtendedCard } from "../../shared/extended-card";
+import { agentCredentials } from "./agent-credentials";
 import { publicSecurityRateLimit } from "./security";
 
 export async function refreshExtendedCard(agentId: string) {
@@ -15,7 +16,7 @@ export async function refreshExtendedCard(agentId: string) {
   authorize(principal, "administer");
   await publicSecurityRateLimit("extended-card");
   return withRequestEntityManager(async (em) => {
-    const snapshot = await new FetchExtendedCardService(createPersistenceRepositories(em).agents, extendedCardGateway)
+    const snapshot = await new FetchExtendedCardService(createPersistenceRepositories(em).agents, new SdkExtendedCardGateway(agentCredentials()))
       .fetch(principal.organizationId, agentId);
     return snapshot ? viewExtendedCard(snapshot.normalizedCardJson, snapshot.fetchedAt) : undefined;
   });

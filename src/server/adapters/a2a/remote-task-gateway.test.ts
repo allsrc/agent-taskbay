@@ -15,7 +15,7 @@ afterAll(async () => { await agent.close(); });
 beforeEach(async () => { protectedConnection = false; await agent.control({ reset: true }); await agent.control({ tenants: ["acme"] }); });
 
 const record = { id: "a", organizationId: "o", cardUrl: "" } as unknown as AgentRecord;
-const gateway = new SdkRemoteTaskGateway();
+const gateway = new SdkRemoteTaskGateway({ resolve: async () => undefined });
 const seed = (...tasks: Array<Record<string, unknown>>) => agent.control({ seed: tasks.map((task) => ({ tenant: "acme", contextId: "c", ...task })) });
 
 describe.each([["open", false], ["protected", true]])("SdkRemoteTaskGateway over a %s connection", (_label, isProtected) => {

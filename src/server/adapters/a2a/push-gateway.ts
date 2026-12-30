@@ -1,11 +1,12 @@
-import { agentConnection } from "./agent-connection";
+import { agentConnection, type AgentCredentials } from "./agent-connection";
 import { executeOperation, discoverAgent } from "./gateway";
 import type { A2APushGateway, PushConfigSummary } from "../../application/ports/push";
 import { PushUnsupported } from "../../application/ports/push";
 import type { AgentRecord, TaskRecord } from "../../domain/persistence-model";
 
 export class SdkPushGateway implements A2APushGateway {
-  private connection(agent: AgentRecord) { return agentConnection(agent); }
+  constructor(private readonly credentials: AgentCredentials) {}
+  private connection(agent: AgentRecord) { return agentConnection(agent, this.credentials); }
   async register(agent: AgentRecord, task: TaskRecord, id: string, url: string, credential: string, signal: AbortSignal) {
     const connection = await this.connection(agent);
     if (!(await discoverAgent(connection)).normalizedCard.capabilities?.pushNotifications) throw new PushUnsupported();

@@ -5,6 +5,7 @@ import { SYNC_LEASE_MS } from "../application/ports/reconciliation";
 import { terminalTask } from "../domain/task-state";
 import { ReconciliationWorker, validateReconciledTask } from "../application/services/reconcile-task";
 import { SdkReconciliationGateway } from "../adapters/a2a/reconciliation-gateway";
+import { agentCredentials } from "./agent-credentials";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { withJobEntityManager } from "../adapters/db/orm";
 import { createTaskObserver } from "./task-persistence";
@@ -23,7 +24,7 @@ class ExistingLegacyTask extends Error {}
 export function createReconciliationWorker(options: { orm?: MikroORM; store?: ArtifactStore; gateway?: A2AReconciliationGateway } = {}) {
   const work: ReconciliationUnitOfWork = { run: (callback) => withJobEntityManager((em) =>
     em.transactional((transaction) => callback(createPersistenceRepositories(transaction))), options.orm) };
-  return new ReconciliationWorker(work, options.gateway ?? new SdkReconciliationGateway(), {
+  return new ReconciliationWorker(work, options.gateway ?? new SdkReconciliationGateway(agentCredentials()), {
     ingest: async (cursor, task, event) => {
       const finalRead = terminalTask(task.state);
       try {

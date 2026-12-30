@@ -6,6 +6,7 @@ import { DatabaseIdentityRepository } from "../adapters/db/identity-repository";
 import { requestAccessPolicy, takeRateLimit } from "../adapters/db/security-repository";
 import { currentPrincipal } from "../adapters/auth/principal-context";
 import { SdkRemoteTaskGateway } from "../adapters/a2a/remote-task-gateway";
+import { agentCredentials } from "./agent-credentials";
 import { bootstrapDefaultLocalOrganization } from "../adapters/db/default-organization";
 import { remoteTaskRows, validateTrackedTask, type RemoteTaskRow } from "../application/services/remote-task-rows";
 import { authorize } from "../application/services/authorization";
@@ -57,7 +58,7 @@ export async function browseRemoteTasks(agentId: string, query: BrowseQuery, opt
     const context = await authorizeDiscovery(em, agentId, "browse");
     return { organizationId: context.organizationId, agent: context.agent };
   }, options.orm);
-  const gateway = options.gateway ?? new SdkRemoteTaskGateway();
+  const gateway = options.gateway ?? new SdkRemoteTaskGateway(agentCredentials());
   let page;
   try {
     page = await gateway.list(agent, { tenant, contextId: query.contextId || undefined, status: query.status, pageToken: query.pageToken, pageSize });
@@ -98,7 +99,7 @@ export async function trackRemoteTask(agentId: string, input: { taskId: string; 
   }, options.orm);
   if (context.existing) return { localId: context.existing, created: false };
 
-  const gateway = options.gateway ?? new SdkRemoteTaskGateway();
+  const gateway = options.gateway ?? new SdkRemoteTaskGateway(agentCredentials());
   let event;
   try {
     event = await gateway.get(context.agent, tenant, input.taskId);

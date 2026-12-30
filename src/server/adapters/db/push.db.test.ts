@@ -16,6 +16,7 @@ import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { createPushWorker, receivePush } from "../../runtime/push";
 import { loadPushCredentials } from "../../runtime/push-config";
+import { readJsonRequest } from "../../http/request-guard";
 
 const snapshot = (id: string, state = "TASK_STATE_WORKING"): JsonValue => ({ task: { id, contextId: "context", status: { state } } });
 const credentials = loadPushCredentials({ A2A_PUSH_CALLBACK_ORIGIN: "https://console.example.test", A2A_PUSH_SIGNING_KEY: "ab".repeat(32) })!;
@@ -62,11 +63,15 @@ async function contract(config: DatabaseConfig, directory: string) {
     registration = (await ports().push.findByTaskId(org.id, firstTask.localId))!;
     expect(registration).toMatchObject({ status: "active", leaseOwner: null });
     expect(calls).toHaveLength(1);
-    const send = (reg: PushRegistrationRecord, event: unknown, headers: Record<string, string> = {}) => receivePush(reg.id,
-      new Request(credentials.callbackUrl(reg), { method: "POST", headers: { "Content-Type": "application/a2a+json",
-        Authorization: `Bearer ${credentials.token(reg)}`, ...headers }, body: JSON.stringify(event) }), { orm, store, credentials });
+    let bodiesRead = 0;
+    const send = (reg: PushRegistrationRecord, event: unknown, headers: Record<string, string> = {}) => {
+      const request = new Request(credentials.callbackUrl(reg), { method: "POST", headers: { "Content-Type": "application/a2a+json",
+        Authorization: `Bearer ${credentials.token(reg)}`, ...headers }, body: JSON.stringify(event) });
+      return receivePush(reg.id, { headers: request.headers, readBody: () => { bodiesRead++; return readJsonRequest(request); } }, { orm, store, credentials });
+    };
     // Authenticate before parsing; neither malformed nor malicious bodies reach ingestion.
     await expect(send(registration, "not an event", { Authorization: "Bearer invalid" })).rejects.toMatchObject({ status: 401 });
+    expect(bodiesRead).toBe(0);
     await expect(send(registration, snapshot("foreign"))).rejects.toMatchObject({ status: 409 });
     await expect(send(registration, { statusUpdate: { taskId: "shared", tenant: "other", status: { state: "TASK_STATE_WORKING" } } })).rejects.toMatchObject({ status: 409 });
     await expect(send(registration, { task: {}, message: {} })).rejects.toMatchObject({ status: 400 });
