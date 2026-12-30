@@ -1,0 +1,23 @@
+# Values for the chart's CI install on kind: development sign-in, local images, single-node storage.
+image:
+  web: { repository: agent-taskbay-web, tag: ci }
+  worker: { repository: agent-taskbay-worker, tag: ci }
+  pullPolicy: Never
+config:
+  A2A_AUTH_MODE: development
+  A2A_ALLOW_DEVELOPMENT_AUTH: "true"
+secrets:
+  values:
+    A2A_DATABASE_URL: postgresql://taskbay:ci@postgres:5432/taskbay
+web:
+  replicas: 2
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+worker:
+  resources:
+    requests: { cpu: 50m, memory: 256Mi }
+artifacts:
+  accessModes: [ReadWriteOnce]
+  size: 1Gi
+networkPolicy:
+  enabled: true

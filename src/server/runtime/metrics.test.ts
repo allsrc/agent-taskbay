@@ -4,7 +4,7 @@ import { endHeartbeat, heartbeat, reportRetry } from "../workers/report";
 import { cachedMetrics, collectMetrics, databaseFamilies, loopFamilies, metricsAccess, renderPrometheus } from "./metrics";
 
 const TOKEN = "t".repeat(40);
-const ready = async () => ({ status: "ready" as const, checks: { configuration: "ok" as const, database: "ok" as const, schema: "ok" as const } });
+const ready = async () => ({ status: "ready" as const, checks: { configuration: "ok" as const, database: "ok" as const, schema: "ok" as const, artifacts: "ok" as const } });
 
 afterEach(() => { endHeartbeat("metrics-test"); });
 
@@ -87,7 +87,7 @@ describe("collection", () => {
     expect(failing).toContain("taskbay_database_scrape_ok 0");
     expect(failing).not.toContain("hunter2");
     expect(logs.join(" ")).not.toContain("hunter2");
-    const notReady = await collectMetrics({ readiness: async () => ({ status: "not_ready", checks: { configuration: "ok", database: "failed", schema: "unknown" } }),
+    const notReady = await collectMetrics({ readiness: async () => ({ status: "not_ready", checks: { configuration: "ok", database: "failed", schema: "unknown", artifacts: "ok" } }),
       query: async () => { throw new Error("should not query"); } });
     expect(notReady).toContain("taskbay_ready 0");
     expect(notReady).toContain("taskbay_readiness_check{check=\"database\"} 0");

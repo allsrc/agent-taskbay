@@ -17,6 +17,16 @@ When you send a message, reply, or cancel a task, the console does this:
 
 Once the transaction commits, you can close the browser. The worker carries on.
 
+### Command order
+
+A worker delivers several commands at once (`A2A_COMMAND_CONCURRENCY`), so a slow agent does not hold up the rest.
+
+- Sends in the same conversation with an agent (same `contextId`, or the same task when it has none) are delivered one at a time, in the order they were accepted, across all workers. One that is waiting to retry holds its place. One that ends `failed`, `rejected` or `uncertain` releases the next.
+- A send that starts a new conversation, and every cancel, waits for nothing.
+- At most `A2A_COMMAND_CONCURRENCY_PER_AGENT` (default 4) sends are in flight to one agent, counted across all workers, so a slow agent cannot occupy every slot. Cancels are not held back by this limit, though they still need a free worker slot.
+
+Taskbay asks agents to return immediately by default. An agent that ignores this holds its slot, and its conversation, until it answers or the request fails. An agent without streaming is then followed by polling, so progress can appear about 15 seconds late.
+
 ```mermaid
 sequenceDiagram
   participant B as Browser
@@ -83,7 +93,7 @@ Task state can arrive by four routes:
 - a push webhook from the agent,
 - polling with `GetTask` and `ListTasks`.
 
-All four are validated, normalized and written by the same service. It locks the task row, de-duplicates the event, appends the raw protocol event to a ledger, rebuilds the task's projection, and queues any freshness or notification intents, in one transaction. Stream reconnects and at-least-once webhooks replay events, so duplicates are normal. De-duplication uses source identity when the source supplies one and a payload fingerprint otherwise.
+All four are validated, normalized and written by the same service. It locks the task row, de-duplicates the event, appends the raw protocol event to a ledger, applies it to the task's [projection](#projections-and-freshness), and queues any freshness or notification intents, in one transaction. Stream reconnects and at-least-once webhooks replay events, so duplicates are normal. De-duplication uses source identity when the source supplies one and a payload fingerprint otherwise.
 
 ### Chunked artifacts
 
@@ -109,7 +119,9 @@ If every stream and webhook fails, reconciliation still converges the state. A r
 
 Raw events live in an append-only ledger. What the screens read is a projection: a task header with typed, indexed columns (state, owner, due time, timestamps), ordered message rows and assembled artifact rows. Inbox queries use the indexed columns and do not scan event payloads.
 
-The projection is derived by a deterministic reducer, so it can be rebuilt from retained events. Rebuild prepares the new generation outside the task lock, verifies archived binary digests, then swaps it in only if the task has not changed in the meantime. A failed rebuild keeps the old generation readable. Rebuild never sends anything to an agent. It cannot restore history that retention has deleted. See [Upgrading and backups](../guides/upgrading-and-backups.md) for the command.
+One event costs about the same for a task with ten stored events as for one with ten thousand. The projector keeps a small working state beside the projection, loads only the messages and artifacts the event names, and writes only those rows. The ledger is replayed in full when that state is missing or was saved by a different projector release (a task from before an upgrade, or just after a rebuild), when more than 100 stored events are still unapplied, or when a message changes its author. A replay saves a fresh state, so it happens once. Cost still follows the size of what an event touches: each chunk rewrites the artifact it extends.
+
+The projection is derived by a deterministic reducer, so it can be rebuilt from retained events. Replay and live processing run the same step for each event, and a test compares them after every event. Rebuild prepares the new generation outside the task lock, verifies archived binary digests, then swaps it in only if the task has not changed in the meantime. A failed rebuild keeps the old generation readable. Rebuild never sends anything to an agent. It cannot restore history that retention has deleted. See [Upgrading and backups](../guides/upgrading-and-backups.md) for the command.
 
 To tell browsers something changed, every accepted projection write queues a `task.freshness` outbox row. A worker publishes it. `GET /api/tasks/events` streams three content-free events: `ready` (sent on every connection), `freshness` and `resync` (after about 15 s of quiet). Connections last 40 to 55 s (randomized) and then the browser reconnects. Signals carry no task data. On any signal, on reconnect and on focus, the browser re-queries. It polls (about every 5–7.5 seconds, with jitter) only while the stream is down: when the browser has no `EventSource`, or no frame has arrived for 20 seconds or a reconnect has failed for 5. The stream stays open for 40 to 55 seconds at a time, so an idle tab makes one re-query per signal, about one every 15 seconds, and no timer reads while the stream is healthy. Re-queries send `If-None-Match` from tab memory and get `304` when nothing changed, so an unchanged read costs no response body and no re-render.
 

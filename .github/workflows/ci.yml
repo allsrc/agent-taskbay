@@ -34,7 +34,15 @@ jobs:
       # local PGlite directory that does not exist on a clean checkout.
       A2A_DATABASE_PROFILE: postgresql
       A2A_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/agent_taskbay_test
+      # The artifact store contract also runs against these two emulators. The keys are test values; Azurite's is published.
+      A2A_TEST_S3_URL: http://taskbay:taskbay-secret@127.0.0.1:7070
+      A2A_TEST_AZURE_URL: http://devstoreaccount1:Eby8vdM02xNOcqFlqUwJPLlmEtlCDXJ1OUzFT50uSRZ6IFsuFq2UVErCz4I6tq%2FK1SZFPTOtr%2FKBHBeksoGMGw%3D%3D@127.0.0.1:10000/devstoreaccount1
     steps:
+      - name: Start the S3 and Azure storage emulators
+        run: |
+          docker run -d -p 127.0.0.1:7070:7070 --entrypoint sh ghcr.io/versity/versitygw:v1.12.0 -c 'mkdir -p /data && exec versitygw --access taskbay --secret taskbay-secret posix /data'
+          docker run -d -p 127.0.0.1:10000:10000 mcr.microsoft.com/azure-storage/azurite:3.38.0 azurite-blob --blobHost 0.0.0.0 --skipApiVersionCheck
+          for port in 7070 10000; do timeout 60 sh -c "until curl -s -o /dev/null http://127.0.0.1:$port; do sleep 1; done"; done
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
@@ -107,6 +115,39 @@ jobs:
         run: docker compose -f compose.yaml -f compose.demo.yaml logs --no-color
       - if: always()
         run: docker compose -f compose.yaml -f compose.demo.yaml down -v
+
+  helm:
+    # Lints the chart, then installs it on a kind cluster with both images: migration job, schema wait, web and worker
+    # probes, then an upgrade that runs a second migration job.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: azure/setup-helm@v4
+      - run: helm lint deploy/helm/agent-taskbay --set secrets.values.A2A_DATABASE_URL=postgresql://u:p@h/d
+      - run: docker build --target web --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:22.19.0-bookworm-slim -t agent-taskbay-web:ci .
+      - run: docker build --target worker --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:22.19.0-bookworm-slim -t agent-taskbay-worker:ci .
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: taskbay
+      - run: kind load docker-image agent-taskbay-web:ci agent-taskbay-worker:ci --name taskbay
+      - run: kubectl apply -f deploy/helm/ci/postgres.yaml && kubectl wait --for=condition=Ready pod/postgres --timeout=180s
+      - run: helm install taskbay deploy/helm/agent-taskbay -f deploy/helm/ci/values.yaml --wait --timeout 5m
+      - run: kubectl wait --for=condition=complete job/taskbay-agent-taskbay-migrate-1 --timeout=60s
+      - name: Web readiness through the service
+        run: |
+          kubectl port-forward svc/taskbay-agent-taskbay-web 3002:80 &
+          for attempt in $(seq 1 20); do curl -fsS http://127.0.0.1:3002/api/health/ready && exit 0; sleep 2; done; exit 1
+      - run: kubectl exec deploy/taskbay-agent-taskbay-worker -- ./worker-entrypoint.sh provision-identity --issuer https://idp.example.com --subject ci --organization local --name CI --role viewer
+      - name: Upgrade runs a second migration job and rolls the pods
+        run: |
+          helm upgrade taskbay deploy/helm/agent-taskbay -f deploy/helm/ci/values.yaml --set web.podAnnotations.rollout=2 --wait --timeout 5m
+          kubectl wait --for=condition=complete job/taskbay-agent-taskbay-migrate-2 --timeout=60s
+          kubectl rollout status deploy/taskbay-agent-taskbay-web --timeout=120s
+      - if: failure()
+        run: |
+          kubectl get pods -o wide
+          kubectl describe pods
+          kubectl logs -l app.kubernetes.io/instance=taskbay --all-containers --prefix --tail=100
 
   platforms:
     # Informational: the console runs locally on macOS and Windows through `npx agent-taskbay`, and CI otherwise only covers Linux.

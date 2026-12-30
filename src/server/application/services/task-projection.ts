@@ -16,6 +16,12 @@ export function eventSubject(event: JsonValue) {
   throw new Error("Unsupported task observation.");
 }
 
+/** A task is named after the first text of its first user message. */
+export function titleFrom(message: ThreadMessage | undefined): string | undefined {
+  const text = message?.parts.find((part) => part.kind === "text");
+  return text ? String(text.value).trim().slice(0, 500) : undefined;
+}
+
 export function projectTaskEvent(base: DurableTaskView, event: JsonValue, receivedAt: string, eventKey: string, acceptStatus = true): DurableTaskView {
   const { subject, kind } = eventSubject(event);
   const status = object(subject.status);
@@ -60,10 +66,9 @@ export function projectTaskEvent(base: DurableTaskView, event: JsonValue, receiv
   if (nextState !== base.state || !transitions.length && kind === "task") {
     transitions.push({ state: nextState, timestamp: typeof status.timestamp === "string" ? status.timestamp : receivedAt });
   }
-  const userText = [...messages.values()].find((message) => message.role === "user")?.parts.find((part) => part.kind === "text");
   return {
     ...base, contextId: typeof subject.contextId === "string" && subject.contextId ? subject.contextId : base.contextId,
     state: nextState, transitions, messages: [...messages.values()], artifacts, updatedAt: receivedAt,
-    title: base.title ?? (userText ? String(userText.value).trim().slice(0, 500) : undefined),
+    title: base.title ?? titleFrom([...messages.values()].find((message) => message.role === "user")),
   };
 }

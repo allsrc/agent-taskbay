@@ -4,6 +4,7 @@ import { loadAuthConfig } from "../adapters/auth/config";
 import { loadDatabaseConfig } from "../adapters/db/config";
 import { getDatabaseOrm } from "../adapters/db/orm";
 import { DB_SCHEMA_VERSION, schemaVersionOf } from "../adapters/db/schema-version";
+import { artifactStore, loadArtifactStoreConfig } from "./artifact-store";
 import { loadDeploymentProfile } from "./deployment";
 import { taskDiscoveryCap } from "./runtime-config";
 
@@ -12,7 +13,7 @@ export type SchemaResult = "ok" | "behind" | "ahead" | "unknown";
 
 export type Readiness = {
   status: "ready" | "not_ready";
-  checks: { configuration: CheckResult; database: CheckResult; schema: SchemaResult };
+  checks: { configuration: CheckResult; database: CheckResult; schema: SchemaResult; artifacts: CheckResult };
 };
 
 export type ReadinessProbes = {
@@ -20,6 +21,8 @@ export type ReadinessProbes = {
   configuration(): void;
   /** Resolves to the names of the applied migrations; rejects when the database cannot be reached. */
   appliedMigrations(): Promise<string[]>;
+  /** Rejects when the artifact store cannot be reached. */
+  artifactStore(): Promise<void>;
   timeoutMs?: number;
   log?: (message: string) => void;
 };
@@ -33,13 +36,13 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 }
 
 /**
- * Ready means this process can serve requests now: its configuration loads, the database answers, and the database schema is
- * the one this release needs. A schema behind this release (migrations not applied) or ahead of it (a downgrade) is not ready.
+ * Ready means this process can serve requests now: its configuration loads, the database and the artifact store answer, and the
+ * database schema is the one this release needs. A schema behind this release (migrations not applied) or ahead of it (a downgrade) is not ready.
  * The result names each check but carries no error text: the endpoint is unauthenticated. Reasons go to the server log.
  */
 export async function checkReadiness(probes: ReadinessProbes): Promise<Readiness> {
   const log = probes.log ?? ((message: string) => console.warn(`[agent-taskbay] readiness: ${message}`));
-  const checks: Readiness["checks"] = { configuration: "ok", database: "ok", schema: "unknown" };
+  const checks: Readiness["checks"] = { configuration: "ok", database: "ok", schema: "unknown", artifacts: "ok" };
   try {
     probes.configuration();
   } catch (error) {
@@ -47,6 +50,10 @@ export async function checkReadiness(probes: ReadinessProbes): Promise<Readiness
     log(`configuration: ${error instanceof Error ? error.message : String(error)}`);
   }
   if (checks.configuration === "ok") {
+    const artifacts = withTimeout(probes.artifactStore(), probes.timeoutMs ?? 3000).catch((error) => {
+      checks.artifacts = "failed";
+      log(`artifact store: ${error instanceof Error ? error.message : String(error)}`);
+    });
     try {
       const applied = await withTimeout(probes.appliedMigrations(), probes.timeoutMs ?? 3000);
       const version = schemaVersionOf(applied) ?? 0;
@@ -56,10 +63,12 @@ export async function checkReadiness(probes: ReadinessProbes): Promise<Readiness
       checks.database = "failed";
       log(`database: ${error instanceof Error ? error.message : String(error)}`);
     }
+    await artifacts;
   } else {
     checks.database = "failed";
+    checks.artifacts = "failed";
   }
-  const ready = checks.configuration === "ok" && checks.database === "ok" && checks.schema === "ok";
+  const ready = checks.configuration === "ok" && checks.database === "ok" && checks.schema === "ok" && checks.artifacts === "ok";
   return { status: ready ? "ready" : "not_ready", checks };
 }
 
@@ -78,10 +87,12 @@ export const runtimeReadinessProbes: ReadinessProbes = {
     loadDatabaseConfig();
     loadAuthConfig();
     taskDiscoveryCap();
+    loadArtifactStoreConfig();
   },
   async appliedMigrations() {
     return appliedMigrationNames(await getDatabaseOrm());
   },
+  artifactStore: () => artifactStore.check(),
 };
 
 type HealthGlobal = typeof globalThis & { __agentTaskbayReadiness?: { at: number; result: Promise<Readiness> } };

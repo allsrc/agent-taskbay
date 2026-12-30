@@ -17,7 +17,7 @@ The project is stable (1.0.0). Read the upgrade instructions for every release; 
 | Item | Where | Why it matters |
 |---|---|---|
 | Database | PostgreSQL, or the PGlite directory (`A2A_PGLITE_DATA_DIR`, default `.data/pglite`; launcher: `pglite/` in its data directory) | Tasks, protocol event ledger, projections, audit log, grants, sessions, encrypted credentials. |
-| Artifact directory | `A2A_ARTIFACT_DATA_DIR` (default `.data/artifacts`; launcher: `artifacts/`) | Binary artifacts and the archived original protocol events. A projection rebuild reads these archives; without them a task with binary content cannot be rebuilt. |
+| Artifact directory | `A2A_ARTIFACT_DATA_DIR` (default `.data/artifacts`; launcher: `artifacts/`), or the bucket or container of `A2A_ARTIFACT_STORE` | Binary artifacts and the archived original protocol events. A projection rebuild reads these archives; without them a task with binary content cannot be rebuilt. |
 | Vault keys | `A2A_VAULT_KEYS` and `A2A_VAULT_ACTIVE_KEY` (launcher: `secrets.json`) | Without the keys the encrypted credentials in the database cannot be read. Store this backup **apart** from the database backup. |
 | Other server secrets | `A2A_AUTH_FLOW_KEY`, `A2A_OIDC_CLIENT_SECRET`, `A2A_PUSH_SIGNING_KEY`, `A2A_NOTIFY_WEBHOOK_SECRET` | They live only in your environment. The flow key can be regenerated (pending logins are lost). Changing the push signing key invalidates existing push callbacks. |
 
@@ -30,7 +30,7 @@ For PGlite, stop the web process before copying the directory; only one process 
 pg_dump --format=custom --file=taskbay.dump "$A2A_DATABASE_URL"
 ```
 
-Then copy the artifact directory, for example with `rsync -a`, immediately after.
+Then copy the artifact directory, for example with `rsync -a`, immediately after. With [object storage](object-storage.md), use the provider's replication or versioning, or `npm run artifacts:copy`, instead.
 
 ## Upgrade
 
@@ -93,6 +93,12 @@ migrations table is rewritten to the single baseline. It is shown as schema v0 i
 `agent-taskbay@0.2.0`, then start the new version.
 
 **Extended-card snapshots (schema version 7).** The new `kind` column defaults existing cards to `public`. Upgrade every web and worker instance before anyone uses **Fetch** for an extended card. Earlier code reads the latest snapshot without checking its kind and could mistake an extended card for the public one. Use the stop, migrate, then restart order above; mixed-version operation after the first extended fetch is unsupported.
+
+**File catalog (schema version 13).** The migration adds the tables `stored_objects`, `object_refs` and `object_catalogs`. Apply it before deploying. Workers then read the existing rows once and **start deleting files that nothing uses**; see [Unused files](../operations/running-and-workers.md#unused-files). To look first, start the new version with `A2A_ARTIFACT_CLEANUP=report` and run `npm run artifacts:clean`. Older instances can coexist: cleanup reads the rows they wrote before it deletes anything. Still, replace them promptly.
+
+**Command ordering (schema version 12).** The migration adds a nullable `outbox_messages.ordering_key` and an index. Apply it before deploying. While old and new workers run together, old ones ignore the order, so replace all workers promptly. Commands queued before the upgrade have no key. The console setting **Return immediately** is reset to on once in each browser.
+
+**Saved projector state (schema version 11).** The migration adds the table `projection_marks` and the nullable columns `task_projections.state_json` and `message_projections.clock`. Apply it before deploying new web and worker code. Nothing needs a rebuild: the first event for each existing task replays its stored events once, as every event did before, and saves the state. Older instances can coexist against the additive schema; an event handled by one clears the task's state, and the next event on an updated instance replays once more.
 
 **Final task read (schema version 10).** The migration adds a nullable `sync_cursors.final_read_requested_at` and `agents.stream_replays_chunks` (default off). If an agent of yours resends chunks when a stream is reopened, turn on **Agent replays chunks on reconnect** for it. Apply it before deploying new web and worker code. Older instances can coexist against the additive schema, but a final read claimed by an older worker is dropped. Tasks that already finished are not read again unless a new event arrives for them, and chunks lost before the upgrade are not recovered.
 
@@ -183,7 +189,9 @@ There is no tool to move data from PGlite to PostgreSQL, or back. Start producti
 ## Limits
 
 - No scripted backup, restore or retention. No online consistent snapshot across database and artifacts.
-- Artifacts are never deleted by Taskbay; the directory grows with use.
+- Only files that nothing uses are deleted. Tasks are kept forever, so the store still grows with use.
+- If you restore an older database with newer files, the files it does not know are deleted once they are 24 hours old. Set `A2A_ARTIFACT_CLEANUP=report` first if you may still go back to the newer database.
+- A second deployment made from a copy of the database must not use the same store. Copy the files too, or set `A2A_ARTIFACT_CLEANUP=report` in both.
 - Version 1.0.0 requires schema version 9. Follow the migration procedure above when upgrading from 0.2.0, and upgrade all instances before fetching extended cards. Agent nicknames are added by migration 9; existing agents keep their card names until a nickname is set. Earlier releases were 0.1.0, 0.1.1 and 0.2.0. 0.1.1 changed no runtime behavior. 0.2.0 redesigns the console and adds a Home screen; it changes no HTTP API, database schema or configuration, so there is nothing to migrate when upgrading from 0.1.x. The theme preference is stored under a new key, so the console falls back to your system theme once.
 
 ## Related

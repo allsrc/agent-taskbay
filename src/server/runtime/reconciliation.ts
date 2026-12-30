@@ -33,7 +33,7 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
           ...(finalRead ? { sourceKey: `final:${eventDigest(event)}` } : {}),
           beforeObserve: async (transaction) => {
             const ports = createPersistenceRepositories(transaction);
-            const locked = await ports.tasks.getOrCreate(task);
+            const locked = await ports.tasks.getOrCreate(task, false);
             if (locked.version !== task.version || !finalRead && terminalTask(locked.state)) throw new ConcurrentTaskUpdate();
             validateReconciledTask(event, locked);
             const timestamp = (event as { task: { status: { timestamp?: string } } }).task.status.timestamp;
@@ -45,7 +45,7 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
           onObserved: async (view, _event, transaction) => {
             const ports = createPersistenceRepositories(transaction);
             if (view.state !== task.state) {
-              const current = await ports.tasks.findById(task.organizationId, task.id);
+              const current = await ports.tasks.findById(task.organizationId, task.id, false);
               if (current) await ports.subscriptions.sync(current, new Date());
             }
             if (cursor.taskId && terminalTask(view.state)) {

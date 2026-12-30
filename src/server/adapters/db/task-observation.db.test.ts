@@ -105,7 +105,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const previousCount = await orm.em.fork().count(TaskEventEntity, { taskId: first.localId });
     await expect(orm.em.fork().transactional(async (transaction) => {
       const ports = createPersistenceRepositories(transaction);
-      ports.tasks.saveProjection = async () => { throw new Error("Simulated projection failure"); };
+      ports.tasks.applyProjection = async () => { throw new Error("Simulated projection failure"); };
       return new ObserveTaskService(ports.agents, ports.tasks, ports.taskEvents, ports.outbox).observe({
         organizationId: org.id, agentId: agent.id, tenant: "", event: { statusUpdate: { taskId: "same-remote-id", status: { state: "TASK_STATE_FAILED" } } },
         source: "stream", sourceKey: "rollback", sessionId: "session", requestId: "request", directThreadId: randomUUID(),

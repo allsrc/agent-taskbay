@@ -1,12 +1,16 @@
+import { createHash } from "node:crypto";
 import { extractMessages, normalizeParts } from "../../../lib/content";
 import type { DurableTaskView } from "../../../shared/task-types";
 import type { JsonValue, TaskEventRecord, TaskRecord } from "../../domain/persistence-model";
 import { eventDigest } from "./event-identity";
-import { eventSubject, object, projectTaskEvent } from "./task-projection";
+import { ProjectionWork, type TouchedKeys } from "./projection-work";
+import { eventSubject, object, projectTaskEvent, titleFrom } from "./task-projection";
 
 export const TASK_PROJECTOR_VERSION = 2;
 const json = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value));
 const terminal = (state: string) => ["COMPLETED", "FAILED", "CANCELED", "REJECTED"].includes(state.replace("TASK_STATE_", ""));
+const isUser = (role: unknown) => ["user", "ROLE_USER"].includes(String(role));
+const text = (value: string) => createHash("sha256").update(value).digest("hex");
 
 /** True when a wire artifact carries something to show. An absent or empty one never erases what was received. */
 function hasContent(artifact: Record<string, unknown>): boolean {
@@ -16,119 +20,165 @@ function hasContent(artifact: Record<string, unknown>): boolean {
   });
 }
 
-/** Deterministic from immutable identity and ledger; old content never seeds replay. */
-export function reduceTaskLedger(task: TaskRecord, agentName: string, ledger: TaskEventRecord[]): DurableTaskView {
-  let view: DurableTaskView = {
+const contentIdentity = (value: Record<string, unknown>) => eventDigest(json({
+  role: isUser(value.role) ? "ROLE_USER" : "ROLE_AGENT", parts: normalizeParts(value.parts), metadata: value.metadata ?? null,
+}));
+
+/** Every artifact the subject names, as the assembler finds them (an artifact can be wrapped once more). */
+const artifactIds = (subject: Record<string, unknown>) => [...new Set([...(Array.isArray(subject.artifacts) ? subject.artifacts : []), ...(subject.artifact ? [subject.artifact] : [])]
+  .map(object).flatMap((item) => [item.artifactId, object(item.artifact).artifactId]).filter((id) => id !== undefined).map(String))];
+
+/** Reads one ledger row in the light of the state before it. Everything the row can look up or change is named here. */
+function readRow(work: ProjectionWork, row: TaskEventRecord) {
+  const envelope = object(row.payloadJson);
+  const raw = (envelope.event ?? row.payloadJson) as JsonValue;
+  const { kind, subject, remoteTaskId } = eventSubject(raw);
+  const context = object(envelope.projectionContext);
+  const epoch = typeof context.turnId === "string" ? context.turnId : work.state.turn;
+  const stamp = row.remoteTimestamp?.getTime() ?? -Infinity;
+  const status = object(subject.status);
+  const state = typeof status.state === "string" ? status.state : undefined;
+  const messages = extractMessages(raw).map((message) => ({
+    // A message without an ID gets the same identity whether it arrives in a status, history, or direct message envelope.
+    id: String(message.messageId || `derived:${eventDigest(json({ content: contentIdentity(message), turn: epoch }))}`), message,
+  }));
+  const update = ["artifactUpdate", "taskArtifactUpdate"].includes(kind);
+  const artifact = object(subject.artifact);
+  return {
+    kind, subject, remoteTaskId, context, stamp, status, state, messages, update, artifact,
+    statusMark: subject.status ? eventDigest(json({ state, timestamp: status.timestamp ?? null, turn: stamp === -Infinity ? epoch : null })) : undefined,
+    chunkMark: update ? eventDigest(json({ artifact, append: Boolean(subject.append), lastChunk: Boolean(subject.lastChunk), turn: epoch })) : undefined,
+    artifactIds: artifactIds(subject),
+  };
+}
+
+/** The stored rows `applyTaskEvent` needs for this ledger row; an incremental caller loads them first. */
+export function touchedKeys(work: ProjectionWork, row: TaskEventRecord): TouchedKeys {
+  const read = readRow(work, row);
+  return {
+    // The title comes from the first user message, so that message is needed until there is a title.
+    messages: [...new Set([...read.messages.map(({ id }) => id), ...(work.head.title === undefined && work.state.firstUser !== null ? [work.state.firstUser] : [])])],
+    artifacts: read.artifactIds,
+    marks: [
+      ...(read.statusMark ? [{ kind: "status" as const, digest: read.statusMark }] : []),
+      ...(read.chunkMark ? [{ kind: "chunk" as const, digest: read.chunkMark }] : []),
+      ...read.artifactIds.map((id) => ({ kind: "artifact" as const, digest: text(id) })),
+    ],
+  };
+}
+
+export function startProjection(task: TaskRecord, agentName: string): ProjectionWork {
+  return ProjectionWork.empty({
     localId: task.id, taskId: task.remoteTaskId ?? task.id, tenant: task.tenant,
     agentId: task.agentId, agentName, kind: task.kind === "message" ? "message" : "task",
     state: task.kind === "message" ? "MESSAGE_ONLY" : "TASK_STATE_UNSPECIFIED",
-    createdAt: task.createdAt.toISOString(), updatedAt: task.createdAt.toISOString(),
-    messages: [], artifacts: [], referenceLinks: {},
-  };
-  let watermark = -Infinity;
-  let turn = "no-user";
-  const seenStatus = new Set<string>();
-  const occurrences = new Map<string, Map<string, number>>();
-  const snapshots = new Map<string, string>();
-  const messageClocks = new Map<string, number>();
-  // Artifacts the final read supplied: they are whole, so a chunk delivered late must not be appended again.
-  const finished = new Set<string>();
-  for (const row of [...ledger].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0) || a.receivedAt.getTime() - b.receivedAt.getTime() || a.id.localeCompare(b.id))) {
-    if (row.organizationId !== task.organizationId || row.agentId !== task.agentId || row.taskId !== task.id) throw new Error("Projection ledger scope mismatch.");
-    const envelope = object(row.payloadJson);
-    const raw = (envelope.event ?? row.payloadJson) as JsonValue;
-    const { kind, subject, remoteTaskId } = eventSubject(raw);
-    if (task.remoteTaskId && remoteTaskId !== task.remoteTaskId) throw new Error("Projection remote identity mismatch.");
-    if (subject.tenant !== undefined && subject.tenant !== task.tenant) throw new Error("Projection tenant mismatch.");
-    if (task.remoteContextId && subject.contextId && subject.contextId !== task.remoteContextId) throw new Error("Projection context mismatch.");
-    const context = object(envelope.projectionContext);
-    const epoch = typeof context.turnId === "string" ? context.turnId : turn;
-    const stamp = row.remoteTimestamp?.getTime() ?? -Infinity;
-    const status = object(subject.status);
-    const state = typeof status.state === "string" ? status.state : undefined;
-    const stale = row.remoteTimestamp !== null && stamp < watermark || terminal(view.state) && state !== undefined && state !== view.state;
-    // Old snapshots must not replace newer message or artifact content.
-    if (stale && kind === "task") continue;
-    const messages = extractMessages(raw).flatMap((message) => {
-      const normalized = { ...message, role: ["user", "ROLE_USER"].includes(String(message.role)) ? "ROLE_USER" : "ROLE_AGENT" };
-      const contentIdentity = (value: Record<string, unknown>) => eventDigest(json({
-        role: ["user", "ROLE_USER"].includes(String(value.role)) ? "ROLE_USER" : "ROLE_AGENT",
-        parts: normalizeParts(value.parts), metadata: value.metadata ?? null,
-      }));
-      const id = String(message.messageId || `derived:${eventDigest(json({ content: contentIdentity(message), turn: epoch }))}`);
-      const clock = stamp === -Infinity ? row.receivedAt.getTime() : stamp;
-      if (clock < (messageClocks.get(id) ?? -Infinity)) return [];
-      messageClocks.set(id, clock);
-      if (normalized.role === "ROLE_USER") turn = id;
-      const prompt = object(status.message);
-      const fromStatus = prompt.messageId ? prompt.messageId === id : Boolean(status.message) && contentIdentity(prompt) === contentIdentity(message);
-      return [{ message: { ...normalized, messageId: id }, fromStatus }];
-    });
-    // Project one message at a time, giving no-ID messages the same identity
-    // whether they arrive in a status, history, or direct message envelope.
-    for (const { message, fromStatus } of messages) {
-      const seen = view.messages.some((item) => item.id === message.messageId);
-      view = projectTaskEvent(view, json({ message }), row.receivedAt.toISOString(), message.messageId, false);
-      // A message that only the agent's loaded history carries is labelled so. One Taskbay already had keeps its provenance, and one
-      // that later arrives on a stream, push or command reply was received live after all. Taskbay's own re-reads do not count as live.
-      const labelled = view.messages.find((item) => item.id === message.messageId);
-      if (labelled) {
-        if (!seen && context.historyRefresh === true && !fromStatus) labelled.origin = "agent-history";
-        else if (seen && labelled.origin && row.source !== "reconcile") delete labelled.origin;
-      }
-      if (fromStatus) {
-        const projected = view.messages.find((item) => item.id === message.messageId);
-        if (projected) {
-          projected.fromStatus = true;
-          if (state) projected.statusState = state;
-          // A status update can carry metadata about its message on the event (Google ADK puts `adk_author` there).
-          const eventMetadata = ["statusUpdate", "taskStatusUpdate"].includes(kind) ? object(subject.metadata) : {};
-          if (Object.keys(eventMetadata).length) projected.metadata = { ...eventMetadata, ...projected.metadata };
-        }
-      }
+    createdAt: task.createdAt.toISOString(), updatedAt: task.createdAt.toISOString(), referenceLinks: {},
+  });
+}
+
+/**
+ * Applies one ledger row. Full replay and live processing both run this, so they cannot drift apart: replay starts from an
+ * empty `work` that holds everything, live processing from the saved state plus the rows named by `touchedKeys`.
+ */
+export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: TaskEventRecord): void {
+  if (row.organizationId !== task.organizationId || row.agentId !== task.agentId || row.taskId !== task.id) throw new Error("Projection ledger scope mismatch.");
+  const { kind, subject, remoteTaskId, context, stamp, status, state, messages, statusMark, chunkMark, update, artifact } = readRow(work, row);
+  if (task.remoteTaskId && remoteTaskId !== task.remoteTaskId) throw new Error("Projection remote identity mismatch.");
+  if (subject.tenant !== undefined && subject.tenant !== task.tenant) throw new Error("Projection tenant mismatch.");
+  if (task.remoteContextId && subject.contextId && subject.contextId !== task.remoteContextId) throw new Error("Projection context mismatch.");
+  const receivedAt = row.receivedAt.toISOString();
+  work.received(row, receivedAt);
+  const stale = row.remoteTimestamp !== null && stamp < (work.state.watermark ?? -Infinity) || terminal(work.head.state) && state !== undefined && state !== work.head.state;
+  // Old snapshots must not replace newer message or artifact content.
+  if (stale && kind === "task") return;
+
+  // Clocks are settled for the whole event before any message is projected.
+  const prompt = object(status.message);
+  const current = messages.flatMap(({ id, message }) => {
+    const clock = stamp === -Infinity ? row.receivedAt.getTime() : stamp;
+    if (!work.tick(id, clock)) return [];
+    if (isUser(message.role)) work.state.turn = id;
+    const fromStatus = prompt.messageId ? prompt.messageId === id : Boolean(status.message) && contentIdentity(prompt) === contentIdentity(message);
+    return [{ id, message: { ...message, role: isUser(message.role) ? "ROLE_USER" : "ROLE_AGENT", messageId: id }, fromStatus }];
+  });
+  for (const { id, message, fromStatus } of current) {
+    const seen = work.message(id) !== undefined;
+    const next = projectTaskEvent(work.viewOf([id], []), json({ message }), receivedAt, id, false);
+    const projected = next.messages.find((item) => item.id === id)!;
+    // A message that only the agent's loaded history carries is labelled so. One Taskbay already had keeps its provenance, and one
+    // that later arrives on a stream, push or command reply was received live after all. Taskbay's own re-reads do not count as live.
+    if (!seen && context.historyRefresh === true && !fromStatus) projected.origin = "agent-history";
+    else if (seen && projected.origin && row.source !== "reconcile") delete projected.origin;
+    if (fromStatus) {
+      projected.fromStatus = true;
+      if (state) projected.statusState = state;
+      // A status update can carry metadata about its message on the event (Google ADK puts `adk_author` there).
+      const eventMetadata = ["statusUpdate", "taskStatusUpdate"].includes(kind) ? object(subject.metadata) : {};
+      if (Object.keys(eventMetadata).length) projected.metadata = { ...eventMetadata, ...projected.metadata };
     }
-    const cleanSubject = { ...subject };
-    delete cleanSubject.history;
-    if (kind === "message") continue;
-    if (subject.status) {
-      const cleanStatus = { ...status }; delete cleanStatus.message;
-      const key = eventDigest(json({ state, timestamp: status.timestamp ?? null, turn: stamp === -Infinity ? epoch : null }));
-      const accept = !stale && !seenStatus.has(key);
-      if (accept) { seenStatus.add(key); watermark = Math.max(watermark, stamp); }
-      cleanSubject.status = accept ? cleanStatus : {};
-    }
-    if (Array.isArray(subject.artifacts)) {
-      cleanSubject.artifacts = subject.artifacts.filter((artifact) => {
-        const value = object(artifact);
-        const key = eventDigest(json({ artifact: value, complete: true }));
-        const id = String(value.artifactId);
-        if (!hasContent(value) && view.artifacts.some((item) => item.artifactId === id && item.parts.some((part) => part.value !== ""))) return false;
-        if (context.finalRead === true && hasContent(value)) finished.add(id);
-        const duplicate = snapshots.get(id) === key;
-        snapshots.set(id, key);
-        return !duplicate;
-      });
-    }
-    if (["artifactUpdate", "taskArtifactUpdate"].includes(kind)) {
-      const artifact = object(subject.artifact);
-      const signature = eventDigest(json({ artifact, append: Boolean(subject.append), lastChunk: Boolean(subject.lastChunk), turn: epoch }));
-      const sources = occurrences.get(signature) ?? new Map<string, number>();
-      const occurrence = (sources.get(row.source) ?? 0) + 1;
-      const previousMaximum = Math.max(0, ...sources.values());
-      sources.set(row.source, occurrence); occurrences.set(signature, sources);
-      if (subject.append && (occurrence <= previousMaximum || finished.has(String(artifact.artifactId)))) continue;
-      if (!subject.append) finished.delete(String(artifact.artifactId));
-      if (subject.append) snapshots.delete(String(artifact.artifactId));
-      if (!subject.append) {
-        const key = eventDigest(json({ artifact, complete: Boolean(subject.lastChunk) }));
-        if (snapshots.get(String(artifact.artifactId)) === key) continue;
-        snapshots.set(String(artifact.artifactId), key);
-        view.artifacts = view.artifacts.filter((item) => item.artifactId !== artifact.artifactId);
-      }
-    }
-    view = projectTaskEvent(view, json({ [kind]: cleanSubject }), row.receivedAt.toISOString(), row.payloadDigest);
+    work.setHead({ ...next, title: work.head.title });
+    work.putMessage(projected);
+    // Asked after the message is stored, because a message that changes its author can change which one is the first.
+    if (work.head.title === undefined && work.state.firstUser !== null) work.head = { ...work.head, title: titleFrom(work.message(work.state.firstUser)) };
   }
-  // Receipt time belongs to the ledger, never the wall clock at rebuild time.
-  view.updatedAt = ledger.reduce((latest, row) => row.receivedAt.toISOString() > latest ? row.receivedAt.toISOString() : latest, view.createdAt);
-  return json(view) as unknown as DurableTaskView;
+  if (kind === "message") return;
+
+  const clean = { ...subject };
+  delete clean.history;
+  if (statusMark) {
+    const cleanStatus = { ...status }; delete cleanStatus.message;
+    const accept = !stale && work.mark("status", statusMark) === undefined;
+    if (accept) { work.putMark("status", statusMark, true); if (stamp > (work.state.watermark ?? -Infinity)) work.state.watermark = stamp; }
+    clean.status = accept ? cleanStatus : {};
+  }
+  // `snapshot` is the last whole copy seen. `finished` means the final read supplied the artifact: it is whole, so a chunk
+  // delivered late must not be appended again.
+  const memory = (id: string) => object(work.mark("artifact", text(id))) as { snapshot?: string; finished?: boolean };
+  const remember = (id: string, value: { snapshot?: string; finished?: boolean }) => work.putMark("artifact", text(id), json(value));
+  if (Array.isArray(subject.artifacts)) {
+    clean.artifacts = subject.artifacts.filter((item) => {
+      const value = object(item);
+      const key = eventDigest(json({ artifact: value, complete: true }));
+      const id = String(value.artifactId);
+      if (!hasContent(value) && work.artifact(id)?.parts.some((part) => part.value !== "")) return false;
+      const known = memory(id);
+      remember(id, { snapshot: key, finished: known.finished || context.finalRead === true && hasContent(value) });
+      return known.snapshot !== key;
+    });
+  }
+  if (update && chunkMark) {
+    const id = String(artifact.artifactId);
+    const sources = { ...object(work.mark("chunk", chunkMark)) } as Record<string, number>;
+    const occurrence = (sources[row.source] ?? 0) + 1;
+    const previousMaximum = Math.max(0, ...Object.values(sources));
+    work.putMark("chunk", chunkMark, { ...sources, [row.source]: occurrence });
+    const known = memory(id);
+    if (subject.append) {
+      if (occurrence <= previousMaximum || known.finished) return;
+      if (known.snapshot) remember(id, { ...known, snapshot: undefined });
+    } else {
+      const key = eventDigest(json({ artifact, complete: Boolean(subject.lastChunk) }));
+      if (known.snapshot !== key || known.finished) remember(id, { snapshot: key });
+      if (known.snapshot === key) return;
+      work.removeArtifact(id);
+    }
+  }
+  // Messages were projected above, so this pass only moves the header and the artifacts.
+  const next = projectTaskEvent(work.viewOf([], artifactIds(clean)), json({ [kind]: clean }), receivedAt, row.payloadDigest);
+  work.setHead(next);
+  // An appended chunk numbers its parts from zero; a part ID has to be unique within the assembled artifact.
+  for (const item of next.artifacts) work.putArtifact({ ...item, parts: item.parts.map((part, index) => ({ ...part, id: `part-${index}` })) });
+}
+
+/** Replays rows in ledger order into a projection that knows everything about the task. */
+export function replayTaskLedger(task: TaskRecord, agentName: string, ledger: TaskEventRecord[]): ProjectionWork {
+  const work = startProjection(task, agentName);
+  for (const row of [...ledger].sort((a, b) => (a.sequence ?? 0) - (b.sequence ?? 0) || a.receivedAt.getTime() - b.receivedAt.getTime() || a.id.localeCompare(b.id)))
+    applyTaskEvent(work, task, row);
+  return work;
+}
+
+/** Deterministic from immutable identity and ledger; old content never seeds replay. */
+export function reduceTaskLedger(task: TaskRecord, agentName: string, ledger: TaskEventRecord[]): DurableTaskView {
+  return replayTaskLedger(task, agentName, ledger).view();
 }
