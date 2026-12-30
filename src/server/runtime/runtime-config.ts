@@ -1,12 +1,5 @@
 import { z } from "zod";
-import { BUILT_IN_SIDEBAND_EXTENSION_URIS } from "../../shared/extensions/sideband-artifacts";
 import { DEFAULT_TASK_DISCOVERY_MODE, TASK_DISCOVERY_MODES, type TaskDiscoveryMode } from "../domain/discovery-mode";
-
-export function sidebandExtensionUris() {
-  const configured = process.env.A2A_SIDEBAND_EXTENSION_URIS ?? process.env.A2A_SIDEBAND_EXTENSION_URI;
-  const deploymentUris = configured?.split(",").map((value) => value.trim()).filter(Boolean) ?? [];
-  return [...new Set([...BUILT_IN_SIDEBAND_EXTENSION_URIS, ...deploymentUris])];
-}
 
 const taskDiscoverySchema = z.enum(TASK_DISCOVERY_MODES as [TaskDiscoveryMode, ...TaskDiscoveryMode[]]);
 

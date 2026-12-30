@@ -32,7 +32,8 @@ import { createSafeFetch, redactSecrets } from "../outbound-http/safe-fetch";
 import { assertSafeAgentCard, assertSafeInterfaceUrl, assertSafeUrl } from "../outbound-http/url-safety";
 import type { ConnectionConfig, WireEvent } from "../outbound-http/types";
 import type { DiscoverResponse, OperationAction, OperationResponse } from "./types";
-import { advertisedExtensionUris, negotiateExtensions, requiredExtensionUris, understoodExtensionUris, unsupportedRequiredExtensionUris } from "../../../shared/extensions/negotiation";
+import { advertisedExtensionUris, negotiateExtensions, requiredExtensionUris, unsupportedRequiredExtensionUris } from "../../../shared/extensions/negotiation";
+import { sidebandExtensionUris, understoodExtensions } from "./extension-config";
 import { extractSidebandEvents } from "../../../shared/extensions/sideband-events";
 
 const DEFAULT_TIMEOUT = 60_000;
@@ -157,7 +158,7 @@ export async function discoverAgent(config: ConnectionConfig): Promise<DiscoverR
     throw new Error(`Agent Card discovery failed. Tried: ${attempts.join("; ")}.`);
   }
   rawCard = redactSecrets(rawCard, config.secretValues);
-  const report = validateAgentCard(rawCard, { understoodExtensions: understoodExtensionUris() });
+  const report = validateAgentCard(rawCard, { understoodExtensions: understoodExtensions() });
   const resolver = new DefaultAgentCardResolver({ fetchImpl, legacyCompat: { enabled: true } });
   let normalizedCard: AgentCard;
   try {
@@ -180,9 +181,9 @@ export async function discoverAgent(config: ConnectionConfig): Promise<DiscoverR
     latencyMs: Math.round(performance.now() - started),
     sideband: {
       advertisedUris: advertisedExtensionUris(normalizedCard),
-      negotiatedUris: negotiateExtensions(normalizedCard),
+      negotiatedUris: negotiateExtensions(normalizedCard, understoodExtensions()),
       requiredUris: requiredExtensionUris(normalizedCard),
-      unsupportedRequiredUris: unsupportedRequiredExtensionUris(normalizedCard),
+      unsupportedRequiredUris: unsupportedRequiredExtensionUris(normalizedCard, understoodExtensions()),
     },
   };
 }
@@ -217,7 +218,7 @@ async function createClient(config: ConnectionConfig, maxResponseBytes?: number,
     supportsStreaming: card.capabilities?.streaming === true,
     tenant: tenant || choice.selected?.tenant || "",
     telemetry: discovery.telemetry,
-    negotiatedExtensions: negotiateExtensions(card, extensions),
+    negotiatedExtensions: negotiateExtensions(card, understoodExtensions(), extensions),
   };
 }
 
@@ -329,7 +330,7 @@ async function executeOperationInternal(input: OperationInput): Promise<Operatio
           sessionId,
           requestId,
           negotiatedExtensions,
-          sidebandEvents: extractSidebandEvents(result, { sessionId, requestId, negotiatedExtensions }),
+          sidebandEvents: extractSidebandEvents(result, { sessionId, requestId, negotiatedExtensions }, sidebandExtensionUris()),
           traceId: input.traceContext?.traceId,
         };
       }
@@ -372,7 +373,7 @@ async function executeOperationInternal(input: OperationInput): Promise<Operatio
     sessionId,
     requestId,
     negotiatedExtensions,
-    sidebandEvents: extractSidebandEvents(result, { sessionId, requestId, negotiatedExtensions }),
+    sidebandEvents: extractSidebandEvents(result, { sessionId, requestId, negotiatedExtensions }, sidebandExtensionUris()),
     traceId: input.traceContext?.traceId,
   };
 }

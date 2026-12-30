@@ -7,6 +7,7 @@ import { CommandError } from "@/server/application/services/task-command";
 import { ensureTaskSubscription, readTaskFeed } from "@/server/runtime/subscriptions";
 import { observationPaused } from "@/server/application/services/subscription-state";
 import { object } from "@/server/application/services/task-projection";
+import { sidebandExtensionUris } from "@/server/runtime/agent-extensions";
 import { extractSidebandEvents } from "@/shared/extensions/sideband-events";
 
 export const runtime = "nodejs";
@@ -94,7 +95,7 @@ async function handlePOST(request: Request, context: { params: Promise<{ agentId
             if (envelope.streamMetadata) emit("meta", { ...metadata, sessionId: event.sessionId, requestId: event.requestId });
             emit("a2a", value);
             for (const sideband of extractSidebandEvents(value, { sessionId, requestId,
-              negotiatedExtensions: Array.isArray(metadata.negotiatedExtensions) ? metadata.negotiatedExtensions as string[] : [] })) emit("sideband", sideband);
+              negotiatedExtensions: Array.isArray(metadata.negotiatedExtensions) ? metadata.negotiatedExtensions as string[] : [] }, sidebandExtensionUris())) emit("sideband", sideband);
           }
           // Drain every committed event before ending a paused/terminal view.
           if (events.length === 100) continue;

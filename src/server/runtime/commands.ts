@@ -11,6 +11,7 @@ import { TaskCommandService, CommandError } from "../application/services/task-c
 import { CommandDispatcher } from "../application/services/dispatch-command";
 import type { A2ACommandGateway, CommandUnitOfWork } from "../application/ports/command-dispatch";
 import type { ArtifactStore } from "../application/ports/artifact-store";
+import { understoodExtensions } from "./agent-extensions";
 import { commandsPerAgent } from "./command-limits";
 import { SdkCommandGateway } from "../adapters/a2a/command-gateway";
 import { artifactStore, createTaskObserver } from "./task-persistence";
@@ -90,7 +91,7 @@ export async function acceptCommandWithin(transaction: EntityManager, scope: Acc
   policy?.require(agentId, "operate", skillId);
   // A card can require an extension Taskbay cannot honor. Sending is blocked unless an administrator allowed it (audited).
   if (action === "send" && !agentRecord.extensionOverride) {
-    const missing = unsupportedRequiredExtensionUris((await ports.agents.findLatestCardSnapshot(agentId))?.normalizedCardJson);
+    const missing = unsupportedRequiredExtensionUris((await ports.agents.findLatestCardSnapshot(agentId))?.normalizedCardJson, understoodExtensions());
     if (missing.length) throw new CommandError("This agent requires an extension Agent Taskbay does not support, so sending is blocked.", 409, "extension_required", { extensions: missing });
   }
   for (const remoteTaskId of config?.referenceTaskIds ?? []) {

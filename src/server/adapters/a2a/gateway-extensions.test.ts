@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { discoverAgent, executeOperation, streamOperation } from "./gateway";
-import { understoodExtensionUris } from "../../../shared/extensions/negotiation";
+import { sidebandExtensionUris, understoodExtensions } from "./extension-config";
 import { extractSidebandEvents } from "../../../shared/extensions/sideband-events";
 import { STRUCTURED_FORM_EXTENSION_URI } from "../../../shared/structured-form";
 import { startScenarioAgent } from "../../../../scripts/fixture-scenario-agent.mjs";
 
 describe("required extensions on the wire", () => {
-  it.each(understoodExtensionUris())("declares %s on sends, reads and subscriptions", async (uri) => {
+  it.each(understoodExtensions())("declares %s on sends, reads and subscriptions", async (uri) => {
     const agent = await startScenarioAgent({ behaviors: { requireExtension: uri, enforceExtensions: true } });
     const connection = { cardUrl: agent.cardUrl, auth: { type: "none" as const }, headers: {} };
     try {
@@ -27,6 +27,6 @@ describe("required extensions on the wire", () => {
 
   it("does not decode a negotiated form extension as sideband events", () => {
     expect(extractSidebandEvents({ message: { metadata: { [STRUCTURED_FORM_EXTENSION_URI]: { fields: [] } } } },
-      { sessionId: "s", requestId: "r", negotiatedExtensions: [STRUCTURED_FORM_EXTENSION_URI] })).toEqual([]);
+      { sessionId: "s", requestId: "r", negotiatedExtensions: [STRUCTURED_FORM_EXTENSION_URI] }, sidebandExtensionUris())).toEqual([]);
   });
 });

@@ -1,7 +1,6 @@
 import { normalizePart, normalizeParts } from "../content";
 import type { TaskReferences, SidebandEvent, SidebandLevel } from "../types";
 import { decodeExtensionArtifact } from "./sideband-artifacts";
-import { sidebandExtensionUris } from "@/server/runtime/runtime-config";
 
 type JsonObject = Record<string, unknown>;
 const isObject = (value: unknown): value is JsonObject => Boolean(value) && typeof value === "object" && !Array.isArray(value);
@@ -115,8 +114,9 @@ function toEvent(value: unknown, context: { sessionId: string; requestId: string
 export function extractSidebandEvents(
   envelope: unknown,
   context: { sessionId: string; requestId: string; negotiatedExtensions: string[] },
+  sidebandExtensions: readonly string[],
 ): SidebandEvent[] {
-  const sideband = new Set(sidebandExtensionUris());
+  const sideband = new Set(sidebandExtensions);
   context = { ...context, negotiatedExtensions: context.negotiatedExtensions.filter((uri) => sideband.has(uri)) };
   if (!context.negotiatedExtensions.length) return [];
   const references = envelopeReferences(envelope);
