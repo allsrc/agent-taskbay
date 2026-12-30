@@ -165,18 +165,22 @@ Route handlers run on the Node.js runtime. Task and event content shown here is 
 
 ### `GET /api/auth/login`
 
-Public. In `development` mode it answers `303` to `/tasks`. In `oidc` mode it stores encrypted login state for 10 minutes, sets the `__Host-a2a-login`
-cookie and answers `303` to the provider. Query `returnTo` is honored only if it is a relative path starting with a single `/` (otherwise `/tasks`).
-Errors: `429 Too many sign-in requests.`; `503 Sign-in service unavailable.` (misconfiguration or provider unreachable).
+Public. In `development` mode it answers `303` to `returnTo`. In `oidc` mode it stores encrypted login state that is valid for 10 minutes, sets the `__Host-a2a-login`
+cookie and answers `303` to the provider.
 
-Observed (development mode): `303`, `location: http://localhost:<port>/tasks`.
+| Query | Meaning |
+| --- | --- |
+| `returnTo` | The page to end on. Honored only if it is a relative path to a page, starting with a single `/`, of at most 2048 characters; not under `/api` or `/sign-in`. Otherwise `/tasks`. |
+| `chooseAccount=1` | Makes the provider ask who is signing in, even if it still has a session. |
+
+A failure answers `303` to `/sign-in?reason=<code>&returnTo=<page>`. The codes are `denied`, `not_a_member`, `expired`, `provider`, `configuration` and `too_many`; see
+[Reasons on the sign-in page](../guides/sign-in-and-roles.md#reasons-on-the-sign-in-page).
 
 ### `GET /api/auth/callback`
 
 Public. Completes the authorization-code flow with PKCE, requires an enabled membership for the configured organization, rotates any previous session and
-answers `303` to the validated `returnTo` on the configured origin with the session cookie set. Every failure, including an expired or reused attempt,
-an unknown person and a provider error, is the same `401 Sign-in failed. Start a new sign-in attempt.`; provider responses are never reflected.
-Rate limited (`429`).
+answers `303` to the validated `returnTo` on the configured origin with the session cookie set. Every failure, the rate limit included, answers `303` to `/sign-in` as above, with
+`returnTo` when the attempt is still known. Provider responses are never reflected.
 
 ### `POST /api/auth/logout`
 

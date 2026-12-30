@@ -31,6 +31,11 @@ describe("SEC-001 Plane A library adapters", () => {
     await expect(openFlow(sealed.slice(0, -8) + "tampered", key)).rejects.toThrow();
     for (const path of ["https://evil.test", "//evil.test", "/\\evil", "/%2f%2fevil", "/\nevil", "/%0d%0aevil"]) expect(safeReturnTo(path)).toBe("/tasks");
     expect(safeReturnTo("/tasks?filter=active")).toBe("/tasks?filter=active");
+    // An encoded slash is a trick in a path and ordinary text in a query.
+    expect(safeReturnTo("/tasks?context=a%2Fb%5Cc")).toBe("/tasks?context=a%2Fb%5Cc");
+    // Signing in ends on a page: not on JSON, and not on the start of the next sign-in.
+    for (const path of ["/api/auth/login?returnTo=/tasks", "/x/../api/auth/login", "/%2e/api/tasks", "/sign-in?reason=denied", "/api", `/${"a".repeat(2048)}`]) expect(safeReturnTo(path)).toBe("/tasks");
+    expect(safeReturnTo("/apiary")).toBe("/apiary");
     const token = opaqueToken();
     expect(token).toHaveLength(43); expect(tokenHash(token)).toHaveLength(64); expect(tokenHash(token)).not.toBe(token);
   });

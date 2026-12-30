@@ -3,8 +3,9 @@ import type { Principal } from "../application/ports/identity";
 import { bootstrapDefaultLocalOrganization } from "../adapters/db/default-organization";
 import { DatabaseIdentityRepository, provisionIdentity } from "../adapters/db/identity-repository";
 import { withRequestEntityManager } from "../adapters/db/orm";
+import { DatabaseOpenError } from "../adapters/db/pglite-guard";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
-import { loadAuthConfig } from "../adapters/auth/config";
+import { AuthenticationConfigurationError, loadAuthConfig } from "../adapters/auth/config";
 import { tokenHash } from "../adapters/auth/oidc";
 
 export const SESSION_COOKIE = "__Host-a2a-session";
@@ -33,6 +34,21 @@ export async function resolvePrincipal(cookie?: string, orm?: MikroORM): Promise
 export function requiredOrigin(): { development: true } | { development: false; origin: string } {
   const config = loadAuthConfig();
   return config.mode === "oidc" ? { development: false, origin: config.origin } : { development: true };
+}
+
+/** Whether everyone is the local administrator. An invalid configuration is not: starting to sign in then says what is wrong. */
+export function usesDevelopmentSignIn(): boolean {
+  try { return loadAuthConfig().mode === "development"; } catch { return false; }
+}
+
+let reported: string | undefined;
+
+/** Explains in the log why nobody can be identified, once for each cause and not for every page. Database errors are named, never quoted. */
+export function reportIdentityFailure(error: unknown) {
+  const cause = error instanceof AuthenticationConfigurationError || error instanceof DatabaseOpenError ? error.message : error instanceof Error ? error.name : "Error";
+  if (cause === reported) return;
+  reported = cause;
+  console.error(`[agent-taskbay] identity service unavailable: ${cause}`);
 }
 
 /** Code that does not take an actor yet still reads the signed-in person from here. */

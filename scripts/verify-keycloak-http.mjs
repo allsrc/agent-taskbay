@@ -48,7 +48,7 @@ const console_ = (path, cookies, init = {}) => fetch(base + path, { ...init, red
 /** One browser sign-in. `edit` may change the authorize URL; `tamper` may change the callback before the console sees it. */
 async function signIn(username, { browser = new Browser(), edit, tamper, secret = password } = {}) {
   const begin = await console_("/api/auth/login?returnTo=%2Fapprovals");
-  assert.equal(begin.status, 303, await begin.clone().text());
+  assert.ok(begin.headers.get("location").startsWith(`${issuer}/`), begin.headers.get("location"));
   const authorize = new URL(begin.headers.get("location")); edit?.(authorize);
   const provider = await signInAt(browser, authorize, origin, { username, password: secret });
   if (!provider.callback) return { provider };
@@ -57,7 +57,11 @@ async function signIn(username, { browser = new Browser(), edit, tamper, secret 
   const response = await console_(path, flow);
   return { provider, response, path, flow, session: cookie(response, "__Host-a2a-session"), browser };
 }
-const refused = async (attempt, why) => { assert.equal(attempt.response.status, 401, why); assert.ok(!attempt.session, why); };
+/** Every failure ends on the console's sign-in page with a reason code and no session. */
+function refused(response, reason, why, returnTo = "/approvals") {
+  assert.equal(response.status, 303, why); assert.equal(cookie(response, "__Host-a2a-session"), undefined, why);
+  assert.equal(response.headers.get("location"), `/sign-in?${new URLSearchParams({ reason, ...(returnTo ? { returnTo } : {}) })}`, why);
+}
 
 try {
   // 1. The real metadata has what the client relies on.
@@ -81,32 +85,40 @@ try {
   assert.equal((await (await console_("/api/auth/session", admin.session)).json()).user.role, "admin");
   assert.equal(admin.provider.callback.searchParams.get("iss"), issuer, "Keycloak names itself in the callback (RFC 9207)");
   // 3. Single use, and bound to the browser that started it.
-  assert.equal((await console_(admin.path, admin.flow)).status, 401, "Callback replay");
-  await refused(await signIn("ci-admin", { tamper: (url) => url.searchParams.set("state", "wrong") }), "Wrong state");
-  await refused(await signIn("ci-admin", { tamper: (url) => url.searchParams.set("iss", "https://evil.example.test") }), "Response from another issuer");
+  refused(await console_(admin.path, admin.flow), "expired", "Callback replay", "");
+  refused((await signIn("ci-admin", { tamper: (url) => url.searchParams.set("state", "wrong") })).response, "expired", "Wrong state");
+  refused((await signIn("ci-admin", { tamper: (url) => url.searchParams.set("iss", "https://evil.example.test") })).response, "provider", "Response from another issuer");
   // 4. Single sign-on: the provider's session answers without a prompt and still gets a separate console session.
   const again = await signIn("ci-admin", { browser: admin.browser });
   assert.equal(again.provider.prompted, false); assert.ok(again.session && again.session !== admin.session);
+  // "Use another account" makes Keycloak ask, although its session knows who it is.
+  const other = await console_("/api/auth/login?chooseAccount=1");
+  const asked = await signInAt(admin.browser, new URL(other.headers.get("location")), origin);
+  assert.ok(!asked.callback && asked.page.includes("kc-form-login"), "Keycloak asks again");
   // 5. Known to the provider, unknown to the console: no session, no account created.
-  await refused(await signIn("ci-stranger"), "Unprovisioned person");
+  refused((await signIn("ci-stranger")).response, "not_a_member", "Unprovisioned person");
   // 6. The provider refuses: wrong password never reaches the callback; a missing PKCE challenge comes back as an error.
   assert.ok(!(await signIn("ci-operator", { secret: "wrong" })).provider.callback);
-  await refused(await signIn("ci-operator", { edit: (url) => { url.searchParams.delete("code_challenge"); url.searchParams.delete("code_challenge_method"); } }), "PKCE required by the realm");
+  refused((await signIn("ci-operator", { edit: (url) => { url.searchParams.delete("code_challenge"); url.searchParams.delete("code_challenge_method"); } })).response, "configuration", "PKCE required by the realm");
   // 7. Same subject, different role: claims in the token do not matter, the membership does.
   const operator = await signIn("ci-operator");
   assert.equal((await (await console_("/api/auth/session", operator.session)).json()).user.role, "operator");
   // 8. Sign-out ends the console session.
   assert.equal((await console_("/api/auth/logout", operator.session, { method: "POST", headers: { origin } })).status, 200);
   assert.equal((await console_("/api/auth/session", operator.session)).status, 401);
-  // 9. Wrong client secret and an untrusted certificate fail closed. The console session from step 2 survives both restarts.
+  // 9. The client secret in the Authorization header works too. Wrong client secret and an untrusted certificate fail closed.
+  // The console session from step 2 survives all restarts.
+  await start({ A2A_OIDC_CLIENT_AUTH: "client_secret_basic" });
+  assert.ok((await signIn("ci-admin")).session, "client_secret_basic");
   await start({ A2A_OIDC_CLIENT_SECRET: "wrong-secret" });
-  await refused(await signIn("ci-admin"), "Wrong client secret");
+  refused((await signIn("ci-admin")).response, "configuration", "Wrong client secret");
   assert.equal((await console_("/api/auth/session", admin.session)).status, 200);
   await start({ NODE_EXTRA_CA_CERTS: "" });
-  assert.equal((await console_("/api/auth/login")).status, 503, "Untrusted provider certificate");
+  refused(await console_("/api/auth/login?returnTo=%2Fapprovals"), "provider", "Untrusted provider certificate");
   // 10. A client that signs with ES256: refused today. Change this expectation when the algorithm becomes configurable.
   await start({ A2A_OIDC_CLIENT_ID: "taskbay-console-es256" });
-  await refused(await signIn("ci-admin"), "ES256 is not accepted");
+  refused((await signIn("ci-admin")).response, "provider", "ES256 is not accepted");
+  for (const reason of ["expired", "provider", "not_a_member", "configuration"]) assert.match(log, new RegExp(`sign-in failed: reason=${reason} attempt=`));
   for (const value of [clientSecret, password]) assert.ok(!log.includes(value), "A secret reached the server log");
   console.log(`Keycloak HTTPS sign-in checks passed against ${issuer}.`);
 } finally {

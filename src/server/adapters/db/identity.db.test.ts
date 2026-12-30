@@ -56,9 +56,23 @@ async function contract(config: DatabaseConfig, directory: string) {
     await identities().saveLogin(tokenHash(login), encrypted, expiry);
     expect(JSON.stringify(await orm.em.fork().find(LoginAttemptEntity, {}))).not.toContain("must-stay-private");
     const consumed = await Promise.all([identities().consumeLogin(tokenHash(login), new Date()), identities().consumeLogin(tokenHash(login), new Date())]);
-    expect(consumed.filter(Boolean)).toEqual([encrypted]);
+    expect(consumed.filter(Boolean)).toEqual([{ encryptedFlow: encrypted, expired: false }]);
     await identities().saveLogin(tokenHash(login), encrypted, new Date(0));
+    expect(await identities().consumeLogin(tokenHash(login), new Date())).toEqual({ encryptedFlow: encrypted, expired: true });
     expect(await identities().consumeLogin(tokenHash(login), new Date())).toBeUndefined();
+    // Two first sign-ins at once, on two replicas, add the current name of a person once.
+    const renamed = { issuer: input.issuer, subject: "viewer-object-id", formerSubject: "viewer" };
+    const firstSignIn = () => orm.em.fork().transactional(async (tx) => {
+      const [member, ...others] = await new DatabaseIdentityRepository(tx).resolveSignIn(renamed, "local");
+      expect(others).toEqual([]); expect(member).toEqual(viewer);
+      return new DatabaseIdentityRepository(tx).addSubject(renamed, member.userId);
+    });
+    expect((await Promise.all([firstSignIn(), firstSignIn()])).sort()).toEqual([false, true]);
+    expect(await identities().resolveExternal(renamed.issuer, renamed.subject, "local")).toEqual(viewer);
+    // Added again under the current name: both are returned, so the caller can refuse.
+    const twin = await provisionIdentity(orm.em.fork(), { ...input, subject: "outside-object-id", displayName: "Twin", role: "viewer" });
+    const first = await provisionIdentity(orm.em.fork(), { ...input, subject: "outside-sub", displayName: "First", role: "viewer" });
+    expect(await orm.em.fork().transactional((tx) => new DatabaseIdentityRepository(tx).resolveSignIn({ issuer: input.issuer, subject: "outside-object-id", formerSubject: "outside-sub" }, "local"))).toEqual([twin, first]);
     const command = await withPrincipal(admin, () => acceptCommand(agent.id, { text: "Start" }, "one", { orm, store }));
     await withPrincipal(admin, () => acceptCommand(agent.id, { text: "Start" }, "one", { orm, store }));
     expect(await orm.em.fork().count(SecurityAuditEntity, { eventKey: `command:${command.id}` })).toBe(1);
