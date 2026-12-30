@@ -55,11 +55,14 @@ async function contract(config: DatabaseConfig, directory: string) {
     const encrypted = await sealFlow({ state: "state", nonce: "nonce", verifier: "must-stay-private", returnTo: "/tasks" }, Buffer.alloc(32, 7));
     await identities().saveLogin(tokenHash(login), encrypted, expiry);
     expect(JSON.stringify(await orm.em.fork().find(LoginAttemptEntity, {}))).not.toContain("must-stay-private");
-    const consumed = await Promise.all([identities().consumeLogin(tokenHash(login), new Date()), identities().consumeLogin(tokenHash(login), new Date())]);
-    expect(consumed.filter(Boolean)).toEqual([{ encryptedFlow: encrypted, expired: false }]);
+    // Reading an attempt does not use it up. Using it up works once.
+    for (let read = 0; read < 2; read++) expect(await identities().readLogin(tokenHash(login), new Date())).toEqual({ encryptedFlow: encrypted, expired: false });
+    const consumed = await Promise.all([identities().consumeLogin(tokenHash(login)), identities().consumeLogin(tokenHash(login))]);
+    expect(consumed.sort()).toEqual([false, true]);
     await identities().saveLogin(tokenHash(login), encrypted, new Date(0));
-    expect(await identities().consumeLogin(tokenHash(login), new Date())).toEqual({ encryptedFlow: encrypted, expired: true });
-    expect(await identities().consumeLogin(tokenHash(login), new Date())).toBeUndefined();
+    expect(await identities().readLogin(tokenHash(login), new Date())).toEqual({ encryptedFlow: encrypted, expired: true });
+    expect(await identities().consumeLogin(tokenHash(login))).toBe(true);
+    expect(await identities().readLogin(tokenHash(login), new Date())).toBeUndefined();
     // Two first sign-ins at once, on two replicas, add the current name of a person once.
     const renamed = { issuer: input.issuer, subject: "viewer-object-id", formerSubject: "viewer" };
     const firstSignIn = () => orm.em.fork().transactional(async (tx) => {

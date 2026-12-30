@@ -18,7 +18,8 @@ const ATTEMPT_MS = 600_000;
 
 /** The only thing a browser learns about a failed sign-in. The log has the cause. */
 export class SignInError extends Error {
-  constructor(readonly reason: SignInReason, /** The page the person wanted, when the attempt still tells. */ readonly returnTo?: string) { super(`Sign-in failed: ${reason}.`); }
+  constructor(readonly reason: SignInReason, /** The page the person wanted, when the attempt still tells. */ readonly returnTo?: string,
+    /** The browser's attempt is still good, so its cookie must stay. */ readonly attemptOpen = false) { super(`Sign-in failed: ${reason}.`); }
 }
 
 type OidcConfig = Extract<AuthConfig, { mode: "oidc" }>;
@@ -40,10 +41,10 @@ function identityAdapter(config: OidcConfig): OidcIdentityAdapter {
 }
 
 /** Writes the one log line of a failed sign-in and returns the error for the route. */
-function failed(error: unknown, attempt?: string, returnTo?: string): SignInError {
+function failed(error: unknown, attempt?: string, returnTo?: string, attemptOpen = false): SignInError {
   const failure: SignInFailure = error instanceof RateLimitError ? { reason: "too_many", error: "More than 240 calls in a minute." } : describeSignInFailure(error);
   console.warn(`[agent-taskbay] sign-in failed: reason=${failure.reason} attempt=${attempt ? tokenHash(attempt).slice(0, 12) : "none"}${failure.providerCode ? ` provider_code=${failure.providerCode}` : ""} error=${failure.error}`);
-  return new SignInError(failure.reason, returnTo);
+  return new SignInError(failure.reason, returnTo, attemptOpen);
 }
 
 export async function beginSignIn(input: { returnTo: string | null; chooseAccount: boolean }): Promise<{ url: URL; attempt: string }> {
@@ -58,21 +59,29 @@ export async function beginSignIn(input: { returnTo: string | null; chooseAccoun
   } catch (error) { throw failed(error, attempt, safeReturnTo(input.returnTo)); }
 }
 
-async function takeAttempt(attempt: string, config: OidcConfig): Promise<{ flow: LoginFlow; expired: boolean }> {
+const alreadyUsed = () => new SignInRefusal("expired", "The sign-in attempt was already used.");
+
+async function readAttempt(attempt: string, config: OidcConfig): Promise<{ flow: LoginFlow; expired: boolean }> {
   if (!/^[A-Za-z0-9_-]{43}$/.test(attempt)) throw new SignInRefusal("expired", "This browser has no sign-in attempt.");
-  const taken = await withRequestEntityManager((em) => new DatabaseIdentityRepository(em).consumeLogin(tokenHash(attempt), new Date()));
-  if (!taken) throw new SignInRefusal("expired", "The sign-in attempt was already used.");
-  try { return { flow: await openFlow(taken.encryptedFlow, config.flowKey), expired: taken.expired }; }
+  const saved = await withRequestEntityManager((em) => new DatabaseIdentityRepository(em).readLogin(tokenHash(attempt), new Date()));
+  if (!saved) throw alreadyUsed();
+  try { return { flow: await openFlow(saved.encryptedFlow, config.flowKey), expired: saved.expired }; }
   catch { throw new SignInRefusal("expired", "The sign-in attempt was made with another A2A_AUTH_FLOW_KEY."); }
 }
 
 export async function completeSignIn(input: { url: URL; attempt: string; previousSession?: string }): Promise<{ token: string; returnTo: string; maxAge: number }> {
-  let returnTo: string | undefined;
+  let returnTo: string | undefined, attemptOpen = false;
   try {
     await publicSecurityRateLimit("callback");
     const config = oidcConfig();
-    const { flow, expired } = await takeAttempt(input.attempt, config);
+    const { flow, expired } = await readAttempt(input.attempt, config);
     returnTo = safeReturnTo(flow.returnTo);
+    // Two tabs are signing in. The browser keeps the attempt of the later one, so that one must still work.
+    if (input.url.searchParams.get("state") !== flow.state) {
+      attemptOpen = true;
+      throw new SignInRefusal("expired", "The answer belongs to another sign-in attempt.");
+    }
+    if (!await withRequestEntityManager((em) => new DatabaseIdentityRepository(em).consumeLogin(tokenHash(input.attempt)))) throw alreadyUsed();
     if (expired) throw new SignInRefusal("expired", "The sign-in attempt was older than 10 minutes.");
     const external = await identityAdapter(config).complete(input.url, flow);
     const token = opaqueToken();
@@ -93,7 +102,7 @@ export async function completeSignIn(input: { url: URL; attempt: string; previou
       await audit.append(member.organizationId, person, { action: "session.started", targetId: member.membershipId });
     }));
     return { token, returnTo, maxAge: config.sessionSeconds };
-  } catch (error) { throw failed(error, input.attempt, returnTo); }
+  } catch (error) { throw failed(error, input.attempt, returnTo, attemptOpen); }
 }
 
 export async function signOut(actor: PersonActor, token?: string): Promise<void> {

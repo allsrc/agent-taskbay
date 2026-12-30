@@ -44,8 +44,8 @@ async function signIn(previousSession?: string) {
 async function refusal(attempt: Promise<unknown>) {
   const error = await attempt.then(() => undefined, (caught: unknown) => caught);
   expect(error).toBeInstanceOf(SignInError);
-  const { reason, returnTo } = error as SignInError;
-  return { reason, returnTo };
+  const { reason, returnTo, attemptOpen } = error as SignInError;
+  return { reason, returnTo, ...(attemptOpen ? { attemptOpen } : {}) };
 }
 
 beforeAll(async () => {
@@ -65,7 +65,7 @@ afterEach(() => {
   for (const secret of [SECRET, CODE, DESCRIPTION, "private-host", "fixture-access-token", nonce || "none", "eyJ"]) expect(text).not.toContain(secret);
   vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks();
 });
-afterAll(async () => { await closeDatabaseOrm(); await rm(directory, { recursive: true, force: true }); });
+afterAll(async () => { await closeDatabaseOrm(); await rm(directory, { recursive: true, force: true }); }, 60_000);
 
 describe("a sign-in that works", () => {
   it("ends at the page the person wanted, replaces the old session and is in the audit trail", async () => {
@@ -148,12 +148,20 @@ describe("a sign-in that fails", () => {
     await begin(); // Starting another one does not forget it.
     expect(await refusal(completeSignIn({ url: late.answer(), attempt: late.attempt }))).toEqual({ reason: "expired", returnTo: "/approvals/1?tab=a" });
     expect(await refusal(completeSignIn({ url: late.answer(), attempt: late.attempt }))).toEqual({ reason: "expired", returnTo: undefined });
-    const { attempt, answer } = await begin();
-    expect(await refusal(completeSignIn({ url: answer({ code: CODE, state: "wrong" }), attempt }))).toMatchObject({ reason: "expired" });
     const forgotten = await begin();
     await (await em()).nativeUpdate(LoginAttemptEntity, { tokenHash: tokenHash(forgotten.attempt) }, { expiresAt: new Date(Date.now() - 3_700_000) });
     await begin();
     expect(await (await em()).count(LoginAttemptEntity, { tokenHash: tokenHash(forgotten.attempt) })).toBe(0);
+  });
+  it("is the earlier of two tabs, and the later one still works", async () => {
+    const member = await add(PLAIN, "two-tabs"); claims = { sub: "two-tabs" };
+    const earlier = await begin("/agents"), later = await begin("/inbox");
+    // The browser has one cookie, so both answers come with the attempt of the later tab.
+    expect(await refusal(completeSignIn({ url: earlier.answer(), attempt: later.attempt }))).toEqual({ reason: "expired", returnTo: "/inbox", attemptOpen: true });
+    const { token, returnTo } = await completeSignIn({ url: later.answer(), attempt: later.attempt });
+    expect(returnTo).toBe("/inbox");
+    expect(await new DatabaseIdentityRepository(await em()).resolveSession(tokenHash(token), new Date())).toEqual(member);
+    expect(await refusal(completeSignIn({ url: later.answer(), attempt: later.attempt }))).toEqual({ reason: "expired", returnTo: undefined });
   });
   it("cannot reach the provider, at the start and at the end", async () => {
     broken = true; vi.stubEnv("A2A_OIDC_CLIENT_ID", "not-cached-yet");

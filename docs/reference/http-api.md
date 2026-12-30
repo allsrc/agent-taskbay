@@ -180,7 +180,8 @@ A failure answers `303` to `/sign-in?reason=<code>&returnTo=<page>`. The codes a
 
 Public. Completes the authorization-code flow with PKCE, requires an enabled membership for the configured organization, rotates any previous session and
 answers `303` to the validated `returnTo` on the configured origin with the session cookie set. Every failure, the rate limit included, answers `303` to `/sign-in` as above, with
-`returnTo` when the attempt is still known. Provider responses are never reflected.
+`returnTo` when the attempt is still known. Provider responses are never reflected. An answer whose
+`state` belongs to another attempt leaves the browser's own attempt usable; any other answer ends it.
 
 ### `POST /api/auth/logout`
 

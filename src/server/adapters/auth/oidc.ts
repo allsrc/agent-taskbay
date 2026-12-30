@@ -80,8 +80,6 @@ export class OidcIdentityAdapter {
   }
 
   async complete(url: URL, flow: LoginFlow) {
-    // Usually a second tab: its attempt replaced this one in the browser.
-    if (url.searchParams.get("state") !== flow.state) throw new SignInRefusal("expired", "The answer belongs to another sign-in attempt.");
     // Canonical configured origin; Host/Forwarded headers never select the redirect URI.
     const callback = new URL("/api/auth/callback", this.config.origin);
     callback.search = url.search;

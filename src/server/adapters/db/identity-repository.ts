@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { LockMode, type EntityManager } from "@mikro-orm/core";
+import type { EntityManager } from "@mikro-orm/core";
 import type { IdentityRepository, OrganizationRole, Principal, ProviderIdentity } from "../../application/ports/identity";
 import { AuthenticationError } from "../../application/ports/identity";
 import { writeAudit } from "./audit-log";
@@ -66,14 +66,11 @@ export class DatabaseIdentityRepository implements IdentityRepository {
     this.em.create(LoginAttemptEntity, { tokenHash: hash, encryptedFlow, expiresAt });
     await this.em.flush();
   }
-  async consumeLogin(hash: string, now: Date) {
-    return this.em.transactional(async (tx) => {
-      const flow = await tx.findOne(LoginAttemptEntity, { tokenHash: hash }, { lockMode: LockMode.PESSIMISTIC_WRITE });
-      if (!flow) return;
-      await tx.nativeDelete(LoginAttemptEntity, { tokenHash: hash });
-      return { encryptedFlow: flow.encryptedFlow, expired: flow.expiresAt <= now };
-    });
+  async readLogin(hash: string, now: Date) {
+    const flow = await this.em.findOne(LoginAttemptEntity, { tokenHash: hash }, { refresh: true });
+    return flow ? { encryptedFlow: flow.encryptedFlow, expired: flow.expiresAt <= now } : undefined;
   }
+  async consumeLogin(hash: string) { return await this.em.nativeDelete(LoginAttemptEntity, { tokenHash: hash }) === 1; }
   async appendAudit(principal: Principal, action: string, targetId: string, eventKey?: string) {
     await writeAudit(this.em, { organizationId: principal.organizationId, actorType: "user", actorUserId: principal.userId, action, targetId, eventKey });
   }

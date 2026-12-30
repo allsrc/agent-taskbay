@@ -22,8 +22,10 @@ export interface IdentityRepository {
   createSession(tokenHash: string, principal: Principal, expiresAt: Date): Promise<void>;
   revokeSession(tokenHash: string): Promise<void>;
   saveLogin(tokenHash: string, encryptedFlow: string, expiresAt: Date): Promise<void>;
-  /** Each attempt can be taken once. One that is too old is still returned for a while: it knows where the person wanted to go. */
-  consumeLogin(tokenHash: string, now: Date): Promise<{ encryptedFlow: string; expired: boolean } | undefined>;
+  /** One that is too old is still returned for a while: it knows where the person wanted to go. */
+  readLogin(tokenHash: string, now: Date): Promise<{ encryptedFlow: string; expired: boolean } | undefined>;
+  /** Uses the attempt up. True for one caller only. */
+  consumeLogin(tokenHash: string): Promise<boolean>;
   appendAudit(principal: Principal, action: string, targetId: string, eventKey?: string): Promise<void>;
 }
 

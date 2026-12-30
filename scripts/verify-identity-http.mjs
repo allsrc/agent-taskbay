@@ -80,7 +80,7 @@ async function login(subject, returnTo = "/tasks", badState = false) {
   const code = opaqueToken(); codes.set(code, { subject, nonce: authorize.searchParams.get("nonce"), challenge: authorize.searchParams.get("code_challenge") });
   const callback = `/api/auth/callback?code=${code}&state=${badState ? "wrong" : authorize.searchParams.get("state")}`;
   const response = await request(callback, flowCookie);
-  return { response, callback, flowCookie, session: cookie(response, "__Host-a2a-session") };
+  return { response, callback, flowCookie, state: authorize.searchParams.get("state"), session: cookie(response, "__Host-a2a-session") };
 }
 /** A failed sign-in ends on the sign-in page with a reason, without a session and without anything the provider said. */
 function refusedSignIn(response, reason, returnTo) {
@@ -167,7 +167,12 @@ try {
   assert.ok(signedIn.session); noSecrets(signedIn.session);
   const adminSession = signedIn.session;
   refusedSignIn(await request(signedIn.callback, signedIn.flowCookie), "expired");
-  refusedSignIn((await login("org-a-admin", "/approvals?tab=a", true)).response, "expired", "/approvals?tab=a");
+  const wrongState = await login("org-a-admin", "/approvals?tab=a", true);
+  refusedSignIn(wrongState.response, "expired", "/approvals?tab=a");
+  // Two tabs share one cookie: the answer to the earlier one leaves the attempt of the later one alone.
+  assert.equal(wrongState.response.headers.get("set-cookie"), null);
+  const later = await request(wrongState.callback.replace("state=wrong", `state=${wrongState.state}`), wrongState.flowCookie);
+  assert.equal(later.headers.get("location"), `${origin}/approvals?tab=a`); assert.ok(cookie(later, "__Host-a2a-session"));
   refusedSignIn((await login("not-provisioned", "/agents")).response, "not_a_member", "/agents");
   assert.match(log, /sign-in failed: reason=not_a_member attempt=[0-9a-f]{12} error=/);
   // The provider refuses: the log names its error code and a class name that a production build has not shortened.
@@ -179,6 +184,8 @@ try {
   const card = await (await request("/approvals?tab=a")).text();
   assert.ok(card.includes('href="/api/auth/login?returnTo=%2Fapprovals%3Ftab%3Da"'));
   assert.match(await (await request("/sign-in?reason=not_a_member")).text(), /This account has no access yet/);
+  const otherAlphabet = await request(`/sign-in?returnTo=${encodeURIComponent("/agents?q=日本")}`, adminSession);
+  assert.ok(otherAlphabet.status < 500); assert.ok(`${otherAlphabet.headers.get("location")} ${await otherAlphabet.text()}`.includes("/agents?q=%E6%97%A5%E6%9C%AC"));
   const already = await request("/sign-in?reason=expired&returnTo=%2Fagents", adminSession);
   assert.ok(already.headers.get("location")?.endsWith("/agents") || /url=\/agents/.test(await already.text()));
   assert.equal((await json("/api/auth/session", adminSession)).user.role, "admin");
@@ -186,8 +193,6 @@ try {
   assert.equal(await (await request(`/api/artifacts/${digest}`, adminSession)).text(), "private");
   const foreignSession = `__Host-a2a-session=${foreignToken}`;
   assert.equal((await request(`/api/tasks/${privateView.localId}`, foreignSession)).status, 404);
-  const otherAlphabet = await request(`/sign-in?returnTo=${encodeURIComponent("/agents?q=日本")}`, adminSession);
-  assert.ok(otherAlphabet.status < 500); assert.ok(`${otherAlphabet.headers.get("location")} ${await otherAlphabet.text()}`.includes("/agents?q=%E6%97%A5%E6%9C%AC"));
   assert.equal((await request(`/api/artifacts/${digest}`, foreignSession)).status, 404);
   assert.equal((await request(`/api/agents/${agent.id}`, foreignSession)).status, 404);
   assert.deepEqual((await json("/api/task-views?organizationId=org-a", foreignSession, { headers: { "X-Organization-Id": grants.get("org-a-admin").organizationId } })).tasks, []);
