@@ -12,9 +12,11 @@ export const tokenHash = (value: string) => createHash("sha256").update(value).d
 
 export function safeReturnTo(value?: string | null) {
   // Restrict navigation to a relative app path; also reject encoded slash/backslash tricks. In the query they are ordinary text.
-  if (!value || value.length > 2048 || !value.startsWith("/") || value.startsWith("//") || /[\\\u0000-\u0020]|%0[ad]/i.test(value) || /%2f|%5c/i.test(value.split(/[?#]/)[0])) return "/tasks";
+  if (!value?.startsWith("/") || value.startsWith("//") || /[\\\u0000-\u0020]|%0[ad]/i.test(value) || /%2f|%5c/i.test(value.split(/[?#]/)[0])) return "/tasks";
+  // As a browser reads it, and encoded: a header holds no other characters. Reading it can join slashes, as in `/.//host`.
+  const { pathname, search, hash } = new URL(value, "https://console.invalid"), address = pathname + search + hash;
   // A page, never an endpoint: signing in must not end on raw JSON or start the next sign-in.
-  return /^\/(api|sign-in)(\/|$)/i.test(new URL(value, "https://console.invalid").pathname) ? "/tasks" : value;
+  return address.length > 2048 || address.startsWith("//") || /^\/(api|sign-in)(\/|$)/i.test(pathname) ? "/tasks" : address;
 }
 
 /** Only encrypted nonce/PKCE material enters the database. The cookie is opaque. */

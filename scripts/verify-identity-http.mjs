@@ -184,6 +184,8 @@ try {
   assert.equal(await (await request(`/api/artifacts/${digest}`, adminSession)).text(), "private");
   const foreignSession = `__Host-a2a-session=${foreignToken}`;
   assert.equal((await request(`/api/tasks/${privateView.localId}`, foreignSession)).status, 404);
+  const otherAlphabet = await request(`/sign-in?returnTo=${encodeURIComponent("/agents?q=日本")}`, adminSession);
+  assert.ok(otherAlphabet.status < 500); assert.ok(`${otherAlphabet.headers.get("location")} ${await otherAlphabet.text()}`.includes("/agents?q=%E6%97%A5%E6%9C%AC"));
   assert.equal((await request(`/api/artifacts/${digest}`, foreignSession)).status, 404);
   assert.equal((await request(`/api/agents/${agent.id}`, foreignSession)).status, 404);
   assert.deepEqual((await json("/api/task-views?organizationId=org-a", foreignSession, { headers: { "X-Organization-Id": grants.get("org-a-admin").organizationId } })).tasks, []);

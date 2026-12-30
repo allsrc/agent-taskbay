@@ -170,7 +170,7 @@ cookie and answers `303` to the provider.
 
 | Query | Meaning |
 | --- | --- |
-| `returnTo` | The page to end on. Honored only if it is a relative path to a page, starting with a single `/`, of at most 2048 characters; not under `/api` or `/sign-in`. Otherwise `/tasks`. |
+| `returnTo` | The page to end on. Honored only if it is a relative path to a page, starting with a single `/`, of at most 2048 characters once encoded; not under `/api` or `/sign-in`. Otherwise `/tasks`. |
 | `chooseAccount=1` | Makes the provider ask who is signing in, even if it still has a session. |
 
 A failure answers `303` to `/sign-in?reason=<code>&returnTo=<page>`. The codes are `denied`, `not_a_member`, `expired`, `provider`, `configuration` and `too_many`; see
