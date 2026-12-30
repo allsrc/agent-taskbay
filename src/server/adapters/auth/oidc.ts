@@ -99,15 +99,21 @@ const CLASS_NAMES = [[oidc.AuthorizationResponseError, "AuthorizationResponseErr
 
 export interface SignInFailure { reason: SignInReason; error: string; providerCode?: string }
 
+/** The fixed codes of an error and its causes, such as ECONNREFUSED or 28P01. They hold no values. */
+export function errorCodes(error: unknown): string[] {
+  const codes: string[] = [];
+  for (let cause = error; cause instanceof Error && codes.length < 3; cause = cause.cause) {
+    const code = (cause as { code?: unknown }).code;
+    if (typeof code === "string" && /^[A-Z0-9][A-Z0-9_]{2,63}$/.test(code) && !codes.includes(code)) codes.push(code);
+  }
+  return codes;
+}
+
 /** Sorts a failure for the person and names it for the log: classes, fixed codes and our own texts, never a provider's description or a value. */
 export function describeSignInFailure(error: unknown): SignInFailure {
   if (error instanceof SignInRefusal) return { reason: error.reason, error: error.message };
   if (error instanceof AuthenticationConfigurationError) return { reason: "configuration", error: error.message };
-  const codes: string[] = [];
-  for (let cause = error; cause instanceof Error && codes.length < 3; cause = cause.cause) {
-    const code = (cause as { code?: unknown }).code;
-    if (typeof code === "string" && /^[A-Z][A-Z0-9_]{2,63}$/.test(code) && !codes.includes(code)) codes.push(code);
-  }
+  const codes = errorCodes(error);
   const named = [CLASS_NAMES.find(([type]) => error instanceof type)?.[1] ?? (error instanceof Error ? error.name : "Error"), ...codes].join("/");
   if (error instanceof oidc.AuthorizationResponseError || error instanceof oidc.ResponseBodyError) {
     const providerCode = /^[\w.-]{1,64}$/.test(error.error) ? error.error : "unreadable";

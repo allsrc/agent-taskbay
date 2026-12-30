@@ -6,12 +6,17 @@ import { withRequestEntityManager } from "../adapters/db/orm";
 import { DatabaseOpenError } from "../adapters/db/pglite-guard";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { AuthenticationConfigurationError, loadAuthConfig } from "../adapters/auth/config";
-import { tokenHash } from "../adapters/auth/oidc";
+import { errorCodes, tokenHash } from "../adapters/auth/oidc";
 
 export const SESSION_COOKIE = "__Host-a2a-session";
 export const LOGIN_COOKIE = "__Host-a2a-login";
 
+/** Who a session cookie stands for. A failure here means that nobody can be identified, so it is explained in the log. */
 export async function resolvePrincipal(cookie?: string, orm?: MikroORM): Promise<Principal | undefined> {
+  try { return await principalOf(cookie, orm); } catch (error) { reportIdentityFailure(error); throw error; }
+}
+
+async function principalOf(cookie?: string, orm?: MikroORM): Promise<Principal | undefined> {
   const config = loadAuthConfig();
   return withRequestEntityManager(async (em) => {
     const identity = new DatabaseIdentityRepository(em);
@@ -41,13 +46,17 @@ export function usesDevelopmentSignIn(): boolean {
   try { return loadAuthConfig().mode === "development"; } catch { return false; }
 }
 
-let reported: string | undefined;
+const REPEAT_MS = 60_000;
+// On the global object, because Next.js bundles each route on its own.
+const reports = globalThis as typeof globalThis & { __agentTaskbayIdentityFailures?: Map<string, number> };
 
-/** Explains in the log why nobody can be identified, once for each cause and not for every page. Database errors are named, never quoted. */
-export function reportIdentityFailure(error: unknown) {
-  const cause = error instanceof AuthenticationConfigurationError || error instanceof DatabaseOpenError ? error.message : error instanceof Error ? error.name : "Error";
-  if (cause === reported) return;
-  reported = cause;
+/** At most one line a minute for each cause, because every open page keeps asking. Database errors are named, never quoted. */
+function reportIdentityFailure(error: unknown) {
+  const cause = error instanceof AuthenticationConfigurationError || error instanceof DatabaseOpenError ? error.message
+    : [error instanceof Error ? error.name : "Error", ...errorCodes(error)].join("/");
+  const reported = reports.__agentTaskbayIdentityFailures ??= new Map();
+  if (Date.now() - (reported.get(cause) ?? -Infinity) < REPEAT_MS) return;
+  reported.set(cause, Date.now());
   console.error(`[agent-taskbay] identity service unavailable: ${cause}`);
 }
 

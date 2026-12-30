@@ -154,6 +154,8 @@ try {
   } finally { await orm.close(true); }
   await start({ A2A_AUTH_MODE: "", A2A_OIDC_ISSUER: "" });
   assert.equal((await request("/api/tasks")).status, 503);
+  // One API call is enough for the log to name the setting.
+  assert.match(log, /identity service unavailable: Authentication is not configured correctly\. A2A_OIDC_ISSUER/);
   refusedSignIn(await request("/api/auth/login?returnTo=%2Fapprovals"), "configuration", "/approvals"); await stop();
   await start();
   const publicRoutes = ["/api/agents", `/api/agents/${agent.id}`, "/api/tasks", `/api/tasks/${privateView.localId}`, "/api/task-views", "/api/tasks/events", `/api/artifacts/${digest}`, `/api/commands/${randomUUID()}`, "/api/auth/session", "/api/notifications", "/api/notifications/channel", "/api/audit", "/api/decisions", "/api/escalation-policies"];

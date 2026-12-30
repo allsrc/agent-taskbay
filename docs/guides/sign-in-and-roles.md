@@ -147,7 +147,7 @@ The full how-to, with an example, the API bodies, revocation and a failure table
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Every API call returns 503 `Identity service unavailable.` | Incomplete or invalid auth configuration, or the database is unreachable. Pages say **Agent Taskbay is not available**. | The server log names the setting: look for `[agent-taskbay] identity service unavailable:`. |
+| Every API call returns 503 `Identity service unavailable.` | Incomplete or invalid auth configuration, or the database is unreachable. Pages say **Agent Taskbay is not available**. | The server log names the setting: look for `[agent-taskbay] identity service unavailable:`. A cause that lasts is written once a minute. For a database problem the line has the error's name and code, such as `ECONNREFUSED`. |
 | The sign-in page shows a message | See [the reasons below](#reasons-on-the-sign-in-page). | |
 | 401 `Sign in to continue.` | No valid session: expired, signed out, or the membership or user was disabled. | Sign in again. |
 | 403 `This action is not permitted.` | Role too low, a missing grant, or a mutating request whose `Origin` does not match `A2A_AUTH_ORIGIN` (the origin failure is reported with the same message). | Check your role and grants. When scripting, send `Origin: <A2A_AUTH_ORIGIN>`. |

@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { AppShell } from "@/components/app-shell";
 import { SignInCard, SignInFrame } from "@/components/sign-in-card";
-import { reportIdentityFailure, resolvePrincipal, SESSION_COOKIE, usesDevelopmentSignIn } from "@/server/runtime/identity";
+import { resolvePrincipal, SESSION_COOKIE, usesDevelopmentSignIn } from "@/server/runtime/identity";
 
 export async function IdentityBoundary({ children }: { children: React.ReactNode }) {
   const jar = await cookies();
@@ -9,9 +9,8 @@ export async function IdentityBoundary({ children }: { children: React.ReactNode
   let unavailable = false;
   try {
     principal = await resolvePrincipal(jar.get(SESSION_COOKIE)?.value);
-  } catch (error) {
-    reportIdentityFailure(error);
-    unavailable = true;
+  } catch {
+    unavailable = true; // The log has the cause.
   }
   if (unavailable) return <SignInFrame>
     <div className="space-y-1.5" role="alert">
