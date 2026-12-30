@@ -11,6 +11,15 @@ const toneText: Record<Tone, string> = {
   neutral: "text-muted-foreground",
 }
 
+const pillTone: Record<Tone, string> = {
+  brand: "border-brand/35 text-brand-text",
+  success: "border-success/35 text-success",
+  warning: "border-warning/35 text-warning",
+  danger: "border-danger/35 text-danger",
+  info: "border-info/35 text-info",
+  neutral: "text-foreground/90",
+}
+
 const toneBg: Record<Tone, string> = {
   brand: "bg-brand",
   success: "bg-signal",
@@ -40,7 +49,7 @@ export function StatusDot({
   )
 }
 
-/** Compact pill used for status, access and other enumerations. */
+/** Compact pill used for status, access and other enumerations. The tone colours the border and the text, so it shows without a dot or an icon. */
 export function Pill({
   tone = "neutral",
   dot = false,
@@ -59,12 +68,13 @@ export function Pill({
   return (
     <span
       className={cn(
-        "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border bg-background/60 px-2.5 text-xs font-medium whitespace-nowrap text-foreground/90",
+        "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-full border bg-background/60 px-2.5 text-xs font-medium whitespace-nowrap",
+        pillTone[tone],
         className
       )}
     >
       {dot && <StatusDot tone={tone} live={live} />}
-      {Icon && <Icon className={cn("size-3.5", toneText[tone])} />}
+      {Icon && <Icon className="size-3.5" />}
       {children}
     </span>
   )
