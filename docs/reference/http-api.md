@@ -192,7 +192,7 @@ answers `303` to the validated `returnTo` on the configured origin with the sess
 `read`. Observed (development mode):
 
 ```json
-{ "user": { "displayName": "Local operator", "role": "admin" }, "mode": "development" }
+{ "user": { "membershipId": "<uuid>", "displayName": "Local operator", "role": "admin" }, "mode": "development", "taskDiscoveryCap": "browse" }
 ```
 
 `mode` is `development` or `oidc`. The launcher polls this route to know the server is up.

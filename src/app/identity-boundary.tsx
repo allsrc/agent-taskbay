@@ -18,6 +18,6 @@ export async function IdentityBoundary({ children }: { children: React.ReactNode
       <p className="text-muted-foreground text-sm">Nobody can sign in at the moment. Contact your administrator: the cause is in the server log.</p>
     </div>
   </SignInFrame>;
-  if (principal) return <AppShell identity={{ displayName: principal.displayName, role: principal.role, development: usesDevelopmentSignIn() }}>{children}</AppShell>;
+  if (principal) return <AppShell identity={{ membershipId: principal.membershipId, displayName: principal.displayName, role: principal.role, development: usesDevelopmentSignIn() }}>{children}</AppShell>;
   return <SignInCard />;
 }
