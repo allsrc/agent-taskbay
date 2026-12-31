@@ -58,12 +58,12 @@ async function contract(config: DatabaseConfig, directory: string) {
       "select remote_message_id as id, xmin::text as version from message_projections where task_id = ?", [localId])).map((row: { id: string; version: string }) => [row.id, row.version]));
 
     // Ordinary events never read the ledger again, and leave the rows they do not name alone.
-    for (const event of [said("m2"), said("m3", "Plan the trip", "ROLE_USER"), chunk("a"), chunk("a"), chunk("b")]) expect(await replays(event)).toBe(false);
+    for (const event of [said("m2"), said("m0", " ", "ROLE_USER"), said("m3", "Plan the trip", "ROLE_USER"), chunk("a"), chunk("a"), chunk("b")]) expect(await replays(event)).toBe(false);
     const before = await versions();
     expect(await replays(said("m2", "corrected"))).toBe(false);
     expect(await replays(said("m4"))).toBe(false);
     const after = await versions();
-    expect(Object.keys(after).sort()).toEqual(["m1", "m2", "m3", "m4"]);
+    expect(Object.keys(after).sort()).toEqual(["m0", "m1", "m2", "m3", "m4"]);
     expect(after).toMatchObject({ m1: before.m1, m3: before.m3 });
     expect(after.m2).not.toBe(before.m2);
     expect((await stored()).title).toBe("Plan the trip");

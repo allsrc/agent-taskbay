@@ -616,7 +616,7 @@ Response `{ "items": [ ... ], "next": "<cursor>" | null }`. Each item: `kind`, `
 `status`, `open`, `needsYou`, `blocked`, `title`, `risk`, `barred` (approvals only), `assigneeMembershipId`, `assigneeName`, `dueAt`, `expiresAt`, `escalationLevel`, `updatedAt`. Errors are `400` (`Unknown inbox view.`, `Invalid cursor.`, ...).
 No event payloads are read, so the route stays cheap on large histories.
 
-`title` of a task is what the person first asked for. A task without one is called `Task` and the first 8 characters of the agent's task ID. `barred` says why someone else must decide an open approval:
+`title` of a task is the first text that a person wrote in it. A task without one, for example because it was started with a form or a file, is called `Task` and the first 8 characters of the agent's task ID. `barred` says why someone else must decide an open approval:
 `requester`, `author`, `starter`, `sender` or `null`, as in [`viewer`](#get-apidecisions). It is `null` for a request that is closed or ran out. An approval you may not decide stays in the list.
 
 `needsYou` is `true` when the item waits for a person and you may settle it: decide an approval, write the new version that a reviewer asked for, or answer an agent that waits for input or access. Count these to say how many items need someone.
