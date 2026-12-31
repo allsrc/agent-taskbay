@@ -33,6 +33,11 @@ onEachDatabase("what Home and the notifications say about work that waits", (ope
     // A closed one asks nobody for anything.
     await w.decide(w.carol, { id: asked.id, currentRevision: 2 }, "reject");
     expect(await barred(asked.id)).toEqual({ admin: null, alice: null, bob: null, carol: null });
+    // Neither does one that ran out, even before a worker closes it.
+    const late = await w.start(w.alice, "too-late");
+    expect(await barred(late.id)).toMatchObject({ alice: "starter" });
+    await w.runOut(late.id);
+    expect(await barred(late.id)).toEqual({ admin: null, alice: null, bob: null, carol: null });
     // The rows themselves are the same for everyone, so pages keep their size. A task never carries a reason.
     expect((await home(w.alice)).items.map((item) => item.id)).toEqual((await home(w.admin)).items.map((item) => item.id));
     expect((await home(w.alice, { kind: "task" })).items.every((item) => !("barred" in item))).toBe(true);
@@ -95,8 +100,11 @@ onEachDatabase("what Home and the notifications say about work that waits", (ope
     expect([await told(w.bob, "task.needs_input", id), await told(w.bob, "task.assigned", id)]).toEqual([[false], [false]]);
     await w.orm.em.fork().nativeUpdate(TaskEntity, { id }, { state: "TASK_STATE_WORKING" });
     expect([await told(w.bob, "task.needs_input", id), await told(w.bob, "task.assigned", id)]).toEqual([[true], [false]]);
+    // Handed on, it is no longer Bob's to do.
+    await createWorkflowService({ orm: w.orm }).assign(w.admin, id, w.carol.membershipId);
+    expect([await told(w.bob, "task.assigned", id), await told(w.carol, "task.assigned", id)]).toEqual([[true], [false]]);
     await w.observe(working("question", undefined, "TASK_STATE_COMPLETED"));
-    expect(await told(w.bob, "task.assigned", id)).toEqual([true]);
+    expect(await told(w.carol, "task.assigned", id)).toEqual([true]);
   });
 
   it("reports a message that Taskbay held back as refused, with the reason and the text", async () => {

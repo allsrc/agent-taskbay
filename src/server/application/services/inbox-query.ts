@@ -61,13 +61,15 @@ export class InboxQueryService {
 
   async page(caller: InboxCaller, request: InboxRequest): Promise<InboxPageView> {
     const parsed = parseInboxRequest(request);
-    const rows = await this.inbox.page({ ...parsed, organizationId: caller.organizationId, membershipId: caller.membershipId, now: this.clock.now(),
+    const now = this.clock.now();
+    const rows = await this.inbox.page({ ...parsed, organizationId: caller.organizationId, membershipId: caller.membershipId, now,
       scope: caller.scope, limit: parsed.limit + 1 });
     const shown = rows.slice(0, parsed.limit);
     const [agents, people, barred] = await Promise.all([
       this.lookups.agents(caller.organizationId, [...new Set(shown.map((row) => row.agentId))]),
       this.lookups.people(caller.organizationId, [...new Set(shown.flatMap((row) => row.assigneeMembershipId ? [row.assigneeMembershipId] : []))]),
-      this.lookups.barred(shown.filter(openApproval).map((row) => row.id)),
+      // Nobody can decide one that ran out, even before a worker closes it, so nobody is kept from it either.
+      this.lookups.barred(shown.filter((row) => openApproval(row) && row.expiresAt !== null && row.expiresAt > now).map((row) => row.id)),
     ]);
     const items = shown.map((row): InboxItem => ({
       kind: row.kind, id: row.id, taskId: row.taskId, agentId: row.agentId, agentName: agents[row.agentId] ?? "Agent", skillId: row.skillId, status: row.status,

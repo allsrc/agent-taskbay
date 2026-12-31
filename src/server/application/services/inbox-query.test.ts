@@ -38,12 +38,13 @@ describe("InboxQueryService", () => {
   });
   it("asks once why the caller may not decide the open approvals of the page, and about nothing else", async () => {
     const asked: string[][] = [];
-    const approval = (n: number, status: string) => row(n, { kind: "approval", status });
-    const rows = [row(1), approval(2, "pending"), approval(3, "changes_requested"), approval(4, "approved"), approval(5, "pending")];
-    const service = new InboxQueryService({ page: async () => rows }, { ...lookups, barred: async (ids) => { asked.push(ids); return new Map([[id(2), "starter" as const], [id(3), null]]); } }, { now: () => new Date() });
-    const page = await service.page({ organizationId: id(50), membershipId: id(51) }, { limit: 4 });
+    const now = new Date("2026-10-05T12:00:00Z");
+    const approval = (n: number, status: string, hours = 1) => row(n, { kind: "approval", status, expiresAt: new Date(now.getTime() + hours * 3_600_000) });
+    const rows = [row(1), approval(2, "pending"), approval(3, "changes_requested"), approval(4, "approved"), approval(5, "pending", -1), approval(6, "pending")];
+    const service = new InboxQueryService({ page: async () => rows }, { ...lookups, barred: async (ids) => { asked.push(ids); return new Map([[id(2), "starter" as const], [id(3), null]]); } }, { now: () => now });
+    const page = await service.page({ organizationId: id(50), membershipId: id(51) }, { limit: 5 });
     expect(asked).toEqual([[id(2), id(3)]]);
-    expect(page.items.map((item) => item.barred)).toEqual([undefined, "starter", null, null]);
+    expect(page.items.map((item) => item.barred)).toEqual([undefined, "starter", null, null, null]);
   });
   it("has no next cursor on the last page", async () => {
     const service = new InboxQueryService({ page: async () => [row(1)] }, lookups, { now: () => new Date() });

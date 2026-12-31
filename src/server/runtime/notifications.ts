@@ -54,7 +54,10 @@ export async function listInbox(actor: PersonActor, query: { unreadOnly: boolean
     const unreadRows = await repository.inbox(actor.organizationId, actor.membershipId, { unreadOnly: true, limit: 100 });
     let unread = 0; for (const row of unreadRows) if (await visible(row)) unread += 1;
     const open = await repository.openRequests(actor.organizationId, [...new Set(items.flatMap((item) => item.subjectId ?? []))], new Date());
+    const handed = items.filter((item) => item.kind === "task.assigned" || item.kind === "task.escalated");
+    const owned = await repository.ownedTasks(actor.organizationId, actor.membershipId, [...new Set(handed.flatMap((item) => item.taskId ?? []))]);
     const resolved = (item: InboxItem) => notificationResolved(item.kind, { requestOpen: item.subjectId !== null && open.has(item.subjectId),
+      owned: item.taskId !== null && owned.has(item.taskId),
       taskState: (item.taskId && visibleTasks.get(item.taskId)?.state) || null });
     return { items: items.map((item) => inboxView(item, resolved(item))), next, unread };
   }, options.orm);

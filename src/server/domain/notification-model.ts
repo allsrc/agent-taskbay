@@ -1,4 +1,4 @@
-import { terminalTask, WAITING_TASK_STATES } from "./task-state";
+import { terminalTask, waitingTask } from "./task-state";
 
 /** Actionable events people are told about. Each is raised in the transaction that causes it. */
 export type NotificationKind =
@@ -50,11 +50,13 @@ export interface NotificationRecipientRecord {
 export interface InboxItem extends NotificationRecord { recipientId: string; readAt: Date | null }
 
 /**
- * Whether what a notification asked for is done: the approval request is closed, or the agent no longer waits for the person. A task that was
- * assigned or escalated asks for more than one answer, so that is done when the task is finished. A test asks for nothing.
+ * Whether what a notification asked its reader for is done: the approval request is closed, or the agent no longer waits for a person. A task
+ * that was assigned or escalated asks its owner for more than one answer, so that is done when the task is finished or no longer the reader's.
+ * A test asks for nothing.
  */
-export function notificationResolved(kind: NotificationKind, now: { requestOpen: boolean; taskState: string | null }): boolean {
+export function notificationResolved(kind: NotificationKind, now: { requestOpen: boolean; taskState: string | null; owned: boolean }): boolean {
   if (kind.startsWith("approval.")) return !now.requestOpen;
   if (kind === "test" || now.taskState === null) return false;
-  return kind === "task.needs_input" ? !WAITING_TASK_STATES.includes(now.taskState) : terminalTask(now.taskState);
+  if (kind === "task.needs_input") return !waitingTask(now.taskState);
+  return terminalTask(now.taskState) || ((kind === "task.assigned" || kind === "task.escalated") && !now.owned);
 }

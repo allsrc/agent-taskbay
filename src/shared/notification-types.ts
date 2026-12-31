@@ -6,7 +6,7 @@ export interface NotificationView {
   id: string; kind: NotificationKind; title: string; body: string;
   /** Console-relative path. */
   link: string; taskId: string | null; createdAt: string; readAt: string | null;
-  /** What it asked for is done: the request is closed, or the task no longer waits. One about an assigned or escalated task is done when the task is finished. */
+  /** What it asked for is done: the request is closed, or the task no longer waits. One about an assigned or escalated task is done when the task is finished or no longer the reader's. */
   resolved: boolean;
 }
 export interface InboxPage { items: NotificationView[]; next: string | null; unread: number }

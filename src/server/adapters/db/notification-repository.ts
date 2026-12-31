@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { EntityManager } from "@mikro-orm/core";
 import type { InboxQuery, NotificationRepository } from "../../application/ports/notifications";
 import type { InboxItem, NotificationRecord } from "../../domain/notification-model";
-import { DecisionRequestEntity, MembershipEntity, NotificationEntity, NotificationRecipientEntity, UserEntity } from "./entities";
+import { DecisionRequestEntity, MembershipEntity, NotificationEntity, NotificationRecipientEntity, TaskAssignmentEntity, UserEntity } from "./entities";
 
 const record = (entity: NotificationEntity): NotificationRecord => ({ id: entity.id, organizationId: entity.organizationId, kind: entity.kind, taskId: entity.taskId ?? null,
   subjectId: entity.subjectId ?? null, actorUserId: entity.actorUserId ?? null, title: entity.title, body: entity.body, link: entity.link, createdAt: entity.createdAt });
@@ -50,6 +50,12 @@ export class MikroOrmNotificationRepository implements NotificationRepository {
     if (!ids.length) return new Set();
     const open = await this.em.find(DecisionRequestEntity, { organizationId, id: { $in: ids }, status: { $in: ["pending", "changes_requested"] }, expiresAt: { $gt: now } }, { fields: ["id"], refresh: true });
     return new Set(open.map((request) => request.id));
+  }
+  /** Which of these tasks are this member's to do now. */
+  async ownedTasks(organizationId: string, membershipId: string, taskIds: string[]): Promise<ReadonlySet<string>> {
+    if (!taskIds.length) return new Set();
+    const owned = await this.em.find(TaskAssignmentEntity, { organizationId, assigneeMembershipId: membershipId, taskId: { $in: taskIds } }, { fields: ["taskId"], refresh: true });
+    return new Set(owned.map((assignment) => assignment.taskId));
   }
   async markRead(organizationId: string, membershipId: string, ids: string[], now: Date) {
     if (!ids.length) return 0;
