@@ -510,7 +510,10 @@ Bad filter: `400 Invalid task filter.`
 `read`. `{taskId}` is the local ID. `{ "task": <view> }` with `messages` (each with `id`, `role` `user` or `agent`, normalized `parts`, `timestamp`,
 `fromStatus` for the agent's question), `artifacts`, `transitions`, `version` and the fields above. `404 Task not found.`
 
-A message that was sent from Taskbay has `sender`: `{ userId, name, approvalId? }`. For a text that was sent by an approval it names the person who approved it, and `approvalId` is the ID of the approval request. `userId` is `null` when the command was stored without a person. A `user` message without `sender` was not sent from Taskbay. A message is recognized by its `messageId`. `GET /api/task-views` and the `snapshot` event of a stream say the same.
+A message that was sent from Taskbay has `sender`: `{ userId, name, approvalId? }`. For a text that was sent by an approval it names the person who approved it, and `approvalId` is the ID of the approval request. `userId` is `null` when the command was stored without a person. A `user` message without `sender` was not sent from Taskbay. `GET /api/task-views` and the `snapshot` event of a stream say the same.
+
+A message is recognized by its `messageId`, which the sender may choose. When several people sent the same `messageId` in one conversation, Taskbay cannot tell whose text the agent returned: `sender` is then
+`{ "userId": null, "name": "Unknown sender" }`. `approvalId` is left out as soon as an ordinary message used the ID of an approved text. Let Taskbay choose the ID, or use a new UUID for every message. The text itself is what the agent returned, if it returns its history; Taskbay does not compare it with what was sent. The audit trail names the sender of every command.
 
 A message that reached Taskbay only because the agent's history was loaded has `origin: "agent-history"`. Messages Taskbay received itself have no `origin`.
 
@@ -600,7 +603,7 @@ Response `{ "items": [ ... ], "next": "<cursor>" | null }`. Each item: `kind`, `
 No event payloads are read, so the route stays cheap on large histories.
 
 `title` of a task is what the person first asked for. A task without one is called `Task` and the first 8 characters of the agent's task ID. `barred` says why someone else must decide an open approval:
-`requester`, `author`, `starter`, `sender` or `null`, as in [`viewer`](#get-apidecisions). An approval you may not decide stays in the list.
+`requester`, `author`, `starter`, `sender` or `null`, as in [`viewer`](#get-apidecisions). It is `null` for a request that is closed or ran out. An approval you may not decide stays in the list.
 
 ## Approvals
 
@@ -685,7 +688,7 @@ different decision is `409`. Observed: a `reject` without a rationale returned `
 `approval.requested`, `approval.revised`, `approval.assigned`, `approval.decided`, `approval.expiring`, `approval.expired`, `approval.superseded`, `task.assigned`, `task.escalated`,
 `task.needs_input`, `task.finished`, `task.failed`, `test`. Unknown query keys are `400`.
 
-`resolved` is `true` when nothing is left to do: the approval request is closed or ran out, or the agent no longer waits for input or authorization. A notification about a task that was assigned or escalated is resolved when the task is finished, and a `test` never is.
+`resolved` is `true` when nothing is left to do: the approval request is closed or ran out, or the agent no longer waits for input or authorization. A notification about a task that was assigned or escalated is resolved when the task is finished or is no longer assigned to the reader, and a `test` never is.
 
 ### `POST /api/notifications/read`
 
@@ -711,8 +714,9 @@ Response `{ entries: [ { key, at, kind, actorUserId, taskId, agentId, surface, s
 | --- | --- |
 | `kind` | What happened, such as `decision.approve`, `task.send.accepted` or `team.member_added`. Names that older releases stored are answered under today's name: `push.cleanup.<count>` as `push.cleanup` with `data.removed`, `task.discovery.mode_changed.<mode>` as `task.discovery.mode_changed` with `data.mode`. |
 | `actorUserId` | The person who did it. `null` for Taskbay itself and for an agent. `data.actorType` (`user`, `system`, `agent`), where present, tells them apart. |
-| `agentId` | The agent it is about, or `null`. `agents` holds the names: `{ "<agentId>": { "name" } }`, removed agents included. |
+| `agentId` | The agent it is about, or `null`. `agents` holds the names: `{ "<agentId>": { "name" } }`, removed agents included. Entries of older releases about grants (`access.*`) have none. |
 | `surface` | How the person reached Taskbay: `web` or `ag-ui`. `null` for Taskbay itself, an agent, entries of an older release, and entries about approvals, ownership and notes. |
+| `subjectId` | What it is about. For entries that start with `member.` or `identity.` it is a membership, and `people` has its name. |
 | `data.reason` | Why Taskbay itself acted, such as `registry-import`, `provisioning` (the command line) or `command-dispatch`. |
 
 Entries about messages (`group=commands`) carry `commandId`, `messageId`, `delivery` (the status of the command now), `errorKind` and `senderUserId` in `data`. `decisionId` is present when the message is an approved text that Taskbay sent for the approval, not one that the person typed.
