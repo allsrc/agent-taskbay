@@ -194,7 +194,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await as(evil, () => workflow.claim(evil, evilTask));
     const csv = auditCsv(await page(admin));
     const lines = csv.split("\r\n");
-    expect(lines[0]).toBe("time,kind,actor,task,subject,detail");
+    expect(lines[0]).toBe("time,kind,actor,task,subject,detail,agent,agent_id,task_title,surface");
     expect(lines.some((line) => /,task\.claimed,"'=SUM\(1,1\)",/.test(line))).toBe(true); // Actor cell is defused and quoted.
     expect(lines.every((line) => !/(^|,)"?=/.test(line))).toBe(true); // No cell begins with a formula character.
     expect(csv).toContain(injected.id);
