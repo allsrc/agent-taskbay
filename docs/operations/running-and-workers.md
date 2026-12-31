@@ -83,7 +83,7 @@ Where a range is given, the wait grows to the longer value while there is nothin
 With nothing to do, one process ran about 12 database transactions a second in our test on PGlite, with 8 stream slots or 64.
 
 The browser side: `GET /api/tasks/events` is a server-sent-events stream that sends `ready`, then `freshness` when something committed and `resync` about every 15 seconds. It closes itself after 40 to 55 seconds (randomized)
-and the browser reconnects. It carries no task content; the browser re-reads state from the API. With PostgreSQL, each web process polls the freshness token every 500 ms while a stream is open, so a change made by a worker on another host
+and the browser reconnects. While the stream is down or refused, for example after the session ended, an open page re-reads every 5 to 7.5 seconds and tries the stream again. It carries no task content; the browser re-reads state from the API. With PostgreSQL, each web process polls the freshness token every 500 ms while a stream is open, so a change made by a worker on another host
 shows up without a message broker. Open streams in a process share those reads: the database sees at most one token read per organization per 400 ms per web process, however many browsers are connected.
 
 ## Unused files
