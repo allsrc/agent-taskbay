@@ -9,6 +9,7 @@ import { toast } from "sonner";
 import { Chip, InfoCard } from "@/components/a2a/primitives";
 import { Page } from "@/components/console/page";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
+import { Callout } from "@/components/patterns/data-display";
 import { DefinitionList } from "@/components/patterns/layout";
 import { Eyebrow, Pill } from "@/components/patterns/status";
 import { useSession } from "@/components/session-context";
@@ -21,7 +22,7 @@ import { agentStatus } from "@/shared/agent-status";
 import { mergeExtendedSkills } from "@/shared/extended-card";
 import { advertisedName, agentLabel, useAgentStore, type CatalogAgent } from "@/store/agent-store";
 import { AgentNicknameCard } from "./agent-nickname-card";
-import { AgentProblem, AgentStatusPill } from "./agent-status";
+import { accessNeeded, AgentProblem, AgentStatusPill } from "./agent-status";
 import { ConnectionCard } from "./connection-card";
 import { ExtendedCardRow } from "./extended-card-row";
 import { RequiredExtensionsNotice } from "./required-extensions-notice";
@@ -63,7 +64,7 @@ export function AgentDetail({ agent }: { agent: CatalogAgent }) {
       size="wide"
       title={agentLabel(agent)}
       description={view ? [advertisedName(agent) && `Card name: ${advertisedName(agent)}`, view.description].filter(Boolean).join(" · ") : <span className="font-mono text-xs break-all">{agent.cardUrl}</span>}
-      eyebrow={<div className="flex flex-wrap items-center gap-2"><AgentStatusPill agent={agent} />{view && !agent.canOperate && <Pill>Read only for you</Pill>}</div>}
+      eyebrow={<AgentStatusPill agent={agent} />}
       actions={
         <>
           {ready && agent.canOperate && <Link href={`/chat?agent=${agent.id}`} className={buttonVariants()}><MessageSquare /> Start chat</Link>}
@@ -81,6 +82,7 @@ export function AgentDetail({ agent }: { agent: CatalogAgent }) {
       }
     >
       {dialog}
+      {view && !agent.canOperate && <Callout tone="neutral" className="mb-4" title="You cannot send to this agent">{accessNeeded(agent)}</Callout>}
       <AgentProblem agent={agent} checking={checking} failure={failure} onCheck={() => void check()} showsCard className="mb-4" />
       {view && agent.extensions && (
         <div className="mb-4 empty:hidden">
@@ -149,6 +151,7 @@ export function AgentDetail({ agent }: { agent: CatalogAgent }) {
         <div className="min-w-0 space-y-4">
           {view && agent.connection && <ConnectionCard connection={agent.connection} bindings={view.bindings} />}
           {view && discovery.data && <TaskDiscoveryCard agentId={agent.id} status={discovery.data} admin={admin} onChanged={discovery.refresh} onBrowse={ready ? () => router.push(`/discover?agent=${agent.id}` as Route) : undefined} />}
+          {view && discovery.error && !discovery.data && <InfoCard label="Task discovery"><p role="alert" className="text-sm text-danger">{discovery.error}</p></InfoCard>}
           {view && discovery.loading && !discovery.data && <InfoCard label="Task discovery"><div role="status" aria-label="Loading task discovery" className="space-y-3"><Skeleton className="h-4 w-1/3" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-4/5" /></div></InfoCard>}
           {admin && <AgentNicknameCard agentId={agent.id} nickname={agent.nickname} cardName={agent.cardName} onChanged={refresh} />}
           {admin && view?.streaming && <StreamReplayCard agentId={agent.id} enabled={agent.streamReplaysChunks ?? false} onChanged={refresh} />}

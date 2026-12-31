@@ -34,6 +34,9 @@ export const COMMAND_ERROR_COPY: Record<string, Copy> = {
   approval_open: { tone: "warning", text: "Not sent. An approval was open in this conversation." },
   approval_unanswered: { tone: "warning", text: "Not sent. The agent asked for an approval and did not get one. You had a part in this work, so someone else had to answer." },
   sender_not_permitted: { tone: "danger", text: "Not sent. The sender no longer has access to this agent." },
+  // The server's own words speak of IDs and keys, which nobody chooses in the console.
+  message_id_used: { tone: "warning", text: "This message was already sent, or is on its way. Look for it in the conversation before you send it again." },
+  idempotency_key_used: { tone: "warning", text: "Taskbay could not match this with what you sent before. Reload the page, look at the conversation, and send it again if it is missing." },
   dispatch_failed: { tone: "warning", text: "The request could not be sent to the agent. Check the connection and try again." },
 };
 const GENERIC = "The request could not be completed.";

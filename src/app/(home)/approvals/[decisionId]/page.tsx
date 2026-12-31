@@ -4,7 +4,7 @@ import { use, useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2, ShieldCheck } from "lucide-react";
 import { Chip, EmptyState, InfoCard } from "@/components/a2a/primitives";
-import { Page, PageMessage } from "@/components/console/page";
+import { Page, PageMessage, ScreenFailed } from "@/components/console/page";
 import { Callout } from "@/components/patterns/data-display";
 import { DecisionStatusChip, RiskChip } from "@/components/approvals/badges";
 import { DecisionButton } from "@/components/approvals/decision-button";
@@ -31,10 +31,11 @@ export default function ApprovalReviewPage({ params }: { params: Promise<{ decis
   const detail = resource.data;
 
   if (resource.loading) return <PageMessage>Loading approval…</PageMessage>;
+  if (!detail && resource.status !== 404) return <ScreenFailed title="The approval could not be loaded" error={resource.error} onRetry={resource.refresh} />;
   if (!detail) {
     return (
       <EmptyState icon={ShieldCheck} heading="h1" title="Approval not found" action={<Link href="/inbox" className={buttonVariants({ variant: "outline" })}>Back to Home</Link>}>
-        {resource.error ?? "This approval is not available."}
+        It may have been removed, or it belongs to an agent you can&apos;t see.
       </EmptyState>
     );
   }

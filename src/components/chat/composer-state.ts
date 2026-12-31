@@ -112,7 +112,7 @@ function noticeOf(last: LastApproval | null | undefined, asked: Asked | null | u
 /** What the message box offers now. It only words what the server answered: whether a message is accepted is never worked out here. */
 export function composerState({ agent, canOperate, approvals, last, target, extensions, a2ui }: ComposerFacts): ComposerState {
   if (agent === "gone") return { mode: "locked", lock: { kind: "agent_gone", title: "This agent is no longer available", text: "It was removed, or you lost access to it. You can still read the conversation." } };
-  if (canOperate === false) return { mode: "locked", lock: { kind: "read_only", title: "You can read here, but not send", text: "Sending to this agent needs operate access. An administrator can grant it." } };
+  if (canOperate === false) return { mode: "locked", lock: { kind: "read_only", title: "You can read here, but not send", text: "Sending here needs operate access to the agent. An administrator can grant it." } };
   if (agent === "no_supported_interface") return { mode: "locked", lock: { kind: "agent_unsupported", title: "Taskbay cannot talk to this agent", text: "" } };
   const lock = approvals && approvalLock(approvals);
   if (lock) return { mode: "locked", lock };

@@ -26,7 +26,15 @@ it("keeps what is on screen when the session ends, and says other errors beside 
   answer = refused("Sign in to continue.", 401); await again();
   expect(resource.data).toEqual({ name: "Deploy" }); expect(resource.error).toBeUndefined();
   answer = refused("Busy.", 503); await again();
-  expect(resource).toMatchObject({ data: { name: "Deploy" }, error: "Busy." });
+  expect(resource).toMatchObject({ data: { name: "Deploy" }, error: "Busy.", status: 503 });
+});
+it("tells something that is not there from a server that does not answer", async () => {
+  answer = refused("Task not found.", 404);
+  await show("/api/three");
+  expect(resource).toMatchObject({ error: "Task not found.", status: 404 });
+  answer = () => { throw new TypeError("Failed to fetch"); };
+  await show("/api/four");
+  expect(resource).toMatchObject({ error: "The server could not be reached. Check your connection.", status: undefined });
 });
 it("says that the session ended when there is nothing to show", async () => {
   answer = refused("Sign in to continue.", 401);

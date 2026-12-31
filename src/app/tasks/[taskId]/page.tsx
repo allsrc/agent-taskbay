@@ -14,7 +14,7 @@ import { answeredForm, BubblePart } from "@/components/chat/part-content";
 import { personOf } from "@/components/chat/timeline";
 import { useConversationApprovals } from "@/components/chat/use-conversation-approvals";
 import { useSession } from "@/components/session-context";
-import { Page, PageMessage } from "@/components/console/page";
+import { Page, PageMessage, ScreenFailed } from "@/components/console/page";
 import { Callout } from "@/components/patterns/data-display";
 import { Eyebrow, Pill, StatusDot } from "@/components/patterns/status";
 import { TaskAudit } from "@/components/audit/task-audit";
@@ -49,6 +49,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
   const [proposing, setProposing] = useState(false);
 
   if (resource.loading) return <PageMessage>Loading task…</PageMessage>;
+  if (!task && resource.status !== 404) return <ScreenFailed title="The task could not be loaded" error={resource.error} onRetry={resource.refresh} />;
   if (!task) {
     return (
       <EmptyState
@@ -57,7 +58,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
         title="Task not found"
         action={<Link href="/tasks" className={buttonVariants({ variant: "outline" })}>Back to Work</Link>}
       >
-        {resource.error && resource.error !== "Task not found." ? resource.error : "It may have been removed, or it belongs to an agent you can't see."}
+        It may have been removed, or it belongs to an agent you can&apos;t see.
       </EmptyState>
     );
   }

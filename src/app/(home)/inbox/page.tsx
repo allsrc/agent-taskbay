@@ -14,6 +14,7 @@ import { useSession } from "@/components/session-context";
 import { buttonVariants } from "@/components/ui/button";
 import { groupConversations } from "@/lib/conversations";
 import { relativeTime } from "@/lib/format-time";
+import { unreadLabel } from "@/lib/notification-view";
 import { useServerResource } from "@/lib/use-server-resource";
 import type { InboxPageView } from "@/shared/inbox-types";
 import { agentStatus } from "@/shared/agent-status";
@@ -44,6 +45,7 @@ export default function HomeOverview() {
   const listed = needs.data?.items ?? [];
   const waiting = listed.filter((item) => item.needsYou).length;
   const others = listed.length - waiting;
+  const clear = needs.data !== undefined && waiting === 0;
 
   if (agentsStatus === "ready" && agents.length === 0) {
     return (
@@ -73,13 +75,14 @@ export default function HomeOverview() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-6 md:p-10">
       <div className="flex flex-col items-center text-center">
-        {waiting === 0 && !needs.loading && <InboxClearIllustration />}
-        <h2 className={cn("font-heading font-semibold", waiting === 0 ? "mt-5 text-lg" : "text-base")}>
-          {needs.loading ? "Loading…" : waiting === 0 ? "You're all caught up" : "Pick an item to review it"}
+        {/* Without an answer nothing is said about what waits. The list beside this says what went wrong. */}
+        {clear && <InboxClearIllustration />}
+        <h2 className={cn("font-heading font-semibold", clear ? "mt-5 text-lg" : "text-base")}>
+          {needs.loading ? "Loading…" : !needs.data ? "What needs you could not be loaded" : clear ? "You're all caught up" : waiting === 1 ? "1 item needs you" : `${unreadLabel(waiting)} items need you`}
         </h2>
         <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-          {waiting === 0 ? others > 0 ? `${others === 1 ? "The item in the list waits" : `The ${others} items in the list wait`} for someone else. New questions from agents appear there too.`
-            : "Nothing is waiting for you. New approvals and questions from agents appear in the list." : "Approve, answer or take ownership from the item itself."}
+          {!needs.data ? null : clear ? others > 0 ? `${others === 1 ? "The item in the list waits" : `The ${others} items in the list wait`} for someone else. New questions from agents appear there too.`
+            : "Nothing is waiting for you. New approvals and questions from agents appear in the list." : "Pick one from the list to approve it, answer it or take ownership."}
         </p>
       </div>
 

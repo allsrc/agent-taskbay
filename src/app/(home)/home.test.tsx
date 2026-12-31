@@ -115,7 +115,7 @@ describe("the Home list", () => {
     inbox = [item({ needsYou: false, blocked: "read_only" }), item({ id: "ap2" })];
     await act(async () => root.unmount()); root = createRoot(container);
     await render(<HomeOverview />);
-    expect(container.textContent).toContain("Pick an item to review it");
+    expect(container.textContent).toContain("1 item needs you");
   });
 });
 
@@ -126,7 +126,25 @@ it("does not tell someone to connect a first agent when the agents could not be 
   expect(container.textContent).toContain("The server did not answer.");
 });
 
+it("does not say that nothing waits when the server could not tell", async () => {
+  vi.mocked(fetch).mockImplementation(async () => Response.json({ error: { message: "Something went wrong on the server. Try again." } }, { status: 500 }));
+  await render(<HomeOverview />);
+  expect(container.textContent).not.toContain("caught up");
+  expect(container.textContent).toContain("What needs you could not be loaded");
+});
+
 describe("the approval page", () => {
+  it("tells an approval that is not there from a server that fails", async () => {
+    const answers = async (status: number, message: string) => {
+      vi.mocked(fetch).mockImplementation(async () => Response.json({ error: { message } }, { status }));
+      const id = Promise.resolve({ decisionId: "ap" }); await act(async () => { await id; }); await render(<ApprovalPage params={id} />);
+      const heading = container.querySelector("h1")!.textContent;
+      await act(async () => root.unmount()); root = createRoot(container);
+      return heading;
+    };
+    expect(await answers(404, "Approval request not found.")).toBe("Approval not found");
+    expect(await answers(500, "Something went wrong on the server. Try again.")).toBe("The approval could not be loaded");
+  });
   const show = async (next: DecisionDetail) => { approval = next; const id = Promise.resolve({ decisionId: "ap" }); await act(async () => { await id; }); await render(<ApprovalPage params={id} />); };
   it("offers every outcome to someone who may decide, and sends what the confirmation showed", async () => {
     await show(detail(standing({ mayDecide: true })));

@@ -1,4 +1,7 @@
+import { CloudOff, RotateCw } from "lucide-react";
+import { EmptyState } from "@/components/a2a/primitives";
 import { Container, PageHeader } from "@/components/patterns/layout";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /**
@@ -47,6 +50,15 @@ export function Page({
         {children}
       </Container>
     </div>
+  );
+}
+
+/** A screen whose data could not be read. That says nothing about whether the thing exists, so it never says "not found". */
+export function ScreenFailed({ title, error, onRetry }: { title: string; error?: string; onRetry: () => void }) {
+  return (
+    <EmptyState icon={CloudOff} heading="h1" title={title} action={<Button variant="outline" onClick={onRetry}><RotateCw /> Try again</Button>}>
+      <span role="alert">{error}</span>
+    </EmptyState>
   );
 }
 

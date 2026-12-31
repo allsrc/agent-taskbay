@@ -48,7 +48,7 @@ function NoAgents({ readOnly }: { readOnly: boolean }) {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">{readOnly ? "You can read conversations, but not start one" : "No agents yet"}</p>
           <p className="text-sm text-muted-foreground">
-            {admin ? "Add an agent by its Agent Card URL, then come back to start a chat." : "Sending to an agent needs operate access. An administrator can grant it."}
+            {admin ? "Add an agent by its Agent Card URL, then come back to start a chat." : "Sending to an agent needs operate access to it. An administrator can grant it."}
           </p>
         </div>
       </div>

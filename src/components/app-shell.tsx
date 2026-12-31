@@ -167,7 +167,7 @@ export function AppShell({ children, identity }: { children: React.ReactNode; id
           {/* Without a session every other read fails too; one message is enough. */}
           {sessionEnded ? <SessionEnded /> : taskError && (
             <p role="alert" className="border-danger/30 bg-danger/10 text-danger border-b px-4 py-2.5 text-sm">
-              {taskError} Retrying server sync…
+              Your tasks may be out of date. Taskbay keeps trying to load them. <span className="opacity-80">{taskError}</span>
             </p>
           )}
           <SessionProvider session={identity}>{children}</SessionProvider>

@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import { AgentAvatar } from "@/components/a2a/primitives";
 import { CommandError, canResend } from "@/components/a2a/command-error";
-import { agentProblem } from "@/components/agents/agent-status";
+import { accessNeeded, agentProblem } from "@/components/agents/agent-status";
 import { RequestApprovalDialog } from "@/components/approvals/request-approval-dialog";
 import { AGENT_HISTORY_NOTE, AgentHistoryDivider, LoadAgentHistoryButton, splitAgentHistory } from "@/components/chat/agent-history";
 import { DiscoveredMarker } from "@/components/chat/discovered-marker";
@@ -521,7 +521,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
         <div ref={composerBar} className="sticky bottom-[calc(3.75rem+env(safe-area-inset-bottom))] z-30 shrink-0 border-t bg-background md:static">
           <div className={messageColumn}>
             {composer.mode === "locked" && (
-              <ComposerLocked lock={composer.lock} replaces={messageBox} text={composer.lock.kind === "agent_unsupported" && agent ? agentProblem(agent) : undefined}
+              <ComposerLocked lock={composer.lock} replaces={messageBox} text={!agent ? undefined : composer.lock.kind === "agent_unsupported" ? agentProblem(agent) : composer.lock.kind === "read_only" && !agent.canOperate ? accessNeeded(agent) : undefined}
                 onPropose={setProposeFor} onCancelTask={setCancelTarget}
                 onNewConversation={composer.lock.kind.startsWith("approval") ? newChat : undefined} />
             )}

@@ -425,7 +425,7 @@ Administrators also see a link to **Administration** at the bottom of the page.
 | "Your session ended." at the top of the screen | You were signed out: the session ran out, or an administrator changed your access | Copy anything you typed and have not sent, then choose **Sign in again**. You come back to the same screen. If you sign in again in another tab, the message goes away by itself. |
 | "This screen could not be loaded" | The connection was interrupted, or the console was updated while this tab was open. | Choose **Try again**, which loads the page again. |
 | "This screen stopped working" | The screen could not be drawn. Nothing on the server changed. | Choose **Try again**. If it keeps happening, tell your administrator, with the reference if one is shown. |
-| Banner ending "Retrying server sync…" | The browser could not load tasks from the server | Check the server is running. The console retries on the next live-update signal (about every 15 seconds), or about every 5–7 seconds while the live-update stream is down. |
+| "Your tasks may be out of date." at the top of the screen | The browser could not load tasks from the server | Check the server is running. The console retries on the next live-update signal (about every 15 seconds), or about every 5–7 seconds while the live-update stream is down. |
 | "Administrators only" on **Audit trail** | You are not an administrator | Open a task and use **View the full trail** |
 | **Administration** missing from the sidebar, or "Administrators only" | You are not an administrator | Ask an administrator |
 | "Too many requests. Try again shortly." | Per-person rate limit | Wait a minute |

@@ -32,8 +32,8 @@ export function usePagedResource<P extends { next: string | null }>(url: string)
     };
     async function page(cursor: string | null): Promise<P> {
       const address = cursor === null ? url : `${url}${url.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}`;
-      const { ok, body, signedOut } = await fetchJson<P & { error?: { message?: string } }>(address, signal);
-      if (!ok) throw new (signedOut ? SignedOut : Error)(body.error?.message ?? FAILED);
+      const { ok, body, status } = await fetchJson<P & { error?: { message?: string } }>(address, signal);
+      if (!ok) throw new (status === 401 ? SignedOut : Error)(body.error?.message ?? FAILED);
       return body;
     }
     const load = queuedRead(async () => {
