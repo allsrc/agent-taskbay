@@ -38,10 +38,8 @@ function conversationTitle(tasks: TrackedTask[]): string {
   const first = tasks[0]?.messages.find((message) => message.role === "user");
   const text = first?.parts.find((part) => part.kind === "text");
   if (text) return String(text.value).trim().slice(0, 80);
-  // A conversation another system started has no message from a person: name it after the task, not the agent.
-  const started = tasks.find((task) => task.origin === "discovered");
-  if (started) return taskTitle(started, 80);
-  return tasks[0]?.agentName ?? "Conversation";
+  // Nobody wrote a first line, for example because a form or another system started it. Then the first task names it.
+  return tasks[0] ? taskTitle(tasks[0], 80) : "Conversation";
 }
 
 export function groupConversations(tasks: TrackedTask[]): Conversation[] {

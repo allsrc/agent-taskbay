@@ -1,4 +1,5 @@
-import { CommandFailureError, failureFromError, failureFromResponse, type CommandFailure } from "./command-failure";
+import { apiFetch } from "./api-fetch";
+import { failureFromError, type CommandFailure } from "./command-failure";
 import type { OutgoingPart } from "./message-parts";
 import type { NormalizedPart } from "../shared/parts";
 
@@ -67,7 +68,8 @@ export async function runRestart(steps: RestartSteps, from: "cancel" | "start", 
 /** A definite refusal permits a new command. Unknown outcomes keep their identity for reconciliation. */
 export function restartMessageId(original: string, previous?: string, failure?: CommandFailure): string {
   const refused = failure?.kind && ["task_not_found", "task_not_cancelable", "push_not_supported", "unsupported_operation",
-    "content_type_not_supported", "extended_card_not_configured", "extension_required", "version_not_supported", "invalid_request", "task_terminal", "dispatch_failed"].includes(failure.kind);
+    "content_type_not_supported", "extended_card_not_configured", "extension_required", "version_not_supported", "invalid_request", "task_terminal", "dispatch_failed",
+    "approval_open", "approval_unanswered", "sender_not_permitted"].includes(failure.kind);
   return refused ? `restart-${crypto.randomUUID()}` : previous ?? `restart-${original}`;
 }
 
@@ -107,10 +109,5 @@ export function outgoingFromParts(parts: NormalizedPart[]): OutgoingPart[] {
 
 /** The cancel route with one fixed idempotency key, so a second click or a reload cannot create a second cancel command. */
 export async function cancelOverHttp(task: { agentId: string; taskId: string; tenant?: string }, idempotencyKey: string): Promise<void> {
-  const response = await fetch(`/api/agents/${task.agentId}/tasks/${encodeURIComponent(task.taskId)}/cancel?tenant=${encodeURIComponent(task.tenant ?? "")}`,
-    { method: "POST", headers: { "Idempotency-Key": idempotencyKey } });
-  if (!response.ok) {
-    const failure = await failureFromResponse(response, "Failed to cancel the task.");
-    throw new CommandFailureError(failure.message, failure);
-  }
+  await apiFetch(`/api/agents/${task.agentId}/tasks/${encodeURIComponent(task.taskId)}/cancel?tenant=${encodeURIComponent(task.tenant ?? "")}`, { method: "POST", idempotencyKey });
 }

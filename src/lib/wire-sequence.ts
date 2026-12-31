@@ -14,6 +14,8 @@ export type RowTone = "send" | "state" | "artifact" | "message" | "cancel";
 export interface SequenceRow {
   id: string;
   dir: "out" | "in";
+  /** Who answered. Taskbay itself says that it accepted a message; everything else comes from the agent. */
+  from: "you" | "agent" | "taskbay";
   label: string;
   /** Task state (TASK_STATE_*) when the row reports one. */
   state?: string;
@@ -36,6 +38,12 @@ export interface SequenceTurn {
 type Obj = Record<string, unknown>;
 const isObj = (value: unknown): value is Obj => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 
+/** What an agent sent, and which kind of event it is. Taskbay stores some events with its own bookkeeping around them, which never crossed the wire. */
+export function wireEvent(value: unknown): { kind: string; json: unknown } {
+  const json = isObj(value) && isObj(value.projectionContext) && "event" in value ? value.event : value;
+  return { kind: isObj(json) ? Object.keys(json)[0] ?? "event" : "event", json };
+}
+
 function firstText(parts: unknown): string | undefined {
   if (!Array.isArray(parts)) return undefined;
   for (const part of parts) if (isObj(part) && typeof part.text === "string" && part.text.trim()) return part.text.trim().slice(0, 80);
@@ -43,8 +51,10 @@ function firstText(parts: unknown): string | undefined {
 }
 
 function describeIn(entry: WireEntry): Pick<SequenceRow, "label" | "state" | "detail" | "tone"> & { artifactId?: string } {
+  if (entry.kind === "commandAccepted") return { label: "accepted", detail: "Message stored for sending", tone: "state" };
   const body = isObj(entry.json) ? entry.json : {};
-  const inner = isObj(body[entry.kind]) ? (body[entry.kind] as Obj) : {};
+  // The answer to a cancel is the bare task.
+  const inner = isObj(body[entry.kind]) ? (body[entry.kind] as Obj) : body;
   if (entry.kind === "task") {
     const status = isObj(inner.status) ? inner.status : {};
     return { label: "task", state: typeof status.state === "string" ? status.state : undefined, detail: firstText(isObj(status.message) ? status.message.parts : undefined), tone: "state" };
@@ -79,6 +89,7 @@ export function buildSequence(entries: WireEntry[]): SequenceTurn[] {
         turn.rows.push({
           id: `w${entry.id}`,
           dir: "out",
+          from: "you",
           label: method,
           tone: method === "CancelTask" ? "cancel" : "send",
           detail: method === "SendMessage" ? summarizeSend(body) : undefined,
@@ -96,7 +107,7 @@ export function buildSequence(entries: WireEntry[]): SequenceTurn[] {
       turn.rows[turn.rows.length - 1] = { ...previous, count: previous.count + 1, json: entry.json };
       continue;
     }
-    turn.rows.push({ id: `w${entry.id}`, dir: "in", ...described, offset: Math.max(0, entry.at - turn.startedAt), count: 1, json: entry.json });
+    turn.rows.push({ id: `w${entry.id}`, dir: "in", from: entry.kind === "commandAccepted" ? "taskbay" : "agent", ...described, offset: Math.max(0, entry.at - turn.startedAt), count: 1, json: entry.json });
   }
   return turns;
 }
