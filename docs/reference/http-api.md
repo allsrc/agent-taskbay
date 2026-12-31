@@ -693,20 +693,27 @@ The audit trail is append-only: database triggers reject updates and deletes.
 
 ### `POST /api/admin/security`
 
-`administer`. A strict, discriminated body on `action`; success is `{ "updated": true }`, a malformed body is `400 Invalid access management request.`, and other failures are `400` with a message.
+`administer`. A strict, discriminated body on `action`; success is `{ "updated": true }` and a malformed body is `400 Invalid access management request.` Other refusals carry a message and a `kind`:
+
+| Status | `kind` | When |
+| --- | --- | --- |
+| `400` | `invalid`, `unknown_skill` | A value is out of range, or the skill is not on the public Agent Card |
+| `404` | `unknown_person`, `unknown_team`, `unknown_grant`, `unknown_agent`, `unknown_subject` | The ID is not in your organization, or names a disabled agent, person or team that a grant needs |
+| `409` | `yourself`, `last_administrator`, `account_disabled`, `person_deactivated`, `team_disabled`, `team_name_taken`, `needs_oidc` | The change is not possible in the current state |
+| `500` | none | Unexpected; the text is fixed and the server log names the error |
 
 | `action` | Fields |
 | --- | --- |
-| `createTeam` | `name` (1 to 200) |
+| `createTeam` | `name` (1 to 200). Unique among enabled teams, ignoring capitals. |
 | `addTeamMember`, `removeTeamMember` | `teamId`, `membershipId` |
-| `disableTeam` | `teamId` |
-| `grant` | `agentId`, `skillId` (string or `null` for the whole agent), `subjectType` (`organization`, `membership`, `team`), `subjectId`, `permission` (`read`, `operate`) |
+| `disableTeam`, `enableTeam` | `teamId`. A disabled team keeps its people and grants; enabling it brings them back. |
+| `grant` | `agentId`, `skillId` (string or `null` for the whole agent), `subjectType` (`organization`, `membership`, `team`), `subjectId`, `permission` (`read`, `operate`). Granting the same access again changes nothing. |
 | `revokeGrant` | `grantId` |
 | `provisionMember` | `subject` (1 to 255), `displayName` (1 to 200), `role` (`admin`, `operator`, `viewer`). Uses the configured OIDC issuer; refused with a message when the console runs in development mode. Adding someone already provisioned changes their role and turns them back on. |
 | `changeRole` | `membershipId`, `role` |
 | `deactivateMember`, `reactivateMember` | `membershipId`. Deactivating ends the person's sessions at once and keeps their history. A person whose user account is disabled on the server cannot be reactivated here. |
 
-You cannot change the role of, or deactivate, your own membership, so an administrator always remains. Audit actions: `member.provisioned`, `member.role_changed`, `member.deactivated`, `member.reactivated`.
+You cannot add, change or deactivate yourself, and no change can take away the last enabled administrator whose account is enabled. Audit actions: `member.provisioned`, `member.role_changed`, `member.deactivated`, `member.reactivated`, `team.created`, `team.disabled`, `team.enabled`, `team.member_added`, `team.member_removed`, `access.granted`, `access.revoked`. A change that alters nothing writes no entry.
 
 All changes are audited. Credential values are managed with [`npm run security:credentials`](cli.md#npm-run-securitycredentials), not through the API.
 

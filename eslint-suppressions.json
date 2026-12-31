@@ -1,9 +1,4 @@
 {
-  "src/app/api/admin/security/route.ts": {
-    "import/no-restricted-paths": {
-      "count": 7
-    }
-  },
   "src/app/api/agents/preview/route.ts": {
     "import/no-restricted-paths": {
       "count": 1

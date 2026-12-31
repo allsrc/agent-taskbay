@@ -1,58 +1,56 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
-import { InfoCard } from "./a2a/primitives";
+import { useEffect, useState } from "react";
+import { DefinitionList, Panel } from "./patterns/layout";
 import { Button } from "./ui/button";
+import { apiFetch } from "@/lib/api-fetch";
+import { failureFromError } from "@/lib/command-failure";
 import type { ChannelStatus } from "@/shared/notification-types";
 
-async function loadStatus(): Promise<ChannelStatus | undefined> {
-  const response = await fetch("/api/notifications/channel", { cache: "no-store" });
-  if (response.status === 403) return;
-  if (!response.ok) throw new Error("Could not load the notification channel.");
-  return response.json();
-}
+const REFRESH_MS = 10_000;
 
-/** Administrator-only: the external channel's state. The URL and secret live in server configuration and are never shown. */
+/** Administrator-only: the external channel's state. The address and secret live in server configuration and are never shown. */
 export function NotificationChannelSettings() {
   const [status, setStatus] = useState<ChannelStatus>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
-  const apply = useCallback((value: ChannelStatus | undefined) => { if (value) setStatus(value); }, []);
   useEffect(() => {
     let active = true;
-    void loadStatus().then((value) => { if (active) apply(value); }).catch(() => { if (active) setError("Could not load the notification channel."); });
-    const timer = setInterval(() => { void loadStatus().then((value) => { if (active) apply(value); }).catch(() => undefined); }, 10_000);
+    const load = (first: boolean) => apiFetch<ChannelStatus>("/api/notifications/channel")
+      .then((value) => { if (active) setStatus(value); }, (cause: unknown) => { if (active && first) setError(failureFromError(cause).message); });
+    void load(true);
+    const timer = setInterval(() => void load(false), REFRESH_MS);
     return () => { active = false; clearInterval(timer); };
-  }, [apply]);
+  }, []);
 
   async function test() {
     setBusy(true); setError(""); setSent(false);
-    try {
-      const response = await fetch("/api/notifications/test", { method: "POST" });
-      if (!response.ok) throw new Error((await response.json()).error?.message ?? "Could not send the test.");
-      setSent(true);
-    } catch (cause) { setError(cause instanceof Error ? cause.message : "Could not send the test."); }
+    try { await apiFetch("/api/notifications/test", { method: "POST" }); setSent(true); }
+    catch (cause) { setError(failureFromError(cause, "Could not send the test.").message); }
     finally { setBusy(false); }
   }
-  if (!status) return error ? <p role="alert">{error}</p> : null;
+  const failed = status?.counts.failed ?? 0;
   return (
-    <InfoCard label="Notification channel">
-      <p className="text-muted-foreground mb-2 text-xs">Everyone receives notifications in the app. An optional signed webhook (for example a team chat) also receives each one; its address and secret are set in server configuration.</p>
-      {error && <p role="alert" className="text-danger mb-2 text-[13px]">{error}</p>}
-      <dl className="flex flex-col gap-1.5 font-mono text-[12px]">
-        <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Webhook</dt>
-          <dd data-testid="channel-state">{!status.configured ? "Not configured" : status.enabledForOrganization ? `On → ${status.host}` : "Configured for another organization"}</dd></div>
-        {status.configured && (<>
-          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Delivered (7 days)</dt><dd>{status.counts.delivered}</dd></div>
-          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Waiting / retrying</dt><dd>{status.counts.pending + status.counts.processing}</dd></div>
-          <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Gave up (30 days)</dt><dd className={status.counts.failed ? "text-danger" : undefined}>{status.counts.failed}</dd></div>
-        </>)}
-      </dl>
-      {status.lastFailure && <p className="text-danger mt-2 text-[12px]">Last failure: {status.lastFailure.message ?? "Delivery failed."}</p>}
-      <div className="mt-3 flex items-center gap-2">
-        <Button size="sm" variant="outline" disabled={busy} onClick={test}>Send test notification</Button>
-        {sent && <span role="status" className="text-success text-[12px]">Queued — it will appear in your notifications.</span>}
-      </div>
-    </InfoCard>
+    <Panel title="Webhook" description="Its address and secret are set in the server configuration and never shown here.">
+      {error && <p role="alert" className="text-danger mb-3 text-sm">{error}</p>}
+      {!status && !error && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
+      {status && (
+        <>
+          <DefinitionList items={[
+            { label: "State", value: <span data-testid="channel-state">{!status.configured ? "Not configured" : status.enabledForOrganization ? `On → ${status.host}` : "Configured for another organization"}</span> },
+            ...(status.configured ? [
+              { label: "Delivered (7 days)", value: status.counts.delivered },
+              { label: "Waiting or retrying", value: status.counts.pending + status.counts.processing },
+              { label: "Gave up (30 days)", value: <span className={failed ? "text-danger" : undefined}>{failed}</span> },
+            ] : []),
+          ]} />
+          {status.lastFailure && <p className="text-danger mt-3 text-sm">Last failure: {status.lastFailure.message ?? "Delivery failed."}</p>}
+          <div className="mt-4 flex flex-wrap items-center gap-3 border-t pt-4">
+            <Button variant="outline" disabled={busy} onClick={test}>Send test notification</Button>
+            {sent && <span role="status" className="text-success text-sm">Queued. It will appear in your notifications.</span>}
+          </div>
+        </>
+      )}
+    </Panel>
   );
 }
