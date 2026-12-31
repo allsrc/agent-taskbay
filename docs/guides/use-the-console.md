@@ -339,7 +339,7 @@ The cards are:
 
 The remote IDs come from the agent and are for diagnosis. The console uses `localId` for links and permission checks. See [Durable tasks](../concepts/durable-tasks.md#identity-of-remote-ids).
 
-![A completed task, with its timeline, history and the approval that released it](../images/tasks.png)
+![A completed task, with its history and the audit trail of the approval that released it](../images/tasks.png)
 
 ## How tasks connect
 
