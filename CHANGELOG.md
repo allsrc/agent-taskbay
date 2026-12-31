@@ -8,6 +8,8 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 ### Added
 
 - **Unused files are deleted.** The database now records what uses each stored file. Workers delete files nothing uses, and delivery records that finished 7 days ago or failed 30 days ago, so webhook delivery counts cover that window. `npm run artifacts:clean` shows what would be deleted, and `A2A_ARTIFACT_CLEANUP=report` turns deletion off. Requires **schema version 13**: apply the migration before deploying. See [Unused files](docs/operations/running-and-workers.md#unused-files) ([#96](https://github.com/allsrc/agent-taskbay/issues/96)).
+- **Helm chart** in `deploy/helm/agent-taskbay`: web and worker deployments, a migration job per install or upgrade, a `wait-for-schema` init container in every pod (new worker image command), probes on the health routes, a web disruption budget, optional ingress and network policies, and pods that run as non-root with a read-only root filesystem and no capabilities. See [Deploy on Kubernetes with Helm](docs/guides/kubernetes-deployment.md).
+- **Prometheus metrics.** `GET /api/metrics` on the web process (off until `A2A_METRICS_TOKEN` is set, then bearer-token protected) and `GET /metrics` on the worker's health listener report readiness, loop pass ages, stalls and retries, and work-queue gauges: commands, outbox messages, approval requests and executions by status, and the age of the oldest waiting send. No organization, task or person labels. See [Metrics](docs/operations/running-and-workers.md#metrics).
 
 ## [1.1.0] - 2026-12-31
 

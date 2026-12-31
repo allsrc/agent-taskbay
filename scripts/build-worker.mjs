@@ -14,6 +14,7 @@ const { nodeFileTrace } = require("next/dist/compiled/@vercel/nft");
 const entries = {
   worker: "scripts/command-worker.ts",
   migrate: "scripts/migrate.ts",
+  "wait-for-schema": "scripts/wait-for-schema.ts",
   "provision-identity": "scripts/provision-identity.ts",
   "manage-credentials": "scripts/manage-credentials.ts",
   "rebuild-projections": "scripts/rebuild-projections.ts",

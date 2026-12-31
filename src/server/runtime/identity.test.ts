@@ -39,6 +39,13 @@ describe("SEC-004 HTTP authentication coverage", () => {
         for (const [, module] of source.matchAll(/from "([^"]+)"/g)) expect(module, path).toBe("@/server/runtime/health");
         continue;
       }
+      if (path.endsWith("/api/metrics/route.ts")) {
+        // Scraper endpoint: GET only, guarded by its own bearer token, importing nothing but the metrics module.
+        expect(source, path).toMatch(/export (async )?function GET\(request: Request\)/);
+        expect(source, path).not.toMatch(/export (async )?function (POST|DELETE|PUT|PATCH)|export const (POST|DELETE|PUT|PATCH)/);
+        for (const [, module] of source.matchAll(/from "([^"]+)"/g)) expect(module, path).toBe("@/server/runtime/metrics");
+        continue;
+      }
       expect(source, path).toContain("authenticatedRoute(");
       expect(source, path).not.toMatch(/export async function (GET|POST|DELETE|PUT|PATCH)/);
     }

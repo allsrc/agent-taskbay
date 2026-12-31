@@ -127,7 +127,7 @@ Credentials are bound to origins: a credential is sent only to the origins liste
 | Python agent helper (`sdk/python`) | Experimental. Not on PyPI. Serves an A2A agent that can ask for an approval. It is not a client of the console. | `sdk/python/tests`; `verify-python-sdk-http` |
 | Client SDK and stable `/api/v1` | Not implemented | [#31](https://github.com/allsrc/agent-taskbay/issues/31) |
 | Container images | Built from the repository's `Dockerfile` (web and worker); not published | See [Run in containers](../guides/container-deployment.md) |
-| Helm chart | Not provided | See [Production deployment](../guides/production-deployment.md) |
+| Helm chart | In the repository (`deploy/helm/agent-taskbay`); not published | See [Deploy on Kubernetes with Helm](../guides/kubernetes-deployment.md) |
 
 ## Steering a running task
 
