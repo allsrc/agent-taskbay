@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionProvider } from "@/components/session-context";
 import { BAR_TEXT } from "@/shared/bar-text";
 import type { DecisionDetail, ReviewerOption, ReviewerStanding } from "@/shared/decision-types";
-import type { InboxItem } from "@/shared/inbox-types";
+import type { InboxBlock, InboxItem } from "@/shared/inbox-types";
 import ApprovalPage from "./approvals/[decisionId]/page";
 import HomeOverview from "./inbox/page";
 import HomeLayout from "./layout";
@@ -18,7 +18,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const later = new Date(Date.now() + 3_600_000).toISOString();
-const item = (extra: Partial<InboxItem>): InboxItem => ({ kind: "approval", id: "ap", taskId: "t", agentId: "a", agentName: "Deployer", skillId: null, status: "pending", open: true, title: "Delete staging", risk: "high",
+const item = (extra: Partial<InboxItem>): InboxItem => ({ kind: "approval", id: "ap", taskId: "t", agentId: "a", agentName: "Deployer", skillId: null, status: "pending", open: true, needsYou: true, title: "Delete staging", risk: "high",
   assigneeMembershipId: null, assigneeName: null, dueAt: null, expiresAt: later, escalationLevel: 0, updatedAt: "2026-01-01T00:00:00Z", ...extra });
 const standing = (extra: Partial<ReviewerStanding> = {}): ReviewerStanding => ({ mayDecide: false, mayReject: true, barred: null, ...extra });
 const detail = (viewer: ReviewerStanding, extra: { request?: Partial<DecisionDetail["request"]>; rest?: Partial<DecisionDetail> } = {}): DecisionDetail => ({
@@ -86,17 +86,19 @@ describe("the Home list", () => {
     await render(<HomeLayout>overview</HomeLayout>);
     expect(show.value, "another link sets them again").toBe("task");
   });
-  it("says when someone else must decide", async () => {
-    inbox = [item({ barred: "starter" }), item({ id: "ap2", barred: null })];
+  it("says why an item waits for someone else", async () => {
+    const notes = { barred: "Someone else must decide", assigned: "Someone else must decide", read_only: "You can only read this", approval_open: "An approval must be decided first", approval_unanswered: "Someone else must answer" };
+    inbox = [item({ id: "ap2" }), ...Object.keys(notes).map((blocked) => item({ id: blocked, needsYou: false, blocked: blocked as InboxBlock }))];
     await render(<HomeLayout>overview</HomeLayout>);
-    expect([...container.querySelectorAll("a")].map((link) => link.textContent!.includes("Someone else must decide"))).toEqual([true, false]);
+    const texts = [...container.querySelectorAll("a")].map((link) => link.textContent!);
+    expect(texts.map((text) => Object.values(notes).find((note) => text.includes(note)))).toEqual([undefined, ...Object.values(notes)]);
   });
-  it("does not count an approval that someone else must decide as needing you", async () => {
-    inbox = [item({ barred: "starter" })];
+  it("does not count an item that waits for someone else as needing you", async () => {
+    inbox = [item({ needsYou: false, blocked: "barred", barred: "starter" })];
     await render(<HomeOverview />);
     expect(container.textContent).toContain("You're all caught up");
     expect(container.textContent).toContain("waits for someone else");
-    inbox = [item({ barred: "starter" }), item({ id: "ap2", barred: null })];
+    inbox = [item({ needsYou: false, blocked: "read_only" }), item({ id: "ap2" })];
     await act(async () => root.unmount()); root = createRoot(container);
     await render(<HomeOverview />);
     expect(container.textContent).toContain("Pick an item to review it");

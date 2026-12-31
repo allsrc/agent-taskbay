@@ -1,5 +1,5 @@
 import type { EntityManager } from "@mikro-orm/core";
-import type { ApprovalGate, SendTarget, WaitingApproval } from "../../application/ports/approval-gate";
+import type { ApprovalGate, HeldTask, SendTarget, WaitingApproval } from "../../application/ports/approval-gate";
 import type { DecisionRequestStatus } from "../../domain/decision-model";
 import type { Contributor } from "../../domain/review-rule";
 import { TERMINAL_STATES_SQL } from "./task-state-sql";
@@ -8,6 +8,11 @@ import { TERMINAL_STATES_SQL } from "./task-state-sql";
 const SENT = "('dispatching', 'succeeded', 'uncertain')";
 /** The same, once its outcome cannot change any more. One that is still on its way may yet fail, and then it answered nothing. */
 const SETTLED = "('succeeded', 'uncertain')";
+/** A request `r` that waits for a decision. One argument: now. */
+const OPEN = "r.status = 'pending' and r.expires_at > ?";
+/** The agent of a task `t` asked for the approval `r` and has not been sent anything since. */
+const UNANSWERED = `t.state = 'TASK_STATE_INPUT_REQUIRED' and r.requester_user_id is null and not exists (select 1 from task_commands c
+  where c.task_id = t.id and c.action = 'send' and c.status in ${SETTLED} and c.created_at >= r.created_at)`;
 const marks = (count: number) => Array(count).fill("?").join(", ");
 
 /**
@@ -39,16 +44,36 @@ export class DatabaseApprovalGate implements ApprovalGate {
     const { sql, args } = reach(organizationId, agentId, target);
     // Without `since` the comparison with null is never true. A request that had already run out by then is not a change.
     return (await this.query<RequestRow>(`with ${sql} select ${REQUEST} from reach t join decision_requests r on r.task_id = t.id
-      where (r.status = 'pending' and r.expires_at > ?) or (r.updated_at > ?::timestamptz and not (r.status = 'expired' and r.expires_at <= ?::timestamptz))
+      where (${OPEN}) or (r.updated_at > ?::timestamptz and not (r.status = 'expired' and r.expires_at <= ?::timestamptz))
       order by r.created_at, r.id`, [...args, now, since ?? null, since ?? null])).map(waiting);
   }
 
   async unanswered(organizationId: string, agentId: string, target: SendTarget) {
     const { sql, args } = reach(organizationId, agentId, target);
     return (await this.query<RequestRow>(`with ${sql} select distinct on (t.id) ${REQUEST} from reach t join decision_requests r on r.task_id = t.id
-      where t.state = 'TASK_STATE_INPUT_REQUIRED' and r.requester_user_id is null and not exists (select 1 from task_commands c
-        where c.task_id = t.id and c.action = 'send' and c.status in ${SETTLED} and c.created_at >= r.created_at)
+      where ${UNANSWERED}
       order by t.id, r.created_at desc`, args)).map(waiting);
+  }
+
+  /** Starts from the few requests that can hold something, not from the conversations of the tasks: an agent can have a great many of those. */
+  async holding(organizationId: string, taskIds: readonly string[], now: Date) {
+    const found = new Map<string, HeldTask>();
+    if (!taskIds.length) return found;
+    const holder = (condition: string) => `select distinct t.id, t.agent_id, t.remote_task_id, nullif(t.remote_context_id, '') as context
+      from decision_requests r join tasks t on t.id = r.task_id
+      where r.organization_id = ? and t.organization_id = ? and t.agent_id in (select agent_id from target) and t.terminal_at is null and t.state not in ${TERMINAL_STATES_SQL} and ${condition}`;
+    const rows = await this.query<{ id: string; holder_id: string; open: boolean }>(`
+      with target as (select id, agent_id, remote_task_id, nullif(remote_context_id, '') as context from tasks where organization_id = ? and id in (${marks(taskIds.length)})),
+      open as (${holder(OPEN)}), unanswered as (${holder(UNANSWERED)}),
+      holders as (select *, true as open from open union all select *, false from unanswered)
+      select x.id, h.id as holder_id, h.open from target x join holders h on h.agent_id = x.agent_id and (h.remote_task_id = x.remote_task_id or h.context = x.context)
+      order by x.id, h.id`, [organizationId, ...taskIds, organizationId, organizationId, now, organizationId, organizationId]);
+    for (const row of rows) {
+      const held = found.get(row.id) ?? { open: false, unanswered: [] };
+      if (row.open) held.open = true; else held.unanswered.push(row.holder_id);
+      found.set(row.id, held);
+    }
+    return found;
   }
 
   /**

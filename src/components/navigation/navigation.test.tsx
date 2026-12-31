@@ -12,7 +12,7 @@ import { SessionEnded, signInAgainHref, useSessionEnded } from "./session-ended"
 import { ScreenTitle } from "./screen-title";
 
 let path = "/inbox";
-let inbox: Array<{ barred?: string | null }> = [];
+let inbox: Array<{ needsYou: boolean }> = [];
 vi.mock("next/navigation", () => ({ usePathname: () => path }));
 vi.mock("@/components/chat/durable-task-sync", () => ({ DurableTaskSync: () => null }));
 vi.mock("@/lib/use-server-resource", () => ({ useServerResource: (url: string) => ({ data: url.startsWith("/api/inbox") ? { items: inbox, next: null } : { unread: 0 }, loading: false, refresh: () => undefined }) }));
@@ -97,7 +97,7 @@ describe("an ended session", () => {
 
 describe("the shell", () => {
   it("counts only what waits for this person", async () => {
-    inbox = [{}, { barred: null }, { barred: "starter" }];
+    inbox = [{ needsYou: true }, { needsYou: true }, { needsYou: false }];
     await render(null);
     expect(container.querySelector('nav[aria-label="Primary"] [aria-label="2 items need you"]')).toBeTruthy();
   });

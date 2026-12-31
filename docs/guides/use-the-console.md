@@ -26,7 +26,7 @@ The sidebar has four destinations, one per job: **Home** (what needs you), **Wor
 
 On a medium screen the sidebar shrinks to an icon rail; from a large screen it shows labels. On a phone the bottom bar shows **Home**, **Work** and **Agents**, plus a **You** tab that opens a sheet with **Admin** (administrators), **Notifications**, **Settings**, your identity menu and the theme switch. The tab of the screen you are on is highlighted: **Work** on a chat, **Home** on an approval, **You** on Admin, Notifications and Settings.
 
-**Home** shows a badge with the number of items that need you. An approval that someone else must decide is listed but not counted. **Notifications** shows your unread count. Both show "99+" above 99. **You** shows a dot when anything inside it has a count.
+**Home** shows a badge with the number of items that need you. What someone else must decide or answer, or what you can only read, is listed but not counted, and the list says why. **Notifications** shows your unread count. Both show "99+" above 99. **You** shows a dot when anything inside it has a count.
 
 Screens that serve one of these jobs sit inside it: chats, **Find** (tasks started elsewhere) and **How tasks connect** are part of **Work**, and approval pages are part of **Home**. Opening the console root (`/`) takes you to **Home**.
 

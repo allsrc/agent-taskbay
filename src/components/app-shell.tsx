@@ -77,7 +77,7 @@ export function AppShell({ children, identity }: { children: React.ReactNode; id
     return () => window.removeEventListener(NOTIFICATIONS_CHANGED, refreshUnread);
   }, [refreshUnread]);
   // An approval this person may not decide is listed, but it waits for someone else.
-  const needsYou = useServerResource<InboxPageView>("/api/inbox?view=needs-input&limit=100").data?.items.filter((item) => !item.barred).length ?? 0;
+  const needsYou = useServerResource<InboxPageView>("/api/inbox?view=needs-input&limit=100").data?.items.filter((item) => item.needsYou).length ?? 0;
   const sessionEnded = useSessionEnded(identity);
   const taskError = useTaskStore((state) => state.error);
   const refreshAgents = useAgentStore((state) => state.refresh);

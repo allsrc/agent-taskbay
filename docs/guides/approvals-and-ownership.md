@@ -11,7 +11,7 @@ Agents ask people for things: input, approval, or just attention. The console tu
 
 ## Find work: the Inbox
 
-**Home** lists tasks and approvals you may see in one list (its URL is `/inbox`). A badge on the sidebar item shows how many items need you. Pick a view:
+**Home** lists tasks and approvals you may see in one list (its URL is `/inbox`). A badge on the sidebar item shows how many items need you: those you can decide or answer. The others stay in the list with the reason, such as "Someone else must answer". Pick a view:
 
 | View | Shows |
 | --- | --- |

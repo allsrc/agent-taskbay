@@ -612,11 +612,23 @@ reassigns it to the target once per due time. With no policy it only shows as ov
 With `view=needs-input` and no `kind=task`, a task that is waiting on an open approval is returned only as that approval, so one decision is one row.
 
 Response `{ "items": [ ... ], "next": "<cursor>" | null }`. Each item: `kind`, `id` (task local ID or request ID), `taskId`, `agentId`, `agentName`, `skillId`,
-`status`, `open`, `title`, `risk`, `barred` (approvals only), `assigneeMembershipId`, `assigneeName`, `dueAt`, `expiresAt`, `escalationLevel`, `updatedAt`. Errors are `400` (`Unknown inbox view.`, `Invalid cursor.`, ...).
+`status`, `open`, `needsYou`, `blocked`, `title`, `risk`, `barred` (approvals only), `assigneeMembershipId`, `assigneeName`, `dueAt`, `expiresAt`, `escalationLevel`, `updatedAt`. Errors are `400` (`Unknown inbox view.`, `Invalid cursor.`, ...).
 No event payloads are read, so the route stays cheap on large histories.
 
 `title` of a task is what the person first asked for. A task without one is called `Task` and the first 8 characters of the agent's task ID. `barred` says why someone else must decide an open approval:
 `requester`, `author`, `starter`, `sender` or `null`, as in [`viewer`](#get-apidecisions). It is `null` for a request that is closed or ran out. An approval you may not decide stays in the list.
+
+`needsYou` is `true` when the item waits for a person and you may settle it: decide an approval, write the new version that a reviewer asked for, or answer an agent that waits for input or access. Count these to say how many items need someone.
+What waits for a person who can't be you is listed with `needsYou: false` and `blocked`:
+
+| `blocked` | Meaning |
+| --- | --- |
+| `read_only` | You may read it but not operate the agent. |
+| `barred` | You had a part in the work; `barred` says which. |
+| `assigned` | The approval is assigned to someone else, and you are not an administrator. |
+| `approval_open`, `approval_unanswered` | A message from you would be [refused](#messages-that-wait-for-an-approval) with this `error.kind`. |
+
+An item that waits for nobody, such as a running task or an approval that ran out, has `needsYou: false` and no `blocked`.
 
 ## Approvals
 
