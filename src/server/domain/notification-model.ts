@@ -1,3 +1,5 @@
+import { terminalTask, WAITING_TASK_STATES } from "./task-state";
+
 /** Actionable events people are told about. Each is raised in the transaction that causes it. */
 export type NotificationKind =
   | "approval.requested" | "approval.revised" | "approval.assigned" | "approval.decided"
@@ -46,3 +48,13 @@ export interface NotificationRecipientRecord {
 
 /** One inbox row: a notification as seen by one recipient. */
 export interface InboxItem extends NotificationRecord { recipientId: string; readAt: Date | null }
+
+/**
+ * Whether what a notification asked for is done: the approval request is closed, or the agent no longer waits for the person. A task that was
+ * assigned or escalated asks for more than one answer, so that is done when the task is finished. A test asks for nothing.
+ */
+export function notificationResolved(kind: NotificationKind, now: { requestOpen: boolean; taskState: string | null }): boolean {
+  if (kind.startsWith("approval.")) return !now.requestOpen;
+  if (kind === "test" || now.taskState === null) return false;
+  return kind === "task.needs_input" ? !WAITING_TASK_STATES.includes(now.taskState) : terminalTask(now.taskState);
+}

@@ -22,6 +22,8 @@ export interface InboxQuery {
 
 export interface InboxRow {
   kind: InboxKind; id: string; taskId: string; agentId: string; skillId: string | null; status: string; title: string | null;
+  /** The agent's own ID of a task; null for an approval. */
+  remoteTaskId: string | null;
   risk: "low" | "medium" | "high" | null; assigneeMembershipId: string | null; dueAt: Date | null; expiresAt: Date | null;
   escalationLevel: number; updatedAt: Date;
 }

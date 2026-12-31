@@ -8,7 +8,10 @@ export class AuditError extends Error {
   constructor(message: string, public readonly status: number) { super(message); }
 }
 
-const MEMBERSHIP_FIELDS = ["fromMembershipId", "toMembershipId", "delegateMembershipId", "reviewerMembershipId", "assignedMembershipId"];
+const MEMBERSHIP_FIELDS = ["fromMembershipId", "toMembershipId", "delegateMembershipId", "reviewerMembershipId", "assignedMembershipId", "membershipId", "subjectId"];
+/** The sender of a message that Taskbay held back, and the person that a change of people, teams or access is about. */
+const USER_FIELDS = ["senderUserId", "userId"];
+const ids = (row: AuditRow, fields: string[]) => fields.map((field) => row.data[field]).filter((id): id is string => typeof id === "string");
 
 /**
  * Read-only access to the organization's workflow history. The organization-wide trail is for administrators; any
@@ -24,11 +27,13 @@ export class AuditQueryService {
       await this.authorizeScope(ports, principal.organizationId, query.taskId);
       const rows = await ports.audit.page(principal.organizationId, query);
       const visible = rows.slice(0, query.limit);
-      const memberships = [...new Set(visible.flatMap((row) => MEMBERSHIP_FIELDS.map((field) => row.data[field]).filter((id): id is string => typeof id === "string")))];
-      const users = [...new Set(visible.flatMap((row) => row.actorUserId ? [row.actorUserId] : []))];
+      const memberships = [...new Set(visible.flatMap((row) => ids(row, MEMBERSHIP_FIELDS)))];
+      const users = [...new Set(visible.flatMap((row) => [...(row.actorUserId ? [row.actorUserId] : []), ...ids(row, USER_FIELDS)]))];
       const tasks = [...new Set(visible.flatMap((row) => row.taskId ? [row.taskId] : []))];
-      const [people, context] = await Promise.all([ports.names(principal.organizationId, users, memberships), ports.taskContext(principal.organizationId, tasks)]);
-      return { entries: visible, people, context, next: rows.length > query.limit ? this.encode(visible.at(-1)!) : null };
+      const agentIds = [...new Set(visible.flatMap((row) => row.agentId ? [row.agentId] : []))];
+      const [people, context, agents] = await Promise.all([ports.names(principal.organizationId, users, memberships), ports.taskContext(principal.organizationId, tasks),
+        ports.agentNames(principal.organizationId, agentIds)]);
+      return { entries: visible, people, context, agents, next: rows.length > query.limit ? this.encode(visible.at(-1)!) : null };
     });
   }
 

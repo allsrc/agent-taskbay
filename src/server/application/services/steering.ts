@@ -11,7 +11,7 @@ const isUser = (role: unknown) => role === "ROLE_USER" || role === "user";
 /** Commands that never reached the task are looked up from this far back, newest first. */
 const UNSETTLED_LIMIT = 50;
 
-/** What a command's own status says about the outcome, before looking at what the agent did afterwards. */
+/** What a command's own status says about the outcome, before looking at what the agent did afterwards. A message that Taskbay itself held back is refused too; its `errorKind` tells the two apart. */
 export function outcomeForCommand(status: CommandStatus): Exclude<SteeringOutcome, "responded"> | "sent" {
   if (status === "succeeded") return "sent";
   if (status === "rejected") return "refused";

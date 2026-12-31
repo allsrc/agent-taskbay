@@ -1,4 +1,4 @@
-import { ArtifactAccessEntity, UserEntity } from "../adapters/db/entities";
+import { ArtifactAccessEntity } from "../adapters/db/entities";
 import { openAgentApprovalIfRequested } from "./agent-approvals";
 import { externalizeBinary } from "../application/services/protocol-archive";
 import { loadPushCredentials } from "./push-config";
@@ -11,6 +11,7 @@ import { TaskQueryService } from "../application/services/task-query";
 import { eventSubject } from "../application/services/task-projection";
 import { artifactStore } from "./artifact-store";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
+import { DatabaseTaskPeople } from "../adapters/db/task-people-repository";
 import { withRequestEntityManager } from "../adapters/db/orm";
 import type { JsonValue, TaskEventSource } from "../domain/persistence-model";
 import type { StreamMetadata } from "../application/ports/subscriptions";
@@ -25,8 +26,8 @@ export async function withTaskQueries<T>(actor: PersonActor, work: (queries: Tas
   return withRequestEntityManager(async (em) => {
     const access = await accessFor(em, actor);
     const repositories = createPersistenceRepositories(em, access);
-    const names = async (userIds: string[]) => Object.fromEntries((userIds.length ? await em.find(UserEntity, { id: { $in: userIds } }) : []).map((user) => [user.id, user.displayName]));
-    return work(new TaskQueryService(repositories.tasks, repositories.agents, names, { events: repositories.taskEvents, commands: repositories.commands, store }, repositories.taskLinks, (task) => access.allows(task.agentId, "operate", task.skillId ?? null)), actor.organizationId);
+    return work(new TaskQueryService(repositories.tasks, repositories.agents, { people: new DatabaseTaskPeople(em), links: repositories.taskLinks,
+      steering: { events: repositories.taskEvents, commands: repositories.commands, store }, canOperate: (task) => access.allows(task.agentId, "operate", task.skillId ?? null) }), actor.organizationId);
   }, orm);
 }
 

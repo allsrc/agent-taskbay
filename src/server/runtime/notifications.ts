@@ -4,7 +4,9 @@ import { withJobEntityManager } from "../adapters/db/orm";
 import { MikroOrmNotificationRepository } from "../adapters/db/notification-repository";
 import { OrganizationEntity, OutboxMessageEntity } from "../adapters/db/entities";
 import { WEBHOOK_TOPIC } from "../application/ports/notifications";
-import type { InboxItem } from "../domain/notification-model";
+import type { NotificationView } from "../../shared/notification-types";
+import { notificationResolved, type InboxItem } from "../domain/notification-model";
+import type { TaskRecord } from "../domain/persistence-model";
 import type { PersonActor } from "../application/ports/actor";
 import { authorize } from "../application/services/authorization";
 import { enqueueNotificationEvent } from "../application/services/notification-fanout";
@@ -22,8 +24,8 @@ function decode(cursor: string): { createdAt: Date; id: string } | undefined {
   try { const [at, id] = JSON.parse(Buffer.from(cursor, "base64url").toString("utf8")) as [string, string]; const createdAt = new Date(at);
     return typeof id === "string" && !Number.isNaN(createdAt.getTime()) ? { createdAt, id } : undefined; } catch { return undefined; }
 }
-export const inboxView = (item: InboxItem) => ({ id: item.id, kind: item.kind, title: item.title, body: item.body, link: item.link, taskId: item.taskId,
-  createdAt: item.createdAt.toISOString(), readAt: item.readAt?.toISOString() ?? null });
+export const inboxView = (item: InboxItem, resolved: boolean): NotificationView => ({ id: item.id, kind: item.kind, title: item.title, body: item.body, link: item.link, taskId: item.taskId,
+  createdAt: item.createdAt.toISOString(), readAt: item.readAt?.toISOString() ?? null, resolved });
 
 /**
  * The signed-in member's own notifications. Anything about a task the member can no longer read is hidden, so revoking
@@ -35,11 +37,11 @@ export async function listInbox(actor: PersonActor, query: { unreadOnly: boolean
   return withJobEntityManager(async (em) => {
     const repository = new MikroOrmNotificationRepository(em);
     const { tasks } = sharedPorts(em, await accessFor(em, actor));
-    const visibleTasks = new Map<string, boolean>();
+    const visibleTasks = new Map<string, TaskRecord | undefined>();
     const visible = async (item: InboxItem) => {
       if (!item.taskId) return true;
-      if (!visibleTasks.has(item.taskId)) visibleTasks.set(item.taskId, Boolean(await tasks.findById(actor.organizationId, item.taskId, false)));
-      return visibleTasks.get(item.taskId)!;
+      if (!visibleTasks.has(item.taskId)) visibleTasks.set(item.taskId, await tasks.findById(actor.organizationId, item.taskId, false));
+      return visibleTasks.get(item.taskId) !== undefined;
     };
     const items: InboxItem[] = []; let next: string | null = null;
     for (let round = 0; round < 5 && items.length < query.limit; round++) {
@@ -51,7 +53,10 @@ export async function listInbox(actor: PersonActor, query: { unreadOnly: boolean
     }
     const unreadRows = await repository.inbox(actor.organizationId, actor.membershipId, { unreadOnly: true, limit: 100 });
     let unread = 0; for (const row of unreadRows) if (await visible(row)) unread += 1;
-    return { items: items.map(inboxView), next, unread };
+    const open = await repository.openRequests(actor.organizationId, [...new Set(items.flatMap((item) => item.subjectId ?? []))], new Date());
+    const resolved = (item: InboxItem) => notificationResolved(item.kind, { requestOpen: item.subjectId !== null && open.has(item.subjectId),
+      taskState: (item.taskId && visibleTasks.get(item.taskId)?.state) || null });
+    return { items: items.map((item) => inboxView(item, resolved(item))), next, unread };
   }, options.orm);
 }
 

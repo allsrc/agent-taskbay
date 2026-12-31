@@ -3,7 +3,7 @@ import { auditParams, describeEntry, humanizeAction } from "./audit";
 import type { AuditEntryView } from "@/shared/audit-types";
 
 const people = { "u-alice": "Alice", "m-alice": "Alice", "u-bob": "Bob", "m-bob": "Bob" };
-const entry = (over: Partial<AuditEntryView>): AuditEntryView => ({ key: "k", at: "2026-10-05T12:00:00Z", kind: "decision.approve", actorUserId: "u-alice", taskId: "t", subjectId: "s", data: {}, ...over });
+const entry = (over: Partial<AuditEntryView>): AuditEntryView => ({ key: "k", at: "2026-10-05T12:00:00Z", kind: "decision.approve", actorUserId: "u-alice", taskId: "t", agentId: null, surface: null, subjectId: "s", data: {}, ...over });
 const describeAs = (e: AuditEntryView, viewer = "u-bob", membership = "m-bob") => describeEntry(e, people, viewer, membership);
 
 describe("audit descriptions", () => {

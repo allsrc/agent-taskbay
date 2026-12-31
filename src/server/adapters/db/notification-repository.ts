@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { EntityManager } from "@mikro-orm/core";
 import type { InboxQuery, NotificationRepository } from "../../application/ports/notifications";
 import type { InboxItem, NotificationRecord } from "../../domain/notification-model";
-import { MembershipEntity, NotificationEntity, NotificationRecipientEntity, UserEntity } from "./entities";
+import { DecisionRequestEntity, MembershipEntity, NotificationEntity, NotificationRecipientEntity, UserEntity } from "./entities";
 
 const record = (entity: NotificationEntity): NotificationRecord => ({ id: entity.id, organizationId: entity.organizationId, kind: entity.kind, taskId: entity.taskId ?? null,
   subjectId: entity.subjectId ?? null, actorUserId: entity.actorUserId ?? null, title: entity.title, body: entity.body, link: entity.link, createdAt: entity.createdAt });
@@ -44,6 +44,12 @@ export class MikroOrmNotificationRepository implements NotificationRepository {
       const notification = notifications.get(row.notificationId);
       return notification ? [{ ...notification, recipientId: row.id, readAt: row.readAt ?? null }] : [];
     });
+  }
+  /** Which of these approval requests still wait for a decision or a new version. One that ran out does not, even before a worker closes it. */
+  async openRequests(organizationId: string, ids: string[], now: Date): Promise<ReadonlySet<string>> {
+    if (!ids.length) return new Set();
+    const open = await this.em.find(DecisionRequestEntity, { organizationId, id: { $in: ids }, status: { $in: ["pending", "changes_requested"] }, expiresAt: { $gt: now } }, { fields: ["id"], refresh: true });
+    return new Set(open.map((request) => request.id));
   }
   async markRead(organizationId: string, membershipId: string, ids: string[], now: Date) {
     if (!ids.length) return 0;
