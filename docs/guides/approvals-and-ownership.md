@@ -36,9 +36,9 @@ Choose one outcome under **Your decision**:
 
 | Outcome | Rationale | What happens |
 | --- | --- | --- |
-| **Approve** | Optional | Sends exactly the shown content to the agent, once. A confirmation showing that content appears first; choose **Approve and send**. |
+| **Approve…** | Optional | Sends exactly the shown content to the agent, once. A confirmation showing that content appears first; choose **Approve and send**. |
 | **Edit…** | Required | Change the text, or the form values (but never the form itself), then **Approve edited version**. This records a new revision and approves it in one step. The edit must differ from the current content. |
-| **Request changes** | Required | Returns it to the proposer. Nothing is sent. A revised proposal puts it back in the queue. |
+| **Request changes** | Required | Returns it to the proposer. Nothing is sent. The page shows your rationale to whoever writes the new version, and a revised proposal puts it back in the queue. |
 | **Delegate…** | Required | Hands it to another eligible reviewer. You do not decide it. |
 | **Reject** | Required | Closes it. Nothing is sent. |
 
@@ -49,7 +49,7 @@ Rules the server enforces. If one keeps you from deciding, the page says so unde
 - **Nobody approves work they caused.** You cannot approve, edit, send back or delegate a request if you opened it, wrote the version under review, started the task, or sent a message that led to the request. Administrators are no exception. The notice says which it is, for example "You started this work, so someone else must decide it." You can always **reject** such a request. If you opened it yourself, the button reads **Withdraw**.
 - **The conversation waits.** While an approval is open, nobody can send messages to its conversation. Decide it, reject it, cancel the task, or start a new conversation. A message that was still queued when the approval opened is not sent.
 - **No approval is not a yes.** If the request ran out, was rejected or sent back, or could not be delivered, the people who caused the work cannot answer the agent themselves. Someone else can, or they can propose a reply with **Request approval**. If the request was sent back, submit a revised proposal on the approval's page instead.
-- **Assignment.** If an approval is assigned to someone, only that person or an administrator can decide it. Anyone who may operate the agent can still reject it. It cannot be assigned or delegated to someone who had a part in the work: they are in the list, marked "had a part in this work", but cannot be chosen.
+- **Assignment.** If an approval is assigned to someone, only that person or an administrator can decide it, and the page tells the administrator who it is assigned to. Anyone who may operate the agent can still reject it. It cannot be assigned or delegated to someone who had a part in the work: they are in the list, marked "had a part in this work", but cannot be chosen.
 - **Expiry.** Past its deadline an approval can no longer authorize anything. Open a new request from the task if it is still needed. Approvals opened by the console from a task offer expiry choices of 1 hour, 8 hours, 24 hours or 7 days (the server accepts up to 30 days). Approvals the agent opens are clamped to between 5 minutes and 7 days (default 24 hours).
 - **Finished tasks.** If the task finishes first, the approval becomes "Superseded".
 - **One live approval per task.** A newer request for the same task replaces the open one. A person's request cannot replace one the agent opened: decide that one first.
@@ -57,7 +57,7 @@ Rules the server enforces. If one keeps you from deciding, the page says so unde
 
 After you approve, the **Result** card shows the delivery state: "Queued to send to the agent", "Sending to the agent", "Delivered to the agent", "Could not be delivered", or "Delivery outcome unknown — not resent automatically". The last one means the console could not tell whether the agent received the message. It does not retry, because a retry might repeat the action. Check the task before sending anything again.
 
-The page also shows the **Decision record** (who, which revision, when, and the rationale) and every revision. The record says when someone who had a part in the work decided, and that this installation allows it. The **Audit** card links to the task's audit trail. Records are append-only.
+Once someone has decided or the request is closed, the page shows the **Decision record** (who, which revision, when, and the rationale). A request with more than one version lists them under **Revisions**. The record says when someone who had a part in the work decided, and that this installation allows it. The **Audit** card links to the task's audit trail. Records are append-only.
 
 ### If you work alone
 

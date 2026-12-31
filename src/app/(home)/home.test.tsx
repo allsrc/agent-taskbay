@@ -6,6 +6,7 @@ import { SessionProvider } from "@/components/session-context";
 import { BAR_TEXT } from "@/shared/bar-text";
 import type { DecisionDetail, ReviewerOption, ReviewerStanding } from "@/shared/decision-types";
 import type { InboxItem } from "@/shared/inbox-types";
+import { useAgentStore } from "@/store/agent-store";
 import ApprovalPage from "./approvals/[decisionId]/page";
 import HomeOverview from "./inbox/page";
 import HomeLayout from "./layout";
@@ -30,6 +31,7 @@ const detail = (viewer: ReviewerStanding, extra: { request?: Partial<DecisionDet
 let container: HTMLDivElement, root: Root, inbox: InboxItem[], approval: DecisionDetail, reviewers: ReviewerOption[], reads: string[], posts: Array<{ url: string; body: Record<string, unknown>; key: string | null }>, answer: () => Response;
 beforeEach(() => {
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+  useAgentStore.setState({ agents: [{ id: "a", cardUrl: "https://agent.test/card.json", source: "managed", canOperate: true }], status: "ready" });
   params = {}; search = ""; inbox = []; reviewers = [{ membershipId: "m-ada", displayName: "Ada", role: "operator", self: true, barred: null }]; reads = []; posts = []; answer = () => Response.json({});
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -103,13 +105,20 @@ describe("the Home list", () => {
   });
 });
 
+it("does not tell someone to connect a first agent when the agents could not be loaded", async () => {
+  useAgentStore.setState({ agents: [], status: "error", error: "The server did not answer." });
+  await render(<HomeOverview />);
+  expect(container.textContent).not.toContain("Get started");
+  expect(container.textContent).toContain("The server did not answer.");
+});
+
 describe("the approval page", () => {
   const show = async (next: DecisionDetail) => { approval = next; const id = Promise.resolve({ decisionId: "ap" }); await act(async () => { await id; }); await render(<ApprovalPage params={id} />); };
   it("offers every outcome to someone who may decide, and sends what the confirmation showed", async () => {
     await show(detail(standing({ mayDecide: true })));
-    for (const label of ["Approve", "Edit…", "Request changes", "Delegate…", "Reject"]) expect(button(label), label).toBeDefined();
+    for (const label of ["Approve…", "Edit…", "Request changes", "Delegate…", "Reject"]) expect(button(label), label).toBeDefined();
     expect(container.querySelector("[data-testid=origin]")!.textContent).toContain("Bob started this task.");
-    await press("Approve");
+    await press("Approve…");
     expect(document.querySelector("[role=dialog]")!.textContent).toContain("Yes, delete it");
     expect(posts).toHaveLength(0);
     await press("Approve and send");
@@ -141,7 +150,7 @@ describe("the approval page", () => {
     for (const barred of ["starter", "sender", "author"] as const) {
       await show(detail(standing({ barred })));
       expect(container.querySelector("[data-testid=blocked-reason]")!.textContent).toBe(BAR_TEXT[barred]);
-      for (const label of ["Approve", "Edit…", "Request changes", "Delegate…", "Withdraw"]) expect(button(label), label).toBeUndefined();
+      for (const label of ["Approve…", "Edit…", "Request changes", "Delegate…", "Withdraw"]) expect(button(label), label).toBeUndefined();
       expect(button("Reject")).toBeDefined();
       await act(async () => root.unmount()); root = createRoot(container);
     }
@@ -158,6 +167,29 @@ describe("the approval page", () => {
     expect(container.querySelector("[data-testid=blocked-reason]")!.textContent).toBe("This approval is assigned to Bob.");
     expect(container.querySelector("#rationale")).toBeNull();
     expect(button("Reject")).toBeUndefined();
+  });
+  it("does not ask for the reviewers for someone who may only read the agent", async () => {
+    useAgentStore.setState({ agents: [{ id: "a", cardUrl: "https://agent.test/card.json", source: "managed", canOperate: false }] });
+    await show(detail(standing({ mayReject: false })));
+    expect(reads.some((url) => url.startsWith("/api/reviewers"))).toBe(false);
+  });
+  it("tells an administrator who it is assigned to", async () => {
+    await show(detail(standing({ mayDecide: true }), { request: { assignedMembershipId: "m-bob" } }));
+    expect(container.querySelector("[data-testid=assigned-to]")!.textContent).toContain("assigned to Bob");
+  });
+  it("shows what the reviewer wants changed beside the new version", async () => {
+    const made = (id: string, outcome: "request_changes" | "delegate", rationale: string, at: string) => ({ id, requestId: "ap", revisionId: "r1", revisionDigest: "d".repeat(64), outcome, rationale, reviewerUserId: "bob",
+      reviewerMembershipId: "m-bob", delegateMembershipId: null, createdAt: at, selfReview: false });
+    await show(detail(standing({ mayReject: false }), { request: { status: "changes_requested" }, rest: { decisions: [made("1", "request_changes", "Older", "2026-01-01T00:00:00Z"), made("2", "request_changes", "One region first", "2026-01-02T00:00:00Z"), made("3", "delegate", "For Ada", "2026-01-03T00:00:00Z")] } }));
+    expect(container.querySelector("[data-testid=wanted-changes]")!.textContent).toBe("One region firstBob");
+  });
+  it("says that an expired request is over, also after the server closed it", async () => {
+    for (const status of ["pending", "expired"] as const) {
+      await show(detail(standing(), { request: { status, expiresAt: "2026-01-01T00:00:00Z" } }));
+      expect(container.textContent, status).toContain("passed its deadline");
+      expect(container.textContent, status).toContain("Closed without a decision.");
+      await act(async () => root.unmount()); root = createRoot(container);
+    }
   });
   it("offers a new version only to someone who may operate the agent", async () => {
     const sentBack = detail(standing({ mayReject: false }), { request: { status: "changes_requested" } });

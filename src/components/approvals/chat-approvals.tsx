@@ -32,8 +32,10 @@ function ApprovalCard({ request, onDecided }: { request: DecisionRequestView; on
   const why = whyNotYou(request);
   const high = request.risk === "high";
   return (
-    <section
-      aria-label={`Approval: ${request.title}`}
+    // A group, not a landmark, and named with its task: the approvals of two tasks can share a title.
+    <div
+      role="group"
+      aria-label={`Approval: ${request.title}${request.taskTitle ? `, for “${request.taskTitle}”` : ""}`}
       className={cn(
         "bg-card flex flex-col gap-3 overflow-hidden rounded-xl border p-3.5",
         high ? "border-warning/60" : "border-border"
@@ -60,6 +62,6 @@ function ApprovalCard({ request, onDecided }: { request: DecisionRequestView; on
         <Link href={href} className={buttonVariants({ size: "sm", variant: "outline" })}>{why ? "Open approval" : "Review or reject"}</Link>
         <span className="text-muted-foreground ml-auto text-xs">{expiryLabel(request.expiresAt)}</span>
       </div>
-    </section>
+    </div>
   );
 }

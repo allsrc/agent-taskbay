@@ -36,6 +36,7 @@ export default function HomeOverview() {
   const admin = useSession().role === "admin";
   const agents = useAgentStore((state) => state.agents);
   const agentsStatus = useAgentStore((state) => state.status);
+  const agentsError = useAgentStore((state) => state.error);
   const tasks = useTaskStore(useShallow((state) => Object.values(state.tasks)));
   const tasksLoaded = useTaskStore((state) => state.loaded);
   const needs = useServerResource<InboxPageView>("/api/inbox?view=needs-input&limit=100");
@@ -45,7 +46,7 @@ export default function HomeOverview() {
   const waiting = listed.filter(waitsForYou).length;
   const others = listed.length - waiting;
 
-  if (!loadingAgents && agents.length === 0) {
+  if (agentsStatus === "ready" && agents.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 md:p-10">
         <div className="w-full max-w-md">
@@ -126,6 +127,8 @@ export default function HomeOverview() {
         >
           {loadingAgents ? (
             <div className="p-4" role="status" aria-label="Loading"><ListSkeleton rows={2} /></div>
+          ) : agents.length === 0 ? (
+            <p role="alert" className="px-4 py-5 text-sm text-danger">{agentsError ?? "The agents could not be loaded."}</p>
           ) : (
             <ul className="divide-y">
               {agents.slice(0, 6).map((agent) => {
