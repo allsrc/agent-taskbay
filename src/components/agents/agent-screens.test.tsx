@@ -151,6 +151,26 @@ describe("Find tasks", () => {
     expect(requests.some((request) => request.includes("remote/remote-tasks"))).toBe(false);
   });
 
+  it("stays on the agent and keeps what was typed when the list changes", async () => {
+    const shown = () => [container.querySelector<HTMLSelectElement>('select[aria-label="Agent"]')?.value, container.querySelector<HTMLInputElement>('input[aria-label="Task ID"]')?.value];
+    const list = async (...next: CatalogEntry[]) => { agents = next; await act(async () => { await useAgentStore.getState().refresh(); }); };
+    agents = [entry("alpha", { reachable: false }), entry("beta")];
+    await show("admin", <DiscoverPage />);
+    await type("Task ID", "task-123");
+    await list(entry("alpha"), entry("beta"));
+    expect(shown()).toEqual(["beta", "task-123"]);
+    // It stops answering: the reason is shown above, and the work stays.
+    await list(entry("alpha"), entry("beta", { reachable: false }));
+    expect(text()).toContain("This agent could not be reached"); expect(text()).not.toContain("from its last card");
+    expect(shown()).toEqual(["beta", "task-123"]);
+    await list(entry("alpha"), entry("beta"));
+    expect(text()).not.toContain("could not be reached");
+    expect(shown()).toEqual(["beta", "task-123"]);
+    // Removed: only then another agent takes its place.
+    await list(entry("alpha"));
+    expect(shown()).toEqual(["alpha", ""]);
+  });
+
   it("asks the agent once for a typed context ID, from the first page", async () => {
     vi.useFakeTimers();
     await act(async () => root.render(<BrowseTasksPanel agentId="fine" />));

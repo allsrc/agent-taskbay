@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/patterns/status";
 import { apiFetch } from "@/lib/api-fetch";
+import { formatDateTime } from "@/lib/format-time";
 import type { ExtendedCardView } from "@/shared/extended-card";
 
 export function ExtendedCardStatus({ advertised, admin, card, busy, unavailable, failed, onFetch }: {
@@ -13,7 +14,7 @@ export function ExtendedCardStatus({ advertised, admin, card, busy, unavailable,
     <span>Extended card</span>
     <div className="flex flex-wrap items-center gap-2" aria-live="polite">
       {failed ? <Pill tone="danger">Fetch failed</Pill> : unavailable ? <span>Not configured on this agent</span> :
-        card ? <span className="text-muted-foreground">Fetched <time dateTime={card.fetchedAt}>{new Date(card.fetchedAt).toLocaleString()}</time></span> :
+        card ? <span className="text-muted-foreground">Fetched <time dateTime={card.fetchedAt}>{formatDateTime(card.fetchedAt)}</time></span> :
           <Pill tone="neutral">{advertised ? "Available" : "Not advertised"}</Pill>}
       {admin && advertised && <Button size="sm" variant="outline" onClick={onFetch} disabled={busy}>
         {busy ? "Fetching…" : failed ? "Retry" : card ? "Refresh" : "Fetch"}

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -19,9 +19,21 @@ import { agentStatus } from "@/shared/agent-status";
 import { agentLabel, agentOptionLabel, useAgentStore, type CatalogAgent } from "@/store/agent-store";
 
 function Browse({ agent }: { agent: CatalogAgent }) {
-  const discovery = useServerResource<DiscoveryStatusView>(`/api/agents/${agent.id}/discovery`);
   const { checking, failure, check } = useAgentCheck(agent.id);
-  if (agentStatus(agent) !== "ready") return <AgentProblem agent={agent} checking={checking} failure={failure} onCheck={() => void check()} />;
+  const ready = agentStatus(agent) === "ready";
+  // Once open, the panel stays under the notice when the agent stops answering, so nothing typed or found is lost.
+  const [opened, setOpened] = useState(ready);
+  if (ready && !opened) setOpened(true);
+  return (
+    <>
+      <AgentProblem agent={agent} checking={checking} failure={failure} onCheck={() => void check()} />
+      {opened && <BrowseWhenAllowed agent={agent} />}
+    </>
+  );
+}
+
+function BrowseWhenAllowed({ agent }: { agent: CatalogAgent }) {
+  const discovery = useServerResource<DiscoveryStatusView>(`/api/agents/${agent.id}/discovery`);
   if (discovery.loading) return <PageMessage>Checking what this agent allows…</PageMessage>;
   if (!discovery.data) return <Callout tone="danger" title="Could not check what this agent allows" action={<Button size="sm" variant="outline" onClick={discovery.refresh}>Retry</Button>}>{discovery.error}</Callout>;
   if (!discovery.data.canBrowse) {
@@ -43,9 +55,13 @@ function Find() {
   const error = useAgentStore((state) => state.error);
   const refresh = useAgentStore((state) => state.refresh);
   const wanted = params.get("agent");
+  // The agent on screen. The list is read again while someone works, and that must not take them to another agent.
+  const [shown, setShown] = useState<string>();
   // An agent that a link names is shown even when it cannot be read, with the reason.
-  const choices = agents.filter((agent) => agent.id === wanted || agentStatus(agent) === "ready");
-  const selected = choices.find((agent) => agent.id === wanted) ?? choices[0];
+  const current = agents.find((agent) => agent.id === wanted) ?? agents.find((agent) => agent.id === shown);
+  const choices = agents.filter((agent) => agent === current || agentStatus(agent) === "ready");
+  const selected = current ?? choices[0];
+  if (selected && selected.id !== shown) setShown(selected.id);
   const loading = agents.length === 0 ? status === "idle" || status === "loading" : !selected && agents.some((agent) => agent.checking);
 
   return (

@@ -81,7 +81,7 @@ export function AgentDetail({ agent }: { agent: CatalogAgent }) {
       }
     >
       {dialog}
-      <AgentProblem agent={agent} checking={checking} failure={failure} onCheck={() => void check()} className="mb-4" />
+      <AgentProblem agent={agent} checking={checking} failure={failure} onCheck={() => void check()} showsCard className="mb-4" />
       {view && agent.extensions && (
         <div className="mb-4 empty:hidden">
           <RequiredExtensionsNotice agentId={agent.id} unsupported={agent.extensions.unsupportedRequired} override={agent.extensions.override} admin={admin} onChanged={refresh} />

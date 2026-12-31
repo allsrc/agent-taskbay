@@ -52,8 +52,10 @@ export function AgentStatusPill({ agent }: { agent: CatalogAgent }) {
 }
 
 /** Says why an agent cannot be used and offers to ask it again. Renders nothing for an agent that is ready. */
-export function AgentProblem({ agent, checking, failure, onCheck, className }: {
+export function AgentProblem({ agent, checking, failure, onCheck, showsCard = false, className }: {
   agent: CatalogAgent; checking: boolean; failure?: string | null; onCheck: () => void; className?: string;
+  /** The page shows the agent's card below. */
+  showsCard?: boolean;
 }) {
   const status = agentStatus(agent);
   if (status === "ready") return null;
@@ -65,7 +67,7 @@ export function AgentProblem({ agent, checking, failure, onCheck, className }: {
       className={className}
       action={<Button size="sm" variant="outline" disabled={checking} onClick={onCheck}>{checking ? <Loader2 className="animate-spin" /> : <RefreshCw />} Check now</Button>}
     >
-      <p>{agentProblem(agent)}{status === "unreachable" && agent.view ? " What you see below is from its last card." : ""}</p>
+      <p>{agentProblem(agent)}{status === "unreachable" && showsCard && agent.view ? " What you see below is from its last card." : ""}</p>
       {failure && <p className="mt-1 font-mono text-xs break-words">{failure}</p>}
     </Callout>
   );
