@@ -40,7 +40,8 @@ export function useScreenTitle() {
  * navigation. Render it once per screen; `Page`, `PageHeader` and `ListPane` do it for you.
  *
  * It sets `document.title` in a layout effect instead of rendering `<title>`: a list and its open item are both mounted, a
- * document may hold only one title, and Next.js reads it for the announcement right after this effect.
+ * document may hold only one title, and Next.js reads it for the announcement right after this effect. A title that comes
+ * later, with the data of the screen, is announced by `LateTitleAnnouncer`.
  */
 export function ScreenTitle({ title, level = "screen" }: { title: string; level?: keyof typeof LEVELS }) {
   const [id] = React.useState(() => Symbol("title"))
@@ -53,6 +54,23 @@ export function ScreenTitle({ title, level = "screen" }: { title: string; level?
     }
   }, [id, title, level])
   return null
+}
+
+/**
+ * Reads out a title that arrives after the navigation, such as the name of a task that is still loading. Next.js announces only
+ * the title it finds as the navigation ends. The shell renders this once.
+ */
+export function LateTitleAnnouncer({ path }: { path: string }) {
+  const [late, setLate] = React.useState<{ path: string; title: string | null }>({ path, title: null })
+  React.useEffect(() => {
+    const announced = current()
+    const unsubscribe = subscribe(() => {
+      const title = current()
+      setLate({ path, title: title === announced ? null : title })
+    })
+    return () => { unsubscribe() }
+  }, [path])
+  return <p role="status" className="sr-only">{late.path === path ? late.title : null}</p>
 }
 
 /** True once the page has scrolled past the large title. */

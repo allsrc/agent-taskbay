@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Page } from "@/components/console/page";
 import { ListPane, MasterDetail } from "@/components/console/master-detail";
 import { AppShell } from "@/components/app-shell";
+import ScreenError from "@/app/error";
 import { SESSION_ENDED } from "@/lib/api-fetch";
 import { useTaskStore } from "@/store/task-store";
 import { signInAgainHref } from "./session-ended";
+import { ScreenTitle } from "./screen-title";
 
 let path = "/inbox";
 let inbox: Array<{ barred?: string | null }> = [];
@@ -33,6 +35,33 @@ describe("the browser title", () => {
     expect(document.title).toBe("Home · Agent Taskbay");
     path = "/chat/c-1"; await render(null);
     expect(document.title).toBe("Work · Agent Taskbay");
+  });
+});
+
+describe("the announcement of a title that comes with the data", () => {
+  const announced = () => container.querySelector("p.sr-only[role=status]")!.textContent;
+  it("reads out only what Next.js could not, and starts anew on the next screen", async () => {
+    await render(home(null));
+    path = "/tasks/1"; await render(home(null));
+    expect(announced()).toBe("");
+    await render(home(<ScreenTitle title="Deploy to production" />));
+    expect(announced()).toBe("Deploy to production");
+    path = "/tasks/2"; await render(home(null));
+    expect(announced()).toBe("");
+    await render(home(<ScreenTitle title="Deploy to production" />));
+    expect(announced()).toBe("Deploy to production");
+    path = "/tasks/3"; await render(home(<ScreenTitle title="Delete the cluster" />));
+    expect(announced()).toBe("");
+  });
+});
+
+describe("a screen that failed", () => {
+  it.each([["/tasks", 1], ["/inbox", 0]])("offers Home on %s only where the link leads out of the error", async (open, links) => {
+    path = open; vi.spyOn(console, "error").mockImplementation(() => undefined); const retry = vi.fn();
+    await act(async () => root.render(<ScreenError error={new Error("Broken")} retry={retry} />));
+    expect(container.querySelectorAll('a[href="/"]')).toHaveLength(links);
+    await act(async () => container.querySelector("button")!.click());
+    expect(retry).toHaveBeenCalledOnce(); vi.restoreAllMocks();
   });
 });
 

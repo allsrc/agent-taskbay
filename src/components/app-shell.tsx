@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 import { Bell, House, LayoutGrid, ListChecks, Plus, ShieldCheck, SlidersHorizontal, UserRound } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { MobileTopBar } from "@/components/navigation/mobile-top-bar";
-import { ScreenTitle } from "@/components/navigation/screen-title";
+import { LateTitleAnnouncer, ScreenTitle } from "@/components/navigation/screen-title";
 import { SessionEnded, useSessionEnded } from "@/components/navigation/session-ended";
 import { TabBar, type TabBarItem } from "@/components/navigation/tab-bar";
 import { ResponsiveDialog } from "@/components/patterns/responsive-dialog";
@@ -124,6 +124,7 @@ export function AppShell({ children, identity }: { children: React.ReactNode; id
   return (
     <div className="bg-background text-foreground flex min-h-dvh md:h-dvh md:overflow-hidden">
       <DurableTaskSync />
+      <LateTitleAnnouncer path={path} />
       <aside className="bg-sidebar border-sidebar-border hidden w-16 shrink-0 flex-col border-r md:flex lg:w-60" data-chrome style={{ viewTransitionName: "side-bar" }}>
         <Link href={"/" as Route} className="flex h-14 items-center justify-center lg:justify-start lg:px-5" aria-label="Agent Taskbay home">
           <Logo className="[&>span:last-child]:hidden lg:[&>span:last-child]:inline" />

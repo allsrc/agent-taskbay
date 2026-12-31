@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { RotateCw, TriangleAlert } from "lucide-react";
 import { EmptyState } from "@/components/a2a/primitives";
 import { ScreenTitle } from "@/components/navigation/screen-title";
@@ -9,6 +10,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 
 /** Shown inside the console when a screen fails to render. The sidebar keeps working. */
 export default function ScreenError({ error, retry }: { error: unknown; retry: () => void }) {
+  const path = usePathname();
   useEffect(() => { console.error(error); }, [error]);
   // Next.js gives an error from the server a digest that also stands in the server log. Its message is never shown.
   const digest = error instanceof Error && "digest" in error ? String(error.digest) : undefined;
@@ -23,7 +25,8 @@ export default function ScreenError({ error, retry }: { error: unknown; retry: (
         action={
           <div className="flex flex-wrap justify-center gap-2">
             <Button onClick={() => retry()}><RotateCw /> Try again</Button>
-            <Link href="/" className={buttonVariants({ variant: "outline" })}>Go to Home</Link>
+            {/* Next.js keeps showing the error until the path changes, so on Home this link would do nothing. */}
+            {path !== "/inbox" && <Link href="/" className={buttonVariants({ variant: "outline" })}>Go to Home</Link>}
           </div>
         }
       >
