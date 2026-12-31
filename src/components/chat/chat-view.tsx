@@ -369,9 +369,11 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
           >
             {"{ }"} <span className="hidden sm:inline">Wire</span>
           </Button>
-          <Button variant="ghost" size="icon-sm" onClick={newChat} aria-label="New conversation" title="New conversation">
-            <SquarePen />
-          </Button>
+          {mayOperate && (
+            <Button variant="ghost" size="icon-sm" onClick={newChat} aria-label="New conversation" title="New conversation">
+              <SquarePen />
+            </Button>
+          )}
           <div className="basis-full md:hidden">{conversationMeta}</div>
         </header>
 

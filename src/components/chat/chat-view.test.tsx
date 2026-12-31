@@ -120,7 +120,7 @@ describe("someone who may only read", () => {
     await show([task("one", 1, data({ options: ["Staging"] }))]);
     expect(container.querySelector("[data-lock]")!.textContent).toContain("needs operate access");
     expect(button("Staging")!.disabled).toBe(true);
-    for (const name of ["Cancel", "Load agent history", "Stop and restart with this"]) expect(button(name), name).toBeUndefined();
+    for (const name of ["Cancel", "Load agent history", "Stop and restart with this", "New conversation"]) expect(button(name), name).toBeUndefined();
   });
 });
 
