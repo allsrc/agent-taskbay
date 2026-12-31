@@ -10,7 +10,8 @@ export const STATUS_LABEL: Record<DecisionStatus, string> = {
 export const STATUS_TONE: Record<DecisionStatus, Tone> = {
   pending: "warning", approved: "success", rejected: "danger", changes_requested: "info", expired: "neutral", superseded: "neutral",
 };
-export const RISK_TONE: Record<DecisionRisk, Tone> = { low: "success", medium: "warning", high: "danger" };
+export const RISK_TONE: Record<DecisionRisk, Tone> = { low: "success", medium: "warning", high: "danger", unstated: "warning" };
+export const RISK_LABEL: Record<DecisionRisk, string> = { low: "Low risk", medium: "Medium risk", high: "High risk", unstated: "Risk not stated" };
 export const OUTCOME_LABEL: Record<DecisionOutcome, string> = {
   approve: "Approved", reject: "Rejected", edit: "Edited and approved", request_changes: "Requested changes", delegate: "Delegated",
 };

@@ -3,6 +3,7 @@ import type { EntityManager as SqlEntityManager } from "@mikro-orm/sql";
 import type { Access } from "../../application/ports/access";
 import type { AgentRepository, OrganizationRepository, TaskEventRepository, TaskRepository } from "../../application/ports/persistence";
 import type { TaskLinkRepository } from "../../application/ports/task-links";
+import { SHARE_ACTIONS, type ShareAction } from "../../domain/channel-model";
 import { DEFAULT_TASK_DISCOVERY_HISTORY_DAYS, DEFAULT_TASK_DISCOVERY_MODE, MAX_TASK_DISCOVERY_HISTORY_DAYS, isTaskDiscoveryMode, type TaskDiscoveryMode } from "../../domain/discovery-mode";
 import type { AgentCardSnapshotRecord, AgentRecord, OrganizationRecord, TaskEventRecord } from "../../domain/persistence-model";
 import { MikroOrmTaskCommandRepository } from "./command-repository";
@@ -43,6 +44,9 @@ function agentRecord(entity: AgentEntity): AgentRecord {
     taskDiscovery: entity.taskDiscovery ?? DEFAULT_TASK_DISCOVERY_MODE,
     taskDiscoveryHistoryDays: entity.taskDiscoveryHistoryDays ?? DEFAULT_TASK_DISCOVERY_HISTORY_DAYS,
     taskDiscoveryPausedReason: entity.taskDiscoveryPausedReason ?? null,
+    approvalTeamId: entity.approvalTeamId ?? null,
+    // A value this release does not know shares nothing.
+    shareAction: SHARE_ACTIONS.includes(entity.shareAction) ? entity.shareAction : "never",
     createdAt: entity.createdAt,
     updatedAt: entity.updatedAt,
   };
@@ -172,6 +176,10 @@ export class MikroOrmAgentRepository implements AgentRepository {
     const days = change.taskDiscoveryHistoryDays;
     if (days !== undefined && (!Number.isInteger(days) || days < 0 || days > MAX_TASK_DISCOVERY_HISTORY_DAYS))
       throw new Error(`Task discovery history must be a whole number of days from 0 to ${MAX_TASK_DISCOVERY_HISTORY_DAYS}.`);
+    return (await this.entityManager.nativeUpdate(AgentEntity, { organizationId, id }, { ...change, updatedAt: now })) > 0;
+  }
+
+  async setApprovals(organizationId: string, id: string, change: { approvalTeamId?: string | null; shareAction?: ShareAction }, now: Date) {
     return (await this.entityManager.nativeUpdate(AgentEntity, { organizationId, id }, { ...change, updatedAt: now })) > 0;
   }
 

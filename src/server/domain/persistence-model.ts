@@ -1,3 +1,4 @@
+import type { ShareAction } from "./channel-model";
 import type { TaskDiscoveryMode, TaskOrigin } from "./discovery-mode";
 export type JsonPrimitive = boolean | number | string | null;
 export type JsonValue =
@@ -24,6 +25,10 @@ export interface AgentRecord {
   taskDiscoveryHistoryDays?: number;
   /** Set when automatic discovery stopped itself (for example at its limit); null when it is running. */
   taskDiscoveryPausedReason?: string | null;
+  /** The team that is told first about its approvals. Absent or null means everyone who may review. */
+  approvalTeamId?: string | null;
+  /** How much of its approvals may be shown outside Taskbay. Absent means the default (`never`). */
+  shareAction?: ShareAction;
   id: string;
   organizationId: string;
   cardUrl: string;

@@ -13,8 +13,9 @@ describe("whether what a notification asked for is done", () => {
     for (const state of ["TASK_STATE_INPUT_REQUIRED", "TASK_STATE_AUTH_REQUIRED", "INPUT_REQUIRED"]) expect(resolved("task.needs_input", state)).toBe(false);
     for (const state of ["TASK_STATE_WORKING", "TASK_STATE_COMPLETED"]) expect(resolved("task.needs_input", state)).toBe(true);
   });
-  it("stays open for an approved text that was not sent until the agent no longer waits, though its request is closed", () => {
-    expect([resolved("approval.not_sent", "TASK_STATE_INPUT_REQUIRED"), resolved("approval.not_sent", "TASK_STATE_WORKING")]).toEqual([false, true]);
+  it("stays open for an approved text that did not reach the agent until the agent no longer waits, though its request is closed", () => {
+    for (const kind of ["approval.not_sent", "approval.not_received"] as const)
+      expect([resolved(kind, "TASK_STATE_INPUT_REQUIRED"), resolved(kind, "TASK_STATE_WORKING")], kind).toEqual([false, true]);
   });
   it("is done for owned work only when the task is finished, or is no longer the reader's", () => {
     for (const kind of ["task.assigned", "task.escalated"] as const) {
@@ -23,5 +24,5 @@ describe("whether what a notification asked for is done", () => {
       expect(resolved(kind, "TASK_STATE_WORKING", false, false)).toBe(true);
     }
   });
-  it("is never done for a test, which asks for nothing", () => { expect(resolved("test", null)).toBe(false); });
+  it("is never done for a test or a channel, which ask for nothing", () => { for (const kind of ["test", "channel.linked", "channel.broken"] as const) expect(resolved(kind, null)).toBe(false); });
 });

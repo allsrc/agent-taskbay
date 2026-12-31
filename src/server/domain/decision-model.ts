@@ -1,10 +1,19 @@
-import type { JsonValue } from "./persistence-model";
+import type { CommandStatus, JsonValue } from "./persistence-model";
 
 /** Approval-grade outcomes. `delegate` reassigns without deciding; `request_changes` returns to the proposer. */
 export type DecisionOutcome = "approve" | "reject" | "edit" | "request_changes" | "delegate";
 export type DecisionRequestStatus = "pending" | "approved" | "rejected" | "changes_requested" | "expired" | "superseded";
-export type DecisionRisk = "low" | "medium" | "high";
+/** `unstated`: the agent's format has no word for risk. Only a reader of such a format may store it; people and our own extension always state one. */
+export type DecisionRisk = "low" | "medium" | "high" | "unstated";
 export type ExecutionStatus = "pending" | "dispatching" | "succeeded" | "failed" | "uncertain";
+/** What the delivery of an approved text amounts to. A command the agent refused, or that Taskbay held back, did not execute: a definite failure. */
+export const executionStatus = (command: CommandStatus): ExecutionStatus => command === "rejected" ? "failed" : command;
+/** Why the decision service said no. For a card and the audit trail; the message stays for people. */
+export type DecisionRefusal = "not_found" | "not_allowed" | "closed" | "expired" | "awaiting_revision" | "outcome_not_allowed" | "barred" | "assigned_elsewhere" | "outdated" | "console_only" | "invalid";
+/** Where a decision made in a chat came from: the saved press, the channel, and the outside account that pressed. */
+export interface ClickEvidence { clickId: string; channelId: string; externalId: string }
+/** The start of every idempotency key that belongs to a press. Callers of the API cannot use it. */
+export const CLICK_KEY = "click:";
 
 /** Values a structured reply may carry: exactly what the ADR 0020 form field kinds produce. */
 export type StructuredValues = Record<string, string | number | boolean>;

@@ -56,8 +56,10 @@ export class DatabaseIdentityRepository implements IdentityRepository {
   async createSession(hash: string, principal: Principal, expiresAt: Date) {
     const current = await this.resolveMembership(principal.membershipId);
     if (!current || current.organizationId !== principal.organizationId || current.userId !== principal.userId) throw new AuthenticationError();
-    this.em.create(UserSessionEntity, { tokenHash: hash, membershipId: principal.membershipId, expiresAt, createdAt: new Date() });
+    const now = new Date();
+    this.em.create(UserSessionEntity, { tokenHash: hash, membershipId: principal.membershipId, expiresAt, createdAt: now });
     await this.em.flush();
+    await this.em.nativeUpdate(MembershipEntity, { id: principal.membershipId }, { signedInAt: now });
   }
   async revokeSession(hash: string) { await this.em.nativeDelete(UserSessionEntity, { tokenHash: hash }); }
   async saveLogin(hash: string, encryptedFlow: string, expiresAt: Date) {

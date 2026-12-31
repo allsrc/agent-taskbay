@@ -1,5 +1,6 @@
 import type { ThreadMessage } from "../../../shared/task-types";
 import type { ProjectionWork, TouchedKeys } from "./projection";
+import type { ShareAction } from "../../domain/channel-model";
 import type { TaskDiscoveryMode, TaskOrigin } from "../../domain/discovery-mode";
 import type { TaskListCursor } from "../../domain/task-cursor";
 import type {
@@ -39,6 +40,8 @@ export interface AgentRepository {
     change: { taskDiscovery?: TaskDiscoveryMode; taskDiscoveryHistoryDays?: number; taskDiscoveryPausedReason?: string | null },
     now: Date,
   ): Promise<boolean>;
+  /** Who is told first about an agent's approvals, and how much of them may leave Taskbay. The caller has checked the team. */
+  setApprovals(organizationId: string, id: string, change: { approvalTeamId?: string | null; shareAction?: ShareAction }, now: Date): Promise<boolean>;
   updateDiscovery(
     organizationId: string,
     id: string,

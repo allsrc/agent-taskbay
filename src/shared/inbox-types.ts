@@ -1,4 +1,4 @@
-import type { BarReason } from "./decision-types";
+import type { BarReason, DecisionRisk } from "./decision-types";
 
 /** Browser-facing shapes returned by /api/inbox. One row per task or approval request the caller may read. */
 export type InboxKind = "task" | "approval";
@@ -28,7 +28,7 @@ export interface InboxItem {
   /** It waits for a person who can't be the signed-in one. */
   blocked?: InboxBlock;
   title: string;
-  risk: "low" | "medium" | "high" | null;
+  risk: DecisionRisk | null;
   /** For approvals: why the signed-in person may not decide it. */
   barred?: BarReason | null;
   assigneeMembershipId: string | null;

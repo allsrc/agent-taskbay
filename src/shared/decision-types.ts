@@ -1,7 +1,8 @@
 /** Browser-facing shapes returned by /api/decisions. Mirrors the server views; carries no secrets. */
 export type DecisionStatus = "pending" | "approved" | "rejected" | "changes_requested" | "expired" | "superseded";
 export type DecisionOutcome = "approve" | "reject" | "edit" | "request_changes" | "delegate";
-export type DecisionRisk = "low" | "medium" | "high";
+/** `unstated`: the agent's format has no word for risk. It is shown as "Risk not stated" and never filled in. */
+export type DecisionRisk = "low" | "medium" | "high" | "unstated";
 export type ExecutionStatus = "pending" | "dispatching" | "succeeded" | "failed" | "uncertain";
 
 /** Typed actions; a new kind adds a variant here, a server variant and a renderer in the approvals component registry. */
@@ -29,6 +30,8 @@ export interface DecisionView {
   reviewerUserId: string; reviewerMembershipId: string; delegateMembershipId: string | null; createdAt: string;
   /** The reviewer had a part in the work. Recorded for every outcome, so also when such a person rejected, which they always may. */
   selfReview: boolean;
+  /** Decided in a chat, with this outside account. Left out for decisions made in Taskbay. */
+  via?: { surface: "slack" | "teams"; account: string };
 }
 export interface DecisionExecutionView {
   id: string; decisionId: string; revisionId: string; revisionDigest: string; commandId: string; messageId: string;

@@ -4,7 +4,9 @@ import { terminalTask, waitingTask } from "./task-state";
 export type NotificationKind =
   | "approval.requested" | "approval.revised" | "approval.assigned" | "approval.decided"
   | "approval.expiring" | "approval.expired" | "approval.superseded" | "approval.not_sent"
+  | "approval.unanswered" | "approval.not_received" | "approval.recorded"
   | "task.assigned" | "task.escalated" | "task.needs_input" | "task.finished" | "task.failed"
+  | "channel.linked" | "channel.unreachable" | "channel.broken"
   | "test";
 
 /** The outbox payload. Recipients and wording are decided later by the fan-out worker, from current state. */
@@ -12,12 +14,12 @@ export interface NotificationEvent {
   kind: NotificationKind;
   /** Local task the event concerns; visibility of the notification follows this task. */
   taskId?: string;
-  /** Approval request ID for approval events. */
+  /** Approval request ID for approval events, channel ID for channel events. */
   subjectId?: string;
   actorUserId?: string | null;
   fromMembershipId?: string | null;
   toMembershipId?: string | null;
-  /** approve | reject | edit | request_changes for decisions; auth | input for needs_input. */
+  /** approve | reject | edit | request_changes for decisions; auth | input for needs_input; the version for unanswered; our code for channel events; a link ID for a test of one link. */
   detail?: string;
 }
 
@@ -49,15 +51,18 @@ export interface NotificationRecipientRecord {
 /** One inbox row: a notification as seen by one recipient. */
 export interface InboxItem extends NotificationRecord { recipientId: string; readAt: Date | null }
 
+/** An approved text did not reach the agent. The request is closed, so what is left to do shows only in the task. */
+const NOT_THERE: ReadonlySet<NotificationKind> = new Set(["approval.not_sent", "approval.not_received"]);
+
 /**
  * Whether what a notification asked its reader for is done: the approval request is closed, or the agent no longer waits for a person, also
- * after an approved text that was not sent. A task
+ * after an approved text that did not reach it. A task
  * that was assigned or escalated asks its owner for more than one answer, so that is done when the task is finished or no longer the reader's.
- * A test asks for nothing.
+ * A test asks for nothing, and neither does a channel.
  */
 export function notificationResolved(kind: NotificationKind, now: { requestOpen: boolean; taskState: string | null; owned: boolean }): boolean {
-  if (kind.startsWith("approval.") && kind !== "approval.not_sent") return !now.requestOpen;
-  if (kind === "test" || now.taskState === null) return false;
-  if (kind === "task.needs_input" || kind === "approval.not_sent") return !waitingTask(now.taskState);
+  if (kind.startsWith("approval.") && !NOT_THERE.has(kind)) return !now.requestOpen;
+  if (kind === "test" || kind.startsWith("channel.") || now.taskState === null) return false;
+  if (kind === "task.needs_input" || NOT_THERE.has(kind)) return !waitingTask(now.taskState);
   return terminalTask(now.taskState) || ((kind === "task.assigned" || kind === "task.escalated") && !now.owned);
 }
