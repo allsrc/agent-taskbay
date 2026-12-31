@@ -12,7 +12,10 @@ export type ConfirmOptions = {
   body?: React.ReactNode
   confirmLabel?: string
   cancelLabel?: string
+  /** Removes or stops something: the confirming button is red and focus starts on Cancel. */
   destructive?: boolean
+  /** Cannot be undone, such as sending an approval: focus starts on Cancel, so pressing Enter twice does not confirm. */
+  irreversible?: boolean
 }
 
 /**
@@ -21,31 +24,37 @@ export type ConfirmOptions = {
  * Render the returned `dialog` element once in the component that calls `confirm`.
  */
 export function useConfirm() {
+  const [open, setOpen] = useState(false)
+  // Kept while the dialog closes, so its text does not vanish before the dialog does.
   const [options, setOptions] = useState<ConfirmOptions | null>(null)
   const resolver = useRef<((value: boolean) => void) | null>(null)
+  const cancelButton = useRef<HTMLButtonElement>(null)
+  const confirmButton = useRef<HTMLButtonElement>(null)
 
   const settle = useCallback((value: boolean) => {
     resolver.current?.(value)
     resolver.current = null
-    setOptions(null)
+    setOpen(false)
   }, [])
 
   const confirm = useCallback((next: ConfirmOptions) => {
     resolver.current?.(false)
     setOptions(next)
+    setOpen(true)
     return new Promise<boolean>((resolve) => { resolver.current = resolve })
   }, [])
 
   const dialog = (
     <ResponsiveDialog
-      open={options !== null}
-      onOpenChange={(open) => { if (!open) settle(false) }}
+      open={open}
+      onOpenChange={(next) => { if (!next) settle(false) }}
       title={options?.title ?? ""}
       description={options?.description}
+      initialFocus={options?.destructive || options?.irreversible ? cancelButton : confirmButton}
       footer={
         <>
-          <Button variant="outline" onClick={() => settle(false)}>{options?.cancelLabel ?? "Cancel"}</Button>
-          <Button variant={options?.destructive ? "destructive" : "default"} onClick={() => settle(true)} autoFocus>
+          <Button ref={cancelButton} variant="outline" onClick={() => settle(false)}>{options?.cancelLabel ?? "Cancel"}</Button>
+          <Button ref={confirmButton} variant={options?.destructive ? "destructive" : "default"} onClick={() => settle(true)}>
             {options?.confirmLabel ?? "Confirm"}
           </Button>
         </>

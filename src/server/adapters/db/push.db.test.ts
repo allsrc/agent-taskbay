@@ -186,7 +186,7 @@ async function temporary(run: (directory: string) => Promise<void>) {
 describe("TSK-003 REL-001 SEC-003 authenticated push on PGlite", () => {
   it("registers, authenticates, deduplicates, isolates scope and recovers lifecycle across restart", async () => {
     await temporary((directory) => contract({ profile: "pglite", dataDir: join(directory, "db") }, directory));
-  }, 20_000);
+  });
 });
 const postgresUrl = process.env.A2A_TEST_POSTGRES_URL;
 if (process.env.CI === "true" && !postgresUrl) throw new Error("CI must set A2A_TEST_POSTGRES_URL");
@@ -194,5 +194,5 @@ if (postgresUrl && !decodeURIComponent(new URL(postgresUrl).pathname).includes("
 (postgresUrl ? describe : describe.skip)("TST-001 PostgreSQL authenticated push", () => {
   it("passes the same authenticated push and lifecycle contract", async () => {
     await temporary((directory) => contract({ profile: "postgresql", url: postgresUrl! }, directory));
-  }, 20_000);
+  });
 });

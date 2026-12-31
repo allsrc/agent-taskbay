@@ -33,6 +33,7 @@ export function ResponsiveDialog({
   description,
   children,
   footer,
+  initialFocus,
   className,
 }: {
   open: boolean
@@ -41,6 +42,8 @@ export function ResponsiveDialog({
   description?: React.ReactNode
   children?: React.ReactNode
   footer?: React.ReactNode
+  /** What gets the focus when it opens. Without it, the first control does. */
+  initialFocus?: React.RefObject<HTMLElement | null>
   className?: string
 }) {
   const desktop = useIsDesktop()
@@ -48,7 +51,7 @@ export function ResponsiveDialog({
   if (desktop) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className={cn("sm:max-w-md", className)}>
+        <DialogContent className={cn("sm:max-w-md", className)} initialFocus={initialFocus}>
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             {description && <DialogDescription>{description}</DialogDescription>}
@@ -62,13 +65,13 @@ export function ResponsiveDialog({
 
   return (
     <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
-      <DrawerContent className={className}>
+      <DrawerContent className={className} initialFocus={initialFocus}>
         <DrawerHeader>
           <DrawerTitle>{title}</DrawerTitle>
           {description && <DrawerDescription>{description}</DrawerDescription>}
         </DrawerHeader>
         {children && <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-2 pb-4">{children}</div>}
-        {footer && <DrawerFooter className="pb-safe [&>*]:w-full">{footer}</DrawerFooter>}
+        {footer && <DrawerFooter className="pb-[calc(1rem+env(safe-area-inset-bottom))] [&>*]:w-full">{footer}</DrawerFooter>}
       </DrawerContent>
     </Drawer>
   )

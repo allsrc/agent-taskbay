@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { LogOutIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { apiFetch } from "@/lib/api-fetch";
+import { failureFromError } from "@/lib/command-failure";
 
 export function IdentityMenu({ identity, compact = false }: { identity: { displayName: string; role: string; development: boolean }; compact?: boolean }) {
   const [busy, setBusy] = useState(false);
@@ -10,8 +12,8 @@ export function IdentityMenu({ identity, compact = false }: { identity: { displa
   async function signOut() {
     setBusy(true); setError(false);
     try {
-      const response = await fetch("/api/auth/logout", { method: "POST" });
-      if (!response.ok && response.status !== 401) throw new Error();
+      // 401 means the session was already gone, which is what was asked for.
+      await apiFetch("/api/auth/logout", { method: "POST" }).catch((failure: unknown) => { if (failureFromError(failure).status !== 401) throw failure; });
       // Full reload disposes every user-scoped in-memory projection cache.
       window.location.reload();
     } catch { setError(true); setBusy(false); }

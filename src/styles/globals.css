@@ -52,11 +52,13 @@
   /* Brand */
   --color-brand: var(--brand);
   --color-brand-foreground: var(--brand-foreground);
+  --color-brand-strong: var(--brand-strong);
   --color-brand-text: var(--brand-text);
   --color-brand-soft: var(--brand-soft);
   --color-signal: var(--signal);
+  --color-attention: var(--attention);
 
-  /* Status — mirrors HTTP semantics */
+  /* Status. Each one is a text colour: at least 4.5:1 on every surface and on its own 10% tint (contrast.test.ts) */
   --color-success: var(--success);
   --color-warning: var(--warning);
   --color-danger: var(--danger);
@@ -124,7 +126,7 @@
   --secondary-foreground: var(--foreground);
   --muted: oklch(0.955 0.01 264.5);
   --muted-foreground: oklch(0.48 0.022 264.4);
-  --subtle-foreground: oklch(0.6 0.018 263);
+  --subtle-foreground: oklch(0.525 0.02 263);
   --accent: oklch(0.95 0.012 264.5);
   --accent-foreground: var(--foreground);
 
@@ -139,16 +141,20 @@
   /* Brand blue #2B6FFF — the logo prompt */
   --brand: oklch(0.587 0.225 262.6);
   --brand-foreground: oklch(0.99 0.004 264.5);
+  /* The same blue, dark enough to carry small text such as a count badge */
+  --brand-strong: oklch(0.55 0.225 262.6);
   --brand-text: oklch(0.52 0.22 263);
   --brand-soft: oklch(0.587 0.225 262.6 / 0.09);
 
   /* Signal green #10B981 — live / healthy (non-text use) */
   --signal: oklch(0.696 0.149 162.5);
+  /* Amber — waiting for someone (non-text use) */
+  --attention: oklch(0.7 0.16 62);
 
-  --success: oklch(0.56 0.13 162);
-  --warning: oklch(0.6 0.15 65);
-  --danger: oklch(0.56 0.2 25);
-  --info: oklch(0.56 0.12 225);
+  --success: oklch(0.485 0.115 162);
+  --warning: oklch(0.505 0.125 62);
+  --danger: oklch(0.505 0.195 26);
+  --info: oklch(0.49 0.105 228);
   --neutral: oklch(0.6 0.018 263);
   --destructive: var(--danger);
 
@@ -167,8 +173,9 @@
   --sidebar-border: var(--border);
   --sidebar-ring: var(--ring);
 
-  --cover-l: 0.56;
-  --cover-c: 0.13;
+  /* Agent avatars: the letters sit on a 16% tint of their own colour */
+  --cover-l: 0.45;
+  --cover-c: 0.12;
   --grid-line: oklch(0.17 0.017 268.4 / 0.05);
   --glow: oklch(0.587 0.225 262.6 / 0.12);
   --glow-signal: oklch(0.696 0.149 162.5 / 0.1);
@@ -195,7 +202,7 @@
   --secondary-foreground: var(--foreground);
   --muted: oklch(0.205 0.021 268);
   --muted-foreground: oklch(0.71 0.018 264);
-  --subtle-foreground: oklch(0.58 0.016 263);
+  --subtle-foreground: oklch(0.635 0.016 263);
   --accent: oklch(0.225 0.024 268);
   --accent-foreground: var(--foreground);
 
@@ -210,15 +217,17 @@
   /* Brand blue #5B8BFF */
   --brand: oklch(0.66 0.18 265);
   --brand-foreground: oklch(0.13 0.017 268.4);
+  --brand-strong: var(--brand);
   --brand-text: oklch(0.74 0.15 265);
   --brand-soft: oklch(0.66 0.18 265 / 0.14);
 
   /* Signal green #00F59B */
   --signal: oklch(0.854 0.2 157.9);
+  --attention: var(--warning);
 
   --success: oklch(0.82 0.19 158);
   --warning: oklch(0.82 0.14 75);
-  --danger: oklch(0.7 0.18 25);
+  --danger: oklch(0.715 0.17 25);
   --info: oklch(0.76 0.11 225);
   --neutral: oklch(0.6 0.016 263);
   --destructive: var(--danger);
@@ -258,10 +267,17 @@
     /* App-like: no rubber-band bounce revealing the browser behind the UI */
     overscroll-behavior-y: none;
   }
-  /* Reserve scrollbar space only where scrollbars take space (mouse devices) */
-  @media (hover: hover) and (pointer: fine) {
+  /* Reserve scrollbar space only where scrollbars take space (mouse devices) and the document scrolls: from `md` up each pane
+     scrolls on its own, and the space would be an empty strip beside the real scrollbar */
+  @media (hover: hover) and (pointer: fine) and (width < 48rem) {
     html {
       scrollbar-gutter: stable;
+    }
+  }
+  /* On a phone the document scrolls under the top bar and the tab bar: a control that takes the focus must not end up behind them */
+  @media (width < 48rem) {
+    html {
+      scroll-padding-block: calc(3rem + env(safe-area-inset-top)) calc(3.75rem + env(safe-area-inset-bottom));
     }
   }
   /* Interactive chrome responds instantly to touch, without double-tap zoom delay */

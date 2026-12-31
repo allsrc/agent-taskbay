@@ -12,8 +12,9 @@ const geistSans = Geist({ variable: "--font-geist-sans", subsets: ["latin"] });
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 const spaceGrotesk = Space_Grotesk({ variable: "--font-space-grotesk", subsets: ["latin"] });
 
+// No `title` here: nearly every screen is a client component, so `ScreenTitle` names it. A title from Next.js would be put
+// back on a navigation and would hide the screen's own.
 export const metadata: Metadata = {
-  title: { default: "Agent Taskbay", template: "%s · Agent Taskbay" },
   description:
     "The human operations console for A2A agent workflows. Discover agents, operate durable tasks, handle human approvals, and audit work across an A2A agent mesh.",
 };
@@ -36,6 +37,7 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
       suppressHydrationWarning
     >
       <head>
+        <title>Agent Taskbay</title>
         <ThemeScript />
       </head>
       <body className="flex min-h-full flex-col">

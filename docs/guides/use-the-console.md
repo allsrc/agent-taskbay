@@ -22,13 +22,17 @@ The console is the web app you open in the browser. The sidebar lists its screen
 
 ## The sidebar
 
-The sidebar has four destinations, one per job: **Home** (what needs you), **Work** (start and follow work), **Agents** (connect and inspect agents) and, for administrators only, **Admin** (people, teams, agent access, policies and the audit trail). **New chat**, above them, opens the agent picker from anywhere. At the bottom are **Notifications**, **Settings** (your own defaults), your identity menu, a **Light** / **System** / **Dark** theme switch, and one line with the tenant of the first agent that reports one and the version of Agent Taskbay that is running (the package version, for example `v1.0.0`).
+The sidebar has four destinations, one per job: **Home** (what needs you), **Work** (start and follow work), **Agents** (connect and inspect agents) and, for administrators only, **Admin** (people, teams, agent access, policies and the audit trail). **New chat**, above them, opens the agent picker from anywhere. At the bottom are **Notifications**, **Settings** (your own defaults), your identity menu, a **Light** / **System** / **Dark** theme switch, and the version of Agent Taskbay that is running (the package version, for example "Version 1.0.0").
 
-On a medium screen the sidebar shrinks to an icon rail; from a large screen it shows labels. On a phone the bottom bar shows **Home**, **Work** and **Agents**, plus a **You** tab that opens a sheet with **Admin** (administrators), **Notifications**, **Settings**, your identity menu and the theme switch.
+On a medium screen the sidebar shrinks to an icon rail; from a large screen it shows labels. On a phone the bottom bar shows **Home**, **Work** and **Agents**, plus a **You** tab that opens a sheet with **Admin** (administrators), **Notifications**, **Settings**, your identity menu and the theme switch. The tab of the screen you are on is highlighted: **Work** on a chat, **Home** on an approval, **You** on Admin, Notifications and Settings.
 
-**Home** shows a badge with the number of items that need you. **Notifications** shows your unread count (shown as "99+" above 99). **You** shows a dot when anything inside it has a count.
+**Home** shows a badge with the number of items that need you. An approval that someone else must decide is listed but not counted. **Notifications** shows your unread count. Both show "99+" above 99. **You** shows a dot when anything inside it has a count.
 
-Screens that serve one of these jobs sit inside it: chats, **Find** (tasks started elsewhere) and **Orchestration** are part of **Work**, and approval pages are part of **Home**. Opening the console root (`/`) takes you to **Home**.
+Screens that serve one of these jobs sit inside it: chats, **Find** (tasks started elsewhere) and **How tasks connect** are part of **Work**, and approval pages are part of **Home**. Opening the console root (`/`) takes you to **Home**.
+
+The browser tab carries the name of the open screen, such as the title of a task or an approval, so you can tell several tabs apart.
+
+A step that cannot be undone, such as **Approve and send**, or that removes something asks first, and starts on **Cancel**: pressing Enter twice does not confirm it.
 
 ## Home
 
@@ -82,7 +86,7 @@ An agent that cannot list tasks shows "This agent does not support listing tasks
 
 A conversation is the set of tasks and messages that share one agent, tenant and A2A `contextId`. One conversation can hold many tasks. It is not stored as its own record. The console groups the tasks you can read when it loads them. Each recent conversation shows its title (the start of the first message you sent), the agent, the task count, how long ago it changed and the state of its latest task.
 
-To continue a conversation, open it from **Recent conversations**, from **Open in chat** on a task, or from **Open chat →** in Orchestration. Its URL starts with `/chat/c-`, and you can bookmark it.
+To continue a conversation, open it from **Recent conversations**, from **Open in chat** on a task, or from **Open chat** on [How tasks connect](#how-tasks-connect). Its URL starts with `/chat/c-`, and you can bookmark it.
 
 The chat header shows the agent, the first 18 characters of the `contextId` ("new conversation" before the first reply) and the latest task state. It has three buttons:
 
@@ -250,7 +254,7 @@ On a task page the **Identifiers** panel lists every ID in full with this explan
 
 ## Work
 
-**Work** (URL `/tasks`) lists the tasks you can read, most recently updated first, 50 per page, with **Previous**, **Refresh** and **Next**. Filters: **All**, **Active**, **Needs you**, **Done**, **Mine**, **Overdue** **Unassigned** and **Discovered** (tasks another system started that someone tracked, or that were found automatically). Each row shows the title, state, short task ID, agent and last change. The header has **New chat** and **Find** (find tasks another system started; see [Browse an agent's tasks](#browse-an-agents-tasks)), and under the filters, **See how tasks connect across conversations** opens [Orchestration](#orchestration-flows). It also shows the assignee, the due time and "escalated" when they apply.
+**Work** (URL `/tasks`) lists the tasks you can read, most recently updated first, 50 per page, with **Previous**, **Refresh** and **Next**. Filters: **All**, **Active**, **Needs you**, **Done**, **Mine**, **Overdue** **Unassigned** and **Discovered** (tasks another system started that someone tracked, or that were found automatically). Each row shows the title, state, short task ID, agent and last change. The header has **New chat** and **Find** (find tasks another system started; see [Browse an agent's tasks](#browse-an-agents-tasks)), and under the filters, **See how tasks connect across conversations** opens [How tasks connect](#how-tasks-connect). It also shows the assignee, the due time and "escalated" when they apply.
 
 A task another system started carries a **Discovered** tag in the list. Its page opens with a note, "Started outside Taskbay", saying who tracked it and when; **Dismiss** hides the note on this browser. In chat the conversation shows the same tag, and, since no person wrote the first message, is named after the task's title or the first thing the agent said (or a short task ID), never just the agent's name. You answer, steer and cancel it exactly like a task you started.
 
@@ -295,19 +299,19 @@ The remote IDs come from the agent and are for diagnosis. The console uses `loca
 
 ![A completed task, with its timeline, history and the approval that released it](../images/tasks.png)
 
-## Orchestration (Flows)
+## How tasks connect
 
-**Orchestration** (URL `/flows`, opened from **Work**) is a read-only picture of one conversation. It does not define, run or schedule workflows.
+**How tasks connect** (URL `/flows`, opened from **Work**) is a read-only picture of one conversation. It does not define, run or schedule workflows.
 
 It shows conversations that contain at least one task. With several, a row of tabs lets you pick one. The default is the conversation with the most tasks. For the chosen conversation it shows:
 
-- the `contextId` and **Open chat →**,
+- the context ID and **Open chat**,
 - a **Conversation agent** box naming the agent,
-- one card per task. A task that lists other tasks of the same conversation in its `referenceTaskIds` sits in a second column with those IDs on the card.
+- one card per task. A task that lists other tasks of the same conversation in its `referenceTaskIds` sits in a second column and names them under **Builds on**.
 
 The arrows are only a layout. They show references the agent or you set, not an execution order the console enforces. References to tasks outside the conversation are not drawn. Each card links to its task. The console has no link between tasks of different agents yet.
 
-![One conversation in Orchestration, with later tasks pointing at earlier ones](../images/flows.png)
+![Three tasks of one conversation; the third builds on the first two](../images/flows.png)
 
 ## Home list and Notifications
 
@@ -338,14 +342,13 @@ Anyone who can read a task can see that task's trail through **View the full tra
 
 **Settings** holds only your own defaults. Organization-wide settings are under [Administration](#administration-administrators-only).
 
-**Request defaults** and **Extensions** are stored in your browser's local storage (key `agent-taskbay.settings`). They apply only to chats you open in this browser. They are not saved on the server, not shared with other people, and not recorded in the audit trail. Every role can change them.
+**Request defaults** and **Extensions** are stored in your browser's local storage (key `agent-taskbay.settings`). They apply only to chats you open in this browser. They are not saved on the server, not shared with other people, and not recorded in the audit trail. Every role can change them. Push from agents into Taskbay is not a personal setting: an administrator sets it on the server; see [Receive push callbacks from agents](agent-push-callbacks.md).
 
 | Card | Setting | Effect |
 | --- | --- | --- |
 | **Request defaults** | **Plain text**, **Markdown**, **Structured data**, **PDF files** | The `acceptedOutputModes` used when an agent card declares none. The first three are on by default. |
 | | **Return immediately** | Default for agents that do not advertise streaming. Streaming-capable agents start with the option on; the per-chat switch overrides it. On by default. |
-| | **Push notifications** | Always off and disabled. It does nothing. Push from agents into Taskbay is set on the server; see [Receive push callbacks from agents](agent-push-callbacks.md). |
-| | **historyLength** | Default for the chat option. Empty means unset. |
+| | **History length** | Default for the chat option `historyLength`. Empty means no limit. |
 | **Extensions** | Extension URIs, **Add**, toggle, **Remove extension** | URIs you activate on every message you send, in addition to the extensions the console activates itself |
 
 Administrators also see a link to **Administration** at the bottom of the page.
@@ -377,6 +380,8 @@ Administrators also see a link to **Administration** at the bottom of the page.
 | A form shows as raw data | The agent does not advertise the extension, the form is outside the supported subset, or it was already answered | See [Rich content](../concepts/rich-content.md#when-it-fails) |
 | "Conversation not found" / "This conversation is unavailable in the current organization." | The link is from another organization, or you lost read access | Open the chat from **Recent conversations**, or ask for a grant |
 | "Task not found" | The task does not exist or you cannot read it. The server answers 404 rather than 403. | Ask an administrator for a grant |
+| "Your session ended." at the top of the screen | You were signed out: the session ran out, or an administrator changed your access | Copy anything you typed and have not sent, then choose **Sign in again**. You come back to the same screen. If you sign in again in another tab, the message goes away by itself. |
+| "This screen stopped working" | The screen could not be drawn. Nothing on the server changed. | Choose **Try again**. If it keeps happening, tell your administrator, with the reference if one is shown. |
 | Banner ending "Retrying server sync…" | The browser could not load tasks from the server | Check the server is running. The console retries on the next live-update signal (about every 15 seconds), or about every 5–7 seconds while the live-update stream is down. |
 | "Administrators only" on **Audit trail** | You are not an administrator | Open a task and use **View the full trail** |
 | **Administration** missing from the sidebar, or "Administrators only" | You are not an administrator | Ask an administrator |
@@ -388,7 +393,7 @@ More symptoms are in [Troubleshooting](../operations/troubleshooting.md).
 
 - Console labels, layouts and URLs are not part of the stable interface and can change in any release.
 - These screens are not covered by browser end-to-end tests. The structured-form and A2UI renderers have component tests, and the routes behind the screens are exercised by `npm run test:http`.
-- Conversations and the Orchestration view are built in your browser from the tasks it loads. The browser loads every task you can read, so very large task lists make them slow.
+- Conversations and **How tasks connect** are built in your browser from the tasks it loads. The browser loads every task you can read, so very large task lists make them slow.
 - The **{ } Wire** panel and the chat options are per tab and are lost on reload.
 - Browser-stored settings do not follow you to another browser or device.
 - The UI hides some controls by role but not all. The server enforces every permission.

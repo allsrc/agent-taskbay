@@ -4,9 +4,11 @@ import { useEffect, useState } from "react";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Bell, House, LayoutGrid, ListChecks, Plus, ShieldCheck, SlidersHorizontal, UserRound, type LucideIcon } from "lucide-react";
+import { Bell, House, LayoutGrid, ListChecks, Plus, ShieldCheck, SlidersHorizontal, UserRound } from "lucide-react";
 import { Logo } from "@/components/brand/logo";
 import { MobileTopBar } from "@/components/navigation/mobile-top-bar";
+import { LateTitleAnnouncer, ScreenTitle } from "@/components/navigation/screen-title";
+import { SessionEnded, useSessionEnded } from "@/components/navigation/session-ended";
 import { TabBar, type TabBarItem } from "@/components/navigation/tab-bar";
 import { ResponsiveDialog } from "@/components/patterns/responsive-dialog";
 import { ListGroup, ListItem } from "@/components/patterns/collections";
@@ -16,6 +18,7 @@ import { useTaskStore } from "@/store/task-store";
 import { NOTIFICATIONS_CHANGED, unreadLabel } from "@/lib/notification-view";
 import type { InboxPage } from "@/shared/notification-types";
 import { useAgentStore } from "@/store/agent-store";
+import { activeNavItem, phoneTabs, type NavItem } from "@/lib/navigation";
 import { useServerResource } from "@/lib/use-server-resource";
 import type { InboxPageView } from "@/shared/inbox-types";
 import { cn } from "@/lib/utils";
@@ -23,26 +26,13 @@ import { buttonVariants } from "@/components/ui/button";
 import { IdentityMenu } from "./identity-menu";
 import { SessionProvider, type Session } from "./session-context";
 
-interface NavItem {
-  href: Route;
-  label: string;
-  short: string;
-  icon: LucideIcon;
-  /** Primary destinations sit at the top of the sidebar and on the phone tab bar; the rest sit at the bottom. */
-  group: "primary" | "account";
-  /** Other paths that belong to this destination, so it stays highlighted on them. */
-  also?: string[];
-  /** Shown only to administrators; the server enforces access regardless. */
-  adminOnly?: boolean;
-}
-
 /**
  * Four destinations for four jobs: answer what needs you (Home), start and follow work (Work), connect agents (Agents)
  * and run the organization (Admin). Screens that used to be top-level live inside the destination whose job they serve.
  */
 export const NAV: NavItem[] = [
   { href: "/inbox" as Route, label: "Home", short: "Home", icon: House, group: "primary", also: ["/", "/approvals"] },
-  { href: "/tasks" as Route, label: "Work", short: "Work", icon: ListChecks, group: "primary", also: ["/chat", "/flows", "/discover"] },
+  { href: "/tasks" as Route, label: "Work", short: "Work", icon: ListChecks, group: "primary", also: ["/chat", "/flows", "/discover", "/audit"] },
   { href: "/agents" as Route, label: "Agents", short: "Agents", icon: LayoutGrid, group: "primary" },
   { href: "/admin" as Route, label: "Admin", short: "Admin", icon: ShieldCheck, group: "primary", adminOnly: true },
   { href: "/notifications" as Route, label: "Notifications", short: "Alerts", icon: Bell, group: "account" },
@@ -55,26 +45,16 @@ export function parentOf(pathname: string): Route | null {
   if (section === "inbox" && a && b) return "/inbox" as Route;
   if (section === "approvals" && a) return "/inbox" as Route;
   if (section === "admin" && a) return "/admin" as Route;
-  if (section === "chat" || section === "flows" || section === "discover") return "/tasks" as Route;
+  if (["chat", "flows", "discover", "audit"].includes(section)) return "/tasks" as Route;
   if (["tasks", "agents"].includes(section) && a) return `/${section}` as Route;
   return null;
-}
-
-const matches = (path: string, prefix: string) => (prefix === "/" ? path === "/" : path === prefix || path.startsWith(`${prefix}/`));
-
-/** The destination a path belongs to, so the sidebar highlights Work on a chat and Home on an approval. */
-export function activeNavItem(nav: NavItem[], path: string) {
-  return nav.find((item) => [item.href, ...(item.also ?? [])].some((prefix) => matches(path, prefix)));
-}
-
-function useActive(nav: NavItem[]) {
-  return activeNavItem(nav, usePathname() ?? "/");
 }
 
 function CountBadge({ count, label, children }: { count: number; label: string; children: React.ReactNode }) {
   return (
     <span
-      className="bg-brand text-brand-foreground ml-auto rounded-full px-1.5 font-mono text-[11px] leading-[18px] font-semibold tabular-nums"
+      role="img"
+      className="bg-brand-strong text-brand-foreground ml-auto rounded-full px-1.5 font-mono text-[11px] leading-[18px] font-semibold tabular-nums"
       aria-label={`${count} ${label}`}
     >
       {children}
@@ -82,10 +62,11 @@ function CountBadge({ count, label, children }: { count: number; label: string; 
   );
 }
 
-export function AppShell({ children, identity }: { children: React.ReactNode;
-  identity: Session }) {
+export function AppShell({ children, identity }: { children: React.ReactNode; identity: Session }) {
+  const path = usePathname() ?? "/";
   const nav = NAV.filter((item) => !item.adminOnly || identity.role === "admin");
-  const active = useActive(nav);
+  const active = activeNavItem(nav, path);
+  const phone = phoneTabs(nav, path);
   const [moreOpen, setMoreOpen] = useState(false);
   const unreadResource = useServerResource<InboxPage>("/api/notifications?limit=1&unread=true");
   const unread = unreadResource.data?.unread ?? 0;
@@ -95,25 +76,22 @@ export function AppShell({ children, identity }: { children: React.ReactNode;
     window.addEventListener(NOTIFICATIONS_CHANGED, refreshUnread);
     return () => window.removeEventListener(NOTIFICATIONS_CHANGED, refreshUnread);
   }, [refreshUnread]);
-  const needsYou = useServerResource<InboxPageView>("/api/inbox?view=needs-input&limit=100").data?.items.length ?? 0;
+  // An approval this person may not decide is listed, but it waits for someone else.
+  const needsYou = useServerResource<InboxPageView>("/api/inbox?view=needs-input&limit=100").data?.items.filter((item) => !item.barred).length ?? 0;
+  const sessionEnded = useSessionEnded(identity);
   const taskError = useTaskStore((state) => state.error);
-  const agents = useAgentStore((state) => state.agents);
   const refreshAgents = useAgentStore((state) => state.refresh);
   useEffect(() => {
     void refreshAgents();
   }, [refreshAgents]);
-  const tenant = agents.find((agent) => agent.view?.tenant)?.view?.tenant ?? "default";
 
   const badgeFor = (href: string) => (href === "/notifications" ? unread : href === "/inbox" ? needsYou : 0);
   const badgeLabel = (href: string) => (href === "/inbox" ? "items need you" : "unread notifications");
   const primary = nav.filter((item) => item.group === "primary");
   const account = nav.filter((item) => item.group === "account");
-  // The phone tab bar holds Home, Work and Agents; "You" opens Admin, notifications, settings, identity and theme.
-  const tabItems = primary.filter((item) => !item.adminOnly);
-  const youItems = nav.filter((item) => !tabItems.includes(item));
   const tabs: TabBarItem[] = [
-    ...tabItems.map((item) => ({ title: item.short, href: item.href, icon: item.icon, badge: badgeFor(item.href) || undefined })),
-    { title: "You", icon: UserRound, onSelect: () => setMoreOpen(true), badge: youItems.some((item) => badgeFor(item.href) > 0) ? true : undefined },
+    ...phone.tabs.map((item) => ({ title: item.short, href: item.href, icon: item.icon, active: phone.active === item, badge: badgeFor(item.href) || undefined, badgeLabel: badgeLabel(item.href) })),
+    { title: "You", icon: UserRound, onSelect: () => setMoreOpen(true), active: phone.active === "you", badge: phone.you.some((item) => badgeFor(item.href) > 0) ? true : undefined },
   ];
   const link = (item: NavItem) => {
     const on = active?.href === item.href;
@@ -135,7 +113,7 @@ export function AppShell({ children, identity }: { children: React.ReactNode;
           <>
             <span className="bg-brand absolute top-1.5 right-2.5 size-2 rounded-full lg:hidden" aria-hidden />
             <span className="hidden lg:contents">
-              <CountBadge count={count} label={badgeLabel(item.href)}>{item.href === "/notifications" ? unreadLabel(count) : count}</CountBadge>
+              <CountBadge count={count} label={badgeLabel(item.href)}>{unreadLabel(count)}</CountBadge>
             </span>
           </>
         )}
@@ -146,6 +124,7 @@ export function AppShell({ children, identity }: { children: React.ReactNode;
   return (
     <div className="bg-background text-foreground flex min-h-dvh md:h-dvh md:overflow-hidden">
       <DurableTaskSync />
+      <LateTitleAnnouncer path={path} />
       <aside className="bg-sidebar border-sidebar-border hidden w-16 shrink-0 flex-col border-r md:flex lg:w-60" data-chrome style={{ viewTransitionName: "side-bar" }}>
         <Link href={"/" as Route} className="flex h-14 items-center justify-center lg:justify-start lg:px-5" aria-label="Agent Taskbay home">
           <Logo className="[&>span:last-child]:hidden lg:[&>span:last-child]:inline" />
@@ -169,9 +148,7 @@ export function AppShell({ children, identity }: { children: React.ReactNode;
         <div className="hidden space-y-3 border-t border-sidebar-border p-3 lg:block">
           <IdentityMenu identity={identity} />
           <ThemeSegmented className="w-full" />
-          <p className="text-muted-foreground truncate px-1 text-[11px]" title={`Tenant ${tenant}`}>
-            Tenant {tenant} · v{process.env.NEXT_PUBLIC_APP_VERSION}
-          </p>
+          <p className="text-muted-foreground px-1 text-[11px]">Version {process.env.NEXT_PUBLIC_APP_VERSION}</p>
         </div>
       </aside>
 
@@ -182,7 +159,10 @@ export function AppShell({ children, identity }: { children: React.ReactNode;
         />
 
         <main className="flex min-w-0 flex-1 flex-col md:min-h-0">
-          {taskError && (
+          {/* The name of a screen that does not give its own. */}
+          {active && <ScreenTitle title={active.label} level="shell" />}
+          {/* Without a session every other read fails too; one message is enough. */}
+          {sessionEnded ? <SessionEnded /> : taskError && (
             <p role="alert" className="border-danger/30 bg-danger/10 text-danger border-b px-4 py-2.5 text-sm">
               {taskError} Retrying server sync…
             </p>
@@ -195,7 +175,7 @@ export function AppShell({ children, identity }: { children: React.ReactNode;
       <ResponsiveDialog open={moreOpen} onOpenChange={setMoreOpen} title="You" description={`Signed in as ${identity.displayName}`}>
         <div className="space-y-4">
           <ListGroup>
-            {youItems.map((item) => {
+            {phone.you.map((item) => {
               const count = badgeFor(item.href);
               return (
                 <ListItem
@@ -204,7 +184,7 @@ export function AppShell({ children, identity }: { children: React.ReactNode;
                   title={item.label}
                   href={item.href}
                   chevron
-                  trailing={count > 0 ? <span className="text-brand-text font-mono text-xs font-semibold">{count}</span> : undefined}
+                  trailing={count > 0 ? <span className="text-brand-text font-mono text-xs font-semibold">{unreadLabel(count)}</span> : undefined}
                   onClick={() => setMoreOpen(false)}
                 />
               );
