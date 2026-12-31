@@ -7,7 +7,7 @@ import { createDatabaseOrm } from "./orm";
 import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
-import { systemActor } from "../../application/ports/actor";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { acceptCommand } from "../../runtime/commands";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
@@ -30,6 +30,7 @@ async function contract(config: DatabaseConfig, directory: string) {
       normalizedCardJson: { capabilities: { extensions } }, complianceJson: {}, signatureStatus: "unsigned", digest: randomUUID().replaceAll("-", "").padEnd(64, "0"),
       displayName: null, description: null, protocolSnapshotVersion: null });
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     const store = new FilesystemArtifactStore(join(directory, "artifacts"));
     await createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID() }, { orm, store, manageSubscription: false, managePush: false })(
       { task: { id: "open", contextId: "c", status: { state: "TASK_STATE_WORKING" } } });
@@ -61,14 +62,13 @@ async function contract(config: DatabaseConfig, directory: string) {
     await record([]);
     await expect(send()).resolves.toMatchObject({ action: "send" });
     expect(await override(true) && (await createPersistenceRepositories(orm.em.fork()).agents.findById(org.id, agent.id))!.extensionOverride).toBe(true);
-    // Changing the setting through the runtime records who did it, and refuses an agent of another organization.
-    const admin = await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" });
+    // Changing the setting through the runtime records who did it, and refuses someone who claims to belong to another organization.
     await changeAgentSettings(admin, agent.id, { extensionOverride: false }, orm);
     await changeAgentSettings(admin, agent.id, { extensionOverride: true }, orm);
     expect((await orm.em.fork().find(SecurityAuditEntity, { actorUserId: admin.userId })).map((row) => row.action).filter((action) => action.startsWith("agent.extension")).sort())
       .toEqual(["agent.extension.override", "agent.extension.override.removed"]);
     expect((await orm.em.fork().find(SecurityAuditEntity, { action: "agent.extension.override" }))[0]).toMatchObject({ targetId: agent.id, organizationId: org.id });
-    await expect(changeAgentSettings({ ...admin, organizationId: randomUUID() }, agent.id, { extensionOverride: true }, orm)).rejects.toMatchObject({ status: 404 });
+    await expect(changeAgentSettings(personActor({ ...admin, organizationId: randomUUID() }, "web"), agent.id, { extensionOverride: true }, orm)).rejects.toMatchObject({ status: 401 });
     // The override belongs to one organization.
     expect(await createPersistenceRepositories(orm.em.fork()).agents.setExtensionOverride(randomUUID(), agent.id, false, new Date())).toBe(false);
   } finally { await orm.close(true); }

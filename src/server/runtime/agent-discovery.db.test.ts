@@ -1,0 +1,173 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { createServer, type RequestListener, type Server } from "node:http";
+import { createServer as createSocketServer, type AddressInfo, type Server as SocketServer, type Socket } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { MikroORM } from "@mikro-orm/core";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
+import { agentStatus } from "../../shared/agent-status";
+import { EncryptedDatabaseCredentialVault } from "../adapters/db/credential-vault";
+import { AgentCardSnapshotEntity, AgentEntity } from "../adapters/db/entities";
+import { createGrant } from "../adapters/db/grant-repository";
+import { provisionIdentity } from "../adapters/db/identity-repository";
+import { createDatabaseOrm } from "../adapters/db/orm";
+import { createPersistenceRepositories } from "../adapters/db/repositories";
+import { personActor, systemActor, type PersonActor } from "../application/ports/actor";
+import type { OrganizationRole } from "../application/ports/identity";
+import { checkAgent, listAgents } from "./agent-discovery";
+import { DatabaseAgentRegistry } from "./agent-registry";
+
+// Real agents over HTTP and a real database: the list answers from stored cards, whatever the agents do.
+let directory: string, orm: MikroORM, registry: DatabaseAgentRegistry, server: Server, tokens: SocketServer, admin: PersonActor, organizationId: string;
+const asked = new Map<string, number>();
+const silent = new Set<string>();
+const cards = new Map<string, Record<string, unknown>>();
+const held = new Set<Socket>();
+let tokenRequests = 0;
+const port = (of: { address(): unknown }) => (of.address() as AddressInfo).port;
+const url = (name: string) => `http://127.0.0.1:${port(server)}/${name}.json`;
+const options = (timeoutMs = 60_000) => ({ orm, registry, timeoutMs });
+
+const card = (name: string, extra: Record<string, unknown> = {}) => ({ name, description: `${name} does things`, version: "1", protocolVersion: "1.0",
+  supportedInterfaces: [{ url: `http://127.0.0.1:${port(server)}/a2a`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }], capabilities: {},
+  defaultInputModes: ["text/plain"], defaultOutputModes: ["text/plain"], skills: [{ id: "public", name: "Public", description: "", tags: [] }, { id: "private", name: "Private", description: "", tags: [] }], ...extra });
+const answer: RequestListener = (request, response) => {
+  const name = request.url!.slice(1).replace(".json", "");
+  asked.set(name, (asked.get(name) ?? 0) + 1);
+  if (silent.has(name)) return;
+  response.setHeader("Content-Type", "application/json").end(JSON.stringify(cards.get(name) ?? card(name)));
+};
+const listen = async (one: Server | SocketServer) => { await new Promise<void>((done) => { one.listen(0, "127.0.0.1", done); }); };
+const person = async (subject: string, role: OrganizationRole) =>
+  personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, organizationId, displayName: subject, role }), "web");
+const add = (name: string) => registry.as(admin).add(url(name));
+const removeAll = async () => { for (const agent of await registry.as(admin).list()) await registry.as(admin).remove(agent.id); };
+const snapshots = (agentId: string) => orm.em.fork().count(AgentCardSnapshotEntity, { agentId });
+/** As if the last check had been two minutes ago. */
+const age = async (agentId: string) => {
+  const row = await orm.em.fork().findOneOrFail(AgentEntity, { id: agentId });
+  const back = (date?: Date | null) => date ? new Date(date.getTime() - 120_000) : null;
+  await orm.em.fork().nativeUpdate(AgentEntity, { id: agentId }, { lastDiscoveryAt: back(row.lastDiscoveryAt), lastHealthyAt: back(row.lastHealthyAt) });
+};
+
+beforeAll(async () => {
+  vi.stubEnv("A2A_ALLOW_PRIVATE_NETWORKS", "true");
+  vi.stubEnv("A2A_VAULT_KEYS", JSON.stringify({ one: "a".repeat(64) }));
+  vi.stubEnv("A2A_VAULT_ACTIVE_KEY", "one");
+  directory = await mkdtemp(join(tmpdir(), "a2a-agent-list-"));
+  server = createServer(answer);
+  tokens = createSocketServer((socket) => { tokenRequests++; held.add(socket); socket.on("error", () => undefined); });
+  await Promise.all([listen(server), listen(tokens)]);
+  orm = await createDatabaseOrm({ profile: "pglite", dataDir: join(directory, "db") });
+  await orm.migrator.up();
+  registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+  await registry.as(systemActor("provisioning")).list();
+  organizationId = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!.id;
+  admin = await person("admin", "admin");
+});
+afterAll(async () => {
+  for (const socket of held) socket.destroy();
+  server?.closeAllConnections(); server?.close(); tokens?.close();
+  await orm?.close(true); await rm(directory, { recursive: true, force: true }); vi.unstubAllEnvs();
+});
+
+it("answers while an agent stays silent, and asks each agent once", async () => {
+  silent.add("silent");
+  const names = ["silent", ...Array.from({ length: 9 }, (_, index) => `agent-${index}`)];
+  for (const name of names) await add(name);
+  // Had the list waited for any answer, that agent would be reachable or not by now.
+  const first = await listAgents(admin, options(1_500));
+  expect(first.agents.map((agent) => [agent.reachable, agent.checking, agentStatus(agent)])).toEqual(names.map(() => [null, true, "checking"]));
+  // Someone else reads the list meanwhile: the same checks go on.
+  const second = await listAgents(admin, options());
+  expect(second.agents.every((agent) => agent.checking || agent.reachable)).toBe(true);
+  await Promise.all([first.checks, second.checks]);
+  expect(names.map((name) => asked.get(name))).toEqual(names.map(() => 1));
+
+  const settled = (await listAgents(admin, options())).agents;
+  expect(settled.map((agent) => [agent.name, agent.reachable, agent.checking, agentStatus(agent)]))
+    .toEqual(names.map((name) => name === "silent" ? [undefined, false, false, "unreachable"] : [name, true, false, "ready"]));
+  expect(settled[0]).toMatchObject({ error: "The agent has not answered yet.", reachedAt: null, checkedAt: expect.any(String) });
+  // Nothing is asked again while the answers are young.
+  expect(names.map((name) => asked.get(name))).toEqual(names.map(() => 1));
+  await removeAll();
+});
+
+it("keeps the last card of an agent that stops answering, and stores a card only when it changed", async () => {
+  const agent = await add("steady");
+  await checkAgent(admin, agent, options());
+  const [before] = (await listAgents(admin, options())).agents;
+  await age(agent.id);
+  await (await listAgents(admin, options())).checks;
+  expect(asked.get("steady")).toBe(2); expect(await snapshots(agent.id)).toBe(1);
+
+  silent.add("steady");
+  await age(agent.id);
+  const during = await listAgents(admin, options(200));
+  expect(during.agents[0]).toMatchObject({ name: "steady", reachable: true, checking: true }); expect(agentStatus(during.agents[0])).toBe("ready");
+  await during.checks;
+  const [failed] = (await listAgents(admin, options())).agents;
+  expect(failed).toMatchObject({ card: before.card, connection: before.connection, reachable: false, checking: false, reachedAt: during.agents[0].reachedAt });
+  expect(Date.parse(failed.checkedAt!)).toBeGreaterThan(Date.parse(failed.reachedAt!)); expect(agentStatus(failed)).toBe("unreachable");
+  await expect(checkAgent(admin, agent, options(200))).rejects.toThrow(/^The agent did not answer within/);
+  expect(await snapshots(agent.id)).toBe(1);
+
+  silent.delete("steady");
+  await checkAgent(admin, agent, options());
+  expect(await snapshots(agent.id)).toBe(1);
+  cards.set("steady", card("steady", { version: "2" }));
+  await checkAgent(admin, agent, options());
+  expect(await snapshots(agent.id)).toBe(2);
+  expect((await listAgents(admin, options())).agents[0]).toMatchObject({ reachable: true, card: { version: "2" } });
+  await removeAll();
+});
+
+it("stores the facts of a check without a credential or the exchange with the agent", async () => {
+  const agent = await add("facts");
+  await checkAgent(admin, agent, options());
+  const stored = await orm.em.fork().findOneOrFail(AgentCardSnapshotEntity, { agentId: agent.id });
+  expect(stored).toMatchObject({ kind: "public", resolvedCardUrl: url("facts"), signatureStatus: "unsigned", rawCardJson: card("facts"), complianceJson: { version: "1.0" } });
+  expect(JSON.stringify(stored)).not.toMatch(/telemetry|durationMs/);
+  expect(await orm.em.fork().findOneOrFail(AgentEntity, { id: agent.id })).toMatchObject({ displayName: "facts", description: "facts does things", protocolSnapshotVersion: "1.0" });
+  await removeAll();
+});
+
+it("asks no token server when it lists an agent with OAuth credentials", async () => {
+  const agent = await add("oauth");
+  await checkAgent(admin, agent, options());
+  const origin = `https://127.0.0.1:${port(tokens)}`;
+  await new EncryptedDatabaseCredentialVault(orm.em.fork()).store(organizationId, agent.id, { origins: [origin],
+    credential: { type: "oauthClient", issuer: origin, tokenEndpoint: `${origin}/token`, clientId: "taskbay", clientSecret: "not-a-real-secret" } });
+  const listed = await listAgents(admin, options());
+  await listed.checks;
+  expect(listed.agents[0]).toMatchObject({ connection: { binding: "JSONRPC" }, reachable: true, checking: false });
+  expect(tokenRequests).toBe(0);
+  // A token server that never answers counts as an agent that never answers.
+  await age(agent.id);
+  const stale = await listAgents(admin, options(500));
+  expect(stale.agents[0]).toMatchObject({ name: "oauth", checking: true });
+  await stale.checks;
+  expect(tokenRequests).toBe(1);
+  expect((await listAgents(admin, options())).agents[0]).toMatchObject({ name: "oauth", reachable: false });
+  await removeAll();
+});
+
+it("shows each person their agents and whether they may send", async () => {
+  const agent = await add("shared");
+  const grant = (who: PersonActor, skillId: string | null, permission: "read" | "operate") => orm.em.fork().transactional((tx) =>
+    createGrant(tx, admin, { subjectType: "membership", subjectId: who.membershipId, agentId: agent.id, skillId, permission }));
+  const [operator, reader, viewer, skilled, nobody] = [await person("operator", "operator"), await person("reader", "operator"), await person("viewer", "viewer"),
+    await person("skilled", "operator"), await person("nobody", "operator")];
+  await grant(operator, null, "operate"); await grant(reader, null, "read"); await grant(viewer, null, "operate");
+  const seen = async (who: PersonActor) => (await listAgents(who, options())).agents[0];
+  await (await listAgents(admin, options())).checks;
+  await grant(skilled, "public", "operate");
+  const entries = await Promise.all([admin, operator, reader, viewer, skilled].map(seen));
+  expect(entries.map((entry) => [entry.canOperate, entry.skills!.map((skill) => skill.id).join(" ")]))
+    .toEqual([[true, "public private"], [true, "public private"], [false, "public private"], [false, "public private"], [true, "public"]]);
+  expect((await listAgents(nobody, options())).agents).toEqual([]);
+  await expect(checkAgent(nobody, agent, options())).rejects.toThrow("Unknown agent.");
+  // A check shows a person no more than the list does.
+  expect(await checkAgent(skilled, agent, options())).toMatchObject({ card: { description: "Restricted skill access", skills: [{ id: "public" }] }, report: { issues: [], passed: [] } });
+  await removeAll();
+});

@@ -52,9 +52,8 @@ function cycles(): string[][] {
 const SUPPRESSED: Record<string, string[]> = {
   "src/app/api/admin/security/route.ts": ["auth/config", "auth/principal-context", "db/entities", "db/grant-repository", "db/identity-repository", "db/orm", "db/people-repository"].map((name) => `@/server/adapters/${name}`),
   "src/app/api/agents/[agentId]/ag-ui/route.ts": ["@/server/adapters/agui/run-input", "@/server/adapters/agui/translator"],
-  "src/app/api/agents/preview/route.ts": ["@/server/adapters/a2a/gateway"],
   "src/app/api/tasks/events/route.ts": ["@/server/adapters/live/freshness-stream"],
-  "src/server/adapters/db/agent-registry.ts": ["../../application/services/access-policy", "../../application/services/agent-catalog", "../../application/services/authorization"],
+  "src/server/adapters/db/agent-registry.ts": ["../../runtime/agent-registry"],
   "src/server/adapters/db/security-repository.ts": ["../../application/services/access-policy", "../auth/principal-context"],
 };
 

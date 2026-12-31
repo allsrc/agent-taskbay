@@ -11,7 +11,7 @@ async function handlePOST(_request: Request, context: { params: Promise<{ agentI
   try {
     const agent = await agentRegistry().as(actor).get((await context.params).agentId);
     if (!agent) return Response.json({ error: { message: "Unknown agent." } }, { status: 404, headers: { "Cache-Control": "no-store" } });
-    const result = await refreshExtendedCard(agent.id);
+    const result = await refreshExtendedCard(actor, agent.id);
     return Response.json(result ?? { available: false }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return apiError(error); }
 }

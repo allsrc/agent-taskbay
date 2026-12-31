@@ -63,6 +63,9 @@ try {
   assert.deepEqual({ ...(await entry()).connection, interfaceUrl: undefined }, { binding: "JSONRPC", interfaceUrl: undefined, protocolVersion: "1.0", tenant: "", tenants: [], pinned: false,
     negotiated: [], ignored: [], required: [], unsupportedRequired: [] });
   await agent.control({ tenants: ["acme", "beta"] });
+  // The list shows the stored card. Asking for the agent itself checks it now.
+  assert.deepEqual((await entry()).connection.tenants, []);
+  assert.equal((await call(`/api/agents/${registered.id}`)).status, 200);
   const several = (await entry()).connection;
   assert.deepEqual(several.tenants, ["acme", "beta"]);
   assert.equal(several.tenant, "beta");
