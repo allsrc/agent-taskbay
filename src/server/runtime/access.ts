@@ -19,7 +19,8 @@ export async function accessFor(em: EntityManager, actor: Actor): Promise<Access
       const now = await new DatabaseIdentityRepository(em).resolveMembership(actor.membershipId);
       if (!now || now.userId !== actor.userId || now.organizationId !== actor.organizationId) throw new AuthenticationError();
       const current = personActor(now, actor.surface);
-      return new AccessPolicy(current, await new DatabaseAccessPolicyRepository(em).grantsFor(current));
+      // An administrator needs no grants.
+      return new AccessPolicy(current, current.role === "admin" ? [] : await new DatabaseAccessPolicyRepository(em).grantsFor(current));
     }
     default: throw new Error(`Unknown kind of actor: ${String((actor satisfies never as { kind?: unknown }).kind)}`);
   }

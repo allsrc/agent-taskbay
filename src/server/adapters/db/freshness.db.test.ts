@@ -6,9 +6,10 @@ import { describe, expect, it } from "vitest";
 import type { DatabaseConfig } from "./config";
 import type { JsonValue } from "../../domain/persistence-model";
 import { createDatabaseOrm, withJobEntityManager } from "./orm";
+import { provisionIdentity } from "./identity-repository";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
-import { systemActor } from "../../application/ports/actor";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { OutboxMessageEntity, TaskEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { DatabaseFreshness } from "./database-freshness";
@@ -30,6 +31,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const agent = await registry.add("https://freshness.example.test/card");
     const ports = () => createPersistenceRepositories(orm.em.fork());
     const org = (await ports().organizations.findBySlug("local"))!;
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     expect(await orm.migrator.checkSchema()).toBe(false);
 
     const observe = (event = snapshot("shared"), tenant = "") => createTaskObserver({
@@ -39,7 +41,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const first = await observe();
     expect(await count()).toBe(1);
     await observe(); expect(await count()).toBe(1); // duplicate ingestion creates no signal.
-    await expect(createTaskObserver({ agentId: agent.id, sessionId: "rollback", requestId: "rollback" }, {
+    await expect(createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: "rollback", requestId: "rollback" }, {
       orm, store, onObserved: async () => { throw new Error("rollback"); },
     })(snapshot("rollback"))).rejects.toThrow("rollback");
     expect(await count()).toBe(1);
@@ -49,7 +51,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(signal.aggregateId).toBe(first.localId);
     const local = new InProcessFreshness();
     const shared = new DatabaseFreshness(orm);
-    const read = () => withTaskQueries((query) => query.detail(org.id, first.localId), orm);
+    const read = () => withTaskQueries(admin, (query) => query.detail(org.id, first.localId), orm);
     const before = await read();
     const publisher = config.profile === "pglite" ? local : shared;
     expect(await publisher.readToken(org.id)).toBe("");

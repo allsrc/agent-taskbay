@@ -4,10 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createDatabaseOrm } from "./orm";
+import { provisionIdentity } from "./identity-repository";
 import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
-import { systemActor } from "../../application/ports/actor";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
 import { acceptCommand } from "../../runtime/commands";
 import type { JsonValue } from "../../domain/persistence-model";
@@ -24,6 +25,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const store = new FilesystemArtifactStore(join(directory, "artifacts"));
     const repositories = () => createPersistenceRepositories(orm.em.fork());
     const org = (await repositories().organizations.findBySlug("local"))!;
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     const plain = createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID() }, { orm, store, manageSubscription: false, managePush: false });
     const working = { task: { id: "busy", contextId: "ctx", status: { state: "TASK_STATE_WORKING" } } };
     const first = await plain(working);
@@ -33,7 +35,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     /** Accepts a send command the way the API does, settles it as the worker would, and, when it succeeded, records the agent's reply. */
     async function steer(taskId: string, status: "succeeded" | "rejected" | "pending" | "uncertain", event?: Record<string, unknown>) {
       const messageId = `m-${++sent}`;
-      const command = await acceptCommand(agent.id, { text: `instruction ${sent}`, taskId, messageId }, `key-${messageId}`, { orm, store });
+      const command = await acceptCommand(admin, agent.id, { text: `instruction ${sent}`, taskId, messageId }, `key-${messageId}`, { orm, store });
       if (status !== "pending") {
         await repositories().commands.update(org.id, command.id, { status, resultJson: null, lastError: null, errorKind: status === "rejected" ? "unsupported_operation" : null, updatedAt: new Date() });
       }
@@ -45,7 +47,7 @@ async function contract(config: DatabaseConfig, directory: string) {
       }
       return { messageId, command };
     }
-    const steering = async (localId: string) => (await withTaskQueries((query, organizationId) => query.detail(organizationId, localId), orm, store))?.steering;
+    const steering = async (localId: string) => (await withTaskQueries(admin, (query, organizationId) => query.detail(organizationId, localId), orm, store))?.steering;
 
     // Accepted, and the agent shows nothing new: delivered. (An agent that ignores input behaves like this.)
     const quiet = await steer("busy", "succeeded");
@@ -82,7 +84,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await repositories().commands.findSendsByMessageIds(randomUUID(), agent.id, "", [quiet.messageId])).toEqual([]);
     expect(await repositories().commands.listUnsettledSends(randomUUID(), agent.id, "", new Date(0), 10)).toEqual([]);
     // A list row carries no steering.
-    const rows = await withTaskQueries((query, organizationId) => query.listPage(organizationId, { limit: 10 }), orm, store);
+    const rows = await withTaskQueries(admin, (query, organizationId) => query.listPage(organizationId, { limit: 10 }), orm, store);
     expect(rows.tasks.every((task) => (task as { steering?: unknown }).steering === undefined)).toBe(true);
   } finally { await orm.close(true); }
 }

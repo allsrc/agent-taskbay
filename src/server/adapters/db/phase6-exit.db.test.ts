@@ -9,9 +9,9 @@ import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
 import { DatabaseAgentRegistry } from "./agent-registry";
-import { systemActor } from "../../application/ports/actor";
+import { SystemAccess } from "../../application/services/access-policy";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { DecisionEntity, DecisionRequestEntity, TaskCommandEntity } from "./entities";
-import { withPrincipal } from "../auth/principal-context";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { DecisionService } from "../../application/services/decisions";
@@ -44,8 +44,8 @@ async function contract(config: DatabaseConfig, directory: string) {
     const agent = await registry.add("https://fixture.example.test/card");
     await registry.recordDiscovery(agent.id, { resolvedCardUrl: agent.cardUrl, rawCardJson: {}, complianceJson: {}, digest: "d".repeat(64), signatureStatus: "unsigned",
       normalizedCardJson: { skills: [{ id: "public" }], capabilities: { extensions: [{ uri: SKILL_ROUTING_EXTENSION }, { uri: APPROVAL_REQUEST_EXTENSION_URI }] } } } as never);
-    const person = (subject: string, role: "admin" | "operator" | "viewer") =>
-      provisionIdentity(orm.em.fork(), { issuer: "https://idp.example.test", subject, displayName: subject, organizationId: org.id, role });
+    const person = async (subject: string, role: "admin" | "operator" | "viewer") =>
+      personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.example.test", subject, displayName: subject, organizationId: org.id, role }), "web");
     const admin = await person("admin", "admin");
     const operator = await person("operator", "operator");
     const viewer = await person("viewer", "viewer");
@@ -64,10 +64,10 @@ async function contract(config: DatabaseConfig, directory: string) {
     for (const [label, body] of PAYLOADS) {
       const before = await commands();
       for (const [who, principal, status] of [["viewer", viewer, 403], ["ungranted operator", ungranted, 403], ["skill-scoped operator, agent-wide", skillScoped, 403]] as const) {
-        await expect(withPrincipal(principal, () => acceptCommand(agent.id, body, `refused-${index}-${who}`, { orm, store })), `${label} by ${who}`).rejects.toMatchObject({ status });
+        await expect(acceptCommand(principal, agent.id, body, `refused-${index}-${who}`, { orm, store }), `${label} by ${who}`).rejects.toMatchObject({ status });
       }
       expect(await commands(), `${label}: nothing stored after refusals`).toBe(before);
-      const accepted = await withPrincipal(operator, () => acceptCommand(agent.id, body, `allowed-${index}`, { orm, store }));
+      const accepted = await acceptCommand(operator, agent.id, body, `allowed-${index}`, { orm, store });
       const payload = JSON.parse(Buffer.from((await store.get(org.id, accepted.payloadObjectKey.split("/")[1]!))!).toString("utf8"));
       if (body.parts) expect(payload.parts, label).toEqual(body.parts);
       expect(payload.requestMetadata?.[SKILL_ROUTING_EXTENSION], `${label}: no routing scope smuggled in`).toBeUndefined();
@@ -84,18 +84,19 @@ async function contract(config: DatabaseConfig, directory: string) {
     const view = { localId: taskId, taskId: "remote-1", tenant: "", agentId: agent.id, agentName: "A", kind: "task", state: "TASK_STATE_INPUT_REQUIRED", createdAt: "", updatedAt: "", artifacts: [], referenceLinks: {},
       messages: [{ id: "m1", role: "agent", fromStatus: true, timestamp: "", parts: [{ id: "p", kind: "data", mediaType: APPROVAL_REQUEST_MEDIA_TYPE,
         value: { title: "Delete staging", risk: "high", action: { kind: "send_message", text: "Yes, delete staging", taskId: "someone-elses", assignedMembershipId: ungranted.membershipId } } }] }] } as DurableTaskView;
-    await orm.em.fork().transactional((tx) => openAgentApprovalIfRequested(tx, org.id, view, store));
+    const ingestion = new SystemAccess(systemActor("ingestion"));
+    await orm.em.fork().transactional((tx) => openAgentApprovalIfRequested(tx, ingestion, org.id, view, store));
     const request = (await orm.em.fork().find(DecisionRequestEntity, {}))[0]!;
     expect(request).toMatchObject({ taskId, agentId: agent.id, requesterUserId: null, assignedMembershipId: null });
     const service = new DecisionService(decisionUnitOfWork({ orm, store }));
-    const decide = (principal: typeof operator, key: string) => withPrincipal(principal, () => service.decide({ principal, requestId: request.id, outcome: "approve", rationale: "", expectedRevision: 1, idempotencyKey: key }));
-    await expect(withPrincipal(ungranted, () => readDecision(request.id, { orm, store }))).resolves.toBeUndefined();
+    const decide = (principal: typeof operator, key: string) => service.decide({ principal, requestId: request.id, outcome: "approve", rationale: "", expectedRevision: 1, idempotencyKey: key });
+    await expect(readDecision(ungranted, request.id, { orm, store })).resolves.toBeUndefined();
     await expect(decide(ungranted, "u")).rejects.toMatchObject({ status: 404 });
     await expect(decide(viewer, "v")).rejects.toMatchObject({ status: 403 });
     expect(await orm.em.fork().count(DecisionEntity, {})).toBe(0);
     // The same agent without the advertised extension, or a part naming other tasks' scope, changes none of this.
     const other = await registry.add("https://other.example.test/card");
-    await orm.em.fork().transactional((tx) => openAgentApprovalIfRequested(tx, org.id, { ...view, agentId: other.id, localId: randomUUID() }, store));
+    await orm.em.fork().transactional((tx) => openAgentApprovalIfRequested(tx, ingestion, org.id, { ...view, agentId: other.id, localId: randomUUID() }, store));
     expect(await orm.em.fork().count(DecisionRequestEntity, {})).toBe(1);
     const decided = await decide(operator, "operator-approves");
     expect(decided.kind === "decided" && decided.decision.reviewerUserId).toBe(operator.userId);

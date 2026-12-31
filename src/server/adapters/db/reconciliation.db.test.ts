@@ -8,9 +8,10 @@ import type { A2AReconciliationGateway } from "../../application/ports/reconcili
 import { ListTasksUnsupported } from "../../application/ports/reconciliation";
 import type { JsonValue } from "../../domain/persistence-model";
 import { createDatabaseOrm } from "./orm";
+import { provisionIdentity } from "./identity-repository";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
-import { systemActor } from "../../application/ports/actor";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { SyncCursorEntity, TaskEventEntity, TaskEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { createTaskObserver } from "../../runtime/task-persistence";
@@ -31,6 +32,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const otherAgent = await registry.add("https://other.example.test/card");
     const ports = () => createPersistenceRepositories(orm.em.fork());
     const org = (await ports().organizations.findBySlug("local"))!;
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     const observe = (id: string, tenant = "", selected = agent.id, event = snapshot(id)) => createTaskObserver({
       organizationId: org.id, agentId: selected, tenant, sessionId: randomUUID(), requestId: randomUUID(),
     }, { orm, store })(event);
@@ -40,7 +42,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const third = await observe("shared", "", otherAgent.id);
     await observe("direct", "", agent.id, { message: { messageId: "direct", parts: [{ text: "Answer" }] } });
     expect(await orm.em.fork().count(SyncCursorEntity, {})).toBe(6);
-    await expect(createTaskObserver({ agentId: agent.id, sessionId: "rollback", requestId: "rollback" }, {
+    await expect(createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: "rollback", requestId: "rollback" }, {
       orm, store, onObserved: async () => { throw new Error("rollback"); },
     })(snapshot("rollback"))).rejects.toThrow();
     expect(await orm.em.fork().count(TaskEntity, { remoteTaskId: "rollback" })).toBe(0);
@@ -166,7 +168,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(JSON.stringify(preserved.contentJson)).toContain("Fresh");
     expect(JSON.stringify(preserved.contentJson)).not.toContain("Stale");
     // Reconciliation does not resend or resolve an uncertain initial command.
-    const command = await acceptCommand(agent.id, { text: "Unknown remote outcome" }, "uncertain", { orm, store });
+    const command = await acceptCommand(admin, agent.id, { text: "Unknown remote outcome" }, "uncertain", { orm, store });
     await ports().commands.update(org.id, command.id, { status: "uncertain", resultJson: null, lastError: "Unknown", updatedAt: new Date() });
     await ready("");
     await worker({ get: async () => snapshot("lost"), list: async () => ({ tasks: [snapshot("unknown-send-outcome")], nextPageToken: "" }) }).runOne("uncertain-read", shutdown.signal);
