@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SdkExtendedCardGateway } from "../adapters/a2a/extended-card-gateway";
 import { validateTargetUrl, resolveTarget } from "../adapters/outbound-http/url-safety";
 import { validateCardUrl } from "../application/services/agent-catalog";
 import { DiscoveryError } from "../application/ports/remote-tasks";
 import { RateLimitError } from "../application/ports/rate-limit";
 import { CommandError } from "../application/services/task-command";
 import { assertNicknameFree, normalizeNickname } from "../domain/agent-label";
+import type { AgentRecord } from "../domain/persistence-model";
 import { ExplainedError } from "../domain/explained-error";
 import { apiError, describeError, failureText } from "./api-response";
 import { RequestValidationError } from "./request-guard";
@@ -56,6 +58,7 @@ describe("an error written for the person who asked", () => {
     expect(await told(() => validateCardUrl("ftp://agent.test/card"))).toBe("Agent Card URL must be http(s).");
     expect(await told(() => validateTargetUrl("https://user:secret@agent.test/"))).toContain("without credentials");
     expect(await told(() => resolveTarget("https://typo.test/card", (async () => { throw Object.assign(new Error("getaddrinfo ENOTFOUND typo.test"), { code: "ENOTFOUND" }); }) as never))).toBe("No address was found for typo.test.");
+    expect(await told(() => new SdkExtendedCardGateway({ resolve: async () => { throw new Error("A secret."); } }).fetch({ id: "a", organizationId: "o", cardUrl: "https://agent.test/card" } as AgentRecord))).toBe("Extended Agent Card fetch failed.");
     expect(await told(() => normalizeNickname("x".repeat(101)))).toContain("at most 100 characters");
     expect(await told(() => assertNicknameFree([{ id: "a", enabled: true, nickname: "Ops" }], "b", "ops"))).toContain("already called");
     expect(logged()).toBe("");
