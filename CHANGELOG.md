@@ -59,6 +59,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 
 - **The chat says when you cannot send, and why,** and offers the ways on. What you had typed is kept. People who may only read are told so.
 - **Messages show who sent them.** An approved text names the approver and links to the approval.
+- The chat and the task page say what became of an approval, for example that the approved answer is on its way, so nobody answers twice unknowingly.
 - **A task says at the top what it waits for:** your approval, your input, or someone else.
 - A task has one name on every screen: its title, else the first thing a person wrote, else "Task" and the start of its ID. It is never named after the agent.
 - Forms, form answers and approval requests are shown in words, with the exact data one click away. The **Wire** panel is closed until you open it.
@@ -67,7 +68,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 
 #### Administration and the audit trail
 
-- Administration pages are grouped in a list on the left, or a menu on a phone. The notification webhook has its own page, **Channel**. Changing a person's role asks first.
+- Administration pages are grouped in a list on the left, or a menu on a phone. The notification webhook has its own page, **Channel**. Changing a person's role, revoking access and removing somebody from a team ask first, and **Grant access** starts without a recipient.
 - Two enabled teams cannot have the same name. Existing duplicates stay.
 - **The audit trail names the agent, person, team, role and permission** of each entry, whether it came through the console or AG-UI, and what became of each message. Everyone who can read a task can filter its trail by **Messages sent**. Older entries can lack some of this, because entries are never changed.
 - Confirmations (approve, remove an agent, deactivate a person, disable a team) are in-app dialogs that show what will happen, instead of the browser's own prompt.
@@ -76,7 +77,8 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 
 - Colors for risk, access and state follow their meaning, and small text is easier to read in the light theme. Dialogs that approve, remove or deactivate start on Cancel.
 - When your session ends, the console says so and brings you back to the same screen after you sign in. A screen that fails offers **Try again** instead of going blank.
-- Browser tabs carry the name of the open screen, and lists and menus work better with the keyboard and on a phone.
+- Browser tabs carry the name of the open screen. You can go from the list to a decision with the keyboard alone, and lists and menus work better on a phone.
+- After a server error, a screen says that it could not be loaded, not "not found" or "all caught up".
 - Removed: the push notifications switch in Settings, which did nothing ([#47](https://github.com/allsrc/agent-taskbay/issues/47)).
 - A branded "page not found" screen, fine-line illustrations for empty states, and copy fixes (the connect dialog points to Administration for grants; Settings no longer cites an old roadmap phase).
 
@@ -119,6 +121,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - Quick replies and form answers go to the task that asked, not to the one chosen under **Send to**. **Try again** sends a message to the same task as the first time.
 - A task started with a file or a form had a name on its own page but only an ID in lists. Run `npm run db:projections:rebuild` to rename older ones.
 - **Stop and restart** no longer cancels a task when Taskbay already knows that the new one would be refused.
+- Opening another screen right after starting a chat no longer gets lost.
 - **New conversation** and the browser's Back button work after a new chat has become a conversation.
 - A command that failed before anything was sent could end as `uncertain`. It is now tried up to three times and then ends as `failed`.
 - A failed AG-UI run answers `503` when the fault is Taskbay's, and can be retried with the same `runId`.
