@@ -1,0 +1,159 @@
+// @vitest-environment jsdom
+import { act, Suspense, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { SessionProvider } from "@/components/session-context";
+import { BAR_TEXT } from "@/shared/bar-text";
+import type { DecisionDetail, ReviewerOption, ReviewerStanding } from "@/shared/decision-types";
+import type { InboxItem } from "@/shared/inbox-types";
+import ApprovalPage from "./approvals/[decisionId]/page";
+import HomeOverview from "./inbox/page";
+import HomeLayout from "./layout";
+
+let params: Record<string, string> = {}, search = "";
+vi.mock("next/navigation", () => ({ useParams: () => params, useSearchParams: () => new URLSearchParams(search), useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/link", () => ({ default: ({ children, href, className, "aria-current": current }: { children: ReactNode; href: string; className?: string; "aria-current"?: "true" }) => <a href={href} className={className} aria-current={current}>{children}</a> }));
+vi.mock("@/lib/task-freshness", () => ({ subscribeTaskFreshness: () => () => undefined }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const later = new Date(Date.now() + 3_600_000).toISOString();
+const item = (extra: Partial<InboxItem>): InboxItem => ({ kind: "approval", id: "ap", taskId: "t", agentId: "a", agentName: "Deployer", skillId: null, status: "pending", open: true, title: "Delete staging", risk: "high",
+  assigneeMembershipId: null, assigneeName: null, dueAt: null, expiresAt: later, escalationLevel: 0, updatedAt: "2026-01-01T00:00:00Z", ...extra });
+const standing = (extra: Partial<ReviewerStanding> = {}): ReviewerStanding => ({ mayDecide: false, mayReject: true, barred: null, ...extra });
+const detail = (viewer: ReviewerStanding, extra: { request?: Partial<DecisionDetail["request"]>; rest?: Partial<DecisionDetail> } = {}): DecisionDetail => ({
+  request: { id: "ap", taskId: "t", agentId: "a", tenant: "", skillId: null, kind: "send_message", status: "pending", title: "Delete staging", summary: "", risk: "high", policy: { allowedOutcomes: ["approve", "reject", "edit", "request_changes", "delegate"], separationOfDuties: true },
+    requesterUserId: null, assignedMembershipId: null, currentRevision: 1, expiresAt: later, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", agentName: "Deployer", ...extra.request },
+  revisions: [{ id: "r1", number: 1, action: { kind: "send_message", text: "Yes, delete it" }, digest: "d".repeat(64), authorType: "agent", authorUserId: null, createdAt: "2026-01-01T00:00:00Z" }],
+  decisions: [], executions: [], people: { bob: "Bob", "m-bob": "Bob" }, viewer: { userId: "ada", membershipId: "m-ada", role: "operator", ...viewer }, origin: { startedByUserId: "bob", outside: false }, ...extra.rest });
+
+let container: HTMLDivElement, root: Root, inbox: InboxItem[], approval: DecisionDetail, reviewers: ReviewerOption[], reads: string[], posts: Array<{ url: string; body: Record<string, unknown>; key: string | null }>, answer: () => Response;
+beforeEach(() => {
+  container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+  params = {}; search = ""; inbox = []; reviewers = [{ membershipId: "m-ada", displayName: "Ada", role: "operator", self: true, barred: null }]; reads = []; posts = []; answer = () => Response.json({});
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method === "POST") { posts.push({ url, body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") }); return answer(); }
+    reads.push(url);
+    if (url.startsWith("/api/inbox")) return Response.json({ items: inbox, next: null });
+    if (url.startsWith("/api/reviewers")) return Response.json({ reviewers });
+    return Response.json(approval);
+  }));
+});
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
+
+const render = (children: ReactNode) => act(async () => root.render(<SessionProvider session={{ userId: "ada", displayName: "Ada", role: "operator", development: false }}><Suspense>{children}</Suspense></SessionProvider>));
+const button = (label: string) => [...document.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === label);
+const press = (label: string) => act(async () => button(label)!.click());
+const type = (field: string, value: string) => act(async () => {
+  const input = container.querySelector<HTMLTextAreaElement>(field)!;
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+describe("the Home list", () => {
+  const open = () => container.querySelector('[aria-current="true"]')?.getAttribute("href");
+  it("stays beside a task and an approval that are opened from it, and marks the open one", async () => {
+    inbox = [item({}), item({ kind: "task", id: "t2", status: "TASK_STATE_INPUT_REQUIRED", title: "Pick a region", risk: null })];
+    search = "kind=approval&view=all";
+    await render(<HomeLayout>overview</HomeLayout>);
+    expect(reads).toEqual(["/api/inbox?view=all&limit=30&kind=approval"]);
+    expect([...container.querySelectorAll("a")].map((link) => link.getAttribute("href"))).toEqual(["/approvals/ap", "/inbox/tasks/t2"]);
+    search = "";
+    for (const [opened, href] of [[{ decisionId: "ap" }, "/approvals/ap"], [{ taskId: "t2" }, "/inbox/tasks/t2"]] as const) {
+      params = opened;
+      await render(<HomeLayout>detail</HomeLayout>);
+      expect(open()).toBe(href);
+    }
+    expect(reads, "the filters stay, so nothing is read again").toHaveLength(1);
+  });
+  it("says when someone else must decide", async () => {
+    inbox = [item({ barred: "starter" }), item({ id: "ap2", barred: null })];
+    await render(<HomeLayout>overview</HomeLayout>);
+    expect([...container.querySelectorAll("a")].map((link) => link.textContent!.includes("Someone else must decide"))).toEqual([true, false]);
+  });
+  it("does not count an approval that someone else must decide as needing you", async () => {
+    inbox = [item({ barred: "starter" })];
+    await render(<HomeOverview />);
+    expect(container.textContent).toContain("You're all caught up");
+    expect(container.textContent).toContain("waits for someone else");
+    inbox = [item({ barred: "starter" }), item({ id: "ap2", barred: null })];
+    await act(async () => root.unmount()); root = createRoot(container);
+    await render(<HomeOverview />);
+    expect(container.textContent).toContain("Pick an item to review it");
+  });
+});
+
+describe("the approval page", () => {
+  const show = async (next: DecisionDetail) => { approval = next; const id = Promise.resolve({ decisionId: "ap" }); await act(async () => { await id; }); await render(<ApprovalPage params={id} />); };
+  it("offers every outcome to someone who may decide, and sends what the confirmation showed", async () => {
+    await show(detail(standing({ mayDecide: true })));
+    for (const label of ["Approve", "Edit…", "Request changes", "Delegate…", "Reject"]) expect(button(label), label).toBeDefined();
+    expect(container.querySelector("[data-testid=origin]")!.textContent).toContain("Bob started this task.");
+    await press("Approve");
+    expect(document.querySelector("[role=dialog]")!.textContent).toContain("Yes, delete it");
+    expect(posts).toHaveLength(0);
+    await press("Approve and send");
+    expect(posts).toMatchObject([{ url: "/api/decisions/ap/decisions", body: { outcome: "approve", expectedRevision: 1, rationale: "" } }]);
+  });
+  it("keeps the key of a decision without a clear answer, so trying again cannot decide twice", async () => {
+    await show(detail(standing({ mayDecide: true })));
+    await type("#rationale", "Too risky");
+    answer = () => { throw new TypeError("Failed to fetch"); };
+    await press("Reject");
+    answer = () => Response.json({ error: { message: "Down." } }, { status: 503 });
+    await press("Reject");
+    answer = () => Response.json({ error: { message: "The request changed; reload it." } }, { status: 409 });
+    await press("Reject");
+    expect(container.querySelector("[role=alert]")!.textContent).toContain("The request changed; reload it.");
+    await press("Reject");
+    const keys = posts.map((post) => post.key);
+    expect(new Set(keys.slice(0, 3)).size).toBe(1);
+    expect(keys[3], "a clear refusal ends it").not.toBe(keys[0]);
+  });
+  it("asks for the reason of a rejection before anything is sent", async () => {
+    await show(detail(standing({ mayDecide: true })));
+    await press("Reject");
+    expect(posts).toHaveLength(0);
+    expect(document.activeElement?.id).toBe("rationale");
+    expect(container.textContent).toContain("Say why first.");
+  });
+  it("tells a barred person why, and lets them only reject", async () => {
+    for (const barred of ["starter", "sender", "author"] as const) {
+      await show(detail(standing({ barred })));
+      expect(container.querySelector("[data-testid=blocked-reason]")!.textContent).toBe(BAR_TEXT[barred]);
+      for (const label of ["Approve", "Edit…", "Request changes", "Delegate…", "Withdraw"]) expect(button(label), label).toBeUndefined();
+      expect(button("Reject")).toBeDefined();
+      await act(async () => root.unmount()); root = createRoot(container);
+    }
+  });
+  it("lets whoever opened a request withdraw it", async () => {
+    await show(detail(standing({ barred: "requester" }), { request: { requesterUserId: "ada" } }));
+    expect(button("Reject")).toBeUndefined();
+    await type("#rationale", "Not needed");
+    await press("Withdraw");
+    expect(posts).toMatchObject([{ body: { outcome: "reject", rationale: "Not needed" } }]);
+  });
+  it("names the assignee, and offers nothing to someone who may only read", async () => {
+    await show(detail(standing({ mayReject: false }), { request: { assignedMembershipId: "m-bob" } }));
+    expect(container.querySelector("[data-testid=blocked-reason]")!.textContent).toBe("This approval is assigned to Bob.");
+    expect(container.querySelector("#rationale")).toBeNull();
+    expect(button("Reject")).toBeUndefined();
+  });
+  it("offers a new version only to someone who may operate the agent", async () => {
+    const sentBack = detail(standing({ mayReject: false }), { request: { status: "changes_requested" } });
+    await show(sentBack);
+    expect(button("Submit revised proposal")).toBeDefined();
+    await act(async () => root.unmount()); root = createRoot(container);
+    reviewers = [];
+    await show(sentBack);
+    expect(button("Submit revised proposal")).toBeUndefined();
+  });
+  it("says when nobody knows who started the task, and when a decision was a self-review", async () => {
+    await show(detail(standing({ mayReject: false }), { request: { status: "approved" }, rest: { origin: { startedByUserId: null, outside: true },
+      decisions: [{ id: "d", requestId: "ap", revisionId: "r1", revisionDigest: "d".repeat(64), outcome: "approve", rationale: "", reviewerUserId: "bob", reviewerMembershipId: "m-bob", delegateMembershipId: null, createdAt: "2026-01-01T00:00:00Z", selfReview: true }] } }));
+    expect(container.textContent).toContain("Started outside Taskbay; who started it is not known.");
+    expect(container.querySelector("[data-testid=self-review]")!.textContent).toBe("Decided by someone who had a part in the work; this installation allows it.");
+    expect(container.querySelector("[data-testid=blocked-reason]")).toBeNull();
+  });
+});
