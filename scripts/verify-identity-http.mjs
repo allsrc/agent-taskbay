@@ -213,6 +213,7 @@ try {
     assert.ok([403, 404].includes((await request(path, ungrantedSession, {method: "POST", headers: {Origin: origin, "Content-Type": "application/json"}, body: JSON.stringify({text: "deny"})})).status));
   const operatorSession = (await login("org-a-operator")).session;
   assert.equal((await request(`/api/agents/${agent.id}/extended-card/refresh`, operatorSession, { method: "POST", headers: { Origin: origin } })).status, 403);
+  await json(`/api/agents/${agent.id}`, operatorSession); // The first check; the list itself waits for no agent.
   assert.match(JSON.stringify(await json("/api/agents", operatorSession)), /Protected catalog fixture/);
   await json("/api/admin/security", adminSession);
   assert.equal((await request("/api/admin/security", operatorSession)).status, 403);

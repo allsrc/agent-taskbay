@@ -1,10 +1,17 @@
 import { createHash, randomUUID } from "node:crypto";
 
-import type { AgentDiscoverySnapshot, RegisteredAgent } from "../ports/agent-registry";
+import type { AgentDiscoverySnapshot, RegisteredAgent, StoredCard } from "../ports/agent-registry";
+import type { Access } from "../ports/access";
 import type { Clock } from "../ports/clock";
 import type { AgentRepository } from "../ports/persistence";
 import { assertNicknameFree, normalizeNickname } from "../../domain/agent-label";
-import type { AgentRecord } from "../../domain/persistence-model";
+import type { AgentCardSnapshotRecord, AgentRecord } from "../../domain/persistence-model";
+import type { CatalogEntry } from "../../../shared/agent-types";
+import { buildConnectionView, cardInterfaces, type ConnectionView } from "../../../shared/connection-interface";
+import { viewExtendedCard } from "../../../shared/extended-card";
+import { advertisedExtensionUris, negotiateExtensions, requiredExtensionUris, unsupportedRequiredExtensionUris, type CardExtensions } from "../../../shared/extensions/negotiation";
+import { filterCard } from "./access-policy";
+import { canonicalJson } from "./event-identity";
 
 /** Compatibility alias only. Durable primary keys are locally generated UUIDs. */
 export function legacyAgentIdFromCardUrl(cardUrl: string): string {
@@ -22,6 +29,44 @@ export function validateCardUrl(cardUrl: string): string {
   }
   if (trimmed.length > 1024) throw new Error("Agent Card URL exceeds 1024 characters.");
   return trimmed;
+}
+
+/**
+ * Which interface and extensions Taskbay uses with an agent, read from its card alone. A connection has no saved interface choice, and
+ * asking for its credential here could request a token from an OAuth server.
+ */
+export function connectionOf(card: unknown, understood: readonly string[]): ConnectionView {
+  const extensions = (card as CardExtensions | undefined) ?? {};
+  // A card is stored without its empty fields, and an interface may leave out its version.
+  const interfaces = (card as { supportedInterfaces?: unknown } | undefined)?.supportedInterfaces;
+  const complete = Array.isArray(interfaces) ? interfaces.map((item) => item && typeof item === "object" ? { protocolVersion: "", ...item } : item) : [];
+  return buildConnectionView(cardInterfaces({ supportedInterfaces: complete }), {}, {
+    advertised: advertisedExtensionUris(extensions), negotiated: negotiateExtensions(extensions, understood),
+    required: requiredExtensionUris(card), unsupportedRequired: unsupportedRequiredExtensionUris(card, understood),
+  });
+}
+
+/** One agent of the list as this person may see it, from what is stored. */
+export function catalogEntry(agent: RegisteredAgent, health: Pick<AgentRecord, "lastDiscoveryAt" | "lastHealthyAt">, stored: { card?: StoredCard; extended?: StoredCard },
+  access: Access, understood: readonly string[]): CatalogEntry {
+  const { lastDiscoveryAt, lastHealthyAt } = health;
+  const reachable = lastDiscoveryAt ? Boolean(lastHealthyAt && lastHealthyAt >= lastDiscoveryAt) : null;
+  const known = {
+    id: agent.id, cardUrl: agent.cardUrl, source: agent.source, nickname: agent.nickname, streamReplaysChunks: agent.streamReplaysChunks ?? false,
+    checkedAt: lastDiscoveryAt?.toISOString() ?? null, reachedAt: lastHealthyAt?.toISOString() ?? null, reachable,
+  };
+  if (!stored.card) return { ...known, canOperate: access.allows(agent.id, "operate"), ...(reachable === false ? { error: "The agent has not answered yet." } : {}) };
+  const whole = stored.card.normalizedCardJson as Record<string, unknown>;
+  const card = filterCard(access, agent.id, whole) as Record<string, unknown> & Pick<CatalogEntry, "name" | "description" | "skills">;
+  const connection = connectionOf(whole, understood);
+  return {
+    ...known, name: card.name, description: card.description, skills: card.skills, card, trust: stored.card.signatureStatus, connection,
+    // Extra skills of the extended card are only for people who may read the whole agent.
+    ...(stored.extended && access.allows(agent.id, "read") ? { extendedCard: viewExtendedCard(stored.extended.normalizedCardJson, stored.extended.fetchedAt) } : {}),
+    extensions: { required: connection.required, unsupportedRequired: connection.unsupportedRequired, override: agent.extensionOverride ?? false },
+    // A grant for one skill is enough to send to that skill.
+    canOperate: access.allows(agent.id, "operate") || (Array.isArray(card.skills) && card.skills.some((skill) => access.allows(agent.id, "operate", skill.id))),
+  };
 }
 
 export class AgentCatalogService {
@@ -130,18 +175,31 @@ export class AgentCatalogService {
     const agent = await this.get(id);
     if (!agent) throw new Error("Unknown agent.");
     const now = this.clock.now();
-    await this.agents.appendCardSnapshot({
-      kind: "public",
-      id: this.createId(), agentId: agent.id, fetchedAt: now,
-      resolvedCardUrl: snapshot.resolvedCardUrl,
-      rawCardJson: snapshot.rawCardJson, normalizedCardJson: snapshot.normalizedCardJson,
-      complianceJson: snapshot.complianceJson, digest: snapshot.digest,
-      signatureStatus: snapshot.signatureStatus ?? "unverified",
-    });
+    const next = { resolvedCardUrl: snapshot.resolvedCardUrl, rawCardJson: snapshot.rawCardJson, normalizedCardJson: snapshot.normalizedCardJson,
+      complianceJson: snapshot.complianceJson, digest: snapshot.digest, signatureStatus: snapshot.signatureStatus ?? "unverified" };
+    const newest = await this.agents.findLatestCardSnapshot(agent.id);
+    if (!newest || !sameCard(newest, next)) await this.agents.appendCardSnapshot({ ...next, kind: "public", id: this.createId(), agentId: agent.id, fetchedAt: now });
     await this.agents.updateDiscovery(this.organizationId, agent.id, {
       displayName: snapshot.displayName, description: snapshot.description,
       protocolSnapshotVersion: snapshot.protocolSnapshotVersion,
       lastDiscoveryAt: now, lastHealthyAt: now, updatedAt: now,
     });
   }
+
+  /** Only the time of the check changes, so the agent counts as unreachable and its last card stays. */
+  async recordFailure(id: string) {
+    const agent = await this.get(id);
+    const stored = agent && await this.agents.findById(this.organizationId, agent.id);
+    if (!stored) throw new Error("Unknown agent.");
+    await this.agents.updateDiscovery(this.organizationId, stored.id, { displayName: stored.displayName, description: stored.description,
+      protocolSnapshotVersion: stored.protocolSnapshotVersion, lastDiscoveryAt: this.clock.now(), lastHealthyAt: stored.lastHealthyAt, updatedAt: stored.updatedAt });
+  }
+}
+
+type CardContent = Pick<AgentCardSnapshotRecord, "resolvedCardUrl" | "normalizedCardJson" | "complianceJson" | "digest" | "signatureStatus">;
+
+/** The same bytes can still lead to another trust status, normalized form or report after a change of keys or of Taskbay. */
+function sameCard(a: CardContent, b: CardContent) {
+  return a.digest === b.digest && a.signatureStatus === b.signatureStatus && a.resolvedCardUrl === b.resolvedCardUrl &&
+    canonicalJson(a.normalizedCardJson) === canonicalJson(b.normalizedCardJson) && canonicalJson(a.complianceJson) === canonicalJson(b.complianceJson);
 }

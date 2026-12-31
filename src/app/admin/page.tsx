@@ -10,6 +10,7 @@ import { cardSurface } from "@/components/patterns/card-surface";
 import { overviewCounts, ROLE_HELP, ROLE_ORDER } from "@/lib/admin-access";
 import { useKnownAgents } from "@/components/admin/use-known-agents";
 import { cn } from "@/lib/utils";
+import { agentStatus } from "@/shared/agent-status";
 
 const SHORTCUTS = [
   { href: "/admin/people", icon: Users, title: "People", text: "Who can sign in, their role and what they can reach." },
@@ -24,7 +25,7 @@ export default function AdminOverviewPage() {
       <WhenLoaded>
         {(view) => {
           const counts = overviewCounts(view, ids);
-          const unreachable = agents.filter((agent) => !agent.view).length;
+          const unreachable = agents.filter((agent) => agentStatus(agent) === "unreachable").length;
           return (
             <div className="space-y-6">
               <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">

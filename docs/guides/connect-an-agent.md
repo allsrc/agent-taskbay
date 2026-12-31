@@ -20,15 +20,15 @@ For the sample agents, the paths are `http://127.0.0.1:4010/<variant>/card.json`
 
 ### 2. Register it
 
-1. Open **Agents** and choose **Add agent**. The dialog is titled "Connect agent".
-2. Paste the URL and choose **Fetch Agent Card**. The console fetches the card without registering it and shows its name, version, skill count, whether it streams, whether it supports push notifications, and its advertised security schemes ("None advertised" if empty).
-3. Choose **Continue**, then **Connect**.
+1. Open **Agents** and choose **Add agent**. The dialog is titled "Connect an agent".
+2. Paste the URL and choose **Fetch Agent Card**. The console fetches the card without registering it and shows its name, version, skill count, whether it streams, whether it supports push notifications, and its advertised security schemes ("None advertised" if empty). If the card offers nothing Taskbay can use, for example only gRPC, the review says so. You can still connect the agent and come back when its card has changed.
+3. Choose **Continue**, then **Connect agent**. A chat with the agent opens, or its page when it cannot be used yet.
 
 **Nickname.** The first step also has an optional **Nickname**. Card names are whatever each agent advertises, so two agents (or one agent rebuilt in another framework and registered at another address) can show the same name. A nickname is your own name for the registration, such as "Support (LangGraph)". It leads wherever the console names the agent, and the name on the agent's card stays visible beside it (on the agents list and agent page, in the chat header and picker, and in brackets in dropdowns), and the agents list shows each agent's host and port under its name. It must be unique among your enabled agents, ignoring case; a removed agent frees its nickname. Administrators can change or clear it later in the **Nickname** card on the agent page. The same card URL is one agent: registering a URL again returns the existing agent, so to run two agents side by side give them different addresses.
 
-If the card is behind authentication, previewing will fail because the preview call sends no credentials. In that case use **Register URL** on the first step, which saves the URL without fetching the card, then configure the credential (next step).
+If the card is behind authentication, previewing will fail because the preview call sends no credentials. In that case use **Register URL only** on the first step, which saves the URL without a review, then configure the credential (next step) and choose **Check now** on the agent page.
 
-You can also register through the API: `POST /api/agents` with `{"cardUrl": "...", "nickname": "..."}` (nickname optional) returns 201 and the agent record. The call is administrator-only and does not fetch the card, so a wrong URL is registered and then shows up as unreachable. Registering the same URL again returns the existing agent, and re-enables it if it was removed.
+You can also register through the API: `POST /api/agents` with `{"cardUrl": "...", "nickname": "..."}` (nickname optional) returns 201 with the agent record and whether the agent answered. The call is administrator-only and waits up to 10 seconds for the card. A wrong URL is registered all the same and shows up as unreachable. Registering the same URL again returns the existing agent, and re-enables it if it was removed.
 
 An agent can also be seeded from the `A2A_REGISTERED_AGENTS` environment variable (comma-separated card URLs). Those agents cannot be removed in the UI.
 
@@ -73,16 +73,16 @@ Viewers cannot operate even if a grant says "operate". A grant for one skill onl
 
 #### Reading the Connection card
 
-The **Connection** card shows what Taskbay will use when it talks to the agent. It is read-only and is built from the Agent Card and your saved connection settings.
+The **Connection** card shows what Taskbay will use when it talks to the agent. It is read-only and is built from the last Agent Card.
 
 | Row | Meaning |
 | --- | --- |
-| **Binding**, **Interface**, **Protocol** | The interface Taskbay connects to. If your connection settings pin a binding, interface URL or protocol version, the card says "Pinned by your connection settings." and shows the matching interface. For the default tenant it shows the interface the A2A SDK picks: bindings in card order, and for each binding the last 1.0 interface, else the first. gRPC is never used. |
+| **Binding**, **Interface**, **Protocol** | The interface Taskbay connects to. For the default tenant it shows the interface the A2A SDK picks: bindings in card order, and for each binding the last 1.0 interface, else the first. gRPC is never used. |
 | **Tenant** | `(default)` when the card declares no tenant, the tenant when it declares one, or the list when it declares several. |
 | **Required** | `All supported`, `None`, or a red `N not supported` pill when the card marks an extension `required: true` that Taskbay does not support (sending is then blocked; see the notice at the top of the page). |
 | **Extensions** | Expand it to see each URI as `negotiated` (Taskbay uses it), `ignored` (advertised, not used) or `required, not supported`. |
 
-If **Interface** is `—`, no usable interface is advertised: the card lists only gRPC, or a pinned interface is no longer on the card. Agent-supplied values are shown as text and never as links.
+If **Interface** is `—`, the card offers no usable interface, for example only gRPC. The page then says "Taskbay cannot talk to this agent" and offers no chat. Agent-supplied values are shown as text and never as links.
 
 **Tenants.** A tenant is part of a task's identity. When the card declares exactly one tenant, new conversations use it without asking. When it declares several, choose the tenant for a new conversation in the chat **Options** ([Per-request options](use-the-console.md#per-request-options)); an existing conversation keeps the tenant it started with. Taskbay selects the matching advertised interface URL for that tenant, within any pinned connection settings, sends the tenant explicitly and stores it with the task. A tenant that cannot use a matching interface is refused before dispatch. Conversations started before this release may have an empty stored tenant; they keep working, and the agent fills in its default.
 
@@ -92,7 +92,18 @@ From a terminal you can check what the catalog sees:
 curl -s http://localhost:3002/api/agents
 ```
 
-Each entry has the card, a `trust` value, or an `error` string if discovery failed. In local development mode this works without a login; in OIDC mode it needs a session cookie.
+Each entry says whether the agent is reachable and when it was last asked, with its last card and a `trust` value ([HTTP API](../reference/http-api.md#get-apiagents)). In local development mode this works without a login; in OIDC mode it needs a session cookie.
+
+### When Taskbay asks an agent for its card
+
+Taskbay stores each agent's last card and shows the console from it, so an agent that hangs or is down holds nobody up. It asks again:
+
+- when someone opens or returns to the console and the last check is more than a minute old. This happens in the background;
+- when someone chooses **Refresh Agent Card** or **Check now** on the agent page;
+- before every message, so sending always uses the current card.
+
+An agent has 10 seconds to answer, sign-in at its OAuth token server included. An agent that does not answer is **Unreachable**. Its last card stays visible with "Last reached …", and it offers no chat until a check succeeds.
+With nobody in the console, nothing asks. The status is then as old as the last visit.
 
 ## Extended Agent Card
 
@@ -123,7 +134,7 @@ Who may browse and track: an administrator, or an operator with an `operate` gra
 Viewers cannot. A tracked task has no owner and nobody is notified about the state it is already in; see [Browse an agent's tasks](use-the-console.md#browse-an-agents-tasks).
 
 The deployment can lower the highest mode with `A2A_TASK_DISCOVERY` (`off`, `browse` or `auto`, default `browse`; [Configuration](../reference/configuration.md)). The agent page shows "This deployment allows up to …" for modes it forbids.
-Every change of mode and every tracked task is recorded in the security audit (`task.discovery.mode_changed.<mode>`, `task.discovery.tracked`).
+Every change of mode and every tracked task is recorded in the security audit (`task.discovery.mode_changed` with the new mode, `task.discovery.tracked`).
 
 **Automatic mode** lists the agent's tasks on a schedule and stores the ones Taskbay does not know, so work an automated process started appears (and notifies, see
 [Notifications](notifications.md#tasks-that-were-started-outside-taskbay)) without anyone browsing. It is deliberately limited: finished tasks are stored only if the agent updated them within
@@ -150,7 +161,7 @@ The change is recorded in the security audit as `agent.extension.override` (and 
 
 Supported advertised extensions are declared in the `A2A-Extensions` request header, including required form, approval and A2UI extensions. Skill routing is activated for a scoped send or when required by the card.
 
-The check uses the agent's most recent stored card, which Taskbay records whenever the catalog or the agent page loads. A send made before any card was recorded is not blocked.
+The check uses the agent's most recent stored card ([when it is renewed](#when-taskbay-asks-an-agent-for-its-card)). A send made before any card was stored is not blocked.
 
 ## Restrictions on where agents may live
 
@@ -167,18 +178,19 @@ Card trust: a card is "unsigned" or "verified". Verification uses public keys yo
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| "Agent network request failed." in the dialog or on the agent row | Unreachable host or port, TLS failure, or a timeout | Open the card URL with `curl` from the machine running the console. |
+| "Agent network request failed." in the dialog, or on the agent page after **Check now** | Unreachable host or port, or a TLS failure | Open the card URL with `curl` from the machine running the console. |
+| "The agent did not answer within 10 seconds." | The agent accepts connections and does not answer, or its token server does not | Look at the agent's own log. Choose **Check now** when it is back. |
 | "Agent target is not in the configured origin allowlist." | `A2A_ALLOWED_AGENT_ORIGINS` is set (or you are in production) and the card, interface or token origin is missing from it | Add the exact origin, restart. |
 | "Production agent targets require HTTPS." | Production build with an `http:` target | Use HTTPS, or for local trials use the launcher's local mode. |
 | "Agent network address is blocked." | The host resolves to a private, loopback, link-local or reserved address | For private addresses set `A2A_ALLOW_PRIVATE_NETWORKS=true`. Link-local and metadata addresses cannot be allowed. |
-| "gRPC transport is unavailable under the hardened network policy; advertise an HTTP binding." | The card only offers gRPC | Add a JSON-RPC or HTTP+JSON interface to the card. |
+| "This agent only offers gRPC, which Taskbay cannot use." | The card has no JSON-RPC or HTTP+JSON interface | Add a JSON-RPC or HTTP+JSON interface to the card. |
 | "Agent Card exceeds the 2 MB safety limit." | Oversized card | Trim the card. |
 | "Agent credentials are required." | The card lists security requirements and no credential is stored | Store a binding with `npm run security:credentials`. |
 | "Agent Card trust policy rejected this connection." | `A2A_REQUIRE_SIGNED_CARDS=true` and the card is unsigned or its signature does not verify | Pin the signing key, or turn the requirement off. |
 | Sending fails with `extension_required` | The card marks an extension `required: true` that Taskbay does not support | Ask the agent's owner, or have an administrator allow it ([Required extensions](#required-extensions)). |
 | The agent is registered but a member sees nothing | No grant | Add a grant in Administration → Agent access. |
-| Preview of a protected card fails, though the URL is right | Preview sends no credentials | Use **Register URL**, then store the credential. |
-| Remove is missing | The agent was seeded from `A2A_REGISTERED_AGENTS` | Remove it from the variable. |
+| Preview of a protected card fails, though the URL is right | Preview sends no credentials | Use **Register URL only**, then store the credential. |
+| Remove is missing | The agent was seeded from `A2A_REGISTERED_AGENTS`, or you are not an administrator | Remove it from the variable, or ask an administrator. |
 
 ## Limits
 

@@ -8,6 +8,8 @@ export interface CatalogEntry {
   source: "env" | "managed";
   /** The administrator's own name for this agent; `name` is what its card advertises. */
   nickname?: string;
+  /** Whether an administrator marked the agent as sending earlier chunks again on a reopened stream. */
+  streamReplaysChunks?: boolean;
   name?: string;
   description?: string;
   skills?: Array<{ id: string; name: string; description: string; tags: string[] }>;
@@ -22,6 +24,8 @@ export interface CatalogEntry {
   canOperate?: boolean;
   /** When the card was last asked for; null before the first check. */
   checkedAt?: string | null;
+  /** When it last answered with a card; null when it never did. */
+  reachedAt?: string | null;
   /** Whether the last check succeeded; null before the first one. */
   reachable?: boolean | null;
   /** A check is running now. */

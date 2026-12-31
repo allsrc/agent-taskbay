@@ -319,7 +319,7 @@ rm binding.json
 credential, also add the token endpoint's origin to `A2A_ALLOWED_AGENT_ORIGINS`.
 
 **Check it works.** The CLI prints `Agent credential binding updated.` In **Administration → Agent access**, the **Agent credentials** card shows the kind and that it is enabled (never the
-secret). Open the agent in the catalog and run discovery: you see the card instead of `Agent credentials are required.` or `Agent credential destination is not permitted.`
+secret). Open the agent's page and choose **Check now** or **Refresh Agent Card**: you see the card instead of `Agent credentials are required.` or `Agent credential destination is not permitted.`
 With trust pins, a card that fails the policy is refused with `Agent Card trust policy rejected this connection.` Rotation and revocation are in
 [Agent credentials](agent-credentials.md).
 

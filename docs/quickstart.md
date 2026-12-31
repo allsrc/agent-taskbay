@@ -95,11 +95,11 @@ This is a test fixture, not a real agent. One server serves several variants, ea
 
 ## 3. Connect the agent
 
-1. On **Home**, choose **Connect agent**. (Or open **Agents** and choose **Add agent**.) The dialog is titled "Connect agent".
+1. On **Home**, choose **Connect agent**. (Or open **Agents** and choose **Add agent**.) The dialog is titled "Connect an agent".
 2. Paste `http://127.0.0.1:4010/showcase/card.json` and choose **Fetch Agent Card**. You see the agent name, version, skill count, whether it streams, and its advertised security (the fixture advertises none).
 3. Choose **Continue**, then **Connect agent**. The console opens a new chat with the agent.
 
-On **Agents**, the agent appears in the list with a success-coloured dot ("Reachable" on hover). **Register URL** on the first step saves the URL without fetching the card; an unreachable URL then shows up in the list with a different dot ("Discovery failed" on hover) and an error instead of failing the dialog.
+On **Agents**, the agent appears in the list with a success-coloured dot ("Reachable" on hover). **Register URL only** on the first step saves the URL without a review; an agent that does not answer is then listed as **Unreachable** instead of failing the dialog.
 
 More detail, including protected agents, is in [Connect an agent](guides/connect-an-agent.md).
 
@@ -146,7 +146,7 @@ How it works, who may do this and how to switch it off: [Find and steer tasks st
 | Symptom | Likely cause | What to do |
 | --- | --- | --- |
 | `npx`, `npm ci` or the dev server refuses to run | Node older than 22.19.0 | Check `node --version`; use `nvm use` in the checkout. |
-| The Agents list shows your agent with the "Discovery failed" dot and "Agent network request failed." | The card URL is unreachable, for example a card on a closed port. | Check the sample agent is running and the URL matches its output. |
+| The Agents list shows your agent as **Unreachable**, and its page says "Agent network request failed." after **Check now** | The card URL is unreachable, for example a card on a closed port. | Check the sample agent is running and the URL matches its output. |
 | The error says the target is not in the allowlist, or blocked | Production builds only reach exact origins in `A2A_ALLOWED_AGENT_ORIGINS`, and block private addresses unless `A2A_ALLOW_PRIVATE_NETWORKS=true`. The launcher sets the private-network option for you in local mode. | See [Connect an agent](guides/connect-an-agent.md#when-it-fails). |
 | `Agent Taskbay is already running for <dir> (pid ...)` | A second launcher on the same data directory. The embedded database allows one owner. | Stop the first process or pass `--data-dir`. |
 | "There is no production build." | The launcher was run from a checkout without a build. | Run `npm run build` first, or use `npx agent-taskbay`. |

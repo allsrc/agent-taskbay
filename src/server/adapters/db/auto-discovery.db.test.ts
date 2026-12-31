@@ -7,7 +7,7 @@ import { createDatabaseOrm } from "./orm";
 import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
-import { systemActor } from "../../application/ports/actor";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
 import { OutboxMessageEntity, SecurityAuditEntity, SubscriptionEntity, SyncCursorEntity, TaskEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
@@ -50,7 +50,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://agent.test/card");
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
-    const admin = await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "admin", role: "admin" });
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "admin", role: "admin" }), "web");
     const store = new FilesystemArtifactStore(join(directory, "artifacts"));
     const remote = fakeAgent();
     const worker = () => createReconciliationWorker({ orm, store, gateway: remote.gateway });
@@ -160,7 +160,7 @@ async function limits(config: DatabaseConfig, directory: string) {
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://big.test/card");
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
-    const admin = await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "admin", role: "admin" });
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "admin", role: "admin" }), "web");
     await changeAgentSettings(admin, agent.id, { taskDiscovery: "auto" }, orm);
     const store = new FilesystemArtifactStore(join(directory, "artifacts"));
     const remote = fakeAgent();
