@@ -144,7 +144,7 @@ The full list is in `deploy/helm/agent-taskbay/values.yaml`, with a comment on e
 - No published chart repository and no published images yet.
 - No PostgreSQL in the chart: use a managed database or your own operator. Backups are yours: [Upgrading and backups](upgrading-and-backups.md).
 - One organization per deployment: one release per customer. See [Deployment model](../concepts/deployment-model.md).
-- No autoscaler and no metrics endpoint yet.
+- No autoscaler. Pods export [Prometheus metrics](../operations/running-and-workers.md#metrics), but the chart creates no `ServiceMonitor`; add `A2A_METRICS_TOKEN` to the Secret and point your scraper at the pods.
 - Verified by CI on a single-node kind cluster (install, probes, provisioning, an upgrade with a second migration). Replica loss and load have not been tested.
 
 ## Related

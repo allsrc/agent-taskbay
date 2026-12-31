@@ -12,7 +12,7 @@ async function listen(options: Parameters<typeof createWorkerHealthServer>[0]) {
   servers.push(server);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   const { port } = server.address() as AddressInfo;
-  return (path: string, method = "GET") => fetch(`http://127.0.0.1:${port}${path}`, { method });
+  return (path: string, method = "GET", headers: Record<string, string> = {}) => fetch(`http://127.0.0.1:${port}${path}`, { method, headers });
 }
 
 describe("loop heartbeats", () => {
@@ -59,6 +59,21 @@ describe("worker health listener", () => {
     const failed = await get("/health/ready");
     expect(failed.status).toBe(503);
     expect(await failed.text()).not.toContain("secret");
+  });
+  it("serves metrics and passes the authorization header through", async () => {
+    let seen: string | undefined = "unset";
+    const get = await listen({ stalled: () => [], metrics: async (authorization) => {
+      seen = authorization;
+      return authorization === "Bearer ok" ? { status: 200, body: "taskbay_ready 1\n", contentType: "text/plain; version=0.0.4; charset=utf-8" }
+        : { status: 401, body: "{}", contentType: "application/json" };
+    } });
+    const response = await get("/metrics", "GET", { Authorization: "Bearer ok" });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toContain("version=0.0.4");
+    expect(await response.text()).toBe("taskbay_ready 1\n");
+    expect(seen).toBe("Bearer ok");
+    expect((await get("/metrics")).status).toBe(401);
+    expect(seen).toBeUndefined();
   });
   it("is off unless a port is set, and rejects an invalid port", async () => {
     expect(await startWorkerHealthServer({})).toBeUndefined();

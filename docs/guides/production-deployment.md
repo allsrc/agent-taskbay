@@ -173,7 +173,6 @@ multi-replica operation as unproven.
 | A published Helm chart | Not published. The chart is in `deploy/helm/agent-taskbay` | Install it from a checkout: [Deploy on Kubernetes with Helm](kubernetes-deployment.md). |
 | KMS or secrets-manager integration | Not implemented. Vault keys come from `A2A_VAULT_KEYS` | Inject the variable from your own secret manager at process start. |
 | Backup and restore tooling | Not provided | Back up the database, the artifact directory and the vault keys together: [Upgrading and backups](./upgrading-and-backups.md). |
-| Metrics endpoint | Not provided. Liveness and readiness are (`/api/health/live`, `/api/health/ready`) | Use the health routes, process supervision and the worker's log lines. |
 | Operator CLIs from the npm package | The package ships the build and migrations but not `scripts/` or the MikroORM config | Deploy from a source checkout. Against PostgreSQL the packaged launcher can still migrate itself with `A2A_AUTO_MIGRATE=true`. |
 
 ## When it fails

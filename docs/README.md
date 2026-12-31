@@ -37,6 +37,7 @@ How do I...
 - **...store files in S3 or Azure** instead of a shared disk? [Move to object storage](guides/object-storage.md)
 - **...run it in containers** with Docker Compose, with health checks? [Run Agent Taskbay in containers](guides/container-deployment.md)
 - **...deploy it on Kubernetes** with Helm? [Deploy on Kubernetes with Helm](guides/kubernetes-deployment.md)
+- **...monitor it with Prometheus** and alert on stalled work? [Metrics](operations/running-and-workers.md#metrics)
 - **...upgrade, back up and restore?** [Upgrading and backups](guides/upgrading-and-backups.md)
 - **...understand a failed send or cancel?** [Command failures](guides/use-the-console.md#when-a-send-or-cancel-fails)
 - **...send more input, restart with an instruction, or cancel related tasks?** [Steering](guides/use-the-console.md#sending-more-input-to-a-running-task), [related tasks](guides/use-the-console.md#related-tasks)
