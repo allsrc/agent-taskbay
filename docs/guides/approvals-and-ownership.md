@@ -22,13 +22,15 @@ Agents ask people for things: input, approval, or just attention. The console tu
 | Done | Finished tasks and closed approvals |
 | All | Everything you can see |
 
-Filters: **Show** (Everything, Tasks, Approvals) and **Risk** (Any, High, Medium, Low). Each row shows the agent, how long ago it changed, the assignee, an expiry or due time, and "escalated" when it has been escalated. The list loads 30 items at a time with **Load more**. Saved views, free-text search and bulk actions do not exist yet ([#5](https://github.com/allsrc/agent-taskbay/issues/5)). The separate **Approvals** page lists only approvals, with tabs Pending, Needs changes, Assigned, Closed and All.
+Filters: **Show** (Everything, Tasks, Approvals) and **Risk** (Any, High, Medium, Low). Each row shows the agent, how long ago it changed, the assignee, an expiry or due time, and "escalated" when it has been escalated. An approval you may not decide says "Someone else must decide" and is not counted in the badge. The list loads 30 items at a time with **Load more**. Saved views, free-text search and bulk actions do not exist yet ([#5](https://github.com/allsrc/agent-taskbay/issues/5)). To see only approvals, set **Show** to Approvals.
+
+An item opens beside the list, which stays as it is, so you can work through it one by one. An approval has one address, `/approvals/<id>`, wherever you open it from; older links to `/inbox/approvals/<id>` lead there.
 
 ## Decide an approval
 
 An approval holds one proposed action: a text message to send to the agent, or a set of values for a form the agent defined. The action is stored as a numbered **revision** with a content digest. Your decision applies to the revision you saw. If the revision changes while you look, the console refuses the decision and asks you to review the new one.
 
-You can approve from the chat, on the **Needs your approval** card under the task, or open the approval from the inbox. The chat card offers only **Approve…**; the other outcomes are on the approval page. The page shows the title, risk, who opened it, the expiry, the proposed action with its revision number and a short digest, and a link to the task.
+You can approve from the chat, on the **Needs your approval** card under the task, or open the approval from the inbox. The chat card offers only **Approve…**; the other outcomes are on the approval page. The page shows the title, risk, who opened it, the expiry, the proposed action with its revision number and a short digest, who started the task (or that nobody knows, for example when it was started outside Taskbay), and a link to the task. If you may not decide, the card and the page say why instead of offering it.
 
 Choose one outcome under **Your decision**:
 
@@ -40,12 +42,14 @@ Choose one outcome under **Your decision**:
 | **Delegate…** | Required | Hands it to another eligible reviewer. You do not decide it. |
 | **Reject** | Required | Closes it. Nothing is sent. |
 
-Rules the server enforces, shown in the UI as a notice instead of buttons:
+Without a rationale nothing is sent: the page asks for it first. Outcomes that the request does not allow are not shown.
 
-- **Nobody approves work they caused.** You cannot approve, edit, send back or delegate a request if you opened it, wrote the version under review, started the task, or sent a message that led to the request. Administrators are no exception. The notice says which it is, for example "You started this work, so someone else must decide it." You can always **reject** such a request. If you opened it yourself, that withdraws it.
+Rules the server enforces. If one keeps you from deciding, the page says so under **Waiting for someone else** and offers only what is left to you:
+
+- **Nobody approves work they caused.** You cannot approve, edit, send back or delegate a request if you opened it, wrote the version under review, started the task, or sent a message that led to the request. Administrators are no exception. The notice says which it is, for example "You started this work, so someone else must decide it." You can always **reject** such a request. If you opened it yourself, the button reads **Withdraw**.
 - **The conversation waits.** While an approval is open, nobody can send messages to its conversation. Decide it, reject it, cancel the task, or start a new conversation. A message that was still queued when the approval opened is not sent.
 - **No approval is not a yes.** If the request ran out, was rejected or sent back, or could not be delivered, the people who caused the work cannot answer the agent themselves. Someone else can, or they can propose a reply with **Request approval**. If the request was sent back, submit a revised proposal on the approval's page instead.
-- **Assignment.** If an approval is assigned to someone, only that person or an administrator can decide it. Anyone who may operate the agent can still reject it. It cannot be assigned or delegated to someone who had a part in the work.
+- **Assignment.** If an approval is assigned to someone, only that person or an administrator can decide it. Anyone who may operate the agent can still reject it. It cannot be assigned or delegated to someone who had a part in the work: they are in the list, marked "had a part in this work", but cannot be chosen.
 - **Expiry.** Past its deadline an approval can no longer authorize anything. Open a new request from the task if it is still needed. Approvals opened by the console from a task offer expiry choices of 1 hour, 8 hours, 24 hours or 7 days (the server accepts up to 30 days). Approvals the agent opens are clamped to between 5 minutes and 7 days (default 24 hours).
 - **Finished tasks.** If the task finishes first, the approval becomes "Superseded".
 - **One live approval per task.** A newer request for the same task replaces the open one. A person's request cannot replace one the agent opened: decide that one first.
@@ -53,7 +57,7 @@ Rules the server enforces, shown in the UI as a notice instead of buttons:
 
 After you approve, the **Result** card shows the delivery state: "Queued to send to the agent", "Sending to the agent", "Delivered to the agent", "Could not be delivered", or "Delivery outcome unknown — not resent automatically". The last one means the console could not tell whether the agent received the message. It does not retry, because a retry might repeat the action. Check the task before sending anything again.
 
-The page also shows the **Decision record** (who, which revision, when, and the rationale) and every revision. The **Audit** card links to the task's audit trail. Records are append-only.
+The page also shows the **Decision record** (who, which revision, when, and the rationale) and every revision. The record says when someone who had a part in the work decided, and that this installation allows it. The **Audit** card links to the task's audit trail. Records are append-only.
 
 ### If you work alone
 
@@ -61,13 +65,13 @@ With real sign-in and only one person, nobody is left to approve. Set `A2A_APPRO
 
 ### Ask for an approval yourself
 
-A person can record an action that needs sign-off even if the agent did not ask. Open a task and choose **Request approval** under **Approvals**. Fill in what needs approval, context for the reviewer, the message (or the agent's form values, when the agent advertises a form), risk, expiry, and optionally an assignee. You cannot decide your own request, except where people [work alone](#if-you-work-alone), but you can withdraw it. While the agent waits for a decision on a request of its own, yours is refused. See [Build an agent for Taskbay](build-an-agent-for-taskbay.md#ask-for-approval) for how agents open them.
+A person can record an action that needs sign-off even if the agent did not ask. Open a task and choose **Request approval** under **Approvals**. Fill in what needs approval, context for the reviewer, the message (or the agent's form values, when the agent advertises a form), risk, expiry, and optionally an assignee. You cannot decide your own request, except where people [work alone](#if-you-work-alone), but you can withdraw it. While the agent waits for a decision on a request of its own, yours would be refused, so the card says so instead of offering the button. See [Build an agent for Taskbay](build-an-agent-for-taskbay.md#ask-for-approval) for how agents open them.
 
 ## Own a task
 
 Tasks started outside Taskbay and tracked by someone work the same way: **tracking is not claiming**, so a tracked task has no owner until someone claims or is assigned it.
 
-Open a task from **Work** or **Home**. The **Ownership** card shows the assignee, the due time (or "overdue"), and an "ESCALATED" tag, with the last few ownership events.
+Open a task from **Work** or **Home**. If it waits for something, the top of its page says for what and for whom, with a button that takes you there. The **Ownership** card shows the assignee, the due time (or "overdue"), and an "ESCALATED" tag, with the last few ownership events.
 
 | Action | Who can do it |
 | --- | --- |

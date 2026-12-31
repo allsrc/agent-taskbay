@@ -77,6 +77,8 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
     if (!done) return;
     setRationale(""); setDraft(null); setDelegate(""); setMode("none");
   }
+  const switchTo = (next: Mode) => { setMode(next); setReasonMissing(false); };
+  const others = reviewers.filter((candidate) => !candidate.self);
   const working = (step: typeof busy) => busy === step && <Loader2 className="animate-spin" />;
 
   const person = (id: string | null | undefined) => (id && people[id]) || "Unknown user";
@@ -97,7 +99,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
       title={request.title}
       eyebrow={<span className="flex flex-wrap items-center gap-2"><DecisionStatusChip status={request.status} /><RiskChip risk={request.risk} /></span>}
       description={
-        <span className="font-mono text-xs">
+        <span className="text-xs">
           {request.agentName ?? "Agent"} · requested by {request.requesterUserId ? person(request.requesterUserId) : "the agent"} · {formatDateTime(request.createdAt)} ·{" "}
           {isOpen(request.status) && <><span className={cn(expired && "text-danger")}>{expiryLabel(request.expiresAt)}</span> · </>}
           <Link href={`/tasks/${request.taskId}`} className="text-brand-text underline underline-offset-2">View task{request.taskState ? ` (${stateLabel(request.taskState).toLowerCase()})` : ""}</Link>
@@ -131,7 +133,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
                 <ProposedActionEditor id="edited-action" action={edited} onChange={setDraft} disabled={busy !== null} />
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button variant="default" disabled={busy !== null || !changed || !isActionValid(edited)} onClick={() => void submit("edit")}>{working("edit")} Approve edited version</Button>
-                  <Button variant="outline" onClick={() => { setMode("none"); setDraft(null); }}>Cancel edit</Button>
+                  <Button variant="outline" onClick={() => { switchTo("none"); setDraft(null); }}>Cancel edit</Button>
                 </div>
                 {!changed && <p className="text-muted-foreground mt-1 text-[12px]">Change the content to enable this.</p>}
               </div>
@@ -141,21 +143,22 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
                 <Label htmlFor="delegate" className="mb-1.5">Hand over to</Label>
                 <NativeSelect id="delegate" value={delegate} onChange={(event) => setDelegate(event.target.value)} disabled={busy !== null}>
                   <option value="">Choose a reviewer…</option>
-                  {reviewers.filter((candidate) => !candidate.self).map((candidate) =>
+                  {others.map((candidate) =>
                     <option key={candidate.membershipId} value={candidate.membershipId} disabled={candidate.barred !== null}>{reviewerLabel(candidate)}</option>)}
                 </NativeSelect>
+                {others.every((candidate) => candidate.barred) && <p className="text-muted-foreground mt-1 text-[12px]">Nobody else can review this. An administrator can give someone access to the agent.</p>}
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button variant="default" disabled={busy !== null || !delegate} onClick={() => void submit("delegate")}>{working("delegate")} Delegate</Button>
-                  <Button variant="outline" onClick={() => setMode("none")}>Cancel</Button>
+                  <Button variant="outline" onClick={() => switchTo("none")}>Cancel</Button>
                 </div>
               </div>
             )}
             {mode === "none" && (
               <div className="mt-3 flex flex-wrap gap-2">
                 {allowed("approve") && <Button variant="default" disabled={busy !== null} onClick={() => void submit("approve")}>{working("approve")} Approve</Button>}
-                {allowed("edit") && <Button variant="outline" disabled={busy !== null} onClick={() => setMode("edit")}>Edit…</Button>}
+                {allowed("edit") && <Button variant="outline" disabled={busy !== null} onClick={() => switchTo("edit")}>Edit…</Button>}
                 {allowed("request_changes") && <Button variant="outline" disabled={busy !== null} onClick={() => void submit("request_changes")}>{working("request_changes")} Request changes</Button>}
-                {allowed("delegate") && <Button variant="outline" disabled={busy !== null} onClick={() => setMode("delegate")}>Delegate…</Button>}
+                {allowed("delegate") && <Button variant="outline" disabled={busy !== null} onClick={() => switchTo("delegate")}>Delegate…</Button>}
                 {mayReject && <Button variant="destructive" disabled={busy !== null} onClick={() => void submit("reject")}>{working("reject")} {rejectLabel}</Button>}
               </div>
             )}
@@ -221,7 +224,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
                 <div className="flex items-baseline gap-2"><span className="font-mono text-xs font-bold">{outcomeLabel(decision, request)}</span>
                   <span className="text-muted-foreground ml-auto font-mono text-[11px]">{formatDateTime(decision.createdAt)}</span></div>
                 <p className="text-[12px]">by {person(decision.reviewerUserId)}{decision.delegateMembershipId ? ` → ${person(decision.delegateMembershipId)}` : ""} · revision {revision?.number ?? "?"} ({shortDigest(decision.revisionDigest)})</p>
-                {selfReviewNote(decision) && <p className="text-warning mt-0.5 text-[12px]" data-testid="self-review">{selfReviewNote(decision)}</p>}
+                {selfReviewNote(decision) && <p className={cn("mt-0.5 text-[12px]", decision.outcome === "reject" ? "text-muted-foreground" : "text-warning")} data-testid="self-review">{selfReviewNote(decision)}</p>}
                 {decision.rationale && <p className="mt-0.5 text-[13px] break-words whitespace-pre-wrap">{decision.rationale}</p>}
               </div>
             );

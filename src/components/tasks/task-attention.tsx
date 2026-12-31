@@ -28,7 +28,8 @@ export function attentionOf(task: DurableTaskView, approvals: ConversationApprov
     const held = block.requests.find((request) => request.taskId === task.localId) ?? block.requests[0];
     const action = held && { label: "Open approval", href: `/approvals/${held.id}` };
     return block.kind === "approval_unanswered"
-      ? { title: "Someone else must answer the agent", text: "You had a part in this work, and the agent did not get the approval it asked for.", yours: false, action }
+      // The agent's own request, once sent back, takes a new version; otherwise a reply can be proposed.
+      ? { title: "Someone else must answer the agent", text: `You had a part in this work, and the agent did not get the approval it asked for. ${held?.status === "changes_requested" ? "You can submit a new version of its request." : "You can propose an answer with Request approval."}`, yours: false, action }
       : { title, text: "Another approval in this conversation has to be decided first.", yours: false, action };
   }
   const last = task.messages.at(-1);

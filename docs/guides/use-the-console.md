@@ -36,9 +36,9 @@ A step that cannot be undone, such as **Approve and send**, or that removes some
 
 ## Home
 
-**Home** is where the console opens (URL `/inbox`). The list on the left is the inbox: approvals and tasks waiting on you, with the views and filters described in [Approvals and ownership](approvals-and-ownership.md#find-work-the-inbox). A task waiting on an open approval is listed once, as that approval.
+**Home** is where the console opens (URL `/inbox`). The list on the left is the inbox: approvals and tasks waiting on you, with the views and filters described in [Approvals and ownership](approvals-and-ownership.md#find-work-the-inbox). A task waiting on an open approval is listed once, as that approval. The list stays beside the item you open, with your filters.
 
-With nothing selected, the right side shows where you left off: "You're all caught up" when nothing needs you, **Recent conversations** (up to five, with **All work**), and **Agents** (each starts a chat; **Manage** opens Agents). With no agent connected yet, it shows three steps instead, and **Connect agent** opens the connect dialog directly.
+With nothing selected, the right side shows where you left off: "You're all caught up" when nothing needs you, **Recent conversations** (up to five, with **All work**), and **Agents** (each starts a chat, or opens the agent if you cannot send to it; **Manage** opens Agents). With no agent connected yet, it shows three steps instead, and for an administrator **Connect agent** opens the connect dialog directly.
 
 ![Home with a pending approval, recent conversations and the connected sample agents](../images/home.png)
 
@@ -289,7 +289,9 @@ On a task page the **Identifiers** panel lists every ID in full with this explan
 
 **Work** (URL `/tasks`) lists the tasks you can read, most recently updated first, 50 per page, with **Previous**, **Refresh** and **Next**. Filters: **All**, **Active**, **Needs you**, **Done**, **Mine**, **Overdue** **Unassigned** and **Discovered** (tasks another system started that someone tracked, or that were found automatically). Each row shows the title, state, short task ID, agent and last change. The header has **New chat** and **Find** (find tasks another system started; see [Browse an agent's tasks](#browse-an-agents-tasks)), and under the filters, **See how tasks connect across conversations** opens [How tasks connect](#how-tasks-connect). It also shows the assignee, the due time and "escalated" when they apply.
 
-A task another system started carries a **Discovered** tag in the list. Its page opens with a note, "Started outside Taskbay", saying who tracked it and when; **Dismiss** hides the note on this browser. In chat the conversation shows the same tag, and, since no person wrote the first message, is named after the task's title or the first thing the agent said (or a short task ID), never just the agent's name. You answer, steer and cancel it exactly like a task you started.
+A task another system started carries a **Discovered** tag in the list. Its page opens with a note, "Started outside Taskbay", saying who tracked it and when; **Dismiss** hides the note on this browser. In chat the conversation shows the same tag, and, since no person wrote the first message, is named after the task. You answer, steer and cancel it exactly like a task you started.
+
+A task has the same name on every screen: its title, else the first thing a person wrote to it, else "Task" and the first 8 characters of its task ID. It is never named after what the agent says or after the agent.
 
 An agent can hold several tasks in one context. When the task you open has company, its page shows **Other tasks in this context** (up to 20, newest first, only those you may read), each a link with its state. **Show all in Work** opens the Work list narrowed to that context, with a **Context: <first 8 characters>** chip above the list; select the chip to remove the narrowing. The narrowing stays while you open tasks from the list. A task without a context has no such section.
 
@@ -307,22 +309,22 @@ Taskbay sends one cancel request at a time, with a separate idempotency key for 
 
 Keep the dialog open until the run finishes. Closing or reloading the browser stops submitting further selections; already accepted commands continue. Reopening reads current permissions and states, so finished tasks cannot be selected again. After an uncertain result, check the task before requesting another cancel. The completed dialog saves a counts-only summary in the audit trail. If saving fails, **Save summary again** retries only the summary, using the same run ID.
 
-Open a task to see its detail page. The header shows the title, state, full task ID, context ID and agent. The buttons are:
+Open a task to see its detail page. The header shows the title, state, full task ID, context ID and agent. If the task waits for something, a notice under the header says so: **Waiting for your approval** or **Waiting for your input** when it is your turn, else who or what it waits for. Its button opens the approval or the chat. The buttons are:
 
 - **Refresh** reloads the task.
 - **Open in chat** opens the conversation the task belongs to.
 - **Subscribe** asks the server for the task's latest state from the agent's stream (A2A `SubscribeToTask`). It is shown only while the task is active, and works when the agent supports it.
-- **Cancel task** opens **Cancel this task and related tasks**, with only the current task selected. It is shown only while the task is active.
+- **Cancel task** opens **Cancel this task and related tasks**, with only the current task selected. It is shown only while the task is active, to people who may send to the agent.
 
 The cards are:
 
 | Card | Shows |
 | --- | --- |
 | **Ownership** | Assignee, due time, escalation, recent ownership events. See [Approvals and ownership](approvals-and-ownership.md#own-a-task). |
-| **Status timeline** | Each state the task passed through, with its time |
-| **History** | Messages in order, labelled USER or AGENT. Non-text parts show as `[kind · media type]`. |
+| **Status timeline** | Each state the task passed through, with its date and time |
+| **History** | Messages in order, each with the name of its sender. "You" is only you, and an approved text names its approver and links to the approval. "Unknown sender" means that Taskbay cannot link the message to anyone. Forms, answers and approval requests are shown in words, with the exact data one click away. |
 | **Artifacts** | Each artifact's name and media type. **Download** appears for files the server archived. "No artifacts yet." otherwise. |
-| **Approvals** | Approvals for this task, and **Request approval** while the task is active |
+| **Approvals** | Approvals for this task, and **Request approval** while the task is active, if you may send to the agent and it is not waiting for a decision on its own request |
 | **Internal notes** | Team notes, never sent to the agent |
 | **Audit trail** | The latest 8 entries for this task, and **View the full trail** |
 | **Related tasks** | **References** and **Referenced by**, with links and state for tasks you may read. Hidden when empty. |
@@ -352,13 +354,13 @@ The **Home** list (the inbox) gathers tasks waiting for a person and open approv
 
 ![Home open on a pending high-risk approval](../images/approval.png)
 
-**Notifications** lists your own notifications, newest first, 30 at a time, with **All** and **Unread** tabs, **Mark all read** and **Show older notifications**. Unread items have a dot. Items that need you, such as a new approval or a task waiting for input, carry an "ACTION" tag until read. Opening one marks it read and goes to the task or approval. Read marks are stored on the server, so they follow you across browsers. What triggers a notification, and the optional webhook, are in [Notifications](notifications.md).
+**Notifications** lists your own notifications, newest first, 30 at a time, with **All** and **Unread** tabs, **Mark all read** and **Show older notifications**. Unread items have a dot. Items that ask you to do something, such as a new approval or a task waiting for input, carry an **Action** tag until it is done, by you or by someone else; then they say "done". Opening one marks it read and goes to the task or approval. Read marks are stored on the server, so they follow you across browsers. What triggers a notification, and the optional webhook, are in [Notifications](notifications.md).
 
 ## Audit
 
 **Audit trail** is the organization-wide audit trail. It is a page of **Administration** (`/admin/audit`), so the Administration pages stay in view. An administrator who opens `/audit` is sent there; a non-admin who opens it sees "Administrators only". `/audit?taskId=…` is a single task's trail, reached from **View the full trail** on a task page.
 
-The trail is read-only and newest first, 25 entries at a time with **Show older entries**. Each entry is one sentence ("You approved …", "The agent requested approval: …"), a time, and a link to the task. **Details** expands the exact facts: revision and digest, proposed or sent content, rationale, risk, expiry and delivery result. Note text is never shown, only that a note was added.
+The trail is read-only and newest first, 25 entries at a time with **Show older entries**. Each entry is one sentence that names the people, agent, team or permission it is about ("You approved …", "Alice gave the team “Ops” read access to Deployer"), a time, and a link to the task. "Taskbay" is Taskbay itself, for example when an approval expires or a message is held back. A text that Taskbay sent because someone approved it reads "Text sent to … by Alice's approval". Entries of older releases may say less, for example "changed the role of someone". **Details** expands the exact facts: revision and digest, proposed or sent content, rationale, risk, expiry, delivery, message and command ID, and whether the person came through the console or AG-UI (**Via**). Note text is never shown, only that a note was added.
 
 ![The audit trail after an approval was requested and approved](../images/audit.png)
 
@@ -369,7 +371,7 @@ Filters:
 
 **Export CSV** downloads up to 200 rows of the current filter as `audit-trail.csv`. It is for administrators only.
 
-Anyone who can read a task can see that task's trail through **View the full trail** on the task page. That view is titled "Task audit trail", has **Back to task**, and offers only the **All**, **Approvals** and **Ownership & notes** tabs to non-admins.
+Anyone who can read a task can see that task's trail through **View the full trail** on the task page. That view is titled "Task audit trail", has **Back to task**, and offers every tab except **Access & identity** to non-admins.
 
 ## Settings
 
