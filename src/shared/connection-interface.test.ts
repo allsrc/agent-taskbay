@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { advertisedTenants, buildConnectionView, chooseConnectionInterface, defaultTenant, type InterfaceLike } from "./connection-interface";
+import { advertisedTenants, availableInterfaces, buildConnectionView, chooseConnectionInterface, defaultTenant, type InterfaceLike } from "./connection-interface";
 
 const rpc = (extra: Partial<InterfaceLike> = {}): InterfaceLike => ({ url: "https://a.test/rpc", protocolBinding: "JSONRPC", protocolVersion: "1.0", ...extra });
 const rest = (extra: Partial<InterfaceLike> = {}): InterfaceLike => ({ url: "https://a.test/rest", protocolBinding: "HTTP+JSON", protocolVersion: "1.0", ...extra });
@@ -65,4 +65,9 @@ describe("buildConnectionView", () => {
   it("reports nothing selected when no interface is usable", () => {
     expect(buildConnectionView([], {}, none)).toMatchObject({ binding: null, interfaceUrl: null, protocolVersion: null, tenant: "", tenants: [] });
   });
+});
+
+it("does not use an interface whose tenant could not be stored with a task", () => {
+  const of = (tenant: string) => ({ url: "https://agent.test/a2a", protocolBinding: "JSONRPC", protocolVersion: "1.0", tenant });
+  expect(availableInterfaces([of("acme"), of("t".repeat(256)), of("a\0b")], {})).toEqual([of("acme")]);
 });

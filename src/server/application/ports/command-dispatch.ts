@@ -1,7 +1,10 @@
 import type { AgentRecord, JsonValue, OutboxMessageRecord, TaskCommandRecord } from "../../domain/persistence-model";
-import type { ApprovalGate } from "./approval-gate";
+import type { ApprovalGate, Delivery } from "./approval-gate";
 import type { AuditLog } from "./audit-log";
 import type { AgentRepository, TaskCommandRepository, OutboxRepository } from "./persistence";
+
+/** The queue of messages on their way to an agent. */
+export const COMMAND_TOPIC = "a2a.command.dispatch";
 
 export interface CommandUnitOfWork {
   run<T>(work: (ports: { agents: AgentRepository; commands: TaskCommandRepository; outbox: OutboxRepository; gate: ApprovalGate; audit: AuditLog;
@@ -19,9 +22,10 @@ export interface CommandResponseSink {
 export class SafeDispatchRetry extends Error {}
 export class PermanentDispatchFailure extends Error {}
 /** Why Taskbay kept back a message it had accepted. */
-export const HELD_KINDS = ["approval_open", "sender_not_permitted"] as const;
+export const HELD_KINDS = ["approval_open", "approval_unknown", "sender_not_permitted"] as const;
 export type HeldKind = (typeof HELD_KINDS)[number];
 /** The message must not go out any more. The text is shown to its sender. */
 export class HeldMessage extends Error {
-  constructor(readonly kind: HeldKind, message: string) { super(message); }
+  /** `delivery` when it was an approved text: its reviewer is told. */
+  constructor(readonly kind: HeldKind, message: string, readonly delivery?: Delivery) { super(message); }
 }

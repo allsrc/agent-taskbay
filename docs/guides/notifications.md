@@ -103,7 +103,7 @@ Body (the test notification as received):
 }
 ```
 
-`kind` is one of `approval.requested`, `approval.revised`, `approval.assigned`, `approval.decided`, `approval.expiring`, `approval.expired`, `approval.superseded`, `task.assigned`, `task.escalated`, `task.needs_input`, `task.finished`, `task.failed` or `test`. `recipients` are display names. `text` is a one-line summary, with the link appended when `A2A_AUTH_ORIGIN` is set, so a Slack-style incoming webhook that reads `text` works unchanged.
+`kind` is one of `approval.requested`, `approval.revised`, `approval.assigned`, `approval.decided`, `approval.expiring`, `approval.expired`, `approval.superseded`, `approval.not_sent`, `task.assigned`, `task.escalated`, `task.needs_input`, `task.finished`, `task.failed` or `test`. `recipients` are display names. `text` is a one-line summary, with the link appended when `A2A_AUTH_ORIGIN` is set, so a Slack-style incoming webhook that reads `text` works unchanged.
 
 The console gives up on a single request after 10 seconds, does not follow redirects, and treats any non-2xx response as a failure. It does not read the response body.
 
@@ -159,7 +159,7 @@ The 300-second window is a suggestion; the console does not define one.
 | The card says "Not configured" | `A2A_NOTIFY_WEBHOOK_URL` is empty, or was rejected at startup | Set it, and read the console log for the reason |
 | "On" never appears, log shows `A2A_NOTIFY_WEBHOOK_SECRET must be at least 32 characters` | Short or missing secret | Use 32 or more characters |
 | "Configured for another organization" | `A2A_NOTIFY_WEBHOOK_ORGANIZATION` does not match your organization slug | Set the right slug |
-| Log shows "Agent target is not in the configured origin allowlist." or an HTTPS or address error | Webhook origin is not allowed under the same rules as agents | Add the origin to `A2A_ALLOWED_AGENT_ORIGINS`; use HTTPS; allow private networks if the receiver is internal |
+| Log shows "Agent target is not in the configured origin allowlist (A2A_ALLOWED_AGENT_ORIGINS)." or an HTTPS or address error | Webhook origin is not allowed under the same rules as agents | Add the origin to `A2A_ALLOWED_AGENT_ORIGINS`; use HTTPS; allow private networks if the receiver is internal |
 | "Gave up" count grows; last failure is "Webhook responded with 401." | Your receiver rejects the signature | Check you hash the raw body, `timestamp.body`, and the same secret |
 | Last failure is "Webhook request failed." | Network error, timeout (10 s), TLS problem or a redirect | Test the URL from the console host |
 | Receiver gets duplicates | At-least-once delivery | Deduplicate on `X-Agent-Taskbay-Delivery` |

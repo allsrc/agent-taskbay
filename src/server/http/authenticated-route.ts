@@ -17,6 +17,8 @@ export function authenticatedRoute<C>(permission: Permission, handler: (request:
       const principal = await resolvePrincipal(jar.get(SESSION_COOKIE)?.value);
       if (!principal) throw new AuthenticationError();
       authorize(principal, permission);
+      // A NUL in an ID or a filter would end in a database error. Bodies are checked where they are read.
+      if (request.url.includes("%00")) return NextResponse.json({ error: { message: "The address contains a character that cannot be stored." } }, { status: 400, headers: { "Cache-Control": "no-store" } });
       await memberRateLimit(principal, permission);
       if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) verifyMutationOrigin(request);
       return await handler(request, context, personActor(principal, surface));

@@ -55,12 +55,14 @@ export async function startAgUiRun(actor: PersonActor, agentId: string, body: un
   const advertisedExtensions = await advertisedExtensionUris(actor, agentId, options.orm).catch(() => []);
   const translator = new RunTranslator({ threadId: plan.threadId, runId: plan.runId }, baseline, { advertisedExtensions });
   let disconnected = false;
+  // A reader who leaves ends the polling at once, also while the command is still on its way.
+  const left = new AbortController(), ended = AbortSignal.any([signal, left.signal]);
   return new ReadableStream<Uint8Array>({
     async start(controller) {
       const emit = (events: AgUiEvent[]) => { if (!disconnected) for (const event of events) controller.enqueue(frame(event)); };
       emit(translator.start());
       try {
-        const done = await waitForCommand(actor, command.id, signal, options.orm);
+        const done = await waitForCommand(actor, command.id, ended, options.orm);
         const localId = target.localId ?? (done.resultJson as { localId?: string } | null)?.localId;
         if (!localId) throw new Error("The command produced no task.");
         const deadline = Date.now() + 50_000;
@@ -84,6 +86,6 @@ export async function startAgUiRun(actor: PersonActor, agentId: string, body: un
         if (!disconnected) controller.close();
       }
     },
-    cancel() { disconnected = true; },
+    cancel() { disconnected = true; left.abort(); },
   });
 }

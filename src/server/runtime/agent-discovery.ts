@@ -75,7 +75,7 @@ export function cardKeeper(orm?: MikroORM): CardSink {
       await (orm ? new DatabaseAgentRegistry({ orm }) : agentRegistry()).outcomes(agent.organizationId).recordDiscovery(agent.id, snapshotOf(discovery));
       await ensureDiscoveryCursorsFor(agent.id, orm);
     } catch (error) {
-      // For example a card with text a database cannot store. Its approval requests stay ordinary messages until a check succeeds.
+      // For example when the database is away. The agent's approval requests stay ordinary messages until a check succeeds.
       console.error(`[agent-taskbay] the card of agent ${agent.id} could not be stored: ${error instanceof Error ? error.name : "Error"}`);
     }
   };
@@ -87,7 +87,7 @@ async function askAndRecord(actor: PersonActor, agent: RegisteredAgent, { regist
   try {
     const discovery = await withinTime(askForCard(actor, agent, timeoutMs, orm), timeoutMs);
     await outcomes.recordDiscovery(agent.id, snapshotOf(discovery)).catch((cause: unknown) => {
-      // Whoever asked reads this message, so it must not be the database's. It happens when a card holds text a database cannot store.
+      // Whoever asked reads this message, so it must not be the database's.
       throw new ExplainedError("The agent answered, but its card could not be stored.", { cause });
     });
     // An agent in automatic discovery needs list cursors; the first card is what tells us its tenants. Best effort: the worker also does this at start.

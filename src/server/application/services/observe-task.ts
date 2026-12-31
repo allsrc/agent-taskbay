@@ -81,13 +81,14 @@ export class ObserveTaskService {
     const task = await this.tasks.getOrCreate({
       id: remoteTaskId ? randomUUID() : directId,
       organizationId: input.organizationId, agentId: input.agentId, tenant: input.tenant,
-      remoteTaskId: remoteTaskId || null, remoteContextId: typeof subject.contextId === "string" ? subject.contextId : null,
+      remoteTaskId: remoteTaskId || null, remoteContextId: String(subject.contextId || object(input.userMessage).contextId || "") || null,
       kind: remoteTaskId ? "task" : "message", state: remoteTaskId ? "TASK_STATE_UNSPECIFIED" : "MESSAGE_ONLY",
       title: null, skillId: input.skillId ?? null, ownerUserId: null, ownerTeamId: null, createdAt: now, remoteCreatedAt: null,
       updatedAt: now, remoteUpdatedAt: null, terminalAt: null, version: 1, contentJson: {},
       ...(input.origin === "discovered" ? { origin: "discovered" as const, discoveredAt: now, trackedByUserId: input.trackedByUserId ?? null } : {}),
     }, false);
-    if (input.source === "command_response" && (input.skillId ?? null) !== (task.skillId ?? null))
+    // A message without a skill needs access to the whole agent, so an answer about a task of one skill crosses nothing.
+    if (input.source === "command_response" && input.skillId && input.skillId !== task.skillId)
       throw new Error("Agent response crossed a task skill boundary.");
     const agentName = agent.nickname || agent.displayName || "Agent";
     // Usually the saved state answers everything. A task without one is read whole, once.

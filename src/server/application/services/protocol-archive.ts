@@ -1,5 +1,6 @@
+import { decodeBinary } from "../../domain/binary";
 import type { JsonValue, TaskEventRecord } from "../../domain/persistence-model";
-import type { ArtifactStore } from "../ports/artifact-store";
+import { MAX_STORED_BYTES, type ArtifactStore } from "../ports/artifact-store";
 import type { StoredFile } from "../ports/object-catalog";
 import { createHash } from "node:crypto";
 import { eventDigest } from "./event-identity";
@@ -29,6 +30,17 @@ export async function restoreArchivedEvent(row: TaskEventRecord, store: Artifact
   return { ...row, payloadJson: { ...envelope, event } as JsonValue };
 }
 
+/** What a part carries as a file, in the current or the older form. */
+export function inlineBinary(part: unknown): string | undefined {
+  const { raw, file } = object(part);
+  const bytes = object(file).bytes;
+  return typeof raw === "string" ? raw : typeof bytes === "string" ? bytes : undefined;
+}
+
+/**
+ * Moves the files of an event to the store and leaves a reference. A file that cannot be kept becomes a line that says so: the rest of what
+ * the agent sent, such as its question, must not be lost with it.
+ */
 export async function externalizeBinary(event: JsonValue, organizationId: string, store: ArtifactStore) {
   let changed = false;
   const binaries: StoredFile[] = [];
@@ -37,17 +49,19 @@ export async function externalizeBinary(event: JsonValue, organizationId: string
     if (!value || typeof value !== "object") return value;
     const result = { ...value };
     const legacyFile = object(value.file);
-    const raw = typeof value.raw === "string" ? value.raw : typeof legacyFile.bytes === "string" ? legacyFile.bytes : undefined;
-    if (isPart && raw !== undefined) {
-      if (raw.length > 24 * 1024 * 1024 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(raw)) throw new Error("Invalid or oversized inline binary part.");
-      const bytes = Buffer.from(raw, "base64");
+    const raw = isPart ? inlineBinary(value) : undefined;
+    if (raw !== undefined) {
+      const name = typeof value.filename === "string" ? value.filename : typeof legacyFile.name === "string" ? legacyFile.name : "artifact";
+      const bytes = decodeBinary(raw);
+      if (!bytes || bytes.byteLength > MAX_STORED_BYTES)
+        return { text: `[The file ${JSON.stringify(name)} was not kept: ${bytes ? "it is larger than 16 MB" : "its content is damaged"}.]` };
       const saved = await store.put(organizationId, bytes);
       binaries.push({ digest: saved.digest, bytes });
       delete result.raw; delete result.file;
       result.url = `/api/artifacts/${saved.digest}`;
       result.mediaType = typeof value.mediaType === "string" ? value.mediaType : typeof legacyFile.mimeType === "string" ? legacyFile.mimeType : "application/octet-stream";
       result.metadata = { ...object(value.metadata), agentTaskbayObject: { objectKey: saved.objectKey, digest: saved.digest, sizeBytes: saved.sizeBytes } } as JsonValue;
-      result.filename = typeof value.filename === "string" ? value.filename : typeof legacyFile.name === "string" ? legacyFile.name : "artifact";
+      result.filename = name;
       changed = true;
     }
     for (const [key, child] of Object.entries(result)) result[key] = await visit(child, key === "parts");
@@ -56,6 +70,8 @@ export async function externalizeBinary(event: JsonValue, organizationId: string
   const safe = await visit(event);
   if (!changed) return { event: safe, binaries };
   const bytes = Buffer.from(JSON.stringify(event));
+  // Several large files together: each one is kept, only the copy of the whole event is not.
+  if (bytes.byteLength > MAX_STORED_BYTES) return { event: safe, binaries };
   const saved = await store.put(organizationId, bytes);
   return { event: safe, binaries, originalEventObjectKey: saved.objectKey, original: { digest: saved.digest, bytes } satisfies StoredFile };
 }

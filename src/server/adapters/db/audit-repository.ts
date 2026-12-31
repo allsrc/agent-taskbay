@@ -60,7 +60,7 @@ const facts = (where: string): Source => ({
       a.surface, case when a.action = 'task.cancel.related' then a.target_id::jsonb->>'taskId' else a.target_id end,
       jsonb_strip_nulls(case when a.action = 'task.cancel.related' then a.target_id::jsonb - 'taskId' else '{}'::jsonb end
         || case when c.id is null then '{}'::jsonb else jsonb_build_object('commandId', c.id, 'messageId', c.message_id, 'delivery', c.status, 'errorKind', c.error_kind,
-             'senderUserId', c.actor_user_id, 'decisionId', x.decision_id) end
+             'senderUserId', coalesce(c.actor_user_id, (select s.actor_user_id from security_audit_events s where s.event_key = 'command:' || c.id::text)), 'decisionId', x.decision_id) end
         || coalesce(a.data_json, '{}'::jsonb) || jsonb_build_object('actorType', a.actor_type))
     from security_audit_events a left join task_commands c on c.id = ${COMMAND_OF} left join decision_executions x on x.command_id = c.id left join tasks t on t.id = ${TASK_OF}
     where a.id = p.id and a.action not like 'decision.%'`,

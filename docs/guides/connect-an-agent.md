@@ -134,7 +134,7 @@ Who may browse and track: an administrator, or an operator with an `operate` gra
 Viewers cannot. A tracked task has no owner and nobody is notified about the state it is already in; see [Browse an agent's tasks](use-the-console.md#browse-an-agents-tasks).
 
 The deployment can lower the highest mode with `A2A_TASK_DISCOVERY` (`off`, `browse` or `auto`, default `browse`; [Configuration](../reference/configuration.md)). The agent page shows "This deployment allows up to …" for modes it forbids.
-Every change of mode and every tracked task is recorded in the security audit (`task.discovery.mode_changed` with the new mode, `task.discovery.tracked`).
+Every change of mode and every tracked task is recorded in the security audit (`task.discovery.mode_changed` with the new mode, `task.discovery.tracked`), and so is a change of how many days of finished tasks it includes (`task.discovery.history_changed`).
 
 **Automatic mode** lists the agent's tasks on a schedule and stores the ones Taskbay does not know, so work an automated process started appears (and notifies, see
 [Notifications](notifications.md#tasks-that-were-started-outside-taskbay)) without anyone browsing. It is deliberately limited: finished tasks are stored only if the agent updated them within
@@ -180,7 +180,7 @@ Card trust: a card is "unsigned" or "verified". Verification uses public keys yo
 | --- | --- | --- |
 | "Agent network request failed." in the dialog, or on the agent page after **Check now** | Unreachable host or port, or a TLS failure | Open the card URL with `curl` from the machine running the console. |
 | "The agent did not answer within 10 seconds." | The agent accepts connections and does not answer, or its token server does not | Look at the agent's own log. Choose **Check now** when it is back. |
-| "Agent target is not in the configured origin allowlist." | `A2A_ALLOWED_AGENT_ORIGINS` is set (or you are in production) and the card, interface or token origin is missing from it | Add the exact origin, restart. |
+| "Agent target is not in the configured origin allowlist (A2A_ALLOWED_AGENT_ORIGINS)." | `A2A_ALLOWED_AGENT_ORIGINS` is set (or you are in production) and the card, interface or token origin is missing from it | Add the exact origin, restart. |
 | "Production agent targets require HTTPS." | Production build with an `http:` target | Use HTTPS, or for local trials use the launcher's local mode. |
 | "Agent network address is blocked." | The host resolves to a private, loopback, link-local or reserved address | For private addresses set `A2A_ALLOW_PRIVATE_NETWORKS=true`. Link-local and metadata addresses cannot be allowed. |
 | "This agent only offers gRPC, which Taskbay cannot use." | The card has no JSON-RPC or HTTP+JSON interface | Add a JSON-RPC or HTTP+JSON interface to the card. |

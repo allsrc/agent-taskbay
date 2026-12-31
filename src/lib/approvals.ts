@@ -65,7 +65,7 @@ export const shortDigest = (digest: string) => digest.slice(0, 12);
 export function executionSummary(execution: Pick<DecisionExecutionView, "status" | "observedTaskState" | "error">) {
   const labels: Record<ExecutionStatus, string> = {
     pending: "Queued to send to the agent", dispatching: "Sending to the agent", succeeded: "Delivered to the agent",
-    failed: "Could not be delivered", uncertain: "Delivery outcome unknown — not resent automatically",
+    failed: "Not delivered to the agent", uncertain: "Delivery outcome unknown — not resent automatically",
   };
   const base = labels[execution.status];
   return execution.observedTaskState ? `${base}; task is now ${stateLabel(execution.observedTaskState).toLowerCase()}` : base;

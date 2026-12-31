@@ -67,13 +67,15 @@ interface TaskFacts { steering: SteeringEntry[]; canOperate?: boolean }
 const readFacts = (localId: string, signal?: AbortSignal) =>
   apiFetch<{ task?: DurableTaskView }>(`/api/tasks/${localId}`, { signal }).then(({ task }): TaskFacts => ({ steering: task?.steering ?? [], canOperate: task?.canOperate }), () => undefined);
 
-const RESTART_HELD = "Another task here waits for an approval.";
-/** `held`: an approval of another task in the conversation would refuse the new task after this one was canceled. */
-function RestartButton({ held, onClick }: { held: boolean; onClick: () => void }) {
+/** Why a restart would end with its task canceled and no new one, or undefined. */
+const restartHeldBy = (...[block, task]: Parameters<typeof restartHeld>) => (!restartHeld(block, task) ? undefined
+  : block?.kind === "approval_unknown" ? "The agent's last answer here was lost." : "Another task here waits for an approval.");
+/** `held`: why the new task would be refused after this one was canceled. */
+function RestartButton({ held, onClick }: { held?: string; onClick: () => void }) {
   return (
     <div className="flex flex-wrap items-center justify-end gap-x-2">
-      {held && <span className="text-muted-foreground text-xs">{RESTART_HELD}</span>}
-      <Button variant="ghost" size="xs" disabled={held} onClick={onClick}>Stop and restart with this</Button>
+      {held && <span className="text-muted-foreground text-xs">{held}</span>}
+      <Button variant="ghost" size="xs" disabled={Boolean(held)} onClick={onClick}>Stop and restart with this</Button>
     </div>
   );
 }
@@ -460,7 +462,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
                       {steering.filter((entry) => entry.messageId === message.id).map((entry) => (
                         <Fragment key={entry.commandId}>
                           <SteeringChip entry={entry} />
-                          {restartable && <RestartButton held={restartHeld(approvals?.block, task)} onClick={() => setRestart({ task, messageId: message.id, parts: outgoingFromParts(message.parts), progress: initialRestart(), attempt: 0 })} />}
+                          {restartable && <RestartButton held={restartHeldBy(approvals?.block, task)} onClick={() => setRestart({ task, messageId: message.id, parts: outgoingFromParts(message.parts), progress: initialRestart(), attempt: 0 })} />}
                         </Fragment>
                       ))}
                     </Fragment>
@@ -486,7 +488,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
                       {sender(personOf(entry, viewerId), entry.commandId)}
                       <UserBubble message={{ id: entry.messageId, role: "user", parts: normalizeParts([{ text: entry.text }]), timestamp: entry.sentAt }} />
                       <SteeringChip entry={entry} />
-                      {restartable && <RestartButton held={restartHeld(approvals?.block, task)} onClick={() => setRestart({ task, messageId: entry.messageId, parts: [{ text: entry.text!, mediaType: "text/plain" }], progress: initialRestart(), attempt: 0 })} />}
+                      {restartable && <RestartButton held={restartHeldBy(approvals?.block, task)} onClick={() => setRestart({ task, messageId: entry.messageId, parts: [{ text: entry.text!, mediaType: "text/plain" }], progress: initialRestart(), attempt: 0 })} />}
                     </Fragment>
                   ))}
                   {a2uiOn && (
@@ -571,7 +573,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
         <RestartDialog
           open
           onOpenChange={(open) => { if (!open) setRestart(null); }}
-          held={restartHeld(approvals?.block, restart.task) ? `${RESTART_HELD} The new task would be refused, so nothing is canceled now.` : undefined}
+          held={restartHeld(approvals?.block, restart.task) ? `${restartHeldBy(approvals?.block, restart.task)} The new task would be refused, so nothing is canceled now.` : undefined}
           progress={restart.progress}
           taskTitle={taskTitle(restart.task, 60)}
           onConfirm={() => void runRestartFrom("cancel")}

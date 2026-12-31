@@ -1,7 +1,9 @@
 import { z } from "zod";
 import type { JsonValue, PushRegistrationRecord, TaskRecord } from "../../domain/persistence-model";
+import { sameConversation } from "../../domain/conversation";
 import type { PushCredentials, PushUnitOfWork } from "../ports/push";
 import { PushReceiptError } from "../ports/push";
+import { storedId } from "./storable-event";
 import { object } from "./task-projection";
 
 const nonempty = z.string().min(1).max(255);
@@ -44,7 +46,7 @@ export function validatePushEvent(input: unknown, expected: TaskRecord): JsonVal
     const fields = object(value);
     if (typeof fields.taskId === "string" && fields.taskId && fields.taskId !== expected.remoteTaskId ||
       typeof fields.tenant === "string" && fields.tenant !== expected.tenant ||
-      expected.remoteContextId && typeof fields.contextId === "string" && fields.contextId && fields.contextId !== expected.remoteContextId) {
+      expected.remoteContextId && typeof fields.contextId === "string" && fields.contextId && !sameConversation(storedId(fields.contextId), expected.remoteContextId)) {
       throw new PushReceiptError("Unexpected push scope.", 409);
     }
     // Structured data/metadata and parts are content, not routing identities.

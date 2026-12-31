@@ -82,12 +82,21 @@ onEachDatabase("what Home and the notifications say about work that waits", (ope
     const assigned = await w.start(w.alice, "handed-on");
     await w.decide(w.bob, assigned, "delegate", { delegateMembershipId: w.carol.membershipId });
     expect(await says(assigned.id)).toEqual({ admin: "you", alice: "barred", bob: "assigned", carol: "you", ...reads });
-    // Sent back, it waits for a new version, which anyone else may write.
+    // Sent back, it waits for a new version, which everyone who may operate the agent may write. Whoever caused the work knows best what to say.
     const sentBack = await w.start(w.alice, "sent-back"); await w.decide(w.bob, sentBack, "request_changes");
+    expect(await says(sentBack.id)).toEqual({ admin: "you", alice: "you", bob: "you", carol: "you", ...reads });
+    await w.service().revise({ principal: w.alice, requestId: sentBack.id, action: { kind: "send_message", text: "Only the old ones" }, expectedRevision: 1 });
     expect(await says(sentBack.id)).toEqual({ admin: "you", alice: "barred", bob: "you", carol: "you", ...reads });
     // One that ran out waits for nobody.
     const late = await w.start(w.alice, "over"); await w.runOut(late.id);
     expect(await says(late.id)).toEqual({ admin: undefined, alice: undefined, bob: undefined, carol: undefined, reader: undefined, viewer: undefined });
+
+    // One conversation, however its ID is spelled.
+    await w.observe(asking("spelled", undefined, { contextId: "CTX-Spelled" })); await w.observe(waiting("spelled-beside", "{ctx-spelled}"));
+    expect(await says((await w.task("spelled-beside")).id)).toEqual({ admin: "approval_open", alice: "approval_open", bob: "approval_open", carol: "approval_open", ...reads });
+    // An answer that was lost may have been a question, so its sender waits until somebody knows.
+    await w.observe(waiting("answer-lost")); await w.send(w.alice, "go on", { contextId: "ctx-answer-lost" }); await w.run(new Error("broken"));
+    expect(await says((await w.task("answer-lost")).id)).toEqual({ admin: "you", alice: "approval_unknown", bob: "you", carol: "you", ...reads });
 
     // The same answer as trying to send, for every waiting task and everyone who may operate the agent.
     let compared = 0;

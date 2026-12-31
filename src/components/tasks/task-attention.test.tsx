@@ -27,6 +27,7 @@ describe("what a task waits for", () => {
   });
   it("is someone else while the server would refuse an answer", () => {
     expect(attentionOf(task(), open("other", mine), null)).toMatchObject({ title: "Waiting for input", text: "Another approval in this conversation has to be decided first.", yours: false, action: { href: "/approvals/ap" } });
+    expect(attentionOf(task(), { decisions: [], block: { kind: "approval_unknown", requests: [], hidden: 0 } }, null)).toMatchObject({ title: "Waiting for input", yours: false, text: expect.stringContaining("was lost") });
     expect(attentionOf(task(), { decisions: [], block: { ...open("own", barred).block!, kind: "approval_unanswered" } }, null)).toMatchObject({ title: "Someone else must answer the agent", yours: false, action: { href: "/approvals/ap" } });
     expect(attentionOf(task(), { decisions: [], block: { kind: "approval_open", hidden: 1, requests: [] } }, null)!.action).toBeUndefined();
   });

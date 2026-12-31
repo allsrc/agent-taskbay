@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { NotificationEvent, NotificationKind, NotificationRecord } from "../../domain/notification-model";
 import type { TaskRecord } from "../../domain/persistence-model";
+import { cut } from "../../../shared/storable";
 import { untitledTask } from "../../../shared/task-view";
 import type { OutboxRepository } from "../ports/persistence";
 import { NOTIFICATION_TOPIC, WEBHOOK_TOPIC, type DeliveryUnitOfWork, type FanoutPorts, type FanoutUnitOfWork, type NotificationChannel } from "../ports/notifications";
@@ -20,7 +21,7 @@ export function enqueueNotificationEvent(outbox: OutboxRepository, organizationI
 
 const quote = (text: string) => `“${text}”`;
 /** The stored title is what a person first asked for. Without one the task is named by its ID, never after the agent. */
-const taskLabel = (task: TaskRecord) => task.title?.trim().slice(0, 120) || untitledTask(task.remoteTaskId ?? task.id);
+const taskLabel = (task: TaskRecord) => cut(task.title?.trim() ?? "", 120) || untitledTask(task.remoteTaskId ?? task.id);
 
 interface Resolved { title: string; body: string; link: string; recipients: string[] }
 
@@ -81,6 +82,10 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
         return { title: "Approval expired", link, body: `${quote(request.title)} expired without a decision`, recipients: await filterReadable([requester, request.assignedMembershipId], target) };
       case "approval.superseded":
         return { title: "Approval superseded", link, body: `${quote(request.title)} can no longer authorize anything`, recipients: await filterReadable([requester, request.assignedMembershipId], target) };
+      case "approval.not_sent": {
+        const now = (await ports.requests.listRequests(organizationId, { status: "pending", taskId: request.taskId }, 1))[0];
+        return { title: "Approved text was not sent", link: now ? `/approvals/${now.id}` : link, body: `${quote(request.title)}: ${agentName} asked for something else first`, recipients: await filterReadable([event.toMembershipId], target) };
+      }
       default: return undefined;
     }
   }
@@ -136,7 +141,7 @@ export class NotificationFanout {
         const finishedAt = this.clock.now();
         if (resolved && resolved.recipients.length > 0) {
           const record: NotificationRecord = { id: message.id, organizationId: message.organizationId, kind: event.kind as NotificationKind, taskId: event.taskId ?? null,
-            subjectId: event.subjectId ?? null, actorUserId: event.actorUserId ?? null, title: resolved.title.slice(0, 200), body: resolved.body, link: resolved.link, createdAt: finishedAt };
+            subjectId: event.subjectId ?? null, actorUserId: event.actorUserId ?? null, title: cut(resolved.title, 200), body: resolved.body, link: resolved.link, createdAt: finishedAt };
           const created = await ports.notifications.insert(record, resolved.recipients, finishedAt);
           if (created) {
             await ports.freshen(message.organizationId, message.id);

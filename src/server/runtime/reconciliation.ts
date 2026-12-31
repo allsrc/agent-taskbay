@@ -15,14 +15,15 @@ import { eventDigest } from "../application/services/event-identity";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { effectiveTaskDiscovery, DEFAULT_TASK_DISCOVERY_MODE } from "../domain/discovery-mode";
 import { taskDiscoveryCap } from "./runtime-config";
-import { cardDefaultTenant } from "../../shared/connection-interface";
+import { advertisedTenants, cardDefaultTenant, cardInterfaces } from "../../shared/connection-interface";
 import { eventSubject } from "../application/services/task-projection";
 
 /** What mode an agent is in now: its own setting under the deployment cap, read each time so a change takes effect without a restart. */
 export const discoveryPolicy = () => ({ mode: (agent: { taskDiscovery?: "off" | "browse" | "auto" }) => effectiveTaskDiscovery(agent.taskDiscovery ?? DEFAULT_TASK_DISCOVERY_MODE, taskDiscoveryCap()) });
 
 class ConcurrentTaskUpdate extends Error {}
-class ExistingLegacyTask extends Error {}
+/** The task is stored already, under a tenant that the agent does not tell apart from this one. */
+class StoredUnderOtherTenant extends Error {}
 const ACTOR = systemActor("reconciliation");
 const portsFor = async (transaction: EntityManager) => createPersistenceRepositories(transaction, await accessFor(transaction, ACTOR));
 
@@ -75,17 +76,18 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
             const ports = await portsFor(transaction);
             const agent = await ports.agents.findById(cursor.organizationId, cursor.agentId);
             if (!agent?.enabled) throw new Error("Agent disabled.");
-            const snapshot = cursor.tenant ? await ports.agents.findLatestCardSnapshot(cursor.agentId) : undefined;
+            const card = (await ports.agents.findLatestCardSnapshot(cursor.agentId))?.normalizedCardJson;
             const remoteTaskId = eventSubject(event).remoteTaskId;
-            if (cursor.tenant && cardDefaultTenant(snapshot?.normalizedCardJson) === cursor.tenant && remoteTaskId &&
-              await ports.tasks.findByRemoteIdentity({ organizationId: cursor.organizationId, agentId: cursor.agentId, tenant: "", remoteTaskId }))
-              throw new ExistingLegacyTask();
+            const identity = { organizationId: cursor.organizationId, agentId: cursor.agentId, tenant: cursor.tenant, remoteTaskId };
+            if (cursor.tenant && cardDefaultTenant(card) === cursor.tenant && remoteTaskId && await ports.tasks.findByRemoteIdentity({ ...identity, tenant: "" }) ||
+              remoteTaskId && await ports.tasks.findUnderOtherTenant(identity, advertisedTenants(cardInterfaces(card))))
+              throw new StoredUnderOtherTenant();
             const now = new Date();
             if (!await ports.syncCursors.renew(cursor, now, new Date(now.getTime() + SYNC_LEASE_MS))) throw new Error("Read lease lost.");
           },
         })(event);
         return true;
-      } catch (error) { if (error instanceof ExistingLegacyTask) return false; throw error; }
+      } catch (error) { if (error instanceof StoredUnderOtherTenant) return false; throw error; }
     },
     report: async (cursor) => {
       await withJobEntityManager((em) => new DatabaseAuditLog(em).append(cursor.organizationId, ACTOR, { action: "task.discovery.found", targetId: cursor.agentId, agentId: cursor.agentId }), options.orm);

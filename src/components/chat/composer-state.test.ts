@@ -48,6 +48,7 @@ describe("the message box while an approval is open", () => {
 
 describe("the message box after an approval that was not given", () => {
   it("lets a person who had a part propose a reply or cancel", () => {
+    expect(lock({ approvals: { decisions: [], block: { kind: "approval_unknown", requests: [], hidden: 0 } } })).toMatchObject({ kind: "approval_unknown", title: "The agent's answer to your last message was lost" });
     expect(lock({ approvals: unanswered("expired") })).toMatchObject({ kind: "approval_unanswered", title: "Someone else must answer the agent",
       text: "You had a part in this work. “Delete a”: The approval expired.", taskId: "task-a", canPropose: true });
   });
@@ -136,5 +137,6 @@ describe("a restart", () => {
     expect(restartHeld(block, { localId: "task-b" })).toBe(true);
     expect(restartHeld(open({}, 1).block, { localId: "task-a" })).toBe(true);
     expect(restartHeld(null, { localId: "task-a" })).toBe(false);
+    expect(restartHeld({ kind: "approval_unknown", requests: [], hidden: 0 }, { localId: "task-a" })).toBe(true);
   });
 });

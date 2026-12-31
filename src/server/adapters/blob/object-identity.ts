@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { StoredObject } from "../../application/ports/artifact-store";
+import { MAX_STORED_BYTES, type StoredObject } from "../../application/ports/artifact-store";
 import { ExplainedError } from "../../domain/explained-error";
 
 const ORGANIZATION = /^[0-9a-f-]{36}$/i;
@@ -23,7 +23,7 @@ export function parseObjectKey(key: string) {
 }
 
 export function describeObject(organizationId: string, bytes: Uint8Array): StoredObject {
-  if (bytes.byteLength > 16 * 1024 * 1024) throw new ExplainedError("Artifact exceeds the 16 MB persistence limit.");
+  if (bytes.byteLength > MAX_STORED_BYTES) throw new ExplainedError("Artifact exceeds the 16 MB persistence limit.");
   const digest = createHash("sha256").update(bytes).digest("hex");
   return { objectKey: objectKey(organizationId, digest), digest, sizeBytes: bytes.byteLength };
 }

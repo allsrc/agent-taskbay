@@ -1,4 +1,5 @@
 import { assembleArtifacts, extractMessages, normalizeParts } from "../../../shared/content";
+import { cut } from "../../../shared/storable";
 import type { DurableTaskView, ThreadMessage } from "../../../shared/task-types";
 import { firstText } from "../../../shared/task-view";
 import type { JsonValue } from "../../domain/persistence-model";
@@ -18,7 +19,10 @@ export function eventSubject(event: JsonValue) {
 }
 
 /** The title that is stored: what a person first wrote, as `taskTitle` reads it from the messages. One with only files or form values names nothing. */
-export const titleFrom = (messages: ThreadMessage[]): string | undefined => firstText(messages, "user")?.slice(0, 500);
+export function titleFrom(messages: ThreadMessage[]): string | undefined {
+  const text = firstText(messages, "user");
+  return text && cut(text, 500);
+}
 
 export function projectTaskEvent(base: DurableTaskView, event: JsonValue, receivedAt: string, eventKey: string, acceptStatus = true): DurableTaskView {
   const { subject, kind } = eventSubject(event);

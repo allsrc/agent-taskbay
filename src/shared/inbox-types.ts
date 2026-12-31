@@ -8,7 +8,7 @@ export type InboxView = "all" | "active" | "needs-input" | "assigned" | "overdue
  * Why the signed-in person can't settle something that waits for a person: they may only read it, had a part in the work (`barred` says which),
  * it is assigned to someone else, or the server would refuse their answer, with the same words as `ApprovalBlock`.
  */
-export type InboxBlock = "read_only" | "barred" | "assigned" | "approval_open" | "approval_unanswered";
+export type InboxBlock = "read_only" | "barred" | "assigned" | "approval_open" | "approval_unanswered" | "approval_unknown";
 
 export interface InboxItem {
   kind: InboxKind;

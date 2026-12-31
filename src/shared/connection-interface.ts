@@ -1,5 +1,6 @@
 // Which advertised interface a connection uses, and what the Connection card shows about it.
 // Pure (no SDK, server or React imports) so the gateway, the agent catalog route and the screens share one rule.
+import { notStorable } from "./storable";
 
 export interface InterfaceLike {
   url: string;
@@ -33,9 +34,11 @@ export interface ConnectionView {
 }
 
 const TRANSPORTS = ["JSONRPC", "HTTP+JSON"];
+/** The tenant is part of what identifies a stored task, so an interface with one that cannot be stored is not used. */
+const storableTenant = ({ tenant = "" }: InterfaceLike) => tenant.length <= 255 && !notStorable(tenant);
 
 export function availableInterfaces<T extends InterfaceLike>(interfaces: T[], config: InterfacePin): T[] {
-  return interfaces.filter((item) => TRANSPORTS.includes(item.protocolBinding.toUpperCase()) &&
+  return interfaces.filter((item) => TRANSPORTS.includes(item.protocolBinding.toUpperCase()) && storableTenant(item) &&
     (!config.interfaceUrl || item.url === config.interfaceUrl) &&
     (!config.protocolBinding || item.protocolBinding.toUpperCase() === config.protocolBinding.toUpperCase()) &&
     (!config.protocolVersion || item.protocolVersion === config.protocolVersion));

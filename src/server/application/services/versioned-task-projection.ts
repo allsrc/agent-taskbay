@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { extractMessages, normalizeParts } from "../../../shared/content";
 import type { DurableTaskView } from "../../../shared/task-types";
 import type { JsonValue, TaskEventRecord, TaskRecord } from "../../domain/persistence-model";
+import { sameConversation } from "../../domain/conversation";
 import { terminalTask } from "../../domain/task-state";
 import { eventDigest } from "./event-identity";
 import { ProjectionWork, type TouchedKeys } from "../ports/projection";
@@ -84,7 +85,7 @@ export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: Task
   const { kind, subject, remoteTaskId, context, stamp, status, state, messages, statusMark, chunkMark, update, artifact } = readRow(work, row);
   if (task.remoteTaskId && remoteTaskId !== task.remoteTaskId) throw new Error("Projection remote identity mismatch.");
   if (subject.tenant !== undefined && subject.tenant !== task.tenant) throw new Error("Projection tenant mismatch.");
-  if (task.remoteContextId && subject.contextId && subject.contextId !== task.remoteContextId) throw new Error("Projection context mismatch.");
+  if (task.remoteContextId && subject.contextId && !sameConversation(String(subject.contextId), task.remoteContextId)) throw new Error("Projection context mismatch.");
   const receivedAt = row.receivedAt.toISOString();
   work.received(row, receivedAt);
   const stale = row.remoteTimestamp !== null && stamp < (work.state.watermark ?? -Infinity) || terminalTask(work.head.state) && state !== undefined && state !== work.head.state;

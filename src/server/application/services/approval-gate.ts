@@ -8,23 +8,27 @@ import type { Access, PersonAccess } from "../ports/access";
 import type { ApprovalGate, HeldTask, SendTarget, WaitingApproval } from "../ports/approval-gate";
 import type { PersonActor } from "../ports/actor";
 import type { DecisionRepository } from "../ports/decisions";
+import { storedId } from "./storable-event";
 
 const id = (value: JsonValue | undefined) => (typeof value === "string" && value ? value : null);
 
 /** What a message can reach, read from the parameters that are stored and later sent. The only place that reads a target from a message. */
 export function sendTarget(params: Record<string, JsonValue>): SendTarget {
-  return { taskId: id(params.taskId), contextId: id(params.contextId),
+  const contextId = id(params.contextId);
+  return { taskId: id(params.taskId), contextId: contextId && storedId(contextId),
     referenceTaskIds: Array.isArray(params.referenceTaskIds) ? params.referenceTaskIds.filter((value): value is string => typeof value === "string") : [] };
 }
 
 export const BLOCK_TEXT: Record<ApprovalBlock["kind"], string> = {
   approval_open: "This conversation is waiting for an approval. Decide or reject it, cancel the task, or start a new conversation.",
   approval_unanswered: "The agent asked for an approval and did not get one. You had a part in this work, so someone else must answer.",
+  approval_unknown: "Taskbay did not get the agent's answer to your last message here, so it cannot tell whether the agent asked for an approval. Look again in a minute, ask someone else to look, or start a new conversation.",
 };
 
 /**
  * Why this person may not send to the target now, or null. While an approval is open nobody may (D7). When the agent asked for one and
  * did not get it, the people who caused the work may not answer in its place (D13), unless the installation lets people review their own work.
+ * When its answer to this person was lost, it may have asked too: they wait until Taskbay knows.
  */
 export async function sendBlock({ gate, access }: { gate: ApprovalGate; access: PersonAccess }, selfReview: boolean, agentId: string, target: SendTarget, now: Date): Promise<ApprovalBlock | null> {
   const { organizationId, userId } = access.actor;
@@ -37,16 +41,17 @@ export async function sendBlock({ gate, access }: { gate: ApprovalGate; access: 
   if (open.length) return block("approval_open", open);
   if (selfReview) return null;
   const unanswered = await gate.unanswered(organizationId, agentId, target);
-  if (!unanswered.length) return null;
-  const contributors = await gate.contributors(organizationId, unanswered.map((request) => request.taskId));
+  const contributors = unanswered.length ? await gate.contributors(organizationId, unanswered.map((request) => request.taskId)) : new Map<string, Contributor[]>();
   const own = unanswered.filter((request) => contributors.get(request.taskId)?.some((contributor) => contributor.userId === userId));
-  return own.length ? block("approval_unanswered", own) : null;
+  if (own.length) return block("approval_unanswered", own);
+  return await gate.unconfirmed(organizationId, agentId, target, userId) ? block("approval_unknown", []) : null;
 }
 
 /** `sendBlock` for an answer to one of many waiting tasks, from what the gate found for all of them. */
-export function answerBlock(held: HeldTask | undefined, contributes: (taskId: string) => boolean, selfReview: boolean): ApprovalBlock["kind"] | null {
+export function answerBlock(held: HeldTask | undefined, contributes: (taskId: string) => boolean, unknown: boolean, selfReview: boolean): ApprovalBlock["kind"] | null {
   if (held?.open) return "approval_open";
-  return !selfReview && held?.unanswered.some(contributes) ? "approval_unanswered" : null;
+  if (selfReview) return null;
+  return held?.unanswered.some(contributes) ? "approval_unanswered" : unknown ? "approval_unknown" : null;
 }
 
 export interface Involvement {
@@ -71,10 +76,12 @@ export const barFor = (request: DecisionRequestRecord, part: BarReason | null, s
 /** Why someone cannot settle a request that is open and has not run out: decide it, or write the new version that a reviewer asked for. */
 export function requestBlock(request: DecisionRequestRecord, { access, barred }: { access: Access; barred: BarReason | null }): Extract<InboxBlock, "read_only" | "barred" | "assigned"> | null {
   if (!access.allows(request.agentId, "operate", request.skillId)) return "read_only";
+  // Everyone who may operate the agent may write the new version, whoever caused the work included. Someone else then decides it.
+  if (request.status === "changes_requested") return null;
   if (barred) return "barred";
   const { actor } = access;
   const assignedToOther = request.assignedMembershipId !== null && !(actor.kind === "person" && (actor.membershipId === request.assignedMembershipId || actor.role === "admin"));
-  return request.status === "pending" && assignedToOther ? "assigned" : null;
+  return assignedToOther ? "assigned" : null;
 }
 
 /** What a person may do with a request now. `decide` enforces the same rules. */
@@ -87,5 +94,5 @@ export function reviewerStanding(request: DecisionRequestRecord, reader: { actor
   const barred = barFor(request, reader.part, reader.selfReview);
   const assignedToOther = request.assignedMembershipId !== null && request.assignedMembershipId !== actor.membershipId;
   return { barred, mayDecide: reader.mayOperate && pending && !barred && (!assignedToOther || actor.role === "admin"),
-    mayReject: reader.mayOperate && (withdraws || (pending && request.policy.allowedOutcomes.includes("reject"))) };
+    mayReject: reader.mayOperate && (withdraws || pending) };
 }

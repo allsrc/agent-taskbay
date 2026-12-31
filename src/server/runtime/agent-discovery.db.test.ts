@@ -186,9 +186,21 @@ it("stores the facts of a check without a credential or the exchange with the ag
   await removeAll();
 });
 
+it("stores a card with text that no database holds, so that what the agent may ask for is known", async () => {
+  cards.set("odd", card("odd", { description: "a\u0000b", name: `${"n".repeat(299)}😀`, capabilities: { extensions: [{ uri: APPROVAL_REQUEST_EXTENSION_URI, params: { half: "\ud83d" } }] } }));
+  const agent = await add("odd");
+  await checkAgent(admin, agent, options()); await checkAgent(admin, agent, options());
+  const stored = await orm.em.fork().find(AgentCardSnapshotEntity, { agentId: agent.id });
+  expect(stored).toHaveLength(1); // The same card again is recognized.
+  expect(stored[0].normalizedCardJson).toMatchObject({ description: "a\ufffdb", capabilities: { extensions: [{ uri: APPROVAL_REQUEST_EXTENSION_URI, params: { half: "\ufffd" } }] } });
+  await removeAll();
+});
+
 it("says that a card could not be stored, without the database's own words", async () => {
-  cards.set("unstorable", card("unstorable", { description: "a\u0000b" }));
+  cards.set("unstorable", card("unstorable"));
   const agent = await add("unstorable");
+  const { registry } = options(), { recordFailure } = registry.outcomes(organizationId);
+  vi.spyOn(registry, "outcomes").mockReturnValueOnce({ recordFailure, recordDiscovery: async () => { throw new Error("insert into agent_card_snapshots: out of space"); } });
   await expect(checkAgent(admin, agent, options())).rejects.toThrow(/^The agent answered, but its card could not be stored\.$/);
   expect((await listAgents(admin, options())).agents[0]).toMatchObject({ reachable: false, checking: false });
   await removeAll();

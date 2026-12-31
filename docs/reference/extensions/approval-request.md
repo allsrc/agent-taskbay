@@ -17,7 +17,9 @@
 While your request is open, Agent Taskbay sends nothing else to its conversation: ordinary messages are refused, and only an approved message can arrive. Agent Taskbay cannot stop an agent from
 acting without approval, though, and nothing forces an agent to ask ([#16](https://github.com/allsrc/agent-taskbay/issues/16) tracks an optional "approval required" policy).
 
-**Use a context ID of its own for each conversation.** An open request holds every task with the same `contextId`. An agent that uses one fixed context ID for all its work is held everywhere by one request.
+**Use a context ID of its own for each conversation.** An open request holds every task with the same `contextId`. An agent that uses one fixed context ID for all its work is held everywhere by one request. IDs that differ only in capital letters or surrounding spaces or braces count as one.
+
+**Keep IDs to 512 characters.** Agent Taskbay stores longer task, context, message and artifact IDs in a short form. It then shows the task and holds its conversation, but cannot address the task when it sends.
 
 ## Request
 
@@ -38,8 +40,8 @@ In the `INPUT_REQUIRED` status message, include a data part with the approval me
 
 | Field | Required | Rules |
 | --- | --- | --- |
-| `title` | yes | Non-empty after trimming, at most 300 characters. |
-| `summary` | no | At most 4,000 characters. Default empty. |
+| `title` | yes | Non-empty after trimming. Cut to 300 characters. |
+| `summary` | no | Cut to 4,000 characters. Default empty. |
 | `risk` | no | `low`, `medium` (default) or `high`. |
 | `expiresInSeconds` | no | A finite number. Clamped to between 300 (5 minutes) and 604,800 (7 days). Default 86,400 (24 hours). |
 | `action` | yes | One of the two shapes below. |
@@ -49,7 +51,9 @@ In the `INPUT_REQUIRED` status message, include a data part with the approval me
 - `{ "kind": "send_message", "text": "<1-20000 chars>", "data": { ... } }` (`data` optional, an object of at most 64 KB). On approval the `text` is sent as the reply; `data` is passed in the reply's `metadata.decision`.
 - `{ "kind": "send_data", "form": { ... }, "values": { ... } }`. `form` is a definition in the [structured-form subset](structured-form.md) (at most 64 KB) and `values` must validate against it. On approval `values` is sent as one `application/json` data part.
 
-The whole part may be at most 128 KB of JSON. Scope (agent, tenant, skill, task) always comes from the task. The part cannot name an assignee, reviewer, policy, status or another task; such fields are not read.
+A request whose `action` is over its limit is not opened, so nothing holds the conversation. If you quote what a person wrote in `text` or `data`, shorten it first.
+
+The whole part may be at most 128 KB of JSON, counted after the title and summary are cut. Scope (agent, tenant, skill, task) always comes from the task. The part cannot name an assignee, reviewer, policy, status or another task; such fields are not read.
 
 ## What happens
 

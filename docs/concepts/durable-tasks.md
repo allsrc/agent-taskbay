@@ -21,7 +21,7 @@ Once the transaction commits, you can close the browser. The worker carries on.
 
 A worker delivers several commands at once (`A2A_COMMAND_CONCURRENCY`), so a slow agent does not hold up the rest.
 
-- Sends in the same conversation with an agent (same `contextId`, or the same task when it has none) are delivered one at a time, in the order they were accepted, across all workers. One that is waiting to retry holds its place. One that ends `failed`, `rejected` or `uncertain` releases the next.
+- Sends in the same conversation with an agent (same `contextId`, or the same task when it has none) are delivered one at a time, in the order they were accepted, across all workers. One that is waiting to retry holds its place. One that ends `failed`, `rejected` or `uncertain` releases the next; after `uncertain`, the next message of the same person is [held](human-in-the-loop.md#an-open-approval-holds-the-conversation).
 - A send that starts a new conversation, and every cancel, waits for nothing.
 - At most `A2A_COMMAND_CONCURRENCY_PER_AGENT` (default 4) sends are in flight to one agent, counted across all workers, so a slow agent cannot occupy every slot. Cancels are not held back by this limit, though they still need a free worker slot.
 
@@ -58,10 +58,12 @@ The one dangerous moment is a failure after the request has left the console. Th
 | --- | --- |
 | Agent discovery, or a step before it such as reading the database or the saved input, fails before anything is sent | Retries with backoff, up to three attempts, then marks the command `failed`. Safe, because nothing was sent. |
 | Agent disabled, or the input archive is missing | Marks the command `failed`. |
-| While the message waited, an approval in its conversation opened or changed, or its sender lost access | Does not send it. Marks the command `rejected` with `approval_open` or `sender_not_permitted`, and records it in the audit trail. |
+| While the message waited, an approval in its conversation opened or changed, the answer to its sender's previous message there was lost, or its sender lost access | Does not send it. Marks the command `rejected` with `approval_open`, `approval_unknown` or `sender_not_permitted`, and records it in the audit trail. |
 | The agent answers with a definite A2A error (task not found, not cancelable, unsupported operation, unsupported content type, required extension, unsupported version, malformed request) | Marks the command `rejected` with the kind of error. The agent said it did not act, so sending again with a new idempotency key is safe. Nothing is resent automatically. |
 | Anything else after the request was dispatched (timeout, connection drop, an error that does not say the agent refused, such as an internal error or an invalid response) | Marks the command `uncertain`. Does not resend. |
 | The worker dies mid-dispatch and its lease expires | Marks the command `uncertain`. |
+
+What an agent sends is always stored. Taskbay replaces characters that a database cannot hold (NUL, half of a surrogate pair) with "�", shortens IDs of more than 512 characters, and puts a line of text in place of a file that is damaged or larger than 16 MB. The same input from a person is refused with `400` before anything is sent, because the answer to it could not be stored beside it.
 
 A command that names a finished task (`COMPLETED`, `FAILED`, `CANCELED` or `REJECTED`) is refused with `409` and `task_terminal` before it is saved, because a finished task cannot be restarted in A2A. The console starts a new task in the same context instead.
 

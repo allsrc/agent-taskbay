@@ -97,8 +97,8 @@ An approval is for actions where a human must say yes to specific content. In th
 
 | Field | Rule |
 | --- | --- |
-| `title` | Required, 1 to 300 characters. |
-| `summary` | Optional, up to 4000 characters. |
+| `title` | Required. Cut to 300 characters. |
+| `summary` | Optional. Cut to 4000 characters. |
 | `risk` | `low`, `medium` or `high`. Default `medium`. |
 | `expiresInSeconds` | Optional. Clamped to 5 minutes through 7 days. Default 24 hours. |
 | `action` | `{ "kind": "send_message", "text": "...", "data": {...}? }` (text up to 20,000 characters), or `{ "kind": "send_data", "form": {...}, "values": {...} }` where `form` is a valid form definition from the previous section and `values` are valid for it. |

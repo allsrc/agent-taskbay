@@ -76,6 +76,8 @@ export async function changeAgentSettings(actor: PersonActor, agentId: string, c
       if (enteringAuto) await startAutomaticDiscovery(transaction, actor.organizationId, agentId, true);
       if (change.taskDiscovery !== undefined && change.taskDiscovery !== (agent.taskDiscovery ?? DEFAULT_TASK_DISCOVERY_MODE))
         await record("task.discovery.mode_changed", { mode: change.taskDiscovery });
+      const days = change.taskDiscoveryHistoryDays;
+      if (days !== undefined && days !== (agent.taskDiscoveryHistoryDays ?? DEFAULT_TASK_DISCOVERY_HISTORY_DAYS)) await record("task.discovery.history_changed", { days });
     }
   }), orm);
 }

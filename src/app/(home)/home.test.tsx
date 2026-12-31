@@ -108,14 +108,15 @@ describe("the Home list", () => {
     expect(document.activeElement).toBe(row("ap2"));
   });
   it("says why an item waits for someone else", async () => {
-    const notes = { barred: "Someone else must decide", assigned: "Someone else must decide", read_only: "You can only read this", approval_open: "An approval must be decided first", approval_unanswered: "Someone else must answer" };
+    const notes = { barred: "Someone else must decide", assigned: "Someone else must decide", read_only: "You can only read this", approval_open: "An approval must be decided first", approval_unanswered: "Someone else must answer", approval_unknown: "The agent's last answer was lost" };
     inbox = [item({ id: "ap2" }), ...Object.keys(notes).map((blocked) => item({ id: blocked, needsYou: false, blocked: blocked as InboxBlock }))];
     await render(<HomeLayout>overview</HomeLayout>);
     const texts = [...container.querySelectorAll("a")].map((link) => link.textContent!);
     expect(texts.map((text) => Object.values(notes).find((note) => text.includes(note)))).toEqual([undefined, ...Object.values(notes)]);
-    inbox = [item({ needsYou: false, blocked: "barred", barred: "starter", status: "changes_requested" })];
+    inbox = [item({ barred: "starter", status: "changes_requested" })];
     await act(async () => { window.dispatchEvent(new Event("focus")); });
-    expect(container.querySelector("a")!.textContent, "whoever started the work may write it").toContain("Waiting for a new version");
+    expect(container.querySelector("a")!.textContent, "whoever started the work may write it").toContain("Needs a new version");
+    expect(container.querySelector("a")!.textContent).not.toContain("Someone else must decide");
   });
   it("does not count an item that waits for someone else as needing you", async () => {
     inbox = [item({ needsYou: false, blocked: "barred", barred: "starter" })];

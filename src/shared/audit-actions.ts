@@ -6,11 +6,11 @@ export const AUDIT_ACTIONS = [
   "access.granted", "access.revoked",
   "agent.registered", "agent.removed", "agent.nickname.set", "agent.nickname.cleared", "agent.stream_replay.enabled", "agent.stream_replay.disabled",
   "agent.extension.override", "agent.extension.override.removed", "credential.rotated", "credential.revoked", "push.cleanup",
-  "task.discovery.mode_changed", "task.discovery.tracked", "task.discovery.found", "task.discovery.paused",
+  "task.discovery.mode_changed", "task.discovery.history_changed", "task.discovery.tracked", "task.discovery.found", "task.discovery.paused",
   "task.send.accepted", "task.send.held", "task.cancel.accepted", "task.cancel.related",
   "task.claimed", "task.released", "task.assigned", "task.due_set", "task.due_cleared", "task.escalated", "task.note_added", "escalation.policy_saved",
   "decision.requested", "decision.revised", "decision.approve", "decision.edit", "decision.reject", "decision.request_changes", "decision.delegate",
-  "decision.expired", "decision.superseded",
+  "decision.expired", "decision.superseded", "notification.test_sent",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

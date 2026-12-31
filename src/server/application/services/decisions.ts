@@ -26,6 +26,8 @@ export class DecisionError extends Error {
 export const MAX_DECISION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 export const ALL_OUTCOMES: DecisionOutcome[] = ["approve", "reject", "edit", "request_changes", "delegate"];
 export const DEFAULT_POLICY: DecisionPolicy = { allowedOutcomes: ALL_OUTCOMES, separationOfDuties: true };
+/** What reviewers may choose. A rejection is always among it, also on requests stored without: an open request holds its conversation, so anyone must be able to end it. */
+export const withRejection = (allowed: readonly DecisionOutcome[]): DecisionOutcome[] => [...new Set<DecisionOutcome>([...allowed, "reject"])];
 const BARRED_REVIEWER = "This person had a part in the work, so someone else must review it.";
 const MAX_ACTION_DATA_BYTES = 64 * 1024;
 /** Closing a request that ran out or whose task is finished is Taskbay's own act, whoever happened to notice. */
@@ -132,7 +134,7 @@ export class DecisionService {
     const allowed = (input.policy?.allowedOutcomes ?? ALL_OUTCOMES).filter((outcome) => ALL_OUTCOMES.includes(outcome));
     if (!allowed.includes("approve") && !allowed.includes("edit")) throw new DecisionError("A policy must allow an approving outcome.", 400);
     if (input.policy?.separationOfDuties === false && !this.selfReview) throw new DecisionError("On this installation nobody may decide their own request.", 403);
-    const policy: DecisionPolicy = { allowedOutcomes: [...new Set(allowed)], separationOfDuties: input.policy?.separationOfDuties ?? !this.selfReview };
+    const policy: DecisionPolicy = { allowedOutcomes: withRejection(allowed), separationOfDuties: input.policy?.separationOfDuties ?? !this.selfReview };
     return this.work.run(input.principal, async (ports) => {
       const task = await ports.tasks.findById(input.principal.organizationId, input.taskId);
       if (!task) throw new DecisionError("Task not found.", 404);
@@ -277,7 +279,7 @@ export class DecisionService {
       // The person who opened a request may always take it back, whatever it is waiting for and whatever its policy allows.
       const withdraws = rejects && request.requesterUserId === input.principal.userId;
       if (request.status !== "pending" && !withdraws) throw new DecisionError("Awaiting a revised proposal before it can be decided.", 409);
-      if (!request.policy.allowedOutcomes.includes(input.outcome) && !withdraws) throw new DecisionError("Policy does not allow this outcome.", 403);
+      if (!withRejection(request.policy.allowedOutcomes).includes(input.outcome)) throw new DecisionError("Policy does not allow this outcome.", 403);
       const involved = await loadInvolvement({ gate: ports.gate, requests: ports.decisions }, org, [request]);
       const part = involved.part(request, input.principal.userId);
       // A rejection authorizes nothing, so neither a part in the work nor an assignment stands in its way. No request can lock a conversation.

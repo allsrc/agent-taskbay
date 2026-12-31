@@ -3,7 +3,11 @@ import type { Contributor } from "../../domain/review-rule";
 
 /** What a message can reach, in the agent's own IDs and read from the message itself, so accepting and sending always judge the same thing. */
 export interface SendTarget { taskId: string | null; contextId: string | null; referenceTaskIds: readonly string[] }
-export interface WaitingApproval { id: string; taskId: string; title: string; status: DecisionRequestStatus; agentId: string; skillId: string | null; expiresAt: Date }
+export interface WaitingApproval { id: string; taskId: string; title: string; status: DecisionRequestStatus; agentId: string; skillId: string | null; expiresAt: Date;
+  /** The agent asked for it, not a person. */
+  fromAgent: boolean }
+/** The approval that a command brings to the agent. */
+export interface Delivery { requestId: string; reviewerMembershipId: string }
 /** What stands in the way of an answer to a task: an open request in its conversation, and the tasks there whose agent got no approval. */
 export interface HeldTask { open: boolean; unanswered: string[] }
 export interface ApprovalGate {
@@ -15,6 +19,12 @@ export interface ApprovalGate {
   holding(organizationId: string, taskIds: readonly string[], now: Date): Promise<Map<string, HeldTask>>;
   /** Who caused the work on each task (D11). One query for the whole list. */
   contributors(organizationId: string, taskIds: readonly string[]): Promise<Map<string, Contributor[]>>;
+  /** Whether the agent's answer to a message of this person was lost in reach, and nothing was learned since. What it asked is then unknown. */
+  unconfirmed(organizationId: string, agentId: string, target: SendTarget, userId: string): Promise<boolean>;
+  /** The same for an answer to each of many tasks: the ones where it is so. */
+  unconfirmedTasks(organizationId: string, taskIds: readonly string[], userId: string): Promise<ReadonlySet<string>>;
+  /** Who sent a command, also one that the previous release accepted. */
+  sender(commandId: string): Promise<string | null>;
   /** Whether a command delivers an approval. Never read this from its key or metadata: callers choose both. */
-  isDelivery(commandId: string): Promise<boolean>;
+  delivery(commandId: string): Promise<Delivery | undefined>;
 }

@@ -15,7 +15,7 @@ import { useAgentStore } from "@/store/agent-store";
 import { NativeSelect } from "@/components/ui/native-select";
 import { DecisionStatusChip, RiskChip } from "@/components/approvals/badges";
 import { expiryLabel } from "@/lib/approvals";
-import { blockNote, inboxHref, inboxQuery, type InboxFilters } from "@/lib/inbox-view";
+import { askNote, blockNote, inboxHref, inboxQuery, type InboxFilters } from "@/lib/inbox-view";
 import { isActiveState } from "@/shared/task-view";
 import { relativeTime } from "@/lib/format-time";
 import { cn } from "@/lib/utils";
@@ -128,6 +128,7 @@ function HomeShell({ children }: { children: React.ReactNode }) {
                 {item.kind === "task" && item.dueAt && isActiveState(item.status) && (
                   <span className={isOverdue(item.dueAt) ? "text-danger" : undefined}>{dueLabel(item.dueAt)}</span>)}
                 {item.escalationLevel > 0 && <span className="text-info">escalated</span>}
+                {askNote(item) && <span className="text-foreground">{askNote(item)}</span>}
                 {blockNote(item) && <span className="inline-flex items-center gap-1"><Lock className="size-3 shrink-0" aria-hidden /> {blockNote(item)}</span>}
               </div>
             </ListRow>

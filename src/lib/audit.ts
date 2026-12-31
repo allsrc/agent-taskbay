@@ -44,7 +44,7 @@ const grantee = (w: Words) => w.text("subjectType") === "organization" ? "everyo
   : w.text("subjectType") === "team" ? (w.has("teamName") ? w.team : "a team") : w.whom("subjectId");
 const access = (w: Words) => `${w.text("permission") === "operate" ? "read and operate" : "read"} access to ${w.agent}${w.has("skillId") ? ` for the skill “${w.text("skillId")}”` : ""}`;
 
-const HELD: Record<string, string> = { approval_open: "an approval opened first", sender_not_permitted: "the sender no longer had access" };
+const HELD: Record<string, string> = { approval_open: "an approval opened first", approval_unknown: "the answer to the message before it was lost", sender_not_permitted: "the sender no longer had access" };
 /** Added to what was sent while it did not arrive. An older entry says nothing about it. */
 const NOT_THERE: Record<string, string> = { pending: " (still queued)", dispatching: " (on its way)", failed: " (not delivered)", rejected: " (not accepted)", uncertain: " (delivery unknown)" };
 const arrived = (w: Words) => (HELD[w.text("errorKind") ?? ""] ? " (held back)" : NOT_THERE[w.text("delivery") ?? ""] ?? "");
@@ -84,6 +84,8 @@ const SENTENCE: Record<AuditAction, (words: Words) => string> = {
     const mode = DISCOVERY_MODES.find((candidate) => candidate.value === w.text("mode"));
     return `${w.actor} ${mode ? `set task discovery for ${w.agent} to “${mode.label}”` : `changed task discovery for ${w.agent}`}`;
   },
+  "task.discovery.history_changed": (w) => `${w.actor} set task discovery for ${w.agent} to include tasks finished in the last ${count(w.number("days"), "day")}`,
+  "notification.test_sent": ({ actor }) => `${actor} sent a test notification`,
   "task.discovery.tracked": ({ actor, agent }) => `${actor} started to track a task of ${agent} from outside Taskbay`,
   "task.discovery.found": ({ actor, agent }) => `${actor} found tasks of ${agent} from outside Taskbay`,
   "task.discovery.paused": ({ actor, agent }) => `${actor} paused task discovery for ${agent}`,

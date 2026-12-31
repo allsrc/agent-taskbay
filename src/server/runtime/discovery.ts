@@ -19,7 +19,7 @@ import { accessFor } from "./access";
 import { taskDiscoveryCap } from "./runtime-config";
 import { artifactStore, createTaskObserver } from "./task-persistence";
 import type { ArtifactStore } from "../application/ports/artifact-store";
-import { cardDefaultTenant } from "../../shared/connection-interface";
+import { advertisedTenants, cardDefaultTenant, cardInterfaces } from "../../shared/connection-interface";
 import { object } from "../application/services/task-projection";
 
 export const BROWSE_PAGE_SIZE = 25;
@@ -30,6 +30,9 @@ const TRACK_LIMIT_PER_MINUTE = 20;
 export interface BrowseQuery { tenant?: string; contextId?: string; status?: string; pageToken?: string; pageSize?: number }
 export interface BrowseRow extends RemoteTaskRow { tracked: boolean; localId: string | null }
 export interface DiscoveryOptions { orm?: MikroORM; gateway?: RemoteTaskGateway; store?: ArtifactStore }
+
+/** The tenants that this agent tells apart. */
+const tenantsOf = (card: unknown) => advertisedTenants(cardInterfaces(card));
 
 type Em = Parameters<Parameters<typeof withRequestEntityManager>[0]>[0];
 
@@ -96,11 +99,13 @@ export async function trackRemoteTask(actor: PersonActor, agentId: string, input
   const { organizationId } = actor;
   const { agent, stored } = await withRequestEntityManager(async (em) => {
     const { agent, ports } = await admit(em, actor, agentId, "track");
-    const defaultTenant = cardDefaultTenant((await ports.agents.findLatestCardSnapshot(agent.id))?.normalizedCardJson);
+    const card = (await ports.agents.findLatestCardSnapshot(agent.id))?.normalizedCardJson;
+    const defaultTenant = cardDefaultTenant(card);
     const identity = { organizationId, agentId: agent.id, tenant, remoteTaskId: input.taskId };
     const stored = await ports.tasks.findByRemoteIdentity(identity) ?? (tenant && tenant === defaultTenant
       ? await ports.tasks.findByRemoteIdentity({ ...identity, tenant: "" }) : undefined);
-    return { agent, stored: stored?.id };
+    // A second row for one task would have approvals of its own, and nobody would seem to have a part in them.
+    return { agent, stored: stored?.id ?? (card ? await ports.tasks.findUnderOtherTenant(identity, tenantsOf(card)) : undefined) };
   }, options.orm);
   if (stored) return { localId: stored, created: false };
 
@@ -118,10 +123,13 @@ export async function trackRemoteTask(actor: PersonActor, agentId: string, input
   if (invalid) throw new DiscoveryError(invalid, 502, "agent_response_invalid");
   // Resolve the default from the fresh gateway read, not a possibly stale stored card. Re-tracking keeps the canonical row.
   // Access is checked again, because the agent may have taken a while to answer.
-  const existing = await withRequestEntityManager(async (em) => (await discoverable(em, actor, agentId)).ports.tasks.findByRemoteIdentity({
-    organizationId, agentId: agent.id, tenant, remoteTaskId: input.taskId,
-  }), options.orm);
-  if (existing) return { localId: existing.id, created: false };
+  const existing = await withRequestEntityManager(async (em) => {
+    const { ports } = await discoverable(em, actor, agentId);
+    const identity = { organizationId, agentId: agent.id, tenant, remoteTaskId: input.taskId };
+    return (await ports.tasks.findByRemoteIdentity(identity))?.id
+      ?? await ports.tasks.findUnderOtherTenant(identity, tenantsOf((await ports.agents.findLatestCardSnapshot(agent.id))?.normalizedCardJson));
+  }, options.orm);
+  if (existing) return { localId: existing, created: false };
 
   // The browser contributed only an ID. What is stored is what the agent returned, observed like any other task update.
   const view = await createTaskObserver({ organizationId, agentId: agent.id, tenant, sessionId: randomUUID(), requestId: randomUUID(),

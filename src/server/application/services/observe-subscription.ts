@@ -2,6 +2,7 @@ import type { Clock } from "../ports/clock";
 import type { A2ASubscriptionGateway, SubscriptionEventSink, SubscriptionUnitOfWork } from "../ports/subscriptions";
 import { SubscriptionUnsupported } from "../ports/subscriptions";
 import type { SubscriptionRecord } from "../../domain/persistence-model";
+import { storedId } from "./storable-event";
 import { eventSubject } from "./task-projection";
 import { SUBSCRIPTION_LEASE_MS } from "../ports/subscriptions";
 import { observationPaused } from "../../domain/task-state";
@@ -39,7 +40,7 @@ export class SubscriptionWorker {
       for await (const event of session.events) {
         if (signal.aborted) break;
         // A peer must never redirect observation into a different task.
-        if (eventSubject(event).remoteTaskId !== task.remoteTaskId) throw new Error("Unexpected stream task identity.");
+        if (storedId(eventSubject(event).remoteTaskId) !== task.remoteTaskId) throw new Error("Unexpected stream task identity.");
         if (await ingest(event)) return true;
       }
       await this.finish(lease, "pending", shutdown.aborted ? null : "Stream ended before the task paused; reconnect scheduled.", shutdown.aborted ? 0 : this.backoff(lease));

@@ -13,7 +13,8 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - **Microsoft Entra ID: check `A2A_OIDC_ISSUER`, or nobody can sign in.** It must be `https://login.microsoftonline.com/<tenant ID>/v2.0`, or the same on the US Government or China host. `common`, `organizations`, `consumers` and the older and name-based addresses are refused.
 - **Microsoft Entra ID: people are now identified by their Object ID.** Those you added by `sub` keep working, and Taskbay adds their Object ID at their next sign-in. Add new people by Object ID. If one person ends up with two active entries, sign-in is refused until you deactivate one.
 - **API clients get answers they did not get before:**
-  - `409` with `error.kind` `approval_open` or `approval_unanswered` for a message that could stand in for an approval, also through AG-UI. A message that was already accepted can end as `rejected` with `errorKind` `approval_open` or `sender_not_permitted`.
+  - `409` with `error.kind` `approval_open`, `approval_unanswered` or `approval_unknown` for a message that could stand in for an approval, also through AG-UI. A message that was already accepted can end as `rejected` with `errorKind` `approval_open`, `approval_unknown` or `sender_not_permitted`.
+  - `400` for text that a database cannot hold (a NUL character, half of an emoji), data nested more than 100 levels deep, a `raw` file that is not valid base64, and a `contextId` of more than 512 characters. Before, the message was sent and its answer was lost.
   - `400` for message metadata named `approval` or `decision`, for message IDs that start with `decision-`, and for approval request keys that start with `agent:`.
   - `409` with `error.kind` `message_id_used` for a message ID that another message of the same conversation already has. Leave the ID out, or use a new UUID for each message. An AG-UI run sends such a message under an ID of its own.
   - `500` with one fixed text for every unexpected server error; the server log names the cause. Before, the status varied and the text could quote the database.
@@ -29,6 +30,8 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - **Nobody approves work they caused.** Whoever opened the request, wrote its current version, started the task or sent messages that led to it can only reject it. Someone else must decide. `A2A_APPROVAL_SELF_REVIEW` (`allow` or `deny`) lifts this for people who work alone; it defaults to `allow` with development sign-in and `deny` otherwise. Each decision records whether the reviewer had a part in the work ([#16](https://github.com/allsrc/agent-taskbay/issues/16)).
 - **An open approval holds its conversation.** Chat messages, forms and AG-UI answers are refused until someone decides or rejects the approval, or cancels the task. A message that was still queued is not sent, and the audit trail says so. You can always start a new conversation. An agent that uses one conversation ID for all its work is held everywhere by one approval.
 - **An approval that was not given is not a yes.** If the agent's request ran out, was rejected, was sent back or could not be delivered, the people who caused the work cannot answer the agent themselves. Someone else can. This does not apply where self-review is allowed.
+- **An answer that was lost is not a yes either.** If Taskbay did not get the agent's answer to your message (`uncertain`), the agent may have asked for an approval. You can go on in that conversation once the task was read again, or somebody else got an answer there, or in a new conversation at once. This does not apply where self-review is allowed.
+- **An approved text answers only what was approved.** If the agent asks for something else before the text leaves, it is not sent, and the reviewer gets a notification that says so.
 - **An approval cannot be imitated or pushed aside.** A client could send a message that carried a forged approval, and a person's own request could replace the one the agent had opened.
 - **Lost access takes effect at once.** A changed role or grant, or a deactivation, now also applies to requests and live streams that are already running. A queued message is not sent if its sender has lost access.
 - **The last administrator who can sign in cannot be removed or lose the role,** from the console or with `auth:provision`, also when several changes arrive at once. You also cannot give yourself another role by adding yourself again.
@@ -38,10 +41,10 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 
 #### Approvals and Home
 
-- Anyone who may operate the agent can reject an approval, also one assigned to someone else. Whoever opened a request can always withdraw it.
+- Anyone who may operate the agent can reject an approval, also one assigned to someone else or one whose policy leaves rejecting out. Whoever opened a request can always withdraw it.
 - **Approvals show only what you may do,** and say why someone else must decide. They also show who started the task.
 - **An approval has one address, `/approvals/<id>`,** and opens beside the Home list. The separate Approvals list is gone: on Home, set **Show** to Approvals. Old links lead there.
-- **The Home badge counts only what you can decide or answer.** Everything else that waits for a person stays in the list and says why it is not yours, for example that you can only read it (`needsYou` and `blocked` in `GET /api/inbox`).
+- **The Home badge counts only what you can decide or answer.** Everything else that waits for a person stays in the list and says why it is not yours, for example that you can only read it (`needsYou` and `blocked` in `GET /api/inbox`). A request that was sent back for changes counts for everyone who may write the new version, also for whoever caused the work.
 - Notices about an approval go only to people who may decide it, or to administrators if nobody is left. A task whose approval is open sends no second notice. Notices carry a **To do** tag until the matter is settled, then **Done**.
 - **Approvals can be decided from the chat.** An open approval shows as a **Needs your approval** card under its task, with **Approve…** and **Review or reject**. The agent's raw approval payload is summarized in words and kept behind **Show the request as sent**.
 - **One decision is one item.** Under **Needs you**, a task waiting on an open approval is listed once, as that approval (`GET /api/inbox?view=needs-input` without `kind=task`).
@@ -70,7 +73,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 
 - Administration pages are grouped in a list on the left, or a menu on a phone. The notification webhook has its own page, **Channel**. Changing a person's role, revoking access and removing somebody from a team ask first, and **Grant access** starts without a recipient.
 - Two enabled teams cannot have the same name. Existing duplicates stay.
-- **The audit trail names the agent, person, team, role and permission** of each entry, whether it came through the console or AG-UI, and what became of each message. Everyone who can read a task can filter its trail by **Messages sent**. Older entries can lack some of this, because entries are never changed.
+- **The audit trail names the agent, person, team, role and permission** of each entry, whether it came through the console or AG-UI, and what became of each message. Everyone who can read a task can filter its trail by **Messages sent**. Older entries can lack some of this, because entries are never changed. Two actions that left no entry now do: changing how many days of finished tasks discovery includes, and sending a test notification.
 - Confirmations (approve, remove an agent, deactivate a person, disable a team) are in-app dialogs that show what will happen, instead of the browser's own prompt.
 
 #### Look and use
@@ -116,6 +119,12 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - **The forms in Administration work again.** Adding a person, a team, a team member, a grant or an escalation rule did nothing when you pressed the button.
 - Grants of a disabled team or a deactivated person are no longer counted as active.
 - An approval request from an agent that nobody had listed or checked, for example one from `A2A_REGISTERED_AGENTS`, opened nothing.
+- **An agent's answer was lost, with any approval it asked for,** when it carried a file of more than about 3 MB, text that a database cannot hold or an ID of more than 512 characters, when your first message had an emoji exactly at character 500, or when you wrote without a skill to a task that has one. Everything is stored now. A file that is damaged or larger than 16 MB is replaced by a line that says so.
+- An agent's request for an approval was ignored when its title was longer than 300 characters or its summary longer than 4,000, for example because it quoted a long message. They are cut now.
+- Tracking a task under a tenant that its agent does not know stored it a second time, with approvals of its own.
+- An approval said that a task was "started outside Taskbay" although someone in Taskbay had written in its conversation.
+- An agent could be connected twice by spelling its address differently. Agents that exist twice stay until you remove one.
+- The message about an agent address that is not allowed names the setting to change, `A2A_ALLOWED_AGENT_ORIGINS`.
 - An approval request could be closed when a reviewer who could not see its task tried to decide it. One from an agent with very long message IDs was never opened.
 - Trying a decision again after a server error no longer makes a second decision. Text typed for one version of an approval is not carried over to a newer one.
 - Quick replies and form answers go to the task that asked, not to the one chosen under **Send to**. **Try again** sends a message to the same task as the first time.

@@ -66,6 +66,8 @@ describe("audit descriptions", () => {
   it("names the agent and the value of changed settings", () => {
     expect(say("agent.nickname.set", { nickname: "Robo" })).toBe("Alice gave Deployer the nickname “Robo”");
     expect(say("task.discovery.mode_changed", { mode: "auto" })).toBe("Alice set task discovery for Deployer to “Automatic”");
+    expect(say("task.discovery.history_changed", { days: 30 })).toBe("Alice set task discovery for Deployer to include tasks finished in the last 30 days");
+    expect(say("notification.test_sent", {}, { agentId: null })).toBe("Alice sent a test notification");
     expect(say("push.cleanup", { removed: 1 }, bySystem)).toBe("Taskbay removed 1 leftover push registration from Deployer");
     expect(say("escalation.policy_saved", { enabled: true, targetMembershipId: "m-cy" }, { agentId: null })).toBe("Alice set overdue tasks of all agents to go to Cy");
     expect(say("escalation.policy_saved", { enabled: false, targetMembershipId: "m-cy" })).toBe("Alice turned off the escalation rule for overdue tasks of Deployer");

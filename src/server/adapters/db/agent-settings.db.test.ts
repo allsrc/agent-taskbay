@@ -50,10 +50,10 @@ async function contract(config: DatabaseConfig, directory: string) {
     await changeAgentSettings(admin, agent.id, { taskDiscovery: "browse" }, orm);
     expect(await audited()).toEqual(["task.discovery.mode_changed browse", "task.discovery.mode_changed off"]);
 
-    // History is stored on its own, without a mode change or an audit entry.
-    await changeAgentSettings(admin, agent.id, { taskDiscoveryHistoryDays: 30 }, orm);
+    // How far back it looks is a change of its own, audited once.
+    for (let again = 0; again < 2; again++) await changeAgentSettings(admin, agent.id, { taskDiscoveryHistoryDays: 30 }, orm);
     expect((await status(admin))!.historyDays).toBe(30);
-    expect(await audited()).toHaveLength(2);
+    expect(await orm.em.fork().find(SecurityAuditEntity, { action: "task.discovery.history_changed" })).toMatchObject([{ actorUserId: admin.userId, agentId: agent.id, dataJson: { days: 30 } }]);
 
     // The deployment cap lowers what applies and refuses a higher choice.
     process.env.A2A_TASK_DISCOVERY = "off";
@@ -66,6 +66,9 @@ async function contract(config: DatabaseConfig, directory: string) {
     process.env.A2A_TASK_DISCOVERY = "auto";
     await changeAgentSettings(admin, agent.id, { taskDiscovery: "auto" }, orm);
     expect((await status(admin))!).toMatchObject({ mode: "auto", effectiveMode: "auto", auto: { lastCheckedAt: null, foundTotal: 0 } });
+    // The count says nothing about tasks that the reader may not see: those from outside have no skill.
+    await orm.em.fork().getConnection().execute("insert into tasks (id, organization_id, agent_id, tenant, remote_task_id, kind, state, origin, created_at, updated_at) values (?, ?, ?, '', 'found', 'task', 'TASK_STATE_WORKING', 'discovered', now(), now())", [randomUUID(), org.id, agent.id]);
+    expect(await Promise.all([admin, viewer, skillScoped].map(async (who) => (await status(who))!.auto!.foundTotal))).toEqual([1, 1, 0]);
     expect((await orm.em.fork().find(SyncCursorEntity, { agentId: agent.id, resourceKey: "" })).map((cursor) => cursor.tenant)).toEqual([""]);
     delete process.env.A2A_TASK_DISCOVERY;
     await changeAgentSettings(admin, agent.id, { taskDiscovery: "browse" }, orm);

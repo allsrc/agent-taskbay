@@ -276,7 +276,7 @@ You do not need this recipe for `npm run dev` (private networks are allowed outs
 Restart web and every worker after the change.
 
 **Check it works.** In **Agents**, choose **Add agent**, paste the internal Agent Card URL and choose **Fetch Agent Card**. You see the card instead of an error. A refusal
-names the rule: `Agent target is not in the configured origin allowlist.`, `Production agent targets require HTTPS.` or `Agent network address is blocked.`
+names the rule: `Agent target is not in the configured origin allowlist (A2A_ALLOWED_AGENT_ORIGINS).`, `Production agent targets require HTTPS.` or `Agent network address is blocked.`
 
 ## 6. Protected agents
 
@@ -434,7 +434,7 @@ Taskbay has no command that checks the whole environment at once. Each component
 | `The separate worker requires PostgreSQL; PGlite uses embedded dispatch.` | The worker's shell does not have `A2A_DATABASE_PROFILE=postgresql`. | Load the same file before `npm run worker:tasks`. |
 | Messages are accepted but stay `pending` | External mode with no worker running. | Start `npm run worker:tasks`. |
 | Every API call answers `503 Identity service unavailable.` | OIDC (the production default) with a missing or malformed value, a non-HTTPS issuer or origin, or no database. | Check all six OIDC variables and the 64-hex flow key; see [Sign in and roles](sign-in-and-roles.md#when-it-fails). |
-| `Agent target is not in the configured origin allowlist.` | An agent, interface, token endpoint or webhook origin is not listed. | Add the exact origin to `A2A_ALLOWED_AGENT_ORIGINS`. |
+| `Agent target is not in the configured origin allowlist (A2A_ALLOWED_AGENT_ORIGINS).` | An agent, interface, token endpoint or webhook origin is not listed. | Add the exact origin to `A2A_ALLOWED_AGENT_ORIGINS`. |
 | `Agent allowlist entries must be exact origins.` | An allowlist entry has a path. | Remove the path, keep scheme, host and port. |
 | `Production agent targets require HTTPS.` | An `http://` agent on a production build. | Serve the agent over HTTPS. |
 | `Agent network address is blocked.` | The target resolves to a private or loopback address without `A2A_ALLOW_PRIVATE_NETWORKS=true`, or to a reserved range that is never allowed. | Recipe 5 for private and loopback targets. |

@@ -6,6 +6,9 @@ import type { PersonActor } from "../../application/ports/actor";
 import { startAgUiRun } from "../../runtime/ag-ui";
 import { acceptCommand, waitForCommand } from "../../runtime/commands";
 import { readConversationApprovals, readDecision } from "../../runtime/decisions";
+import { createAuditService } from "../../runtime/audit";
+import { createNotificationFanout } from "../../runtime/notification-delivery";
+import { listInbox } from "../../runtime/notifications";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, saying, working, type ApprovalWorld, type Target } from "./approvals.test.support";
 import { AccessGrantEntity, DecisionExecutionEntity, DecisionRequestEntity, MembershipEntity, OutboxMessageEntity, SecurityAuditEntity, TaskCommandEntity } from "./entities";
@@ -173,9 +176,30 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     const { execution } = await w.decide(w.bob, request, "approve");
     await w.observe(asking("overtaken", "Something newer"));
     await w.run(working("overtaken"));
-    expect((await held(execution!.commandId)).lastError).toBe("A newer approval request opened first.");
+    await held(execution!.commandId);
     const detail = await readDecision(w.bob, request.id, w.options);
-    expect(detail!.executions[0]).toMatchObject({ status: "failed", lastError: "A newer approval request opened first." });
+    expect(detail!.executions[0]).toMatchObject({ status: "failed", lastError: expect.stringContaining("Decide its newer request") });
+    // Bob thought it was settled, so he is told, with a link to what the agent asks now.
+    while (await createNotificationFanout(w.options).runOne());
+    expect((await listInbox(w.bob, { unreadOnly: true, limit: 5 }, w.options)).items.find((item) => item.kind === "approval.not_sent"))
+      .toMatchObject({ title: "Approved text was not sent", link: `/approvals/${(await w.latest("overtaken")).id}`, resolved: false });
+  });
+
+  it.each(["reject", "request_changes", "run out"] as const)("does not deliver it either once somebody answered the newer request with: %s", async (end) => {
+    const id = `closed-${end.replace(" ", "-")}`;
+    const { execution } = await w.decide(w.bob, await w.start(w.alice, id), "approve");
+    await w.observe(asking(id, "Something newer")); const newer = await w.latest(id);
+    if (end === "run out") await w.expire(newer.id); else await w.decide(w.carol, newer, end);
+    const before = w.delivered.length;
+    await w.run(working(id));
+    await held(execution!.commandId); expect(w.delivered).toHaveLength(before);
+  });
+
+  it("delivers it when a person opened a request meanwhile and took it back", async () => {
+    const { execution } = await w.decide(w.bob, await w.start(w.alice, "taken-back"), "approve");
+    await w.decide(w.alice, await w.propose(w.alice, "taken-back", "Or this?"), "reject");
+    await w.run(working("taken-back"));
+    expect((await w.command(execution!.commandId)).status).toBe("succeeded");
   });
 
   it("delivers the approvals of two waiting tasks in one conversation", async () => {
@@ -246,7 +270,7 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
   it("tries again when the check itself fails, because nothing was sent", async () => {
     const request = await w.start(w.alice, "check-fails");
     const { execution } = await w.decide(w.bob, request, "approve");
-    const failing = vi.spyOn(DatabaseApprovalGate.prototype, "isDelivery").mockRejectedValue(new Error("Connection terminated"));
+    const failing = vi.spyOn(DatabaseApprovalGate.prototype, "delivery").mockRejectedValue(new Error("Connection terminated"));
     try {
       await w.run(working("check-fails"));
       expect(await w.command(execution!.commandId)).toMatchObject({ status: "pending", lastError: "Taskbay could not prepare the command for dispatch; retry scheduled." });
@@ -304,6 +328,13 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
       expect((await held(waiting.id, "sender_not_permitted")).lastError, label).toBe("Not sent: the sender no longer has access to this agent.");
       expect(sentTexts()).not.toContain(`from someone ${label}`);
     }
+    // A process of the previous release stored no sender with the message, but its audit entry names one.
+    const older = await w.send(leaver, "from an older process", { taskId: "left" });
+    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { id: older.id }, { actorUserId: null });
+    await w.enabled(leaver, false); await w.run(working("left")); await w.enabled(leaver, true);
+    await held(older.id, "sender_not_permitted");
+    const { entries } = await createAuditService(w.options).page(w.admin, { group: "commands", limit: 5 });
+    expect(entries.find((entry) => entry.kind === "task.send.held")!.data).toMatchObject({ commandId: older.id, senderUserId: leaver.userId });
     // A decision stands: it was valid when it was made.
     const request = await w.start(w.alice, "stands");
     const { execution } = await w.decide(leaver, request, "approve");

@@ -13,10 +13,12 @@ describe("agent approval request parsing", () => {
     expect(parseAgentApprovalRequest({ ...valid, expiresInSeconds: 99_999_999 })!.lifetimeMs).toBe(AGENT_REQUEST_LIFETIME.maxMs);
   });
   it("ignores anything malformed, oversized or carrying authority fields it does not read", () => {
-    for (const bad of [null, [], "x", {}, { ...valid, title: "" }, { ...valid, title: "x".repeat(301) }, { ...valid, summary: 5 }, { ...valid, risk: "extreme" },
+    for (const bad of [null, [], "x", {}, { ...valid, title: "" }, { ...valid, summary: 5 }, { ...valid, risk: "extreme" },
       { ...valid, expiresInSeconds: "soon" }, { ...valid, expiresInSeconds: Infinity }, { ...valid, action: null }, { ...valid, action: { kind: "run_shell", text: "rm -rf" } },
       { ...valid, action: { kind: "send_message", text: 5 } }, { ...valid, action: { kind: "send_data", form: "x", values: {} } },
-      { ...valid, summary: "x".repeat(200_000) }]) expect(parseAgentApprovalRequest(bad)).toBeUndefined();
+      { ...valid, action: { kind: "send_message", text: "x".repeat(200_000) } }]) expect(parseAgentApprovalRequest(bad)).toBeUndefined();
+    // Agents quote what a person wrote. A long message must not be a way to be asked for no approval, so these are cut.
+    expect(parseAgentApprovalRequest({ ...valid, title: ` ${"x".repeat(299)}😀 and more`, summary: "y".repeat(200_000) })).toMatchObject({ title: "x".repeat(299), summary: "y".repeat(4000) });
     // Scope and authority are never read from the part.
     const parsed = parseAgentApprovalRequest({ ...valid, taskId: "other", agentId: "other", assignedMembershipId: "me", requesterUserId: "u", status: "approved", policy: { separationOfDuties: false } })!;
     expect(Object.keys(parsed).sort()).toEqual(["action", "lifetimeMs", "risk", "summary", "title"]);

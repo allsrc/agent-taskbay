@@ -1,4 +1,5 @@
 import type { DurableTaskView } from "../../../shared/task-types";
+import { cut } from "../../../shared/storable";
 import type { DecisionRisk, ProposedAction } from "../../domain/decision-model";
 
 export const APPROVAL_REQUEST_MEDIA_TYPE = "application/vnd.agent-taskbay.approval-request+json";
@@ -14,14 +15,15 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 /**
  * Shape check only: the action's content is validated again by the decision service (`validateAction`) before anything is
  * written, so an agent cannot store content a person could not have proposed. Anything malformed is ignored and the part
- * stays ordinary message content.
+ * stays ordinary message content. A title or summary that is too long is cut instead: agents quote what a person wrote, and a long message
+ * must not be a way to be asked for no approval.
  */
 export function parseAgentApprovalRequest(value: unknown): AgentApprovalRequest | undefined {
   if (!isObject(value)) return undefined;
-  try { if (JSON.stringify(value).length > MAX_PART_BYTES) return undefined; } catch { return undefined; }
-  const { title, summary, risk, expiresInSeconds, action } = value;
-  if (typeof title !== "string" || !title.trim() || title.length > 300) return undefined;
-  if (summary !== undefined && (typeof summary !== "string" || summary.length > 4000)) return undefined;
+  const { risk, expiresInSeconds, action } = value;
+  if (typeof value.title !== "string" || !value.title.trim() || value.summary !== undefined && typeof value.summary !== "string") return undefined;
+  const title = cut(value.title.trim(), 300), summary = cut(value.summary ?? "", 4000);
+  try { if (JSON.stringify({ ...value, title, summary }).length > MAX_PART_BYTES) return undefined; } catch { return undefined; }
   if (risk !== undefined && !["low", "medium", "high"].includes(risk as string)) return undefined;
   if (expiresInSeconds !== undefined && (typeof expiresInSeconds !== "number" || !Number.isFinite(expiresInSeconds))) return undefined;
   if (!isObject(action)) return undefined;
@@ -33,7 +35,7 @@ export function parseAgentApprovalRequest(value: unknown): AgentApprovalRequest 
   else return undefined;
   const lifetimeMs = expiresInSeconds === undefined ? AGENT_REQUEST_LIFETIME.defaultMs
     : Math.min(AGENT_REQUEST_LIFETIME.maxMs, Math.max(AGENT_REQUEST_LIFETIME.minMs, Math.floor(expiresInSeconds * 1000)));
-  return { title: title.trim(), summary: typeof summary === "string" ? summary : "", risk: (risk as DecisionRisk | undefined) ?? "medium", action: proposed, lifetimeMs };
+  return { title, summary, risk: (risk as DecisionRisk | undefined) ?? "medium", action: proposed, lifetimeMs };
 }
 
 /** The approval request in the task's latest input request, if the agent sent one. Only the latest request can open one. */

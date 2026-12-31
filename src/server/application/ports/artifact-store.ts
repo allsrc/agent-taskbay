@@ -1,3 +1,6 @@
+/** The largest file a store takes. */
+export const MAX_STORED_BYTES = 16 * 1024 * 1024;
+
 export interface StoredObject { objectKey: string; digest: string; sizeBytes: number }
 export interface ListedObject extends StoredObject { organizationId: string; modifiedAt: Date }
 
