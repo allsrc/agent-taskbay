@@ -11,6 +11,8 @@ export class AuditError extends Error {
 const MEMBERSHIP_FIELDS = ["fromMembershipId", "toMembershipId", "delegateMembershipId", "reviewerMembershipId", "assignedMembershipId", "membershipId", "subjectId"];
 /** The sender of a message that Taskbay held back, and the person that a change of people, teams or access is about. */
 const USER_FIELDS = ["senderUserId", "userId"];
+/** Entries about a person whose subject is a membership. Those of older releases, and of provisioning, name the person nowhere else. */
+const ABOUT_MEMBER = /^(member|identity)\./;
 const ids = (row: AuditRow, fields: string[]) => fields.map((field) => row.data[field]).filter((id): id is string => typeof id === "string");
 
 /**
@@ -27,7 +29,7 @@ export class AuditQueryService {
       await this.authorizeScope(ports, principal.organizationId, query.taskId);
       const rows = await ports.audit.page(principal.organizationId, query);
       const visible = rows.slice(0, query.limit);
-      const memberships = [...new Set(visible.flatMap((row) => ids(row, MEMBERSHIP_FIELDS)))];
+      const memberships = [...new Set(visible.flatMap((row) => [...ids(row, MEMBERSHIP_FIELDS), ...(row.subjectId && ABOUT_MEMBER.test(row.kind) ? [row.subjectId] : [])]))];
       const users = [...new Set(visible.flatMap((row) => [...(row.actorUserId ? [row.actorUserId] : []), ...ids(row, USER_FIELDS)]))];
       const tasks = [...new Set(visible.flatMap((row) => row.taskId ? [row.taskId] : []))];
       const agentIds = [...new Set(visible.flatMap((row) => row.agentId ? [row.agentId] : []))];

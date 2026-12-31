@@ -81,8 +81,8 @@ onEachDatabase("what an audit entry says", (open) => {
     const counts = { requested: 2, canceled: 1, refused: 1, failed: 0 };
     const facts: Array<[string, string, object]> = [
       ["task.send.accepted", command.id, { kind: "task.send.accepted", taskId: task.id, agentId: w.agentId, data: { commandId: command.id } }],
-      ["task.discovery.tracked", task.id, { kind: "task.discovery.tracked", taskId: task.id, agentId: null }],
-      ["task.cancel.related", JSON.stringify({ taskId: task.id, ...counts }), { kind: "task.cancel.related", taskId: task.id, subjectId: task.id, data: { actorType: "user", ...counts } }],
+      ["task.discovery.tracked", task.id, { kind: "task.discovery.tracked", taskId: task.id, agentId: w.agentId }],
+      ["task.cancel.related", JSON.stringify({ taskId: task.id, ...counts }), { kind: "task.cancel.related", taskId: task.id, agentId: w.agentId, subjectId: task.id, data: { actorType: "user", ...counts } }],
       ["agent.nickname.set", w.agentId, { kind: "agent.nickname.set", agentId: w.agentId, taskId: null }],
       ["credential.rotated", w.agentId, { kind: "credential.rotated", agentId: w.agentId }],
       ["task.discovery.found", w.agentId, { kind: "task.discovery.found", agentId: w.agentId }],
@@ -93,6 +93,29 @@ onEachDatabase("what an audit entry says", (open) => {
       ["something.unknown", "not a UUID", { kind: "something.unknown", subjectId: "not a UUID", agentId: null }],
     ];
     for (const [action, target, expected] of facts) expect(await entry(await oldFact(action, target, w.alice.userId)), action).toMatchObject({ surface: null, actorUserId: w.alice.userId, ...expected });
+    // The task's own trail finds the three that name the task only through their target or their command.
+    expect((await trail("old")).entries.map((candidate) => candidate.kind)).toEqual(["task.cancel.related", "task.discovery.tracked", "task.send.accepted", "task.send.accepted"]);
+  });
+
+  it("names the person where only the entry's subject does: provisioning, and the previous release", async () => {
+    const erin = await w.person("erin");
+    const key = await oldFact("member.deactivated", erin.membershipId, w.admin.userId);
+    const { entries, people } = await page({ group: "access", limit: 2 });
+    expect(entries[0].key).toBe(key);
+    expect(entries.map((candidate) => [candidate.kind, people[candidate.subjectId!]])).toEqual([["member.deactivated", "erin"], ["identity.provisioned", "erin"]]);
+  });
+
+  it("gives the same entries page by page as at once, in every group", async () => {
+    const all = (await page()).entries;
+    for (const group of ["all", "approvals", "ownership", "commands", "access"] as const) {
+      const whole = (await page({ group })).entries;
+      const paged: typeof whole = []; let cursor: string | undefined;
+      do { const next = await page({ group, limit: 3, cursor }); paged.push(...next.entries); cursor = next.next ?? undefined; } while (cursor);
+      expect(paged, group).toEqual(whole);
+      expect(whole, group).toEqual(all.filter((candidate) => whole.some((own) => own.key === candidate.key)));
+    }
+    const groups = await Promise.all((["approvals", "ownership", "commands", "access"] as const).map(async (group) => (await page({ group })).entries.length));
+    expect(groups.reduce((sum, count) => sum + count)).toBe(all.length);
   });
 
   it("keeps the counts of a cancel run, for this release and the one before", async () => {
@@ -115,7 +138,7 @@ onEachDatabase("what an audit entry says", (open) => {
     await peopleService({ orm: w.orm }).deactivate(w.admin, w.org, dana.membershipId);
     const latest = await page({ limit: 1 });
     expect(latest.entries).toMatchObject([{ kind: "member.deactivated", data: { userId: dana.userId } }]);
-    expect(latest.people).toEqual({ [w.admin.userId]: "admin", [dana.userId]: "dana" });
+    expect(latest.people).toEqual({ [w.admin.userId]: "admin", [dana.userId]: "dana", [dana.membershipId]: "dana" });
     await grantService({ orm: w.orm }).grant(w.admin, w.org, { subjectType: "membership", subjectId: w.bob.membershipId, agentId: w.agentId, skillId: "public", permission: "read" });
     const { entries, people, agents } = await page({ group: "access" });
     const granted = entries.find((candidate) => candidate.kind === "access.granted")!;
