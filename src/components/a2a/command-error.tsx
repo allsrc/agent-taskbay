@@ -33,6 +33,7 @@ export const COMMAND_ERROR_COPY: Record<string, Copy> = {
   // In the past tense: the words stay on screen after the approval was decided.
   approval_open: { tone: "warning", text: "Not sent. An approval was open in this conversation." },
   approval_unanswered: { tone: "warning", text: "Not sent. The agent asked for an approval and did not get one. You had a part in this work, so someone else had to answer." },
+  approval_unknown: { tone: "warning", text: "Not sent. The agent's answer to your message before this one was lost, so it may have asked for an approval. Look at the task again before you go on." },
   sender_not_permitted: { tone: "danger", text: "Not sent. The sender no longer has access to this agent." },
   dispatch_failed: { tone: "warning", text: "The request could not be sent to the agent. Check the connection and try again." },
 };
@@ -40,7 +41,7 @@ const GENERIC = "The request could not be completed.";
 const MESSAGE_LIMIT = 300;
 
 /** Failures where the agent certainly never got the message, so sending it again cannot make a duplicate. `uncertain` is never here. */
-const NOT_DELIVERED = new Set(["dispatch_failed", "agent_unavailable", "approval_open", "approval_unanswered"]);
+const NOT_DELIVERED = new Set(["dispatch_failed", "agent_unavailable", "approval_open", "approval_unanswered", "approval_unknown"]);
 
 export function canResend(failure: Pick<CommandFailure, "kind">): boolean {
   return NOT_DELIVERED.has(failure.kind ?? "");

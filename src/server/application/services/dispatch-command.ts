@@ -10,6 +10,8 @@ import { COMMAND_TOPIC } from "./task-command";
 import { object } from "./task-projection";
 
 export const COMMAND_LEASE_MS = 60_000;
+/** For the person who approved a text that no longer answers what the agent asks. */
+const NEWER_REQUEST = "Not sent: after this was approved, the agent asked for something else. Decide its newer request. If that one is closed already, request an approval for what the agent should be told.";
 export class CommandDispatcher {
   constructor(private readonly work: CommandUnitOfWork, private readonly gateway: A2ACommandGateway,
     private readonly store: ArtifactStore, private readonly sink: CommandResponseSink,
@@ -44,7 +46,7 @@ export class CommandDispatcher {
       if (!bytes) throw new PermanentDispatchFailure("Input archive is missing.");
       const params = JSON.parse(Buffer.from(bytes).toString()) as Record<string, JsonValue>;
       // Checked twice: here, so a message that is held costs the agent no request, and once more when the request is about to leave.
-      const check = command.action === "send" ? () => this.check(command, params) : undefined;
+      const check = command.action === "send" ? () => this.check(command, params, object(message.payloadJson).separateDuties === true) : undefined;
       await check?.();
       await this.work.run(async (ports) => {
         const time = this.clock.now();
@@ -81,22 +83,28 @@ export class CommandDispatcher {
 
   /**
    * Holds back a message that must not go out any more (D9, D33): an approval in its conversation is open or changed since the message was
-   * accepted, or its sender lost access. The target is read from the message itself, so one that the previous release accepted is judged too.
+   * accepted, the answer to an earlier message of its sender was lost, or its sender lost access. The target is read from the message itself, so one that the previous release accepted is judged too.
    */
-  private async check(command: TaskCommandRecord, params: Record<string, JsonValue>) {
-    const { organizationId, agentId, actorUserId } = command;
+  private async check(command: TaskCommandRecord, params: Record<string, JsonValue>, separateDuties: boolean) {
+    const { organizationId, agentId } = command;
     await this.work.run(async (ports) => {
       const now = this.clock.now();
       const target = sendTarget(params);
       if (await ports.gate.isDelivery(command.id)) {
         // An approved text looks only at its own task, or two waiting tasks in one conversation would block each other for good.
         const own = { taskId: null, contextId: null, referenceTaskIds: target.taskId ? [target.taskId] : [] };
-        if ((await ports.gate.blocking(organizationId, agentId, own, now)).length) throw new HeldMessage("approval_open", "A newer approval request opened first.");
+        // What the agent asked after this was approved is another question, also when somebody has closed it by now.
+        const newer = await ports.gate.blocking(organizationId, agentId, own, now, command.createdAt);
+        if (newer.some((request) => request.fromAgent || request.status === "pending" && request.expiresAt > now)) throw new HeldMessage("approval_open", NEWER_REQUEST);
         return; // The decision was valid when it was made, so it is carried out whatever became of the reviewer.
       }
       if ((await ports.gate.blocking(organizationId, agentId, target, now, command.createdAt)).length)
         throw new HeldMessage("approval_open", "Not sent: an approval opened in this conversation first.");
-      if (actorUserId && !await ports.mayOperate(organizationId, actorUserId, { agentId, skillId: command.skillId ?? null }))
+      const sender = command.actorUserId ?? await ports.gate.sender(command.id);
+      // Whether it matters was settled when the message was accepted: a worker may not know how the installation is set up.
+      if (separateDuties && sender && await ports.gate.unconfirmed(organizationId, agentId, target, sender))
+        throw new HeldMessage("approval_unknown", "Not sent: Taskbay did not get the agent's answer to your message before this one, so it cannot tell whether the agent asked for an approval.");
+      if (sender && !await ports.mayOperate(organizationId, sender, { agentId, skillId: command.skillId ?? null }))
         throw new HeldMessage("sender_not_permitted", "Not sent: the sender no longer has access to this agent.");
     });
   }

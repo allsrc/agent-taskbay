@@ -173,9 +173,26 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     const { execution } = await w.decide(w.bob, request, "approve");
     await w.observe(asking("overtaken", "Something newer"));
     await w.run(working("overtaken"));
-    expect((await held(execution!.commandId)).lastError).toBe("A newer approval request opened first.");
+    await held(execution!.commandId);
     const detail = await readDecision(w.bob, request.id, w.options);
-    expect(detail!.executions[0]).toMatchObject({ status: "failed", lastError: "A newer approval request opened first." });
+    expect(detail!.executions[0]).toMatchObject({ status: "failed", lastError: expect.stringContaining("Decide its newer request") });
+  });
+
+  it.each(["reject", "request_changes", "run out"] as const)("does not deliver it either once somebody answered the newer request with: %s", async (end) => {
+    const id = `closed-${end.replace(" ", "-")}`;
+    const { execution } = await w.decide(w.bob, await w.start(w.alice, id), "approve");
+    await w.observe(asking(id, "Something newer")); const newer = await w.latest(id);
+    if (end === "run out") await w.expire(newer.id); else await w.decide(w.carol, newer, end);
+    const before = w.delivered.length;
+    await w.run(working(id));
+    await held(execution!.commandId); expect(w.delivered).toHaveLength(before);
+  });
+
+  it("delivers it when a person opened a request meanwhile and took it back", async () => {
+    const { execution } = await w.decide(w.bob, await w.start(w.alice, "taken-back"), "approve");
+    await w.decide(w.alice, await w.propose(w.alice, "taken-back", "Or this?"), "reject");
+    await w.run(working("taken-back"));
+    expect((await w.command(execution!.commandId)).status).toBe("succeeded");
   });
 
   it("delivers the approvals of two waiting tasks in one conversation", async () => {

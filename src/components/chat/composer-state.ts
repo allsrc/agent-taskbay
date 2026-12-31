@@ -66,6 +66,8 @@ const NOT_GIVEN: Record<DecisionStatus, string> = {
 
 function approvalLock({ decisions, block }: ConversationApprovals): ComposerLock | null {
   if (!block) return null;
+  if (block.kind === "approval_unknown") return { kind: block.kind, title: "The agent's answer to your last message was lost",
+    text: "It may have asked for an approval. You can go on here once Taskbay has read the task again, or after someone else has written." };
   const [first] = block.requests;
   if (block.kind === "approval_unanswered") {
     // One task at a time: the text, the link and the actions are all about the first. The next one follows once it is settled.

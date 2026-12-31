@@ -44,7 +44,7 @@ const grantee = (w: Words) => w.text("subjectType") === "organization" ? "everyo
   : w.text("subjectType") === "team" ? (w.has("teamName") ? w.team : "a team") : w.whom("subjectId");
 const access = (w: Words) => `${w.text("permission") === "operate" ? "read and operate" : "read"} access to ${w.agent}${w.has("skillId") ? ` for the skill “${w.text("skillId")}”` : ""}`;
 
-const HELD: Record<string, string> = { approval_open: "an approval opened first", sender_not_permitted: "the sender no longer had access" };
+const HELD: Record<string, string> = { approval_open: "an approval opened first", approval_unknown: "the answer to the message before it was lost", sender_not_permitted: "the sender no longer had access" };
 /** Added to what was sent while it did not arrive. An older entry says nothing about it. */
 const NOT_THERE: Record<string, string> = { pending: " (still queued)", dispatching: " (on its way)", failed: " (not delivered)", rejected: " (not accepted)", uncertain: " (delivery unknown)" };
 const arrived = (w: Words) => (HELD[w.text("errorKind") ?? ""] ? " (held back)" : NOT_THERE[w.text("delivery") ?? ""] ?? "");

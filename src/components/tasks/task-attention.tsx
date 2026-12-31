@@ -42,6 +42,7 @@ export function attentionOf(task: DurableTaskView, approvals: ConversationApprov
   const access = stateName(task.state) === "AUTH_REQUIRED";
   const title = access ? "Waiting for access" : "Waiting for input";
   if (!task.canOperate) return { title, text: "Answering needs operate access to the agent.", yours: false };
+  if (block?.kind === "approval_unknown") return { title, text: "The agent's answer to your last message was lost, and it may have asked for an approval. Taskbay reads the task again in a moment.", yours: false };
   if (block) {
     const held = block.requests.find((request) => request.taskId === task.localId) ?? block.requests[0];
     const action = held && { label: "Open approval", href: `/approvals/${held.id}` };
