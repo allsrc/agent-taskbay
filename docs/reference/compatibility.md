@@ -96,7 +96,7 @@ Credentials are bound to origins: a credential is sent only to the origins liste
 
 | Item | Supported |
 | --- | --- |
-| OpenID Connect authorization code with PKCE (`S256`), `client_secret_post`, ID tokens signed `RS256` | Yes. Scope `openid profile`. HTTPS issuer and origin only. |
+| OpenID Connect authorization code with PKCE (`S256`), `client_secret_post` or `client_secret_basic`, ID tokens signed `RS256` | Yes. Tested against Keycloak in CI; Entra ID, Okta and Google with fixtures only. Scope `openid profile`. HTTPS issuer and origin only. |
 | One organization per deployment configuration | Yes (`A2A_AUTH_ORGANIZATION_SLUG`) |
 | Roles `admin`, `operator`, `viewer`, plus per-agent and per-skill grants for organizations, people and teams | Yes |
 | Development identity (everyone is an administrator) | Yes, for local use only |

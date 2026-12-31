@@ -72,6 +72,7 @@
     "test": "vitest run --project unit",
     "test:db": "vitest run --project db",
     "test:http": "node scripts/verify-service-security.mjs && node scripts/verify-task-http.mjs && node --import tsx scripts/verify-identity-http.mjs && node scripts/verify-decisions-http.mjs && node --import tsx scripts/verify-workflow-http.mjs && node --import tsx scripts/verify-notifications-http.mjs && node scripts/verify-forms-http.mjs && node scripts/verify-agui-http.mjs && node scripts/verify-a2ui-http.mjs && node scripts/verify-agent-approvals-http.mjs && node scripts/verify-phase6-exit-http.mjs && node scripts/verify-discovery-http.mjs && node scripts/verify-history-http.mjs && node --import tsx scripts/verify-steering-http.mjs && node scripts/verify-extended-card-http.mjs && node scripts/verify-python-sdk-http.mjs",
+    "test:keycloak": "node --import tsx scripts/verify-keycloak-http.mjs",
     "test:load": "tsx scripts/load-events.ts",
     "test:coverage": "vitest run --coverage --project unit",
     "db:migrate": "mikro-orm migration:up",

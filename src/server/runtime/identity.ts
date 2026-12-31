@@ -3,14 +3,20 @@ import type { Principal } from "../application/ports/identity";
 import { bootstrapDefaultLocalOrganization } from "../adapters/db/default-organization";
 import { DatabaseIdentityRepository, provisionIdentity } from "../adapters/db/identity-repository";
 import { withRequestEntityManager } from "../adapters/db/orm";
+import { DatabaseOpenError } from "../adapters/db/pglite-guard";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
-import { loadAuthConfig } from "../adapters/auth/config";
-import { tokenHash } from "../adapters/auth/oidc";
+import { AuthenticationConfigurationError, loadAuthConfig } from "../adapters/auth/config";
+import { errorCodes, tokenHash } from "../adapters/auth/oidc";
 
 export const SESSION_COOKIE = "__Host-a2a-session";
 export const LOGIN_COOKIE = "__Host-a2a-login";
 
+/** Who a session cookie stands for. A failure here means that nobody can be identified, so it is explained in the log. */
 export async function resolvePrincipal(cookie?: string, orm?: MikroORM): Promise<Principal | undefined> {
+  try { return await principalOf(cookie, orm); } catch (error) { reportIdentityFailure(error); throw error; }
+}
+
+async function principalOf(cookie?: string, orm?: MikroORM): Promise<Principal | undefined> {
   const config = loadAuthConfig();
   return withRequestEntityManager(async (em) => {
     const identity = new DatabaseIdentityRepository(em);
@@ -33,6 +39,25 @@ export async function resolvePrincipal(cookie?: string, orm?: MikroORM): Promise
 export function requiredOrigin(): { development: true } | { development: false; origin: string } {
   const config = loadAuthConfig();
   return config.mode === "oidc" ? { development: false, origin: config.origin } : { development: true };
+}
+
+/** Whether everyone is the local administrator. An invalid configuration is not: starting to sign in then says what is wrong. */
+export function usesDevelopmentSignIn(): boolean {
+  try { return loadAuthConfig().mode === "development"; } catch { return false; }
+}
+
+const REPEAT_MS = 60_000;
+// On the global object, because Next.js bundles each route on its own.
+const reports = globalThis as typeof globalThis & { __agentTaskbayIdentityFailures?: Map<string, number> };
+
+/** At most one line a minute for each cause, because every open page keeps asking. Database errors are named, never quoted. */
+function reportIdentityFailure(error: unknown) {
+  const cause = error instanceof AuthenticationConfigurationError || error instanceof DatabaseOpenError ? error.message
+    : [error instanceof Error ? error.name : "Error", ...errorCodes(error)].join("/");
+  const reported = reports.__agentTaskbayIdentityFailures ??= new Map();
+  if (Date.now() - (reported.get(cause) ?? -Infinity) < REPEAT_MS) return;
+  reported.set(cause, Date.now());
+  console.error(`[agent-taskbay] identity service unavailable: ${cause}`);
 }
 
 /** Code that does not take an actor yet still reads the signed-in person from here. */

@@ -1,10 +1,18 @@
 import { randomUUID } from "node:crypto";
-import { LockMode, type EntityManager } from "@mikro-orm/core";
-import type { IdentityRepository, OrganizationRole, Principal } from "../../application/ports/identity";
+import type { EntityManager } from "@mikro-orm/core";
+import type { IdentityRepository, OrganizationRole, Principal, ProviderIdentity } from "../../application/ports/identity";
 import { AuthenticationError } from "../../application/ports/identity";
 import { writeAudit } from "./audit-log";
 import { UserEntity, ExternalIdentityEntity, MembershipEntity, UserSessionEntity, LoginAttemptEntity,
   OrganizationEntity } from "./entities";
+
+/** How long a sign-in attempt is kept after it has expired. */
+const EXPIRED_LOGIN_KEPT_MS = 3_600_000;
+
+/** One change at a time for an issuer and subject, across replicas, until the transaction ends. */
+async function lockIdentity(em: EntityManager, identity: { issuer: string; subject: string }) {
+  await em.getConnection().execute("select pg_advisory_xact_lock(hashtext(?))", [JSON.stringify([identity.issuer, identity.subject])], "all", em.getTransactionContext());
+}
 
 export class DatabaseIdentityRepository implements IdentityRepository {
   constructor(private readonly em: EntityManager) {}
@@ -24,6 +32,22 @@ export class DatabaseIdentityRepository implements IdentityRepository {
     const membership = await this.em.findOne(MembershipEntity, { organizationId: org.id, userId: identity.userId, enabled: true });
     return membership ? this.resolveMembership(membership.id) : undefined;
   }
+  async resolveSignIn(identity: ProviderIdentity, organizationSlug: string) {
+    // Someone may be adding the same person by their current name at this moment.
+    if (identity.formerSubject) await lockIdentity(this.em, identity);
+    const members = new Map<string, Principal>();
+    for (const subject of [identity.subject, identity.formerSubject]) {
+      const member = subject ? await this.resolveExternal(identity.issuer, subject, organizationSlug) : undefined;
+      if (member) members.set(member.userId, member);
+    }
+    return [...members.values()];
+  }
+  async addSubject({ issuer, subject }: ProviderIdentity, userId: string) {
+    if (await this.em.findOne(ExternalIdentityEntity, { issuer, subject })) return false;
+    this.em.create(ExternalIdentityEntity, { id: randomUUID(), userId, issuer, subject });
+    await this.em.flush();
+    return true;
+  }
   async resolveSession(hash: string, now: Date) {
     const session = await this.em.findOne(UserSessionEntity, { tokenHash: hash, expiresAt: { $gt: now } }, { refresh: true });
     return session ? this.resolveMembership(session.membershipId) : undefined;
@@ -37,19 +61,16 @@ export class DatabaseIdentityRepository implements IdentityRepository {
   async revokeSession(hash: string) { await this.em.nativeDelete(UserSessionEntity, { tokenHash: hash }); }
   async saveLogin(hash: string, encryptedFlow: string, expiresAt: Date) {
     // Bounded retention without a separate maintenance service for this first adapter.
-    await this.em.nativeDelete(LoginAttemptEntity, { expiresAt: { $lte: new Date() } });
+    await this.em.nativeDelete(LoginAttemptEntity, { expiresAt: { $lte: new Date(Date.now() - EXPIRED_LOGIN_KEPT_MS) } });
     await this.em.nativeDelete(UserSessionEntity, { expiresAt: { $lte: new Date() } });
     this.em.create(LoginAttemptEntity, { tokenHash: hash, encryptedFlow, expiresAt });
     await this.em.flush();
   }
-  async consumeLogin(hash: string, now: Date) {
-    return this.em.transactional(async (tx) => {
-      const flow = await tx.findOne(LoginAttemptEntity, { tokenHash: hash }, { lockMode: LockMode.PESSIMISTIC_WRITE });
-      if (!flow) return;
-      await tx.nativeDelete(LoginAttemptEntity, { tokenHash: hash });
-      return flow.expiresAt > now ? flow.encryptedFlow : undefined;
-    });
+  async readLogin(hash: string, now: Date) {
+    const flow = await this.em.findOne(LoginAttemptEntity, { tokenHash: hash }, { refresh: true });
+    return flow ? { encryptedFlow: flow.encryptedFlow, expired: flow.expiresAt <= now } : undefined;
   }
+  async consumeLogin(hash: string) { return await this.em.nativeDelete(LoginAttemptEntity, { tokenHash: hash }) === 1; }
   async appendAudit(principal: Principal, action: string, targetId: string, eventKey?: string) {
     await writeAudit(this.em, { organizationId: principal.organizationId, actorType: "user", actorUserId: principal.userId, action, targetId, eventKey });
   }
@@ -85,8 +106,7 @@ export async function provisionIdentity(em: EntityManager, input: {
 }
 
 async function userForIdentity(em: EntityManager, input: { issuer: string; subject: string; displayName: string }) {
-  // Transaction advisory lock serializes provisioning of the same issuer/subject across replicas.
-  await em.getConnection().execute("select pg_advisory_xact_lock(hashtext(?))", [JSON.stringify([input.issuer, input.subject])], "all", em.getTransactionContext());
+  await lockIdentity(em, input);
   const existing = await em.findOne(ExternalIdentityEntity, { issuer: input.issuer, subject: input.subject });
   if (existing) return existing.userId;
   const user = em.create(UserEntity, { id: randomUUID(), displayName: input.displayName, enabled: true, createdAt: new Date() });

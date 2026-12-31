@@ -52,12 +52,7 @@ function cycles(): string[][] {
 const SUPPRESSED: Record<string, string[]> = {
   "src/app/api/admin/security/route.ts": ["auth/config", "auth/principal-context", "db/entities", "db/grant-repository", "db/identity-repository", "db/orm", "db/people-repository"].map((name) => `@/server/adapters/${name}`),
   "src/app/api/agents/preview/route.ts": ["@/server/adapters/a2a/gateway"],
-  "src/app/api/auth/callback/route.ts": ["auth/config", "auth/oidc", "db/identity-repository", "db/orm"].map((name) => `@/server/adapters/${name}`),
-  "src/app/api/auth/login/route.ts": ["auth/config", "auth/oidc", "db/identity-repository", "db/orm"].map((name) => `@/server/adapters/${name}`),
-  "src/app/api/auth/logout/route.ts": ["auth/oidc", "auth/principal-context", "db/identity-repository", "db/orm"].map((name) => `@/server/adapters/${name}`),
-  "src/app/api/auth/session/route.ts": ["@/server/adapters/auth/config", "@/server/adapters/auth/principal-context"],
   "src/app/api/tasks/events/route.ts": ["@/server/adapters/live/freshness-stream"],
-  "src/app/identity-boundary.tsx": ["@/server/adapters/auth/config"],
   "src/server/adapters/db/agent-registry.ts": ["../../application/services/access-policy", "../../application/services/agent-catalog", "../../application/services/authorization"],
   "src/server/adapters/db/security-repository.ts": ["../../application/services/access-policy", "../auth/principal-context"],
 };
