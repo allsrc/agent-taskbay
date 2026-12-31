@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { FilesystemArtifactStore } from "../adapters/blob/filesystem-artifact-store";
-import { DatabaseAgentRegistry } from "../adapters/db/agent-registry";
+import { DatabaseAgentRegistry } from "../runtime/agent-registry";
 import type { DatabaseConfig } from "../adapters/db/config";
 import { bootstrapDefaultLocalOrganization } from "../adapters/db/default-organization";
 import { SubscriptionEntity } from "../adapters/db/entities";

@@ -67,7 +67,7 @@
     "build": "next build --webpack",
     "build:worker": "node scripts/build-worker.mjs",
     "start": "next start -p 3002",
-    "lint": "eslint --pass-on-unpruned-suppressions",
+    "lint": "eslint",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --project unit",
     "test:db": "vitest run --project db",

@@ -9,7 +9,7 @@ import { reduceTaskLedger } from "../../application/services/versioned-task-proj
 import { createProjectionRebuilder } from "../../runtime/projection-rebuild";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { systemActor } from "../../application/ports/actor";
 import type { DatabaseConfig } from "./config";
 import { ProjectionMarkEntity, TaskProjectionEntity } from "./entities";

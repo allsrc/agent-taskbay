@@ -2,8 +2,13 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
-import { verifyMutationOrigin } from "./authenticated-route";
+const signedIn = vi.hoisted(() => ({ cookies: [] as string[] }));
+vi.mock("next/headers", () => ({ cookies: async () => { const value = signedIn.cookies.shift(); return { get: () => value ? { value } : undefined }; } }));
+vi.mock("../runtime/identity", async (original) => ({ ...await original<typeof import("../runtime/identity")>(),
+  resolvePrincipal: async (cookie?: string) => cookie ? { userId: cookie, membershipId: cookie, organizationId: "org", displayName: cookie, role: "viewer" } : undefined }));
+vi.mock("../runtime/rate-limit", () => ({ memberRateLimit: async () => undefined }));
+import type { PersonActor } from "../application/ports/actor";
+import { authenticatedRoute, verifyMutationOrigin } from "./authenticated-route";
 const config = { A2A_AUTH_MODE: "oidc", A2A_OIDC_ISSUER: "https://idp.test", A2A_OIDC_CLIENT_ID: "client",
   A2A_OIDC_CLIENT_SECRET: "secret", A2A_AUTH_ORIGIN: "https://console.test", A2A_AUTH_ORGANIZATION_SLUG: "local", A2A_AUTH_FLOW_KEY: "ab".repeat(32) };
 afterEach(() => vi.unstubAllEnvs());
@@ -23,6 +28,15 @@ describe("SEC-004 HTTP authentication coverage", () => {
     expect(() => verifyMutationOrigin(request("http://[::1]:3103"))).not.toThrow();
     for (const origin of ["http://127.0.0.1:3104", "https://127.0.0.1:3103", "http://evil.test:3103", "null"])
       expect(() => verifyMutationOrigin(request(origin))).toThrow();
+  });
+  it("tells each of two simultaneous requests who is acting, and turns away a request without a session", async () => {
+    const handler = vi.fn(async (_request: Request, _context: unknown, actor: PersonActor) => { await new Promise((done) => setTimeout(done, 5)); return Response.json({ userId: actor.userId, surface: actor.surface }); });
+    const GET = authenticatedRoute("read", handler, "web");
+    signedIn.cookies.push("ana", "ben");
+    const answers = await Promise.all([1, 2].map(async () => (await GET(new Request("http://localhost/api/tasks"), {})).json()));
+    expect(answers).toEqual([{ userId: "ana", surface: "web" }, { userId: "ben", surface: "web" }]);
+    expect((await GET(new Request("http://localhost/api/tasks"), {})).status).toBe(401);
+    expect(handler).toHaveBeenCalledTimes(2);
   });
   it("protects every application route and leaves the independent authenticated webhook plane intact", () => {
     const walk = (directory: string): string[] => readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>

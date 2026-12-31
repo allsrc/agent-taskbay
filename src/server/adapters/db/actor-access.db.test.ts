@@ -30,9 +30,8 @@ import * as taskHistory from "../../runtime/task-history";
 import * as taskPersistence from "../../runtime/task-persistence";
 import * as workflow from "../../runtime/workflow";
 import { accessFor } from "../../runtime/access";
-import { withPrincipal } from "../auth/principal-context";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import type { DatabaseConfig } from "./config";
 import { ArtifactAccessEntity, DecisionRequestEntity, MembershipEntity, SecurityAuditEntity, TaskAssignmentEventEntity, TaskCommandEntity, TaskEntity } from "./entities";
 import { createGrant } from "./grant-repository";
@@ -151,13 +150,12 @@ function suite(open: (directory: string) => DatabaseConfig) {
     ];
 
     it.each(CALLS)("%s answers people by their grants, and nobody who was deactivated", async (_name, call, [none, read, operate, foreign]) => {
-      // Someone else is signed in behind the scenes each time: only the argument counts.
-      expect(await outcome(() => withPrincipal(admin, () => call(nobody)))).toBe(none);
-      expect(await outcome(() => withPrincipal(admin, () => call(reader)))).toBe(read);
-      expect(await outcome(() => withPrincipal(nobody, () => call(operator)))).toBe(operate);
-      expect(await outcome(() => withPrincipal(admin, () => call(foreignAdmin)))).toBe(foreign);
+      expect(await outcome(() => call(nobody))).toBe(none);
+      expect(await outcome(() => call(reader))).toBe(read);
+      expect(await outcome(() => call(operator))).toBe(operate);
+      expect(await outcome(() => call(foreignAdmin))).toBe(foreign);
       const former = await person("former", "admin"); await membership(former, { enabled: false });
-      expect(await outcome(() => withPrincipal(admin, () => call(former)))).toBe(401);
+      expect(await outcome(() => call(former))).toBe(401);
       await membership(former, { enabled: true });
     });
 
@@ -205,12 +203,12 @@ function suite(open: (directory: string) => DatabaseConfig) {
 
   it("records who sent a message, how they came in and which task it is about", async () => {
     const throughAgUi = personActor(operator, "ag-ui");
-    const reply = await withPrincipal(admin, () => commands.acceptCommand(throughAgUi, agentId, { text: "Hi", taskId: "free" }, randomUUID(), options()));
+    const reply = await commands.acceptCommand(throughAgUi, agentId, { text: "Hi", taskId: "free" }, randomUUID(), options());
     expect(await command(reply.id)).toMatchObject({ actorUserId: operator.userId, taskId: free.localId });
     expect(await fact(`command:${reply.id}`)).toMatchObject({ action: "task.send.accepted", actorUserId: operator.userId, surface: "ag-ui", agentId, taskId: free.localId });
 
     const pending = await request(admin, task.localId);
-    const decided = await withPrincipal(admin, () => decide(operator, pending.id, "approve"));
+    const decided = await decide(operator, pending.id, "approve");
     if (decided.kind !== "decided") throw new Error("Not decided.");
     expect(await fact(`decision-requested:${pending.id}`)).toMatchObject({ actorUserId: admin.userId, surface: "web", agentId, taskId: task.localId });
     expect(await fact(`decision:${decided.decision.id}`)).toMatchObject({ action: "decision.approve", actorUserId: operator.userId, surface: "web", agentId, taskId: task.localId });
@@ -323,7 +321,7 @@ function suite(open: (directory: string) => DatabaseConfig) {
   });
 
   it("stores what an agent reports in full, whoever is signed in", async () => {
-    const view = await withPrincipal(nobody, () => observe(working("reported")));
+    const view = await observe(working("reported"));
     expect(await orm.em.getConnection().execute("select (select count(*)::int from task_subscriptions where task_id = ?) as followed, (select count(*)::int from sync_cursors where task_id = ?) as checked",
       [view.localId, view.localId])).toEqual([{ followed: 1, checked: 1 }]);
   });

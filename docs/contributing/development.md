@@ -183,7 +183,12 @@ Every file under `src/` belongs to one layer, and a layer may import only what t
 
 Domain, application, ports and `src/shared` also never use `process`: read a setting in runtime or an adapter and pass it in. Write types as a top-level `import type`, and the path of an `import()` as a plain string: the rules cannot see any other form, so lint refuses it. Tests are exempt.
 
-`eslint-suppressions.json` lists the violations that existed when the rules were added, as a count per file and rule. One more in the same file fails lint, and `src/architecture.test.ts` names the imports behind the counts, so one cannot be swapped for another. Both may only get shorter: when you fix one, run `npx eslint --prune-suppressions`, and never add an entry.
+There is no list of exceptions: do not add a suppressions file or an `eslint-disable`. Four more rules are checked the same way:
+
+- **Nothing travels hidden along a request.** `node:async_hooks` is refused in `src/`. Pass the actor as an argument.
+- **Who may act is a short list.** Only the files named in `src/architecture.test.ts` may use `systemActor`, `personActor` or `provisionIdentity`; tests and `scripts/verify-*` may too. A new entry is a new way to act, so review it as one.
+- **Screens and components never call `fetch`.** Use `apiFetch`, or a helper in `src/lib`.
+- **Every button in a `<form>` says its type**, and every form has a button with `type="submit"` (or an `id` that a submit button outside it names in `form`). The console's `Button` is `type="button"` unless told otherwise, so a form without one never submits.
 
 - New persistence goes behind a port with an adapter.
 - Every route except the health, metrics, sign-in and webhook ones is wrapped in `authenticatedRoute(permission, handler, surface)` from `src/server/http/authenticated-route.ts`. The handler gets the signed-in person as its third argument, a `PersonActor`. `surface` says how people reach the route (`web`, or `ag-ui`) and is stored with audit entries.

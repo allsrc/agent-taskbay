@@ -8,10 +8,9 @@ import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { type PersonActor, personActor, systemActor } from "../../application/ports/actor";
 import { SecurityAuditEntity, TaskEntity, DecisionRequestEntity } from "./entities";
-import { withPrincipal } from "../auth/principal-context";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { DecisionService } from "../../application/services/decisions";
@@ -54,7 +53,6 @@ async function contract(config: DatabaseConfig, directory: string) {
     const decisions = new DecisionService(decisionUnitOfWork({ orm, store }), clock);
     const workflow = new TaskWorkflowService(workflowUnitOfWork({ orm }), clock);
     const audit = createAuditService({ orm });
-    const as = <T>(principal: PersonActor, work: () => Promise<T>) => withPrincipal(principal, work);
     const open = (taskId: string, key: string, text: string, extra: object = {}) => decisions.open({ principal: admin, taskId, requestKey: key, title: `Approve ${key}`,
       summary: "Needs sign-off", risk: "high", action: { kind: "send_message", text }, expiresAt: new Date(now.getTime() + HOUR), ...extra });
     const decide = (principal: PersonActor, requestId: string, key: string, input: object = {}) => decisions.decide({ principal, requestId, outcome: "approve",
@@ -83,12 +81,12 @@ async function contract(config: DatabaseConfig, directory: string) {
     now = new Date(now.getTime() + 2 * HOUR);
     await decisions.sweep();
     const owned = await task();
-    await as(op1, () => workflow.claim(op1, owned)); tick();
-    await as(op1, () => workflow.assign(op1, owned, op2.membershipId)); tick();
-    await as(op2, () => workflow.setDue(op2, owned, new Date(now.getTime() + HOUR))); tick();
+    await workflow.claim(op1, owned); tick();
+    await workflow.assign(op1, owned, op2.membershipId); tick();
+    await workflow.setDue(op2, owned, new Date(now.getTime() + HOUR)); tick();
     const secret = "Contract number 4471-private";
-    await as(op2, () => workflow.addNote(op2, owned, { body: secret, noteKey: randomUUID() })); tick();
-    await as(admin, () => workflow.release(admin, owned)); tick();
+    await workflow.addNote(op2, owned, { body: secret, noteKey: randomUUID() }); tick();
+    await workflow.release(admin, owned); tick();
     await open(hidden, "hidden", "Restricted action");
 
     // --- Org-wide trail: administrators only, newest first, nothing repeated, nothing missing.
@@ -198,7 +196,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const evil = await person("=SUM(1,1)", "operator");
     await orm.em.fork().transactional((tx) => createGrant(tx, admin, { subjectType: "membership", subjectId: evil.membershipId, agentId: agent.id, skillId: null, permission: "operate" }));
     const evilTask = await task();
-    await as(evil, () => workflow.claim(evil, evilTask));
+    await workflow.claim(evil, evilTask);
     const csv = auditCsv(await page(admin));
     const lines = csv.split("\r\n");
     expect(lines[0]).toBe("time,kind,actor,task,subject,detail,agent,agent_id,task_title,surface");

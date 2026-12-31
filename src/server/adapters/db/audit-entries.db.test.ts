@@ -6,7 +6,7 @@ import { auditCsv, auditView, createAuditService, recordCancelRelatedAudit } fro
 import { grantService, peopleService } from "../../runtime/access-administration";
 import { createWorkflowService } from "../../runtime/workflow";
 import { asking, onEachDatabase, working, type ApprovalWorld } from "./approvals.test.support";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { DatabaseAuditLog } from "./audit-log";
 import { AgentEntity, TaskCommandEntity } from "./entities";
 

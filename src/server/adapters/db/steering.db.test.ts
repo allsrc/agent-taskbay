@@ -7,7 +7,7 @@ import { createDatabaseOrm } from "./orm";
 import { provisionIdentity } from "./identity-repository";
 import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { TaskCommandEntity } from "./entities";
 import { personActor, systemActor } from "../../application/ports/actor";
 import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
