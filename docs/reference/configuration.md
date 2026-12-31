@@ -55,6 +55,8 @@ A2A_VAULT_ACTIVE_KEY=key-1
 A2A_ARTIFACT_DATA_DIR=/var/lib/agent-taskbay/artifacts
 ```
 
+If only one person will use the installation, add `A2A_APPROVAL_SELF_REVIEW=allow` ([why](#authentication-people)).
+
 Run `npm run db:migrate` once per release before starting the new version. See the
 [production deployment guide](../guides/production-deployment.md) for the full procedure.
 
