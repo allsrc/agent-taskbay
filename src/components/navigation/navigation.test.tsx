@@ -8,7 +8,7 @@ import { AppShell } from "@/components/app-shell";
 import ScreenError from "@/app/error";
 import { SESSION_ENDED } from "@/lib/api-fetch";
 import { useTaskStore } from "@/store/task-store";
-import { signInAgainHref } from "./session-ended";
+import { SessionEnded, signInAgainHref, useSessionEnded } from "./session-ended";
 import { ScreenTitle } from "./screen-title";
 
 let path = "/inbox";
@@ -62,6 +62,36 @@ describe("a screen that failed", () => {
     expect(container.querySelectorAll('a[href="/"]')).toHaveLength(links);
     await act(async () => container.querySelector("button")!.click());
     expect(retry).toHaveBeenCalledOnce(); vi.restoreAllMocks();
+  });
+});
+
+describe("an ended session", () => {
+  const bar = () => container.textContent!.includes("Your session ended.");
+  async function endThenFocus(answer: () => Response) {
+    const request = vi.fn(async () => answer()); vi.stubGlobal("fetch", request);
+    await act(async () => root.render(<Shell />));
+    await act(async () => { window.dispatchEvent(new Event(SESSION_ENDED)); });
+    expect(bar()).toBe(true); expect(request).not.toHaveBeenCalled();
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    await vi.waitFor(() => expect(request).toHaveBeenCalledWith("/api/auth/session", expect.anything()));
+    await act(async () => { await Promise.resolve(); });
+  }
+  const signedIn = (user: object) => () => Response.json({ user, mode: "oidc" });
+  const startAnew = vi.fn();
+  function Shell() { return useSessionEnded({ displayName: "Ada", role: "admin" }, startAnew) ? <SessionEnded /> : null; }
+  afterEach(() => { startAnew.mockClear(); vi.stubGlobal("fetch", undefined); });
+
+  it("is over once the same person is signed in again", async () => {
+    await endThenFocus(signedIn({ displayName: "Ada", role: "admin" }));
+    await vi.waitFor(() => expect(bar()).toBe(false)); expect(startAnew).not.toHaveBeenCalled();
+  });
+  it("stays while the server refuses or fails", async () => {
+    await endThenFocus(() => Response.json({ error: { message: "Sign in to continue." } }, { status: 401 }));
+    expect(bar()).toBe(true); expect(startAnew).not.toHaveBeenCalled();
+  });
+  it.each([{ displayName: "Bo", role: "admin" }, { displayName: "Ada", role: "viewer" }])("starts the page anew for %o", async (user) => {
+    await endThenFocus(signedIn(user));
+    await vi.waitFor(() => expect(startAnew).toHaveBeenCalledOnce()); expect(bar()).toBe(true);
   });
 });
 

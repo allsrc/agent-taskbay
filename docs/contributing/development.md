@@ -209,7 +209,7 @@ The console uses the http2xx design system: Tailwind 4 with Base UI primitives, 
 | --- | --- |
 | Data from Taskbay that stays live | `useServerResource(url)`, or `usePagedResource(url)` for a list with "load more" (`src/lib/`). The second reads every open page again after a change, so no row is lost between pages. |
 | To send something, or read once | `apiFetch(url, { json, idempotencyKey })` from `src/lib/api-fetch.ts`, never `fetch`. It throws a `CommandFailureError` with the server's message, `kind` and `status`. |
-| To handle an ended session | Nothing. Both report a 401 as the `SESSION_ENDED` window event, and the shell offers to sign in again on the same screen. |
+| To handle an ended session | Nothing. Both report a 401 as the `SESSION_ENDED` window event, and the shell offers to sign in again on the same screen. It takes the offer back once the person is signed in again, for example in another tab. |
 | A date | `formatDateTime`, `formatDate` or `relativeTime` from `src/lib/format-time.ts`. Never format one yourself, and never cut a date out of ISO text: that is the date in UTC. |
 | The signed-in person's name and role | `useSession()`. For wording only; the server decides. |
 | To ask before acting | `useConfirm()` with `destructive` (removes or stops something) or `irreversible` (cannot be undone). Either starts the focus on **Cancel**. |
