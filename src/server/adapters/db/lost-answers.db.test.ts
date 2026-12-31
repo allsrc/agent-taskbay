@@ -33,11 +33,13 @@ onEachDatabase("an answer that did not get through", (open) => {
   });
 
   const half = "\ud83d", long = "x".repeat(600);
+  /** Too long for an index, and it does not compress. */
+  const noise = Array.from({ length: 150 }, () => randomUUID()).join("");
   it.each<[string, string, JsonValue]>([
     ["a NUL character in the title", "nul", asking("nul", "Pay\0 it")], ["half a character in the text", "half", asking("half", `Pay ${half}`)],
-    ["a long message ID", "message", asking("message", "Pay", { messageId: long.repeat(10) })], ["a long conversation ID", "context", asking("context", "Pay", { contextId: long })],
+    ["a long message ID", "message", asking("message", "Pay", { messageId: noise })], ["a long conversation ID", "context", asking("context", "Pay", { contextId: long })],
     ["a long task ID", storedId(`task-${long}`), asking(`task-${long}`, "Pay", { contextId: "ctx-long-task" })],
-    ["a long artifact ID", "artifact", { task: { ...(asking("artifact", "Pay") as { task: object }).task, artifacts: [{ artifactId: long.repeat(10), parts: [{ text: "a" }] }] } } as JsonValue],
+    ["a long artifact ID", "artifact", { task: { ...(asking("artifact", "Pay") as { task: object }).task, artifacts: [{ artifactId: noise, parts: [{ text: "a" }] }] } } as JsonValue],
     ["a damaged file", "file", { task: { ...(asking("file", "Pay") as { task: object }).task, artifacts: [{ artifactId: "a", parts: [{ raw: "@@@" }] }] } } as JsonValue],
   ])("stores an answer with %s, and the approval it asks for", async (_name, id, answer) => {
     const command = await w.send(w.alice, "start");
@@ -73,6 +75,13 @@ onEachDatabase("an answer that did not get through", (open) => {
     expect(await refused(w.alice, { contextId: "another" })).toBeUndefined(); await w.run(working("another", "another"));
     await w.send(w.bob, "what is the state?", { contextId: "lost-first" }); await w.run(working("found-by-bob", "lost-first"));
     expect(await refused(w.alice, { contextId: "lost-first" })).toBeUndefined(); await w.run(working("found-by-bob", "lost-first"));
+  });
+
+  it("finds the conversation of a lost message whatever its ID is made of", async () => {
+    for (const contextId of ["Ünï-\"quoted\"\\back", "tab\there \u0001\u007f\u2028", "😀 {Emoji}", "0F8FAD5B-D9CB-469F-A165-70867728950E"]) {
+      await lose(w.alice, { contextId });
+      expect(await refused(w.alice, { contextId: ` ${contextId}}` }), JSON.stringify(contextId)).toBe("approval_unknown");
+    }
   });
 
   it("asks nothing of someone else, and nothing where people may review their own work", async () => {
