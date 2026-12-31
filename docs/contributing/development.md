@@ -212,7 +212,7 @@ The console uses the http2xx design system: Tailwind 4 with Base UI primitives, 
 | To send something, or read once | `apiFetch(url, { json, idempotencyKey })` from `src/lib/api-fetch.ts`, never `fetch`. It throws a `CommandFailureError` with the server's message, `kind` and `status`. |
 | To handle an ended session | Nothing. Both report a 401 as the `SESSION_ENDED` window event, and the shell offers to sign in again on the same screen. It takes the offer back once the person is signed in again, for example in another tab. |
 | A date | `formatDateTime`, `formatDate`, `relativeTime` or, inside a sentence, `ago` from `src/lib/format-time.ts`. Never format one yourself, and never cut a date out of ISO text: that is the date in UTC. |
-| The signed-in person's name and role | `useSession()`. For wording only; the server decides. |
+| The signed-in person's user ID, name and role | `useSession()`. For wording only; the server decides. |
 | To ask before acting | `useConfirm()` with `destructive` (removes or stops something) or `irreversible` (cannot be undone). Either starts the focus on **Cancel**. |
 | Any other dialog | `ResponsiveDialog`: a dialog on a desktop, a sheet on a phone. To start in a field, pass its ref as `initialFocus`. Do not use `autoFocus`: closing the dialog would then not return the focus to the button that opened it. |
 | Filters | `FilterChips`. Without `multiple` exactly one stays chosen. |

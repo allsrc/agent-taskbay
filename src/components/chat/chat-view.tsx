@@ -32,6 +32,7 @@ import { ActivityLog, AgentBubble, ArtifactCard, ProgressLog, SenderLabel, TaskC
 import { SideRail, type RailTab } from "@/components/chat/side-rail";
 import { useStickToBottom } from "@/components/chat/use-stick-to-bottom";
 import { ScreenTitle } from "@/components/navigation/screen-title";
+import { useSession } from "@/components/session-context";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { conversationKey, findConversation, groupConversations, isOpenTask, shouldAdoptConversationKey } from "@/lib/conversations";
@@ -71,14 +72,13 @@ function RestartButton({ held, onClick }: { held: boolean; onClick: () => void }
   );
 }
 
-export function ChatView({ conversationKey: initialKey, agentId: initialAgentId, viewerId, onAdopt }: {
+export function ChatView({ conversationKey: initialKey, agentId: initialAgentId, onAdopt }: {
   conversationKey?: string; agentId?: string;
   /** A new chat became the conversation with this key. */
   onAdopt?: (key: string) => void;
-  /** The signed-in person, to tell their own messages from those of others. */
-  viewerId?: string;
 }) {
   const router = useRouter();
+  const viewerId = useSession().userId;
   const [selectedSkill, setSelectedSkill] = useState("");
   const [key, setKey] = useState(initialKey);
   const allTasks = useTaskStore(useShallow((state) => Object.values(state.tasks)));

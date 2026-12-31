@@ -2,7 +2,7 @@
 
 import { createContext, useContext } from "react";
 
-export interface Session { displayName: string; role: string; development: boolean }
+export interface Session { userId: string; displayName: string; role: string; development: boolean }
 
 const SessionContext = createContext<Session | undefined>(undefined);
 

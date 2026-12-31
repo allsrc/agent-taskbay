@@ -24,7 +24,7 @@ vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => unde
 let container: HTMLDivElement, root: Root;
 beforeEach(() => { path = "/inbox"; inbox = []; container = document.createElement("div"); document.body.append(container); root = createRoot(container); });
 afterEach(async () => { useTaskStore.setState({ error: undefined }); await act(async () => root.unmount()); container.remove(); });
-const render = (children: React.ReactNode) => act(async () => root.render(<AppShell identity={{ membershipId: "m-1", displayName: "Ada", role: "admin", development: false }}>{children}</AppShell>));
+const render = (children: React.ReactNode) => act(async () => root.render(<AppShell identity={{ userId: "ada", membershipId: "m-1", displayName: "Ada", role: "admin", development: false }}>{children}</AppShell>));
 const home = (detail: React.ReactNode) => <MasterDetail showDetail list={<ListPane title="Home">rows</ListPane>}>{detail}</MasterDetail>;
 
 describe("the browser title", () => {

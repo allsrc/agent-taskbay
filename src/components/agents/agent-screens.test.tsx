@@ -45,7 +45,7 @@ afterEach(async () => { await act(async () => root.unmount()); container.remove(
 
 const show = async (role: string, children: ReactNode) => {
   await act(async () => { await useAgentStore.getState().refresh(); });
-  await act(async () => root.render(<SessionProvider session={{ displayName: "Someone", role, development: false }}>{children}</SessionProvider>));
+  await act(async () => root.render(<SessionProvider session={{ userId: "someone", displayName: "Someone", role, development: false }}>{children}</SessionProvider>));
 };
 const text = () => container.textContent ?? "";
 const actions = () => [...container.querySelectorAll("button, a")].map((item) => item.textContent?.trim() || item.getAttribute("aria-label") || "").filter(Boolean);

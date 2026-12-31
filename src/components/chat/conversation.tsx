@@ -11,10 +11,10 @@ import { ScreenTitle } from "@/components/navigation/screen-title";
 import { buttonVariants } from "@/components/ui/button";
 
 /** The conversation in the address, once the server has said whether it exists, or a new one with `agentId`. */
-export function Conversation({ agentId, viewerId }: { agentId?: string; viewerId: string | undefined }) {
+export function Conversation({ agentId }: { agentId?: string }) {
   const { key, visit, adopt } = useShownConversation();
   const has = useHasConversation(key);
-  if (key === undefined || has) return <ChatView key={visit} conversationKey={key} agentId={agentId} viewerId={viewerId} onAdopt={adopt} />;
+  if (key === undefined || has) return <ChatView key={visit} conversationKey={key} agentId={agentId} onAdopt={adopt} />;
   if (has === undefined) return <><ScreenTitle title="Conversation" /><PageMessage>Loading conversation…</PageMessage></>;
   return (
     <>

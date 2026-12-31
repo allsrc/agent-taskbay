@@ -52,11 +52,11 @@ beforeEach(() => {
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 
-const render = (children: ReactNode) => act(async () => root.render(<SessionProvider session={{ displayName: "Ada", role: "operator", development: false }}>{children}</SessionProvider>));
+const render = (children: ReactNode) => act(async () => root.render(<SessionProvider session={{ userId: "ada", displayName: "Ada", role: "operator", development: false }}>{children}</SessionProvider>));
 async function show(tasks: DurableTaskView[]) {
   path = `/chat/${conversationKey(tasks[0])}`;
   await act(async () => { useTaskStore.setState({ tasks: Object.fromEntries(tasks.map((item) => [item.localId, item])), loaded: true }); await useAgentStore.getState().refresh(); });
-  await render(<Conversation viewerId="ada" />);
+  await render(<Conversation />);
 }
 const button = (name: string) => [...container.querySelectorAll("button")].find((item) => (item.getAttribute("aria-label") ?? item.textContent)?.trim() === name);
 const press = (name: string) => act(async () => { button(name)!.click(); });
@@ -230,7 +230,7 @@ describe("a new chat", () => {
   const start = async () => {
     path = "/chat";
     await act(async () => { useTaskStore.setState({ tasks: {}, loaded: true }); await useAgentStore.getState().refresh(); });
-    await render(<ChatLanding agentId="agent" viewerId="ada" />);
+    await render(<ChatLanding agentId="agent" />);
   };
   it("does not offer a skill's description as something to say", async () => {
     await start();
@@ -246,7 +246,7 @@ describe("a new chat", () => {
     await press("Send");
     const address = `/chat/${conversationKey(landed)}`;
     expect(replace).toHaveBeenCalledWith(null, "", address);
-    const again = () => render(<ChatLanding agentId="agent" viewerId="ada" />);
+    const again = () => render(<ChatLanding agentId="agent" />);
     const before = box();
     path = address; await again();
     expect(box()).toBe(before);
@@ -274,7 +274,7 @@ describe("a new chat", () => {
 });
 
 describe("the agents to start a chat with", () => {
-  const list = async (entries: CatalogEntry[]) => { agents = entries; path = "/chat"; await act(async () => { useTaskStore.setState({ tasks: {}, loaded: true }); await useAgentStore.getState().refresh(); }); await render(<ChatLanding viewerId="ada" />); };
+  const list = async (entries: CatalogEntry[]) => { agents = entries; path = "/chat"; await act(async () => { useTaskStore.setState({ tasks: {}, loaded: true }); await useAgentStore.getState().refresh(); }); await render(<ChatLanding />); };
   it("leads to the page of an agent that cannot be used, and leaves out those the person may only read", async () => {
     await list([agent(), agent({ id: "grpc", connection: { ...agent().connection!, binding: null } }), agent({ id: "read", canOperate: false })]);
     expect([...container.querySelectorAll("section:first-of-type a")].map((link) => link.getAttribute("href"))).toEqual(["/chat?agent=agent", "/agents/grpc"]);

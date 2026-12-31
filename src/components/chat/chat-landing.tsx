@@ -57,7 +57,7 @@ function NoAgents({ readOnly }: { readOnly: boolean }) {
 }
 
 /** `/chat`: a new chat with `?agent=`, otherwise recent conversations and a way to start one. */
-export function ChatLanding({ agentId, viewerId }: { agentId?: string; viewerId: string | undefined }) {
+export function ChatLanding({ agentId }: { agentId?: string }) {
   const tasks = useTaskStore(useShallow((state) => Object.values(state.tasks)));
   const conversations = useMemo(() => groupConversations(tasks), [tasks]);
   const loaded = useTaskStore((state) => state.loaded);
@@ -65,7 +65,7 @@ export function ChatLanding({ agentId, viewerId }: { agentId?: string; viewerId:
   const agentsStatus = useAgentStore((state) => state.status);
   const agentsError = useAgentStore((state) => state.error);
 
-  if (agentId) return <Conversation key={agentId} agentId={agentId} viewerId={viewerId} />;
+  if (agentId) return <Conversation key={agentId} agentId={agentId} />;
   const usable = agents.filter((agent) => agent.canOperate);
   const ready = (agent: CatalogAgent) => agentStatus(agent) === "ready";
 
