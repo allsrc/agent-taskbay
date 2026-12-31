@@ -4,11 +4,6 @@
       "count": 7
     }
   },
-  "src/app/api/agents/[agentId]/ag-ui/route.ts": {
-    "import/no-restricted-paths": {
-      "count": 2
-    }
-  },
   "src/app/api/agents/preview/route.ts": {
     "import/no-restricted-paths": {
       "count": 1
