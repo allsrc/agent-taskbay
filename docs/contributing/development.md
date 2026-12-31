@@ -62,6 +62,7 @@ That runs, in order: `lint`, `typecheck`, `test`, `test:db`, `db:migrate`, `db:s
 | `npm run db:schema:check` | Migrations match the entities | Run `npm run db:migrate` first, as `check` does. |
 | `npm run build` | Production build (webpack) | |
 | `npm run test:http` | End-to-end HTTP suites (`scripts/verify-*-http.mjs`) | Needs the production build. Starts fixture agents and real production servers, and restarts them. Slow. The steering suite loads the shared browser restart helpers through `tsx` to check retry identity and attachment restoration against real HTTP commands. |
+| `npm run test:keycloak` | Sign-in against a real provider (`scripts/verify-keycloak-http.mjs`) | Not part of `check`. Needs the production build and a running Keycloak. See [Keycloak](#keycloak). |
 | `npm run test:load` | Load test (`scripts/load-events.ts`) | Not part of `check`. See [Load test](#load-test). |
 | `npm run verify:package` | Packs the project, installs the tarball into an empty directory, launches it | Needs network access to install dependencies. |
 
@@ -83,7 +84,7 @@ export A2A_TEST_POSTGRES_URL=postgresql://postgres:postgres@127.0.0.1:55432/post
 
 The test account must be able to create and drop temporary databases. Use a disposable server, never a real one.
 
-The `verify` and `package` jobs run on Linux. A `python` job installs `sdk/python` and runs its unit tests. An informational `platforms` job also runs lint, the type check, the unit tests, the embedded-database lock and people tests, and the production build on macOS and Windows; it is allowed to fail without blocking a merge until it has proved stable. The Python helper needs Python 3.10 or newer; CI uses 3.12.
+The `verify` and `package` jobs run on Linux. A `keycloak` job signs in through a real Keycloak. A `python` job installs `sdk/python` and runs its unit tests. An informational `platforms` job also runs lint, the type check, the unit tests, the embedded-database lock and people tests, and the production build on macOS and Windows; it is allowed to fail without blocking a merge until it has proved stable. The Python helper needs Python 3.10 or newer; CI uses 3.12.
 
 ### Object storage emulators
 
@@ -98,6 +99,19 @@ npx vitest run src/server/adapters/blob
 ```
 
 The Azure key is the emulator's published one, the same on every machine.
+
+### Keycloak
+
+`verify-identity-http.mjs` signs in through a small provider written for the test. The `keycloak` job in CI does it with a real one. To run it locally you need Docker, `openssl` and a production build:
+
+```bash
+npm run build
+bash scripts/keycloak/start.sh /tmp/taskbay-keycloak
+NODE_EXTRA_CA_CERTS=/tmp/taskbay-keycloak/ca.pem A2A_KEYCLOAK_ISSUER=https://localhost:8443/realms/taskbay npm run test:keycloak
+docker rm -f taskbay-keycloak
+```
+
+`start.sh` makes a private certificate authority, starts Keycloak on ports 8443 and 9000 of the loopback address and imports `scripts/keycloak/taskbay-realm.json`. The accounts and passwords in that file exist only in the container.
 
 ### Load test
 
@@ -125,6 +139,7 @@ These are read by the repository's tests and verification scripts, not by the ap
 | `A2A_TEST_S3_URL`, `A2A_TEST_AZURE_URL` | The artifact store contract in `npm test`: an emulator's URL with its test key as user name and password. Without them only the filesystem store is tested. See [Object storage emulators](#object-storage-emulators). |
 | `A2A_HTTP_TEST_PROFILE`, `A2A_IDENTITY_HTTP_TEST_PROFILE`, `A2A_HTTP_TEST_KEEP_SERVER` | `scripts/verify-*-http.mjs` |
 | `A2A_*_HTTP_TEST_PORT` (`A2A_HTTP_TEST_PORT`, `A2A_AGUI_HTTP_TEST_PORT`, `A2A_A2UI_HTTP_TEST_PORT`, `A2A_FORMS_HTTP_TEST_PORT`, `A2A_DECISIONS_HTTP_TEST_PORT`, `A2A_IDENTITY_HTTP_TEST_PORT`, `A2A_WORKFLOW_HTTP_TEST_PORT`, `A2A_NOTIFICATIONS_HTTP_TEST_PORT`, `A2A_AGENT_APPROVALS_HTTP_TEST_PORT`, `A2A_PHASE6_EXIT_HTTP_TEST_PORT`, `A2A_DISCOVERY_HTTP_TEST_PORT`, `A2A_STEERING_HTTP_TEST_PORT`, `A2A_EXTENDED_CARD_HTTP_TEST_PORT`, `A2A_PYTHON_SDK_HTTP_TEST_PORT`) | Port overrides for the matching script. `verify-python-sdk-http.mjs` also needs Python 3.10 or newer on `PATH` (`PYTHON` to choose the interpreter). |
+| `A2A_KEYCLOAK_ISSUER`, `A2A_KEYCLOAK_HTTP_TEST_PORT` | `scripts/verify-keycloak-http.mjs`: the realm URL (required) and the console's port. |
 | `A2A_SERVICE_FIXTURE_DIR` | `scripts/verify-service-security.mjs` |
 | `A2A_PACKAGE_TARBALL` | `scripts/verify-package.mjs`: reuse an existing tarball. |
 

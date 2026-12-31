@@ -25,7 +25,7 @@ The worker image's first argument chooses what it runs:
 
 | Command | Runs | Same as, from a checkout |
 | --- | --- | --- |
-| `worker` (the default) | Every loop: commands, streams, push, reconciliation, freshness, approvals, notifications. Needs PostgreSQL. | `npm run worker:tasks` |
+| `worker` (the default) | Every loop: commands, streams, push, reconciliation, freshness, approvals, notifications, outside delivery, maintenance. Needs PostgreSQL. | `npm run worker:tasks` |
 | `migrate` | Applies pending migrations and exits. Refuses a database newer than the image. Run it once per release, before the new web and worker start. | `npm run db:migrate` |
 | `wait-for-schema` | Waits until the schema is the one this release needs, then exits 0; fails at once for a newer database and after `A2A_SCHEMA_WAIT_SECONDS` (default 600) otherwise. The Helm chart runs it as an init container. | none |
 | `provision-identity` | Adds a person (for example the first administrator) | `npm run auth:provision --` |

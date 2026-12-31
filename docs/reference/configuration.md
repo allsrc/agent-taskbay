@@ -99,15 +99,16 @@ These control how people sign in to the console. Agent credentials are a differe
 | `A2A_AUTH_MODE` | `development` when `NODE_ENV` is not `production`; `oidc` when it is | `development`, `oidc` | `development` signs every request in as one local administrator. `oidc` uses an OpenID Connect provider. Any other value fails closed. |
 | `A2A_ALLOW_DEVELOPMENT_AUTH` | `false` | `true` | Required, together with `A2A_AUTH_MODE=development`, to use development identity under `NODE_ENV=production`. Without it a production build refuses to start serving identity. The launcher sets both. Never set this on a network-reachable deployment: every caller is an administrator. |
 | `A2A_AUTH_ORIGIN` | none | An `https://` origin with no path, query, fragment or credentials | Required for `oidc`. The externally visible origin. The callback is `<origin>/api/auth/callback`; register exactly that redirect URI with your provider. Forwarded and `Host` headers never override it. |
-| `A2A_OIDC_ISSUER` | none | An `https://` URL without credentials, query or fragment | Required for `oidc`. Discovery runs against this issuer. ID tokens must be signed with RS256. |
+| `A2A_OIDC_ISSUER` | none | An `https://` URL without credentials, query or fragment | Required for `oidc`. Discovery runs against this address as written, and a final slash is ignored for identities. ID tokens must be signed with RS256. For Microsoft Entra ID only `https://<host>/<tenant ID>/v2.0` is accepted. See [Your provider](../guides/sign-in-and-roles.md#your-provider). |
 | `A2A_OIDC_CLIENT_ID` | none | Non-empty string | Required for `oidc`. |
-| `A2A_OIDC_CLIENT_SECRET` | none | Non-empty string | Required for `oidc`. The client authenticates with `client_secret_post`. |
+| `A2A_OIDC_CLIENT_SECRET` | none | Non-empty string | Required for `oidc`. |
+| `A2A_OIDC_CLIENT_AUTH` | `client_secret_post` | `client_secret_post`, `client_secret_basic` | How the client secret is sent to the provider: in the request body or in the `Authorization` header. It must match the client's registration; Okta applications expect `client_secret_basic` by default. Any other value fails closed. |
 | `A2A_AUTH_ORGANIZATION_SLUG` | none | Organization slug | Required for `oidc`. The organization every sign-in is resolved against. Role, organization and e-mail claims from the provider are ignored; membership comes from [`npm run auth:provision`](cli.md#npm-run-authprovision). |
 | `A2A_AUTH_FLOW_KEY` | none | Exactly 64 hex characters | Required for `oidc`. Encrypts the short-lived login state (10 minutes). Share one value across all web replicas. Changing it invalidates sign-ins in progress. |
 | `A2A_AUTH_SESSION_SECONDS` | `28800` (8 hours) | Integer from `60` to `86400` | Absolute session lifetime and cookie max age. Out of range or not an integer fails closed. |
 
 If `oidc` is selected and any required value is missing or malformed, the server does not fall back to development identity. Authenticated
-routes answer `503 {"error":{"message":"Identity service unavailable."}}` and sign-in answers `503 "Sign-in service unavailable."`.
+routes answer `503 {"error":{"message":"Identity service unavailable."}}`, pages say that Agent Taskbay is not available, and the server log names the setting.
 Details and recovery are in [Sign in and roles](../guides/sign-in-and-roles.md).
 
 Cookies are named `__Host-a2a-session` and `__Host-a2a-login` and are always `Secure`, so OIDC sign-in requires HTTPS.
@@ -140,6 +141,7 @@ Format of a credential binding and the rotation procedure: [Agent credentials](.
 | `A2A_COMMAND_WORKER_MODE` | `embedded` | `embedded`, `external` | `embedded` runs the background loops inside the web server process. `external` starts none of them there; run `npm run worker:tasks` yourself. `external` with the `pglite` profile throws `External command workers require PostgreSQL.`; any other value throws `Invalid A2A_COMMAND_WORKER_MODE.` Both checks run at server start. |
 | `A2A_COMMAND_CONCURRENCY` | `8` | Whole number, `1` to `64` | Commands one worker process delivers to agents at the same time. `1` delivers one at a time. Anything else throws `Invalid A2A_COMMAND_CONCURRENCY.` when the loops start. |
 | `A2A_COMMAND_CONCURRENCY_PER_AGENT` | `4` | Whole number, `1` to `64` | Sends in flight to any one agent, counted across all workers; cancels are not limited. Use the same value on every worker. Anything else throws `Invalid A2A_COMMAND_CONCURRENCY_PER_AGENT.` |
+| `A2A_STREAM_CONCURRENCY` | `8` | Whole number, `1` to `512` | Task streams one worker process keeps open to agents at the same time. Tasks beyond the limit still update about every 15 seconds. The metric `taskbay_streams_waiting` shows how many streams wait for a slot. Anything else throws `Invalid A2A_STREAM_CONCURRENCY.` when the loops start. |
 | `A2A_DECISION_SWEEP_MS` | `15000` | Number of milliseconds, `100` or more | Interval for the approval and escalation sweep: expire overdue approvals, supersede approvals whose task finished, refresh in-flight approved deliveries, and escalate overdue owned tasks. Values below 100 or non-numeric values fall back to `15000`. |
 | `A2A_PUSH_CALLBACK_ORIGIN` | unset (push disabled) | An `https://` origin with path `/` and no credentials, query or fragment | Enables worker-managed A2A push notifications. The callback URL registered with agents is `<origin>/api/webhooks/a2a/<registration id>`, so the origin must be reachable by the agents. A value that is not a URL throws `Invalid A2A_PUSH_CALLBACK_ORIGIN.`; any other invalid value throws `A2A_PUSH_CALLBACK_ORIGIN requires an HTTPS origin (or explicitly enabled loopback HTTP).` Both happen when the worker loops start (at server start in embedded mode). See [Agent push callbacks](../guides/agent-push-callbacks.md). |
 | `A2A_PUSH_SIGNING_KEY` | none | Exactly 64 hex characters | Required when the callback origin is set (`A2A_PUSH_SIGNING_KEY must contain 64 hexadecimal characters.`). Per-registration bearer tokens are derived from it with HMAC-SHA-256 and are not stored. Web and workers must share the same value. |
@@ -228,7 +230,7 @@ Variables read only by the repository's test and verification scripts, not by th
 
 - There is no runtime reload. Restart to apply a change.
 - There is no validation command that checks the whole environment at once; errors appear when a component first reads its variables.
-- Worker timings and rate limits are not configurable. See [HTTP API](http-api.md#rate-limits) for the fixed limits.
+- Worker timings other than those under [Workers](#workers), and rate limits, are not configurable. See [HTTP API](http-api.md#rate-limits) for the fixed limits.
 
 ## Related
 

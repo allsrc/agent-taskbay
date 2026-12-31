@@ -1,7 +1,10 @@
 import { DatabaseOpenError } from "../adapters/db/pglite-guard";
 
-const lastCause = new Map<string, string>();
-const retries = new Map<string, number>();
+type Beat = { at: number; maxGapMs: number };
+type Report = { lastCause: Map<string, string>; retries: Map<string, number>; beats: Map<string, Beat> };
+// One per process. Next.js loads this module once for the loops and once more for the metrics route, and both must see the same loops.
+const { lastCause, retries, beats } = (globalThis as typeof globalThis & { __agentTaskbayWorkerReport?: Report }).__agentTaskbayWorkerReport ??=
+  { lastCause: new Map(), retries: new Map(), beats: new Map() };
 
 /**
  * A worker could not reach the database and will try again. Say why, but only when the reason changes, so a database that
@@ -15,9 +18,6 @@ export function reportRetry(label: string, error: unknown): void {
   lastCause.set(label, cause);
   console.error(`${label} could not access durable state; will retry. ${cause}`);
 }
-
-type Beat = { at: number; maxGapMs: number };
-const beats = new Map<string, Beat>();
 
 /** A loop has started another pass. The worker health check reports a loop whose last pass started more than `maxGapMs` ago. */
 export function heartbeat(label: string, maxGapMs = 5 * 60_000, now = Date.now()): void {

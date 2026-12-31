@@ -1,6 +1,6 @@
-import type { EntityManager } from "@mikro-orm/core";
+import { raw, type EntityManager } from "@mikro-orm/core";
 import type { EntityManager as SqlEntityManager } from "@mikro-orm/sql";
-import type { OutboxRepository } from "../../application/ports/persistence";
+import type { DeliveryQueue } from "../../application/ports/notifications";
 import type { OutboxMessageRecord } from "../../domain/persistence-model";
 import { OutboxMessageEntity } from "./entities";
 
@@ -24,7 +24,7 @@ function outboxMessageRecord(entity: OutboxMessageEntity): OutboxMessageRecord {
   };
 }
 
-export class MikroOrmOutboxRepository implements OutboxRepository {
+export class MikroOrmOutboxRepository implements DeliveryQueue {
   constructor(private readonly entityManager: EntityManager) {}
 
   async claim(topic: string, owner: string, now: Date, leaseUntil: Date, perAgent?: number) {
@@ -60,6 +60,12 @@ export class MikroOrmOutboxRepository implements OutboxRepository {
     return (await this.entityManager.nativeUpdate(OutboxMessageEntity,
       { id, organizationId, status: "processing", leaseOwner: owner, leaseUntil: { $gt: now } },
       { ...changes, leaseOwner: null, leaseUntil: null })) === 1;
+  }
+
+  async release(id: string, organizationId: string, owner: string, now: Date) {
+    return (await this.entityManager.nativeUpdate(OutboxMessageEntity,
+      { id, organizationId, status: "processing", leaseOwner: owner, leaseUntil: { $gt: now } },
+      { status: "pending", attempts: raw("attempts - 1"), leaseOwner: null, leaseUntil: null })) === 1;
   }
 
   async enqueue(message: OutboxMessageRecord) {

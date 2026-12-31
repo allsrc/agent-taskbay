@@ -1,34 +1,23 @@
 import { cookies } from "next/headers";
 import { AppShell } from "@/components/app-shell";
-import { Logo } from "@/components/brand/logo";
-import { Callout } from "@/components/patterns/data-display";
-import { buttonVariants } from "@/components/ui/button";
-import { cn } from "@/lib/utils";
-import { resolvePrincipal, SESSION_COOKIE } from "@/server/runtime/identity";
-import { loadAuthConfig } from "@/server/adapters/auth/config";
+import { SignInCard, SignInFrame } from "@/components/sign-in-card";
+import { resolvePrincipal, SESSION_COOKIE, usesDevelopmentSignIn } from "@/server/runtime/identity";
 
 export async function IdentityBoundary({ children }: { children: React.ReactNode }) {
   const jar = await cookies();
   let principal: Awaited<ReturnType<typeof resolvePrincipal>>;
-  let development = false;
   let unavailable = false;
   try {
     principal = await resolvePrincipal(jar.get(SESSION_COOKIE)?.value);
-    development = loadAuthConfig().mode === "development";
   } catch {
-    unavailable = true;
+    unavailable = true; // The log has the cause.
   }
-  if (unavailable) return <main className="flex min-h-dvh items-center justify-center p-6"><Callout tone="danger" title="Identity service unavailable"><span role="alert">Contact your administrator.</span></Callout></main>;
-  if (principal) return <AppShell identity={{ displayName: principal.displayName, role: principal.role, development }}>{children}</AppShell>;
-  return <main className="glow-brand flex min-h-dvh items-center justify-center p-6">
-    <div className="bg-card w-full max-w-sm space-y-5 rounded-xl border p-6 shadow-elevated">
-      <Logo />
-      <div className="space-y-1.5">
-        <h1 className="font-heading text-xl font-semibold tracking-tight">Sign in to Agent Taskbay</h1>
-        <p className="text-muted-foreground text-sm">Use your organization account to access agents and tasks.</p>
-      </div>
-      {/* Full navigation starts the cookie-based server login flow. */}
-      <a href="/api/auth/login" className={cn(buttonVariants({ size: "lg" }), "w-full")}>Sign in</a>
+  if (unavailable) return <SignInFrame>
+    <div className="space-y-1.5" role="alert">
+      <h1 className="font-heading text-xl font-semibold tracking-tight">Agent Taskbay is not available</h1>
+      <p className="text-muted-foreground text-sm">Nobody can sign in at the moment. Contact your administrator: the cause is in the server log.</p>
     </div>
-  </main>;
+  </SignInFrame>;
+  if (principal) return <AppShell identity={{ displayName: principal.displayName, role: principal.role, development: usesDevelopmentSignIn() }}>{children}</AppShell>;
+  return <SignInCard />;
 }

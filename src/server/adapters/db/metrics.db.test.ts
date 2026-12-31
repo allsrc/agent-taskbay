@@ -30,7 +30,7 @@ async function gaugesAgainst(config: DatabaseConfig) {
     expect(count(families.taskbay_outbox_messages, "processed") - count(before.taskbay_outbox_messages, "processed")).toBe(1);
     // Only due messages count as waiting; the one available in an hour does not.
     expect(families.taskbay_oldest_pending_outbox_age_seconds[0].value).toBeGreaterThanOrEqual(119);
-    for (const name of ["taskbay_commands", "taskbay_decision_requests", "taskbay_decision_executions", "taskbay_oldest_pending_command_age_seconds"])
+    for (const name of ["taskbay_commands", "taskbay_decision_requests", "taskbay_decision_executions", "taskbay_oldest_pending_command_age_seconds", "taskbay_streams_waiting"])
       expect(families[name], name).toBeDefined();
   } finally {
     await orm.close(true);
