@@ -28,7 +28,7 @@ An item opens beside the list, which stays as it is, so you can work through it 
 
 ## Decide an approval
 
-An approval holds one proposed action: a text message to send to the agent, or a set of values for a form the agent defined. The action is stored as a numbered **revision** with a content digest. Your decision applies to the revision you saw. If the revision changes while you look, the console refuses the decision and asks you to review the new one.
+An approval holds one proposed action: a text message to send to the agent, or a set of values for a form the agent defined. The action is stored as a numbered **revision** with a content digest. Your decision applies to the revision you saw. If the revision changes while you look, the console refuses the decision and asks you to review the new one. Text you typed for the older revision is not used: the page shows it, so you can copy from it.
 
 You can approve from the chat, on the **Needs your approval** card under the task, or open the approval from the inbox. The chat card offers only **Approve…**; the other outcomes are on the approval page. The page shows the title, risk, who opened it, the expiry, the proposed action with its revision number and a short digest, who started the task (or that nobody knows, for example when it was started outside Taskbay), and a link to the task. If you may not decide, the card and the page say why instead of offering it.
 

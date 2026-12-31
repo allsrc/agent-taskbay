@@ -46,10 +46,11 @@ function HomeShell({ children }: { children: React.ReactNode }) {
   const [view, setView] = useState<InboxView>("needs-input");
   const [kind, setKind] = useState<InboxKind | "">("");
   const [risk, setRisk] = useState<InboxFilters["risk"]>("");
-  // A link such as /inbox?kind=approval sets the filters. The address of an open item has no query, so they stay as they are then.
+  // A link such as /inbox?kind=approval sets the filters, once. The address of an open item has no query, and Back from there leads to
+  // the same link again: the filters stay as the person left them.
   const linked = params.toString();
   const [seen, setSeen] = useState("");
-  if (linked !== seen) {
+  if (linked && linked !== seen) {
     setSeen(linked);
     const linkedView = VIEWS.find((candidate) => candidate.id === params.get("view")), linkedKind = KINDS.find((candidate) => candidate.id === params.get("kind"));
     if (linkedView) setView(linkedView.id);

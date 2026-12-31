@@ -48,8 +48,9 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
   const [reasonMissing, setReasonMissing] = useState(false);
   const reasonField = useRef<HTMLTextAreaElement>(null);
   const [mode, setMode] = useState<Mode>("none");
-  // Null until the person changes something, so a new version that arrives meanwhile is what they start from.
-  const [draft, setDraft] = useState<ProposedAction | null>(null);
+  // What the person typed, and the version they typed it for. The server cannot tell that a text was meant for an older one, so it is not
+  // used for a version that arrives meanwhile.
+  const [draft, setDraft] = useState<{ revision: number; action: ProposedAction } | null>(null);
   const [delegate, setDelegate] = useState("");
 
   const expired = isOpen(request.status) && isExpired(request.expiresAt);
@@ -62,7 +63,9 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
   // The list holds the people who may operate the agent, which is what a new version takes.
   const mayRevise = live && request.status === "changes_requested" && reviewers.some((reviewer) => reviewer.self);
   const allowed = (outcome: DecisionOutcome) => request.policy.allowedOutcomes.includes(outcome);
-  const edited = draft ?? current.action;
+  const edited = draft?.revision === current.number ? draft.action : current.action;
+  const outdated = live && draft && draft.revision !== current.number ? draft : null;
+  const change = (action: ProposedAction) => setDraft({ revision: current.number, action });
   const changed = JSON.stringify(edited) !== JSON.stringify(current.action);
   const rejectLabel = request.requesterUserId === viewer.userId ? "Withdraw" : "Reject";
   const agent = request.agentName ?? "the agent";
@@ -124,13 +127,21 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
           </p>
         </InfoCard>
 
+        {outdated && (
+          <Callout tone="warning" title={`Revision ${current.number} arrived while you were typing`}>
+            <p className="mb-2">You wrote this for revision {outdated.revision}. It is not used. Copy what you still need, and start from the new version.</p>
+            <div className="max-h-48 overflow-y-auto" data-testid="outdated-draft"><ProposedActionView action={outdated.action} /></div>
+            <Button className="mt-2.5" size="sm" variant="outline" onClick={() => setDraft(null)}>Discard my text</Button>
+          </Callout>
+        )}
+
         {mayDecide && (
           <InfoCard label="Your decision">
             {reason("required for everything but Approve")}
             {mode === "edit" && (
               <div className="mt-3">
                 <Label htmlFor="edited-action" className="mb-1.5">Edited action</Label>
-                <ProposedActionEditor id="edited-action" action={edited} onChange={setDraft} disabled={busy !== null} />
+                <ProposedActionEditor id="edited-action" action={edited} onChange={change} disabled={busy !== null} />
                 <div className="mt-2 flex flex-wrap gap-2">
                   <Button variant="default" disabled={busy !== null || !changed || !isActionValid(edited)} onClick={() => void submit("edit")}>{working("edit")} Approve edited version</Button>
                   <Button variant="outline" onClick={() => { switchTo("none"); setDraft(null); }}>Cancel edit</Button>
@@ -181,7 +192,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
         {mayRevise && (
           <InfoCard label="Revise the proposal">
             <p className="text-muted-foreground mb-2 text-[13px]">Submit a new version to put it back in the queue. Whoever writes it cannot decide it, unless this installation allows that.</p>
-            <ProposedActionEditor id="revision" action={edited} onChange={setDraft} disabled={busy !== null} />
+            <ProposedActionEditor id="revision" action={edited} onChange={change} disabled={busy !== null} />
             <Button className="mt-2" variant="default" disabled={busy !== null || !changed || !isActionValid(edited)} onClick={async () => { if (await revise(detail, edited)) setDraft(null); }}>
               {working("revise")} Submit revised proposal</Button>
           </InfoCard>

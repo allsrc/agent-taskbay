@@ -67,6 +67,25 @@ describe("the Home list", () => {
     }
     expect(reads, "the filters stay, so nothing is read again").toHaveLength(1);
   });
+  it("keeps the filters a person chose when Back leads to the link they came through", async () => {
+    search = "kind=approval&view=needs-input";
+    await render(<HomeLayout>overview</HomeLayout>);
+    const show = container.querySelector("select")!;
+    expect(show.value).toBe("approval");
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value")!.set!.call(show, "");
+      show.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const link = search;
+    search = ""; params = { decisionId: "ap" };
+    await render(<HomeLayout>detail</HomeLayout>);
+    search = link; params = {};
+    await render(<HomeLayout>overview</HomeLayout>);
+    expect(show.value).toBe("");
+    search = "kind=task";
+    await render(<HomeLayout>overview</HomeLayout>);
+    expect(show.value, "another link sets them again").toBe("task");
+  });
   it("says when someone else must decide", async () => {
     inbox = [item({ barred: "starter" }), item({ id: "ap2", barred: null })];
     await render(<HomeLayout>overview</HomeLayout>);
@@ -148,6 +167,26 @@ describe("the approval page", () => {
     reviewers = [];
     await show(sentBack);
     expect(button("Submit revised proposal")).toBeUndefined();
+  });
+  it("never uses a text typed for an older version on a newer one", async () => {
+    const second = detail(standing({ mayDecide: true }), { request: { currentRevision: 2 } });
+    second.revisions.push({ ...second.revisions[0], id: "r2", number: 2, action: { kind: "send_message", text: "Delete only staging-old" } });
+    const editor = (id: string) => container.querySelector<HTMLTextAreaElement>(id)!.value;
+    const arrives = async (next: DecisionDetail) => { approval = next; await act(async () => { window.dispatchEvent(new Event("focus")); }); };
+    // Typed as a revision, and then under Edit….
+    for (const [first, field] of [[detail(standing({ mayReject: false }), { request: { status: "changes_requested" } }), "#revision"], [detail(standing({ mayDecide: true })), "#edited-action"]] as const) {
+      await show(first);
+      if (field === "#edited-action") await press("Edit…");
+      await type(field, "My draft");
+      await arrives(second);
+      expect(container.querySelector("[data-testid=outdated-draft]")!.textContent, field).toBe("My draft");
+      if (field === "#revision") await press("Edit…");
+      expect(editor("#edited-action"), field).toBe("Delete only staging-old");
+      expect(button("Approve edited version")!.disabled, field).toBe(true);
+      await press("Discard my text");
+      expect(container.querySelector("[data-testid=outdated-draft]"), field).toBeNull();
+      await act(async () => root.unmount()); root = createRoot(container);
+    }
   });
   it("says when nobody knows who started the task, and when a decision was a self-review", async () => {
     await show(detail(standing({ mayReject: false }), { request: { status: "approved" }, rest: { origin: { startedByUserId: null, outside: true },
