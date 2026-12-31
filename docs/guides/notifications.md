@@ -9,7 +9,7 @@ This page covers Taskbay's outgoing webhook; for agents pushing task updates int
 ## Before you start
 
 - To read notifications: any signed-in role. Notifications are personal, and read marks follow you across browsers.
-- To configure the webhook: access to the server's environment, an HTTPS endpoint you control (HTTP is accepted in local mode), and the administrator role to use the **Notification channel** card.
+- To configure the webhook: access to the server's environment, an HTTPS endpoint you control (HTTP is accepted in local mode), and the administrator role to open **Administration → Channel**.
 - The worker that creates notifications runs inside the console process by default. With an external worker it runs there ([Running and workers](../operations/running-and-workers.md)).
 
 ## What you are told
