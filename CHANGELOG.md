@@ -5,24 +5,93 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 
 ## [Unreleased]
 
+This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrations as described in [Upgrading and backups](docs/guides/upgrading-and-backups.md).
+
+### Before you upgrade
+
+- **Real sign-in and only one person: set `A2A_APPROVAL_SELF_REVIEW=allow` for the web process and the worker first.** Outside development sign-in, nobody can approve work they caused any more, administrators included. Without the setting, a person who works alone can only reject and cancel. Local mode (`npx agent-taskbay`) works as before.
+- **Microsoft Entra ID: check `A2A_OIDC_ISSUER`, or nobody can sign in.** It must be `https://login.microsoftonline.com/<tenant ID>/v2.0`, or the same on the US Government or China host. `common`, `organizations`, `consumers` and the older and name-based addresses are refused.
+- **Microsoft Entra ID: people are now identified by their Object ID.** Those you added by `sub` keep working, and Taskbay adds their Object ID at their next sign-in. Add new people by Object ID. If one person ends up with two active entries, sign-in is refused until you deactivate one.
+- **API clients get answers they did not get before:**
+  - `409` with `error.kind` `approval_open` or `approval_unanswered` for a message that could stand in for an approval, also through AG-UI. A message that was already accepted can end as `rejected` with `errorKind` `approval_open` or `sender_not_permitted`.
+  - `400` for message metadata named `approval` or `decision`, and for approval request keys that start with `agent:`.
+  - For approval requests: `409` if yours would replace one the agent opened, `422` if you assign or delegate to someone who had a part in the work, and `403` for `separationOfDuties: false`, unless self-review is allowed.
+  - `POST /api/admin/security` answers refusals with `400`, `404` or `409` and a `kind`, not always `400`. `PUT /api/escalation-policies` answers `404` for an unknown agent; before, it saved a rule without effect.
+  - `/api/auth/login` and `/api/auth/callback` answer `303` to a page that explains the failure, where they answered `401`, `429` or `503` with JSON.
+- **Some audit entries have a new name,** in the console, `GET /api/audit` and the CSV export, older entries included. Update scripts that match `team.addTeamMember` (now `team.member_added`), `team.removeTeamMember` (`team.member_removed`), `team.disableTeam` (`team.disabled`), `push.cleanup.<count>` (`push.cleanup`) or `task.discovery.mode_changed.<mode>` (`task.discovery.mode_changed`). The count and the mode are now in the entry's data.
+- **The CSV export has four more columns** at the end: `agent`, `agent_id`, `task_title` and `surface`. The first six are unchanged.
+- **Alerts on worker loops,** if you run a build from after 1.0.0: `reconciliation-1` and `reconciliation-2` are now one loop, `reconciliation`. `subscriptions` and `delivery` are new.
+
 ### Security
 
+- **Nobody approves work they caused.** Whoever opened the request, wrote its current version, started the task or sent messages that led to it can only reject it. Someone else must decide. `A2A_APPROVAL_SELF_REVIEW` (`allow` or `deny`) lifts this for people who work alone; it defaults to `allow` with development sign-in and `deny` otherwise. Each decision records whether the reviewer had a part in the work ([#16](https://github.com/allsrc/agent-taskbay/issues/16)).
+- **An open approval holds its conversation.** Chat messages, forms and AG-UI answers are refused until someone decides or rejects the approval, or cancels the task. A message that was still queued is not sent, and the audit trail says so. You can always start a new conversation. An agent that uses one conversation ID for all its work is held everywhere by one approval.
+- **An approval that was not given is not a yes.** If the agent's request ran out, was rejected, was sent back or could not be delivered, the people who caused the work cannot answer the agent themselves. Someone else can. This does not apply where self-review is allowed.
+- **An approval cannot be imitated or pushed aside.** A client could send a message that carried a forged approval, and a person's own request could replace the one the agent had opened.
+- **Lost access takes effect at once.** A changed role or grant, or a deactivation, now also applies to requests and live streams that are already running. A queued message is not sent if its sender has lost access.
+- **The last administrator who can sign in cannot be removed or lose the role,** from the console or with `auth:provision`, also when several changes arrive at once. You also cannot give yourself another role by adding yourself again.
 - Updated Next.js to 16.5.0, DOMPurify to 3.5.1 and Vitest to 4.1.12, and refreshed vulnerable transitive dependencies (including `cross-spawn`). `npm audit` reported no known vulnerabilities after the update.
 
 ### Changed
 
-- Workers deliver up to `A2A_COMMAND_CONCURRENCY` commands (default 8) at once instead of one at a time; sends within one conversation stay in order, and at most `A2A_COMMAND_CONCURRENCY_PER_AGENT` sends (default 4) are in flight to one agent. Requires **schema version 12**. **Return immediately** is now on by default, and saved browser settings are reset to on once ([#100](https://github.com/allsrc/agent-taskbay/issues/100)).
-- **Long tasks stay fast.** A new event is applied to saved state instead of replaying everything the task has stored. With 10,000 stored status messages, one more took about 11.7 s in our measurement and now takes about 25 ms. `npm run test:load` measures it. Requires **schema version 11**: apply the migration before deploying. No rebuild is needed ([#96](https://github.com/allsrc/agent-taskbay/issues/96)).
-- **Navigation has four destinations, one per job: Home, Work, Agents and Admin.** Home is the queue of what needs you (the former Inbox, at `/inbox`; `/` opens it), with recent conversations and agents beside it. Work is the task list (`/tasks`) with **New chat**, **Find** (the former Find tasks) and a link to Orchestration; chats belong to it. Notifications and Settings sit at the bottom of the sidebar, and on a phone under a **You** tab. Every URL still works.
+#### Approvals and Home
+
+- Anyone who may operate the agent can reject an approval, also one assigned to someone else. Whoever opened a request can always withdraw it.
+- **Approvals show only what you may do,** and say why someone else must decide. They also show who started the task.
+- **An approval has one address, `/approvals/<id>`,** and opens beside the Home list. The separate Approvals list is gone: on Home, set **Show** to Approvals. Old links lead there.
+- Home marks approvals that someone else must decide, and its badge does not count them.
+- Notices about an approval go only to people who may decide it, or to administrators if nobody is left. A task whose approval is open sends no second notice. Notices keep their **Action** tag until the matter is settled, then say "done".
 - **Approvals can be decided from the chat.** An open approval shows as a **Needs your approval** card under its task, with **Approve…** and **Review or reject**. The agent's raw approval payload is summarized in words and kept behind **Show the request as sent**.
 - **One decision is one item.** Under **Needs you**, a task waiting on an open approval is listed once, as that approval (`GET /api/inbox?view=needs-input` without `kind=task`).
+- **Navigation has four destinations, one per job: Home, Work, Agents and Admin.** Home is the queue of what needs you (the former Inbox, at `/inbox`; `/` opens it), with recent conversations and agents beside it. Work is the task list (`/tasks`) with **New chat**, **Find** (the former Find tasks) and a link to **How tasks connect** (the former Orchestration, still at `/flows`); chats belong to it. Notifications and Settings sit at the bottom of the sidebar, and on a phone under a **You** tab. Every URL still works.
+
+#### Agents
+
+- **An agent that does not answer no longer blocks the console.** The agent list comes from the last known Agent Cards and is renewed in the background, with 10 seconds for each agent. Agents show when they were last reached, and **Check now** asks again.
+- The console says when it cannot use an agent, for example one that only offers gRPC, and offers a chat only with agents you may send to. Settings, **Add agent** and **Remove** are shown to administrators only.
+- API: `GET /api/agents` no longer contacts agents before it answers. Entries have `checkedAt`, `reachedAt`, `reachable`, `checking` and `canOperate`. An unreachable agent keeps its `card`, and `error` appears only if it never gave one. `GET /api/agents/{id}` is the live check, and `POST /api/agents` returns the first one as `check`.
 - **Connecting an agent opens a chat with it**, and Home's first step opens the connect dialog directly (`/agents?connect=1`).
-- Confirmations (approve, remove an agent, deactivate a person, disable a team) are in-app dialogs that show what will happen, instead of the browser's own prompt.
-- A branded "page not found" screen, fine-line illustrations for empty states, and copy fixes (the connect dialog points to Administration for grants; Settings no longer cites an old roadmap phase).
+
+#### Chat and tasks
+
+- **The chat says when you cannot send, and why,** and offers the ways on. What you had typed is kept. People who may only read are told so.
+- **Messages show who sent them.** An approved text names the approver and links to the approval.
+- **A task says at the top what it waits for:** your approval, your input, or someone else.
+- A task has one name on every screen: its title, else the first thing a person wrote, else "Task" and the start of its ID. It is never named after the agent.
+- Forms, form answers and approval requests are shown in words, with the exact data one click away. The **Wire** panel is closed until you open it.
+- **Add file URL** sets the media type from the address and lets you correct it. Before, every URL was sent as `text/html`.
 - **A failed message stays in the chat**, dashed and marked **Not sent**, with **Try again** only when the agent certainly never received it. A task page shows **Subscribe** and **Cancel task** only while the task is active, and states and tags read in plain words.
+
+#### Administration and the audit trail
+
+- Administration pages are grouped in a list on the left, or a menu on a phone. The notification webhook has its own page, **Channel**. Changing a person's role asks first.
+- Two enabled teams cannot have the same name. Existing duplicates stay.
+- **The audit trail names the agent, person, team, role and permission** of each entry, whether it came through the console or AG-UI, and what became of each message. Everyone who can read a task can filter its trail by **Messages sent**. Older entries can lack some of this, because entries are never changed.
+- Confirmations (approve, remove an agent, deactivate a person, disable a team) are in-app dialogs that show what will happen, instead of the browser's own prompt.
+
+#### Look and use
+
+- Colors for risk, access and state follow their meaning, and small text is easier to read in the light theme. Dialogs that approve, remove or deactivate start on Cancel.
+- When your session ends, the console says so and brings you back to the same screen after you sign in. A screen that fails offers **Try again** instead of going blank.
+- Browser tabs carry the name of the open screen, and lists and menus work better with the keyboard and on a phone.
+- Removed: the push notifications switch in Settings, which did nothing ([#47](https://github.com/allsrc/agent-taskbay/issues/47)).
+- A branded "page not found" screen, fine-line illustrations for empty states, and copy fixes (the connect dialog points to Administration for grants; Settings no longer cites an old roadmap phase).
+
+#### Speed and operation
+
+- **An idle installation asks the database far less:** about 12 transactions a second instead of about 50 in our test. Sending is as fast as before.
+- A slow or unreachable notification webhook no longer delays in-app notifications.
+- Repeating a request with the same `Idempotency-Key` returns the original command even after the task has finished or the agent's card has changed. Before, it could answer `409`.
+- Workers deliver up to `A2A_COMMAND_CONCURRENCY` commands (default 8) at once instead of one at a time; sends within one conversation stay in order, and at most `A2A_COMMAND_CONCURRENCY_PER_AGENT` sends (default 4) are in flight to one agent. Requires **schema version 12**. **Return immediately** is now on by default, and saved browser settings are reset to on once ([#100](https://github.com/allsrc/agent-taskbay/issues/100)).
+- **Long tasks stay fast.** A new event is applied to saved state instead of replaying everything the task has stored. With 10,000 stored status messages, one more took about 11.7 s in our measurement and now takes about 25 ms. `npm run test:load` measures it. Requires **schema version 11**: apply the migration before deploying. No rebuild is needed ([#96](https://github.com/allsrc/agent-taskbay/issues/96)).
 
 ### Added
 
+- **Sign-in:** you return to the page you opened, such as a link to an approval. A failed sign-in says what went wrong, and the server log has the cause, without secrets. **Use another account** makes the provider ask who you are.
+- **`A2A_OIDC_CLIENT_AUTH=client_secret_basic`** for providers that expect the client secret in a header, such as Okta by default.
+- **`A2A_STREAM_CONCURRENCY`** (1 to 512, default 8): the task streams one worker process keeps open. The metric `taskbay_streams_waiting` counts streams that wait for a slot.
+- Disabled teams are listed and can be enabled again, with their people and grants as they were.
+- API: `GET /api/decisions?conversationOf=<task ID>` says whether you could send a message now. Decisions have `viewer`, `origin` and `selfReview`, and `GET /api/reviewers` and `GET /api/inbox` have `barred`. Messages and `steering` entries have `sender`. Notifications have `resolved`. `GET /api/audit` has `agentId`, `surface` and `agents`.
 - **Unused files are deleted.** The database now records what uses each stored file. Workers delete files nothing uses, and delivery records that finished 7 days ago or failed 30 days ago, so webhook delivery counts cover that window. `npm run artifacts:clean` shows what would be deleted, and `A2A_ARTIFACT_CLEANUP=report` turns deletion off. Requires **schema version 13**: apply the migration before deploying. See [Unused files](docs/operations/running-and-workers.md#unused-files) ([#96](https://github.com/allsrc/agent-taskbay/issues/96)).
 - **S3 and Azure Blob Storage.** `A2A_ARTIFACT_STORE` keeps artifacts and event archives in a bucket or container instead of a directory, so web and workers no longer need a shared disk. `npm run artifacts:copy` copies existing files and checks every one. Readiness now reports `artifacts` and fails when the store cannot be reached. See [Move to object storage](docs/guides/object-storage.md) ([#96](https://github.com/allsrc/agent-taskbay/issues/96)).
 - **Web and worker container images and a Compose project.** One `Dockerfile` builds a web image (Next.js standalone output, about 460 MB) and a worker image (the worker and operator commands compiled to JavaScript with only the packages they load, about 360 MB, with `migrate`, `provision-identity`, `manage-credentials` and `rebuild-projections` commands). Neither carries development tools; both run as an unprivileged user. `deploy/compose/` runs them with PostgreSQL 18, a one-shot migration and health checks; `compose.demo.yaml` is a local trial without OIDC. See [Run Agent Taskbay in containers](docs/guides/container-deployment.md).
@@ -39,6 +108,21 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 
 ### Fixed
 
+- **The forms in Administration work again.** Adding a person, a team, a team member, a grant or an escalation rule did nothing when you pressed the button.
+- Grants of a disabled team or a deactivated person are no longer counted as active.
+- Unexpected errors while managing access no longer show database text.
+- An approval request could be closed when a reviewer who could not see its task tried to decide it. One from an agent with very long message IDs was never opened.
+- Trying a decision again after a server error no longer makes a second decision. Text typed for one version of an approval is not carried over to a newer one.
+- Quick replies and form answers go to the task that asked, not to the one chosen under **Send to**. **Try again** sends a message to the same task as the first time.
+- **Stop and restart** no longer cancels a task when Taskbay already knows that the new one would be refused.
+- **New conversation** and the browser's Back button work after a new chat has become a conversation.
+- A command that failed before anything was sent could end as `uncertain`. It is now tried up to three times and then ends as `failed`.
+- A failed AG-UI run answers `503` when the fault is Taskbay's, and can be retried with the same `runId`.
+- A misconfigured notification webhook no longer keeps the background loops from starting.
+- Live updates reconnect by themselves after they were refused once.
+- Lists on Home, in Notifications and in the audit trail no longer miss entries when something changes while older pages are open.
+- The **Agent replays chunks on reconnect** switch always showed off.
+- Sign-in providers whose address ends in a slash work, and two tabs that sign in at the same time no longer break each other.
 - Parts of an artifact assembled from chunks have unique IDs.
 - The Python helper and the plain-Python example were sending the approval as a text part, with field names the console does not read, so no decision opened. They now send a data part (`title`, `summary`, `risk`, `action.kind` of `send_message` or `send_data`) and advertise the extension as an object. A follow-up completes the task only when `metadata.approval` carries a revision whose digest matches the content that arrived. A chat reply leaves the task in `input-required`. Rejecting in the console still sends nothing.
 - Docs that named the wrong extension URIs, the wrong Agent Card path, `auth-required` as the approval state, signed decisions, a tamper-evident audit trail, an official Python SDK, and framework integrations that are not in this repository.

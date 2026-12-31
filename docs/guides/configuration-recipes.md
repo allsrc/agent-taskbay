@@ -159,6 +159,8 @@ A2A_VAULT_ACTIVE_KEY=key-1
 - `A2A_AUTH_ORIGIN` is the exact HTTPS origin browsers use; register `<origin>/api/auth/callback` with your provider ([authentication](../reference/configuration.md#authentication-people)).
 - `A2A_AUTH_ORGANIZATION_SLUG` is the one organization everyone signs in to; provision people into the same slug.
 - `A2A_AUTH_FLOW_KEY` encrypts the 10-minute login state; it is a different value from the vault key.
+- If only one person will use the installation, add `A2A_APPROVAL_SELF_REVIEW=allow`. With real sign-in nobody can approve work they caused, so that person could only reject and cancel ([why](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused)).
+- `A2A_OIDC_CLIENT_AUTH=client_secret_basic` is needed for providers that expect the client secret in a header, such as Okta by default ([your provider](sign-in-and-roles.md#your-provider)).
 - `A2A_ALLOWED_AGENT_ORIGINS` lists every exact origin Taskbay may call; with it empty in production, every agent is rejected ([outbound network policy](../reference/configuration.md#outbound-network-policy)).
 - `A2A_VAULT_KEYS` and `A2A_VAULT_ACTIVE_KEY` encrypt agent credentials; back them up separately from the database ([agent credentials and card trust](../reference/configuration.md#agent-credentials-and-card-trust)).
 
@@ -236,7 +238,7 @@ npm run worker:tasks
 ```
 
 - The worker must see `NODE_ENV=production` itself. It runs under `tsx`, which does not set it; without it the worker applies development network rules to its outbound calls. Loading `taskbay.env` covers this.
-- The worker needs the same database URL, artifact directory, allowlist, vault keys, and push and notification settings as the web process. On another host, mount the same artifact directory.
+- The worker needs the same database URL, artifact directory, allowlist, vault keys, and push and notification settings as the web process, and the same `A2A_AUTH_MODE` and `A2A_APPROVAL_SELF_REVIEW`, because it decides whom to notify about an approval. On another host, mount the same artifact directory.
 - The worker never applies migrations. Run `npm run db:migrate` before starting a new version.
 
 **Check it works.** A healthy worker prints nothing. Then:

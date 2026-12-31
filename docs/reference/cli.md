@@ -209,7 +209,7 @@ npm run auth:provision -- --issuer https://idp.example.com --subject 00u1abcd --
 | Flag | Required | Meaning |
 | --- | --- | --- |
 | `--issuer <url>` | yes | The provider's issuer, an `https://` URL without credentials, query or fragment. Must equal `A2A_OIDC_ISSUER` (trailing slash is normalized). |
-| `--subject <value>` | yes | The exact `sub` claim of the person. |
+| `--subject <value>` | yes | What identifies the person at the provider, exactly: the Object ID for Microsoft Entra ID, the `sub` claim for all others. |
 | `--organization <slug>` | yes | Organization slug; created if it does not exist. Must equal `A2A_AUTH_ORGANIZATION_SLUG`. |
 | `--name <text>` | yes | Display name. |
 | `--role <role>` | yes | `admin`, `operator` or `viewer`. See [HTTP API](http-api.md#authentication-and-roles) for what each can do. |
