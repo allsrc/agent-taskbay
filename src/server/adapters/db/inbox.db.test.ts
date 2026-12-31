@@ -8,7 +8,7 @@ import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { type PersonActor, personActor, systemActor } from "../../application/ports/actor";
 import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { readInbox } from "../../runtime/inbox";

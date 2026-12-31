@@ -6,6 +6,7 @@ import { auditParams, describeEntry } from "@/lib/audit";
 import { formatDateTime } from "@/lib/format-time";
 import { usePagedResource } from "@/lib/use-paged-resource";
 import type { AuditGroup, AuditPageView } from "@/shared/audit-types";
+import { taskTitle } from "@/shared/task-view";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -42,7 +43,7 @@ export function AuditTrail({ taskId, group = "all", since, until, pageSize = 25 
               {/* The trail of one task does not repeat which one. */}
               {!taskId && entry.taskId && (
                 <p className="text-muted-foreground text-xs break-words">
-                  <Link href={`/tasks/${entry.taskId}`} className="text-brand-text underline underline-offset-2">{task?.title || "Open the task"}</Link>{task ? ` · ${task.agentName}` : ""}
+                  <Link href={`/tasks/${entry.taskId}`} className="text-brand-text underline underline-offset-2">{task ? taskTitle({ title: task.title ?? undefined, messages: [], taskId: task.taskId ?? entry.taskId }, 200) : "Open the task"}</Link>{task ? ` · ${task.agentName}` : ""}
                 </p>
               )}
               {description.facts.length > 0 && (

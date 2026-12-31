@@ -1,7 +1,0 @@
-{
-  "src/server/adapters/db/agent-registry.ts": {
-    "import/no-restricted-paths": {
-      "count": 1
-    }
-  }
-}

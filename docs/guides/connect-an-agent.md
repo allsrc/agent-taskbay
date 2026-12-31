@@ -100,10 +100,10 @@ Taskbay stores each agent's last card and shows the console from it, so an agent
 
 - when someone opens or returns to the console and the last check is more than a minute old. This happens in the background;
 - when someone chooses **Refresh Agent Card** or **Check now** on the agent page;
-- before every message, so sending always uses the current card.
+- before every message, so sending always uses the current card. A card that is new or has changed is stored before the message leaves.
 
 An agent has 10 seconds to answer, sign-in at its OAuth token server included. An agent that does not answer is **Unreachable**. Its last card stays visible with "Last reached …", and it offers no chat until a check succeeds.
-With nobody in the console, nothing asks. The status is then as old as the last visit.
+With nobody in the console, only messages ask. The status is then as old as the last visit.
 
 ## Extended Agent Card
 
@@ -161,7 +161,7 @@ The change is recorded in the security audit as `agent.extension.override` (and 
 
 Supported advertised extensions are declared in the `A2A-Extensions` request header, including required form, approval and A2UI extensions. Skill routing is activated for a scoped send or when required by the card.
 
-The check uses the agent's most recent stored card ([when it is renewed](#when-taskbay-asks-an-agent-for-its-card)). A send made before any card was stored is not blocked.
+The check uses the agent's most recent stored card ([when it is renewed](#when-taskbay-asks-an-agent-for-its-card)). The first message to an agent that has never answered with its card is not blocked.
 
 ## Restrictions on where agents may live
 

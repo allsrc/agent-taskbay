@@ -19,7 +19,7 @@ beforeEach(() => {
     reads.push(url);
     // Each page names only what its own entries are about.
     const shown = url.includes("cursor=") ? page([entry("2", { actorUserId: "bob" })], null, { people: { bob: "Bob" }, agents: { a: { name: "Deployer" } } })
-      : page([entry("1", {})], "more", { agents: { a: { name: "Deployer" } }, context: { t: { title: "Deploy it", agentName: "Deployer", state: "TASK_STATE_WORKING" } } });
+      : page([entry("1", {})], "more", { agents: { a: { name: "Deployer" } }, context: { t: { title: "Deploy it", taskId: "7f3a9c21-5b1e", agentName: "Deployer", state: "TASK_STATE_WORKING" } } });
     return Response.json({ ...shown, viewer: { ...shown.viewer, role } });
   }));
 });
@@ -36,6 +36,15 @@ it("offers the messages of a task to everyone who can read it, and changes of ac
   await act(async () => root.unmount()); root = createRoot(container); role = "admin";
   await show();
   expect(chips()).toContain("Access & identity");
+});
+it("names a task without a title like every other screen", async () => {
+  const contexts = [{ title: " ", taskId: "7f3a9c21-5b1e", agentName: "Deployer", state: "" }, { title: null, taskId: null, agentName: "Deployer", state: "" }];
+  for (const [context, name] of [[contexts[0], "Task 7f3a9c21"], [contexts[1], "Task 0a1b2c3d"], [undefined, "Open the task"]] as const) {
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json(page([entry("1", { taskId: "0a1b2c3d-0000" })], null, { context: context ? { "0a1b2c3d-0000": context } : {} }))));
+    await act(async () => root.render(<AuditView embedded />));
+    expect(container.querySelector('li a[href="/tasks/0a1b2c3d-0000"]')!.textContent).toBe(name);
+    await act(async () => root.unmount()); root = createRoot(container);
+  }
 });
 it("does not repeat the task on every line of its own trail", async () => {
   await show();

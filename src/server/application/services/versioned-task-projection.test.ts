@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { JsonValue, TaskEventRecord, TaskRecord } from "../../domain/persistence-model";
+import { taskTitle } from "../../../shared/task-view";
 import { eventDigest } from "./event-identity";
 import { reduceTaskLedger } from "./versioned-task-projection";
 
@@ -26,6 +27,17 @@ describe("REL-001/003 versioned ledger projection", () => {
     expect(reduceTaskLedger(task, "Agent", events.toReversed())).toEqual(first);
     expect(first.messages).toEqual([]);
     expect(first.title).toBeUndefined();
+  });
+  it("names a task by the first text a person wrote, also when an earlier message had none", () => {
+    const from = (messageId: string, role: string, ...parts: JsonValue[]): JsonValue => ({ task: { id: "remote", status: { state: "TASK_STATE_WORKING" }, history: [{ messageId, role, parts }] } });
+    const events = [row(1, from("m1", "ROLE_USER", { data: { amount: 3 } })), row(2, from("m2", "ROLE_AGENT", { text: "What for?" })), row(3, from("m3", "ROLE_USER", { text: "  " }, { url: "https://files.test/a" })),
+      row(4, from("m4", "ROLE_USER", { data: 1 }, { text: " Pay the invoice " })), row(5, from("m5", "ROLE_USER", { text: "Quickly" }))];
+    for (let count = 1; count <= events.length; count++) {
+      const view = reduceTaskLedger(task, "Agent", events.slice(0, count));
+      expect(view.title, String(count)).toBe(count < 4 ? undefined : "Pay the invoice");
+      // The list has only the title, the task's own page also the messages. They say the same.
+      expect(taskTitle({ ...view, messages: [] })).toBe(taskTitle(view));
+    }
   });
   it("converges history and status messages without remote IDs across dialects", () => {
     const history: JsonValue = { task: { id: "remote", status: { state: "TASK_STATE_INPUT_REQUIRED" }, history: [

@@ -1,3 +1,5 @@
+import { ExplainedError } from "./explained-error";
+
 /** The longest nickname an administrator can give an agent. */
 export const MAX_AGENT_NICKNAME_LENGTH = 100;
 
@@ -8,13 +10,13 @@ export const MAX_AGENT_NICKNAME_LENGTH = 100;
 export function normalizeNickname(value: string | null | undefined): string | null {
   const nickname = (value ?? "").replace(/\s+/g, " ").trim();
   if (!nickname) return null;
-  if (nickname.length > MAX_AGENT_NICKNAME_LENGTH) throw new Error(`Nickname must be at most ${MAX_AGENT_NICKNAME_LENGTH} characters.`);
-  if (/[\u0000-\u001f\u007f]/.test(nickname)) throw new Error("Nickname must not contain control characters.");
+  if (nickname.length > MAX_AGENT_NICKNAME_LENGTH) throw new ExplainedError(`Nickname must be at most ${MAX_AGENT_NICKNAME_LENGTH} characters.`);
+  if (/[\u0000-\u001f\u007f]/.test(nickname)) throw new ExplainedError("Nickname must not contain control characters.");
   return nickname;
 }
 
 /** Thrown when another agent already has the nickname. */
-export class NicknameTakenError extends Error {
+export class NicknameTakenError extends ExplainedError {
   constructor(nickname: string) { super(`Another agent is already called “${nickname}”. Nicknames are unique so they can tell agents apart.`); }
 }
 

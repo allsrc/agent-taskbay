@@ -20,8 +20,13 @@ export interface CatalogEntry {
   /** Extensions the card requires: which ones Taskbay cannot honor, and whether an administrator allowed sending anyway. */
   connection?: ConnectionView;
   extensions?: { required: string[]; unsupportedRequired: string[]; override: boolean };
-  /** Whether the signed-in person may send to it. */
+  /** Whether the signed-in person may send to it, or to at least one of its skills. */
   canOperate?: boolean;
+  /**
+   * The skills a new message from this person must name one of. Null when they may operate the whole agent, so none is needed. A person can read
+   * more skills than these.
+   */
+  operableSkills?: string[] | null;
   /** When the card was last asked for; null before the first check. */
   checkedAt?: string | null;
   /** When it last answered with a card; null when it never did. */

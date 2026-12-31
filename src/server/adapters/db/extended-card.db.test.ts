@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { personActor, systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";

@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { EntityManager } from "@mikro-orm/core";
-import type { Principal } from "../../application/ports/identity";
+import type { PersonActor } from "../../application/ports/actor";
 import type { GrantRepository, NewGrant } from "../../application/ports/people";
 import type { AccessGrant } from "../../application/ports/security";
 import { viewAgentCard } from "../../../shared/agent-card";
+import { DatabaseAuditLog } from "./audit-log";
 import { AccessGrantEntity, AgentEntity, MembershipEntity, TeamEntity } from "./entities";
-import { DatabaseIdentityRepository } from "./identity-repository";
 import { createPersistenceRepositories } from "./repositories";
 
 function grantRecord(row: AccessGrantEntity): AccessGrant {
@@ -52,12 +52,12 @@ export class DatabaseGrantRepository implements GrantRepository {
 }
 
 /** For tests and the `verify-*` scripts, which set up access without the console. Everything else uses `GrantService`. */
-export async function createGrant(em: EntityManager, principal: Principal, input: NewGrant) {
-  if (principal.role !== "admin") throw new Error("Administrator required.");
+export async function createGrant(em: EntityManager, admin: PersonActor, input: NewGrant) {
+  if (admin.role !== "admin") throw new Error("Administrator required.");
   const grants = new DatabaseGrantRepository(em);
-  const missing = await grants.missing(principal.organizationId, input);
+  const missing = await grants.missing(admin.organizationId, input);
   if (missing) throw new Error({ agent: "Unknown agent.", subject: "Unknown grant subject.", skill: "Only skills on the public Agent Card can be granted." }[missing]);
-  const grant = await grants.add(principal.organizationId, input);
-  await new DatabaseIdentityRepository(em).appendAudit(principal, "access.granted", grant.id);
+  const grant = await grants.add(admin.organizationId, input);
+  await new DatabaseAuditLog(em).append(admin.organizationId, admin, { action: "access.granted", targetId: grant.id, agentId: grant.agentId });
   return grant;
 }

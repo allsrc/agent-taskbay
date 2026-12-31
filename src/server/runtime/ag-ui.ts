@@ -20,6 +20,11 @@ const encoder = new TextEncoder();
 const frame = (event: AgUiEvent) => encoder.encode(`data: ${JSON.stringify(event)}\n\n`);
 const asking = (state: string) => ["INPUT_REQUIRED", "AUTH_REQUIRED"].includes(stateName(state));
 
+/** A message ID of the run's own. An ID has at most 255 characters, and a run ID alone may have as many. */
+const runMessageId = (runId: string) => `ag-ui-${runId.length > 200 ? eventDigest(runId) : runId}`;
+/** Refusals that are about the message's ID alone. */
+const ABOUT_THE_ID = ["message_id_used", "message_id_reserved", "idempotency_key_used"];
+
 interface RunOptions { orm?: MikroORM; store?: ArtifactStore }
 
 /** What the run asks of the agent, and for an answer the task it answers with the messages that were already there. */
@@ -30,7 +35,7 @@ async function runCommand(actor: PersonActor, agentId: string, plan: RunPlan, op
   if (!asking(view.state)) throw new CommandError("That interrupt is no longer open.", 409);
   return { localId: view.localId, baseline: view.messages.map((message) => message.id), input: plan.status === "abandoned"
     ? { action: "cancelTask", taskId: view.taskId, tenant: view.tenant }
-    : { parts: answerParts(plan.payload), taskId: view.taskId, contextId: view.contextId, tenant: view.tenant, messageId: `ag-ui-${plan.runId}` } };
+    : { parts: answerParts(plan.payload), taskId: view.taskId, contextId: view.contextId, tenant: view.tenant, messageId: runMessageId(plan.runId) } };
 }
 
 /**
@@ -40,7 +45,13 @@ async function runCommand(actor: PersonActor, agentId: string, plan: RunPlan, op
 export async function startAgUiRun(actor: PersonActor, agentId: string, body: unknown, signal: AbortSignal, options: RunOptions = {}): Promise<ReadableStream<Uint8Array>> {
   const plan = planRun(body);
   const { input, baseline, ...target } = await runCommand(actor, agentId, plan, options);
-  const command = await acceptCommand(actor, agentId, input, `ag-ui:${eventDigest([agentId, plan.threadId, plan.runId])}`, options);
+  const accept = (body: Record<string, unknown>) => acceptCommand(actor, agentId, body, `ag-ui:${eventDigest([agentId, plan.threadId, plan.runId])}`, options);
+  const command = await accept(input).catch((error: unknown) => {
+    // A client that asks again starts a new run with the same last message, and some number their messages from one. Such a run sends the
+    // message under an ID of its own. A repetition of that run finds its key in use by "another" message first, and then its command.
+    if (plan.kind === "send" && error instanceof CommandError && ABOUT_THE_ID.includes(error.kind ?? "")) return accept({ ...input, messageId: runMessageId(plan.runId) });
+    throw error;
+  });
   const advertisedExtensions = await advertisedExtensionUris(actor, agentId, options.orm).catch(() => []);
   const translator = new RunTranslator({ threadId: plan.threadId, runId: plan.runId }, baseline, { advertisedExtensions });
   let disconnected = false;

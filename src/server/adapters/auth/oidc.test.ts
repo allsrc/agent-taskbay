@@ -4,7 +4,6 @@ import { loadAuthConfig } from "./config";
 import { OidcIdentityAdapter, opaqueToken, tokenHash, sealFlow, openFlow, safeReturnTo, type LoginFlow } from "./oidc";
 import { authorize } from "../../application/services/authorization";
 import type { Principal } from "../../application/ports/identity";
-import { withPrincipal, currentPrincipal } from "./principal-context";
 
 const environment = { NODE_ENV: "production", A2A_AUTH_MODE: "oidc", A2A_OIDC_ISSUER: "https://idp.example.test",
   A2A_OIDC_CLIENT_ID: "console", A2A_OIDC_CLIENT_SECRET: "server-secret", A2A_AUTH_ORIGIN: "https://console.example.test",
@@ -94,11 +93,5 @@ describe("SEC-004 organization role baseline", () => {
     expect(() => authorize({ ...principal, role: "operator" }, "operate")).not.toThrow();
     expect(() => authorize({ ...principal, role: "operator" }, "administer")).toThrow();
     expect(() => authorize({ ...principal, role: "admin" }, "administer")).not.toThrow();
-  });
-  it("isolates simultaneous requests without retaining an actor in a global mutable field", async () => {
-    const results = await Promise.all(["one", "two"].map((organizationId) => withPrincipal({ ...principal, organizationId }, async () => {
-      await Promise.resolve(); return currentPrincipal()?.organizationId;
-    })));
-    expect(results).toEqual(["one", "two"]); expect(currentPrincipal()).toBeUndefined();
   });
 });

@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { AgentCatalogService, legacyAgentIdFromCardUrl } from "../../application/services/agent-catalog";
 import type { AgentDiscoverySnapshot } from "../../application/ports/agent-registry";
 import type { DatabaseConfig } from "./config";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { personActor, systemActor } from "../../application/ports/actor";
 import { AgentCardSnapshotEntity, MembershipEntity, SecurityAuditEntity } from "./entities";
 import { provisionIdentity } from "./identity-repository";

@@ -26,7 +26,6 @@ export interface IdentityRepository {
   readLogin(tokenHash: string, now: Date): Promise<{ encryptedFlow: string; expired: boolean } | undefined>;
   /** Uses the attempt up. True for one caller only. */
   consumeLogin(tokenHash: string): Promise<boolean>;
-  appendAudit(principal: Principal, action: string, targetId: string, eventKey?: string): Promise<void>;
 }
 
 export class AuthenticationError extends Error {

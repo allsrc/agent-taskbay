@@ -43,7 +43,7 @@ A JSON body (up to 16 MiB), a subset of AG-UI's `RunAgentInput`:
 | --- | --- | --- |
 | `threadId` | yes | 1 to 255 characters from letters, digits, `.`, `_`, `:`, `-`. Used as the A2A `contextId`. |
 | `runId` | yes | Same character rules. Part of the idempotency key. |
-| `messages` | yes | 1 to 1,000 messages. Only the **last** one is used and it must have `role: "user"`. Its `content` is a string or an array of parts; only `{ "type": "text" }` parts are accepted (other types are `400 AG-UI content part "<type>" is not supported; send text only.`). Its `id` becomes the A2A `messageId`. |
+| `messages` | yes | 1 to 1,000 messages. Only the **last** one is used and it must have `role: "user"`. Its `content` is a string or an array of parts; only `{ "type": "text" }` parts are accepted (other types are `400 AG-UI content part "<type>" is not supported; send text only.`). Its `id` becomes the A2A `messageId`, unless that ID [is already taken](http-api.md#message-ids) in the thread or starts with `decision-`: then the run sends the message under an ID of its own (`ag-ui-<runId>`). |
 | `resume` | no | Answers an open interrupt; see [Interrupts and resume](#interrupts-and-resume). At most 20 entries, exactly 1 accepted. |
 
 All other `RunAgentInput` fields (`tools`, `context`, `state`, `forwardedProps`, `parentRunId`, `protocolVersion`) are accepted and ignored ([#10](https://github.com/allsrc/agent-taskbay/issues/10)).
@@ -131,6 +131,7 @@ A resume is **not** an approval. It answers an agent's own question like the com
 ## Idempotency, durability and timing
 
 - The idempotency key is a hash of agent, `threadId` and `runId`. Reusing a `runId` does not send a second message. Reusing it with different content is rejected by the same rule as the command API (`409`).
+- A new `runId` is a new message to the agent, also when it repeats the last user message with the same `id`.
 - A dropped client leaves the command and task running. The server stops streaming; query the task by ID (`GET /api/tasks/{id}`) or start a new run.
 - The stream watches committed state every 250 ms for up to 50 seconds, then ends with `run_timeout`. Long-running tasks therefore need follow-up reads ([#12](https://github.com/allsrc/agent-taskbay/issues/12)). There is no stream resumption; every reconnect is a new `POST` with a new `runId`.
 

@@ -169,7 +169,9 @@ try {
     { id: "shared-id", tenant: "beta", contextId: "ctx-beta", state: "input-required" },
     { id: "ask", tenant: "beta", contextId: "ctx-ask", state: "completed" },
   ] });
-  await entry();
+  // Tracking stored the card without tenants, so the new one has to be asked for. The list would do it only when the last answer is a minute old.
+  assert.equal((await call(`/api/agents/${registered.id}`)).status, 200);
+  assert.deepEqual((await entry()).connection.tenants, ["acme", "beta"]);
   const tenantLogStart = (await agent.state()).log.length;
   assert.equal((await settings({ taskDiscovery: "auto" })).status, 200);
   await until(async () => (await tasks()).filter((task) => task.taskId === "shared-id").length === 2, "one discovered task per canonical tenant", 600);

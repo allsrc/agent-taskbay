@@ -148,6 +148,9 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
   const outputModes = outOverride ?? (view?.outputModes.length ? view.outputModes : settings.acceptedOutputModes);
   const agentGone = !agent && agentsStatus === "ready";
   const mayOperate = !agentGone && agent?.canOperate !== false;
+  // Someone who may not operate the whole agent names a skill with every new task, one of those the server lists.
+  const skillChoices = agent?.operableSkills?.map((id) => ({ id, name: view?.skills.find((skill) => skill.id === id)?.name ?? id }));
+  const skillChoice = skillChoices?.find((skill) => skill.id === selectedSkill)?.id ?? skillChoices?.[0]?.id;
   // Operating one skill of the agent is enough for the agent's own `canOperate`, so each task is judged by what the server says about
   // its skill. A person refused for one of them does not operate the whole agent, and then a new task cannot join this conversation.
   const refusedSkills = new Set(tasks.filter((task) => facts[task.localId ?? ""]?.canOperate === false).map((task) => task.skillId ?? ""));
@@ -229,8 +232,8 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
     }
     // A restart starts a new task but keeps the old one's skill and context.
     const like = options?.restartOf ?? effectiveTarget;
-    const skillId = like?.skillId ?? (view?.requiresSkill ? selectedSkill || view.skills[0]?.id : undefined);
-    const contextId = options?.restartOf?.contextId ?? (view?.requiresSkill ? effectiveTarget?.contextId : tasks.find((task) => task.contextId)?.contextId);
+    const skillId = like ? like.skillId : skillChoice;
+    const contextId = options?.restartOf?.contextId ?? (skillChoices ? effectiveTarget?.contextId : tasks.find((task) => task.contextId)?.contextId);
     const config: SendConfig = {
       returnImmediately,
       acceptedOutputModes: outputModes,
@@ -447,7 +450,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
               const operable = mayOperateOn(task);
               const { steering = [] } = facts[task.localId ?? ""] ?? {};
               // The new task of a restart joins this conversation, which takes access to the whole agent.
-              const restartable = operable && mayStartHere && !view?.requiresSkill && canRestart(task);
+              const restartable = operable && mayStartHere && !skillChoices && canRestart(task);
               const rows = task.messages.flatMap((message, index) => [
                 ...(activityMessageIds.has(message.id) || isUpdate(index) || (repeated && index === lastIndex) ? [] : [
                   ...sender(message.role === "user" ? personOf(message, viewerId) : theAgent, message.id),
@@ -525,11 +528,11 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
             {/* Hidden instead of removed while it is locked, so nothing that was typed or attached is lost. */}
             <div ref={messageBox} hidden={locked}>
               <ReplyTargetPicker tasks={openTasks} value={target} newTask={mayStartHere} onChange={setOverride} />
-              {view?.requiresSkill && !targetTask && (
+              {skillChoices && !targetTask && (
                 <label className="mx-4 mt-2.5 flex items-center gap-2 text-sm md:mx-6">
                   Skill
-                  <NativeSelect value={selectedSkill || view.skills[0]?.id || ""} onChange={(event) => setSelectedSkill(event.target.value)}>
-                    {view.skills.map((skill) => <option key={skill.id} value={skill.id}>{skill.name}</option>)}
+                  <NativeSelect value={skillChoice ?? ""} onChange={(event) => setSelectedSkill(event.target.value)}>
+                    {skillChoices.map((skill) => <option key={skill.id} value={skill.id}>{skill.name}</option>)}
                   </NativeSelect>
                 </label>
               )}

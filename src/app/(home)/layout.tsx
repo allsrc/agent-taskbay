@@ -15,7 +15,7 @@ import { useAgentStore } from "@/store/agent-store";
 import { NativeSelect } from "@/components/ui/native-select";
 import { DecisionStatusChip, RiskChip } from "@/components/approvals/badges";
 import { expiryLabel } from "@/lib/approvals";
-import { inboxHref, inboxQuery, waitsForYou, type InboxFilters } from "@/lib/inbox-view";
+import { blockNote, inboxHref, inboxQuery, type InboxFilters } from "@/lib/inbox-view";
 import { isActiveState } from "@/shared/task-view";
 import { relativeTime } from "@/lib/format-time";
 import { dueLabel, isOverdue } from "@/lib/workflow";
@@ -126,7 +126,7 @@ function HomeShell({ children }: { children: React.ReactNode }) {
                 {item.kind === "task" && item.dueAt && isActiveState(item.status) && (
                   <span className={isOverdue(item.dueAt) ? "text-danger" : undefined}>{dueLabel(item.dueAt)}</span>)}
                 {item.escalationLevel > 0 && <span className="text-info">escalated</span>}
-                {!waitsForYou(item) && <span>Someone else must decide</span>}
+                {blockNote(item) && <span>{blockNote(item)}</span>}
               </div>
             </ListRow>
           ))}

@@ -1,4 +1,5 @@
 import type { EntityManager } from "@mikro-orm/core";
+import { HELD_KINDS } from "../../application/ports/command-dispatch";
 import type { TaskCommandRepository } from "../../application/ports/persistence";
 import type { TaskCommandRecord } from "../../domain/persistence-model";
 import { TaskCommandEntity } from "./entities";
@@ -31,6 +32,18 @@ export class MikroOrmTaskCommandRepository implements TaskCommandRepository {
       { organizationId, agentId, tenant, action: "send", createdAt: { $gte: since }, status: { $ne: "succeeded" } },
       { orderBy: { createdAt: "desc" }, limit, refresh: true });
     return rows.map((row) => this.record(row));
+  }
+  async lockMessageId(organizationId: string, agentId: string, messageId: string) {
+    const query = <Row>(sql: string, args: unknown[]) => this.entityManager.getConnection().execute(sql, args, "all", this.entityManager.getTransactionContext()) as unknown as Promise<Row[]>;
+    // Two sends with one ID and different idempotency keys have no row in common that could make one wait for the other.
+    await query("select pg_advisory_xact_lock(hashtext(?))", [`message:${agentId}:${messageId}`]);
+    const rows = await query<{ id: string; named: string | null; answered: string | null }>(`select c.id, n.remote_context_id as named, o.remote_context_id as answered
+      from task_commands c left join tasks n on n.id = c.task_id left join tasks o on o.id = (c.result_json->>'localId')::uuid
+      where c.organization_id = ? and c.agent_id = ? and c.message_id = ? and c.action = 'send'
+        and not (c.status = 'failed' or c.status = 'rejected' and coalesce(c.error_kind, '') in (${HELD_KINDS.map(() => "?").join(", ")}))`, [organizationId, agentId, messageId, ...HELD_KINDS]);
+    const commands = rows.length ? await this.entityManager.find(TaskCommandEntity, { id: { $in: rows.map((row) => row.id) } }, { refresh: true }) : [];
+    const contexts = new Map(rows.map((row) => [row.id, [row.named, row.answered].filter((id): id is string => Boolean(id))]));
+    return commands.map((command) => ({ command: this.record(command), contextIds: contexts.get(command.id)! }));
   }
   async update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt" | "errorKind" | "taskId">) {
     await this.entityManager.nativeUpdate(TaskCommandEntity, { organizationId, id }, changes);

@@ -11,7 +11,7 @@ Agents ask people for things: input, approval, or just attention. The console tu
 
 ## Find work: the Inbox
 
-**Home** lists tasks and approvals you may see in one list (its URL is `/inbox`). A badge on the sidebar item shows how many items need you. Pick a view:
+**Home** lists tasks and approvals you may see in one list (its URL is `/inbox`). A badge on the sidebar item shows how many items need you: those you can decide or answer. Pick a view:
 
 | View | Shows |
 | --- | --- |
@@ -22,7 +22,7 @@ Agents ask people for things: input, approval, or just attention. The console tu
 | Done | Finished tasks and closed approvals |
 | All | Everything you can see |
 
-Filters: **Show** (Everything, Tasks, Approvals) and **Risk** (Any, High, Medium, Low). Each row shows the agent, how long ago it changed, the assignee, an expiry or due time, and "escalated" when it has been escalated. An approval you may not decide because you had a part in the work says "Someone else must decide" and is not counted in the badge. The list loads 30 items at a time with **Load more**. Saved views, free-text search and bulk actions do not exist yet ([#5](https://github.com/allsrc/agent-taskbay/issues/5)). To see only approvals, set **Show** to Approvals.
+Filters: **Show** (Everything, Tasks, Approvals) and **Risk** (Any, High, Medium, Low). Each row shows the agent, how long ago it changed, the assignee, an expiry or due time, and "escalated" when it has been escalated. What you may not decide or answer stays in the list, says why (for example "Someone else must decide" when you had a part in the work, or "You can only read this") and is not counted in the badge. The list loads 30 items at a time with **Load more**. Saved views, free-text search and bulk actions do not exist yet ([#5](https://github.com/allsrc/agent-taskbay/issues/5)). To see only approvals, set **Show** to Approvals.
 
 An item opens beside the list, which stays as it is, so you can work through it one by one. An approval has one address, `/approvals/<id>`, wherever you open it from; older links to `/inbox/approvals/<id>` lead there.
 

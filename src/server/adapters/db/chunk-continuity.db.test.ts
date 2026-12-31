@@ -11,7 +11,7 @@ import type { JsonValue } from "../../domain/persistence-model";
 import type { DurableTaskView } from "../../../shared/task-types";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { systemActor } from "../../application/ports/actor";
 import { SubscriptionEntity, SyncCursorEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";

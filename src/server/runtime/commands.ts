@@ -15,6 +15,7 @@ import { eventDigest } from "../application/services/event-identity";
 import { CommandError } from "../application/services/task-command";
 import { accessFor } from "./access";
 import { agentCredentials } from "./agent-credentials";
+import { cardKeeper } from "./agent-discovery";
 import { selfReviewAllowed } from "./approval-policy";
 import { understoodExtensions } from "./agent-extensions";
 import { artifactStore } from "./artifact-store";
@@ -66,7 +67,7 @@ export function createCommandDispatcher(options: { orm?: MikroORM; store?: Artif
           return membershipId !== undefined && (await eligibleMembers(transaction, organizationId, target, "operate", [membershipId])).length > 0;
         } });
     }), options.orm) };
-  return new CommandDispatcher(work, options.gateway ?? new SdkCommandGateway(agentCredentials()), options.store ?? artifactStore, {
+  return new CommandDispatcher(work, options.gateway ?? new SdkCommandGateway(agentCredentials(options.orm), cardKeeper(options.orm)), options.store ?? artifactStore, {
     commit: async (message, command, event, userMessage) => {
       // The first send may precede any stored card. The gateway reports the default it actually used for new work.
       const effectiveTenant = !command.tenant && userMessage && !((userMessage as { taskId?: unknown }).taskId) &&

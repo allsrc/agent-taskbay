@@ -7,11 +7,11 @@ import { join } from "node:path";
 import type { MikroORM } from "@mikro-orm/core";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { agentStatus } from "../../shared/agent-status";
-import { APPROVAL_REQUEST_EXTENSION_URI } from "../../shared/extensions/uris";
+import { APPROVAL_REQUEST_EXTENSION_URI, SKILL_ROUTING_EXTENSION } from "../../shared/extensions/uris";
 import type { DurableTaskView } from "../../shared/task-types";
 import { FilesystemArtifactStore } from "../adapters/blob/filesystem-artifact-store";
 import { EncryptedDatabaseCredentialVault } from "../adapters/db/credential-vault";
-import { AgentCardSnapshotEntity, AgentEntity, DecisionRequestEntity, MembershipEntity } from "../adapters/db/entities";
+import { AgentCardSnapshotEntity, AgentEntity, DecisionRequestEntity, MembershipEntity, TaskEntity } from "../adapters/db/entities";
 import { createGrant } from "../adapters/db/grant-repository";
 import { provisionIdentity } from "../adapters/db/identity-repository";
 import { createDatabaseOrm } from "../adapters/db/orm";
@@ -23,12 +23,16 @@ import { APPROVAL_REQUEST_MEDIA_TYPE } from "../application/services/agent-appro
 import { openAgentApprovalIfRequested } from "./agent-approvals";
 import { checkAgent, listAgents } from "./agent-discovery";
 import { DatabaseAgentRegistry } from "./agent-registry";
+import { acceptCommand, createCommandDispatcher } from "./commands";
+import { trackRemoteTask } from "./discovery";
 
 // Real agents over HTTP and a real database: the list answers from stored cards, whatever the agents do.
 let directory: string, orm: MikroORM, registry: DatabaseAgentRegistry, server: Server, tokens: SocketServer, admin: PersonActor, organizationId: string;
 const asked = new Map<string, number>();
 const silent = new Set<string>();
 const cards = new Map<string, Record<string, unknown>>();
+/** What an agent answers to a message, by the path of its interface. */
+const replies = new Map<string, unknown>();
 /** What an agent waits for before it answers. */
 const hold = new Map<string, () => Promise<void>>();
 const held = new Set<Socket>();
@@ -45,6 +49,11 @@ const answer: RequestListener = async (request, response) => {
   asked.set(name, (asked.get(name) ?? 0) + 1);
   if (silent.has(name)) return;
   await hold.get(name)?.();
+  if (request.method === "POST") {
+    const { id } = JSON.parse(Buffer.concat(await request.toArray()).toString()) as { id: unknown };
+    response.setHeader("Content-Type", "application/json").end(JSON.stringify({ jsonrpc: "2.0", id, result: replies.get(name) }));
+    return;
+  }
   response.setHeader("Content-Type", "application/json").end(JSON.stringify(cards.get(name) ?? card(name)));
 };
 const listen = async (one: Server | SocketServer) => { await new Promise<void>((done) => { one.listen(0, "127.0.0.1", done); }); };
@@ -199,6 +208,44 @@ it("opens the first approval request of a new agent that nobody has listed yet",
   await removeAll();
 });
 
+it("opens the approval request of an agent whose card nobody ever asked for", async () => {
+  const interfaces = (name: string) => [{ url: `http://127.0.0.1:${port(server)}/a2a-${name}`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }];
+  const store = new FilesystemArtifactStore(join(directory, "artifacts"));
+  const waiting = (id: string) => ({ id, contextId: `ctx-${id}`, status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: `ask-${id}`, role: "ROLE_AGENT",
+    parts: [{ data: { title: `Delete ${id}`, action: { kind: "send_message", text: "Yes" } }, mediaType: APPROVAL_REQUEST_MEDIA_TYPE }] } } });
+  const requests = async (remoteTaskId: string) => { const task = await orm.em.fork().findOneOrFail(TaskEntity, { remoteTaskId }); return orm.em.fork().find(DecisionRequestEntity, { taskId: task.id }); };
+  const extensions = { capabilities: { extensions: [{ uri: APPROVAL_REQUEST_EXTENSION_URI }] } };
+  // One from A2A_REGISTERED_AGENTS, which only the web process reads: this worker does not have the variable.
+  cards.set("seeded", card("seeded", { ...extensions, supportedInterfaces: interfaces("seeded") })); replies.set("a2a-seeded", { task: waiting("staging") });
+  const [seeded] = await new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [url("seeded")] }).as(systemActor("provisioning")).list();
+  await acceptCommand(admin, seeded.id, { text: "Clean up" }, randomUUID(), { orm, store });
+  await createCommandDispatcher({ orm, store }).runOne();
+  expect(await requests("staging")).toMatchObject([{ status: "pending", title: "Delete staging" }]);
+  expect(await snapshots(seeded.id)).toBe(1);
+  expect(asked.get("seeded")).toBe(1); // The card the message went out with, not one more request.
+
+  // One whose first check failed. Then it learns to ask for approvals, and still nobody opens the list.
+  silent.add("late"); cards.set("late", card("late", { supportedInterfaces: interfaces("late") })); replies.set("a2a-late", { task: waiting("first") });
+  const late = await add("late");
+  await expect(checkAgent(admin, late, options(200))).rejects.toThrow("did not answer");
+  silent.delete("late");
+  const say = async (reply: unknown) => { replies.set("a2a-late", reply); await acceptCommand(admin, late.id, { text: "Go on" }, randomUUID(), { orm, store }); await createCommandDispatcher({ orm, store }).runOne(); };
+  await say({ task: waiting("first") });
+  expect(await requests("first")).toEqual([]);
+  cards.set("late", card("late", { ...extensions, supportedInterfaces: interfaces("late") }));
+  await say({ task: waiting("second") });
+  expect(await requests("second")).toMatchObject([{ status: "pending" }]);
+  await say({ task: waiting("third") });
+  expect(await snapshots(late.id)).toBe(2);
+
+  // A task that somebody tracks by its ID can be the first thing Taskbay reads from an agent.
+  cards.set("tracked", card("tracked", { ...extensions, supportedInterfaces: interfaces("tracked") })); replies.set("a2a-tracked", waiting("found"));
+  const tracked = await add("tracked");
+  await trackRemoteTask(admin, tracked.id, { taskId: "found" }, { orm, store });
+  expect(await requests("found")).toMatchObject([{ status: "pending" }]);
+  await removeAll();
+});
+
 it("asks no token server when it lists an agent with OAuth credentials", async () => {
   const agent = await add("oauth");
   await checkAgent(admin, agent, options());
@@ -219,22 +266,38 @@ it("asks no token server when it lists an agent with OAuth credentials", async (
   await removeAll();
 });
 
-it("shows each person their agents and whether they may send", async () => {
+it("shows each person their agents and what they may send to", async () => {
+  cards.set("shared", card("shared", { capabilities: { extensions: [{ uri: SKILL_ROUTING_EXTENSION }] } }));
   const agent = await add("shared");
   const grant = (who: PersonActor, skillId: string | null, permission: "read" | "operate") => orm.em.fork().transactional((tx) =>
     createGrant(tx, admin, { subjectType: "membership", subjectId: who.membershipId, agentId: agent.id, skillId, permission }));
   const [operator, reader, viewer, skilled, nobody] = [await person("operator", "operator"), await person("reader", "operator"), await person("viewer", "viewer"),
     await person("skilled", "operator"), await person("nobody", "operator")];
+  // Reads all of the agent, or another skill of it, and may send to one skill.
+  const [reads, mixed] = [await person("reads", "operator"), await person("mixed", "operator")];
   await grant(operator, null, "operate"); await grant(reader, null, "read"); await grant(viewer, null, "operate");
   const seen = async (who: PersonActor) => (await listAgents(who, options())).agents[0];
   await (await listAgents(admin, options())).checks;
-  await grant(skilled, "public", "operate");
-  const entries = await Promise.all([admin, operator, reader, viewer, skilled].map(seen));
-  expect(entries.map((entry) => [entry.canOperate, entry.skills!.map((skill) => skill.id).join(" ")]))
-    .toEqual([[true, "public private"], [true, "public private"], [false, "public private"], [false, "public private"], [true, "public"]]);
+  await grant(skilled, "public", "operate"); await grant(reads, null, "read"); await grant(reads, "public", "operate"); await grant(mixed, "private", "read"); await grant(mixed, "public", "operate");
+  const everyone = [admin, operator, reader, viewer, skilled, reads, mixed];
+  const entries = await Promise.all(everyone.map(seen));
+  expect(entries.map((entry) => [entry.canOperate, entry.operableSkills, entry.skills!.map((skill) => skill.id).join(" ")]))
+    .toEqual([[true, null, "public private"], [true, null, "public private"], [false, [], "public private"], [false, [], "public private"], [true, ["public"], "public"], [true, ["public"], "public private"], [true, ["public"], "public private"]]);
+  // Exactly what the server accepts: without a skill only where none is needed, otherwise the listed ones.
+  const store = new FilesystemArtifactStore(join(directory, "artifacts"));
+  const accepted = (who: PersonActor, skillId?: string) => acceptCommand(who, agent.id, { text: "Hello", skillId }, randomUUID(), { orm, store }).then(() => true, (error: { status?: number }) => { expect(error.status).toBe(403); return false; });
+  for (const [index, who] of everyone.entries()) {
+    const skills = entries[index].operableSkills!;
+    expect([who.displayName, await accepted(who), await accepted(who, "public"), await accepted(who, "private")])
+      .toEqual([who.displayName, skills === null, skills === null || skills.includes("public"), skills === null || skills.includes("private")]);
+  }
   expect((await listAgents(nobody, options())).agents).toEqual([]);
   await expect(checkAgent(nobody, agent, options())).rejects.toThrow("Unknown agent.");
   // A check shows a person no more than the list does.
   expect(await checkAgent(skilled, agent, options())).toMatchObject({ card: { description: "Restricted skill access", skills: [{ id: "public" }] }, report: { issues: [], passed: [] } });
+  // An agent that does not promise to stay within a skill gets no message for one, so there is nothing they can send.
+  cards.set("shared", card("shared")); await checkAgent(admin, agent, options());
+  expect(await seen(reads)).toMatchObject({ canOperate: false, operableSkills: [] }); expect(await accepted(reads, "public")).toBe(false);
+  expect(await seen(operator)).toMatchObject({ canOperate: true, operableSkills: null });
   await removeAll();
 });

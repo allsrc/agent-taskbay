@@ -202,9 +202,33 @@ describe("someone who may only read", () => {
     details = { "local-one": { canOperate: true, steering: steered("one") } };
     await show([working("one", 1, { skillId: "s" })]);
     expect(button("Stop and restart with this")).toBeDefined();
-    agents = [agent({ card: { ...(agent().card as object), access: { requiresSkill: true } } })];
+    agents = [agent({ operableSkills: ["s"] })];
     await show([working("one", 1, { skillId: "s" })]);
     expect(button("Stop and restart with this")).toBeUndefined();
+  });
+});
+
+describe("someone who may operate some skills of an agent", () => {
+  const skills = ["read-only", "deploy", "restart"].map((id) => ({ id, name: `Skill ${id}`, description: "", examples: [] }));
+  const finished = task("one", 1, data({}), { state: "TASK_STATE_COMPLETED", skillId: "deploy" });
+  const picker = () => [...container.querySelectorAll("label")].find((label) => label.textContent!.trim().startsWith("Skill"))?.querySelector("select");
+  it("chooses among exactly those for a new message, which starts a conversation of its own", async () => {
+    agents = [agent({ card: { ...(agent().card as object), skills }, operableSkills: ["deploy", "restart"] })];
+    details = { "local-one": { canOperate: true } };
+    await show([finished]);
+    expect([...picker()!.options].map((option) => [option.value, option.textContent])).toEqual([["deploy", "Skill deploy"], ["restart", "Skill restart"]]);
+    await write("Go"); await press("Send");
+    expect(sent[0].skillId).toBe("deploy"); expect(sent[0].contextId).toBeUndefined();
+    await act(async () => { picker()!.value = "restart"; picker()!.dispatchEvent(new Event("change", { bubbles: true })); });
+    await write("Again"); await press("Send");
+    expect(sent[1].skillId).toBe("restart");
+  });
+  it("needs no skill where the whole agent may be operated", async () => {
+    agents = [agent({ card: { ...(agent().card as object), skills }, operableSkills: null })];
+    await show([task("one", 1, data({}), { state: "TASK_STATE_COMPLETED" })]);
+    expect(picker()).toBeUndefined();
+    await write("Go"); await press("Send");
+    expect(sent[0].skillId).toBeUndefined(); expect(sent[0].contextId).toBe("ctx");
   });
 });
 

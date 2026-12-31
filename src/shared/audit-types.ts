@@ -7,11 +7,14 @@ export interface AuditEntryView {
   /** How the person reached Taskbay. Null for Taskbay itself, an agent, approvals, ownership and notes, and entries of an older release. */
   surface: string | null;
 }
+/** `taskId` is the agent's own ID, which names a task without a title. Null for a direct message. */
+export interface AuditTaskContext { title: string | null; taskId: string | null; agentName: string; state: string }
 export interface AuditPageView {
   entries: AuditEntryView[];
   /** Display names keyed by user ID and membership ID, for people in this organization only. */
   people: Record<string, string>;
-  context: Record<string, { title: string | null; agentName: string; state: string }>;
+  /** The tasks the entries are about, by local task ID. */
+  context: Record<string, AuditTaskContext>;
   /** Names of the agents the entries are about, by agent ID. */
   agents: Record<string, { name: string }>;
   next: string | null;
