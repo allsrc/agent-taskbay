@@ -123,6 +123,35 @@ describe("Admin shows what is really in effect", () => {
     expect(sent).toEqual([{ action: "enableTeam", teamId: "old" }]);
     expect(container.querySelector("[role=status]")?.textContent).toBe("Saved.");
   });
+  it("takes access away only after a question", async () => {
+    await show(<AgentAccessPage />);
+    await press("Revoke https://agent.test/card from Team: Ops");
+    expect(document.querySelector("[role=dialog]")!.textContent).toContain("“Team: Ops” loses read access now, unless another grant gives it.");
+    expect(sent).toEqual([]);
+    await press("Revoke");
+    expect(sent).toEqual([{ action: "revokeGrant", grantId: "g1" }]);
+  });
+  it("removes someone from a team only after a question", async () => {
+    await show(<TeamsPage />);
+    await press("Remove Cy from Ops");
+    expect(sent).toEqual([]);
+    await press("Remove");
+    expect(sent).toEqual([{ action: "removeTeamMember", teamId: "ops", membershipId: "cy" }]);
+  });
+  it("gives access to nobody that was not chosen", async () => {
+    await show(<AgentAccessPage />);
+    expect(container.querySelector<HTMLSelectElement>("#grant-subject")!.value).toBe("");
+    expect(container.querySelector<HTMLSelectElement>("#grant-subject")!.required).toBe(true);
+  });
+  it("folds the grants of a person who has many", async () => {
+    view.grants = Array.from({ length: 6 }, (_, index) => ({ id: `m${index}`, subjectType: "membership", subjectId: "bo", agentId: `agent-${index}`, skillId: null, permission: "read", enabled: true }));
+    useAgentStore.setState({ agents: Array.from({ length: 6 }, (_, index) => ({ id: `agent-${index}`, cardUrl: `https://agent-${index}.test/card`, source: "managed" as const })) });
+    await show(<PeoplePage />);
+    const shown = () => (listed("People").match(/\(directly\)/g) ?? []).length;
+    expect(shown()).toBe(4);
+    await press("Show all 6 grants of Bo");
+    expect(shown()).toBe(6);
+  });
   it("changes a role only after a question, and shows why the server refused", async () => {
     refusal = "This is the last administrator who can sign in.";
     await show(<PeoplePage />);

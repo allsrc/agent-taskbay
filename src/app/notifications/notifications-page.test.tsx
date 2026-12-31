@@ -23,8 +23,8 @@ it("asks for action only while something is left to do, and marks an item read w
   await act(async () => root.render(<NotificationsPage />));
   const [open, closed, told] = [...container.querySelectorAll("li a")] as HTMLAnchorElement[];
   expect(open.getAttribute("href")).toBe(`/approvals/${id}`);
-  expect(open.textContent, "read, but still to be decided").toContain("Action");
-  expect(closed.textContent).not.toContain("Action"); expect(closed.textContent).toContain("done");
+  expect(open.textContent, "read, but still to be decided").toContain("To do");
+  expect(closed.textContent).not.toContain("To do"); expect(closed.textContent).toContain("Done");
   expect(told.textContent).not.toMatch(/Action|done/);
   await act(async () => { open.click(); closed.click(); });
   expect(posts).toEqual([{ ids: ["closed"] }]);

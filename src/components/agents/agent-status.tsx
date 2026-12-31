@@ -4,6 +4,7 @@ import { Pill, StatusDot } from "@/components/patterns/status";
 import { Button } from "@/components/ui/button";
 import { ago } from "@/lib/format-time";
 import { agentStatus, type AgentStatus } from "@/shared/agent-status";
+import { SKILL_ROUTING_EXTENSION } from "@/shared/extensions/uris";
 import type { Tone } from "@/shared/tone";
 import type { CatalogAgent } from "@/store/agent-store";
 
@@ -35,6 +36,10 @@ export function agentProblem(agent: CatalogAgent): string | undefined {
     case "no_supported_interface": return unsupportedText(agent.view?.bindings ?? []);
   }
 }
+
+/** Why someone cannot send to this agent. Access to one skill is enough only where the agent promises to stay within a skill. */
+export const accessNeeded = (agent: CatalogAgent) => `Sending to this agent needs operate access to ${
+  agent.view?.extensions.includes(SKILL_ROUTING_EXTENSION) ? "it or to one of its skills" : "the whole agent"}. An administrator can grant it.`;
 
 /** For a list row, where a word would repeat on every line. Its meaning is read out and shown on hover. */
 export function AgentStatusDot({ agent }: { agent: CatalogAgent }) {

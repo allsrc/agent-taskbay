@@ -8,7 +8,7 @@ import { FilterChips } from "@/components/patterns/filter-chips";
 import { Tag } from "@/components/patterns/status";
 import Link from "next/link";
 import type { Route } from "next";
-import { MessageSquare, Plus } from "lucide-react";
+import { Lock, MessageSquare, Plus } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useSession } from "@/components/session-context";
 import { useAgentStore } from "@/store/agent-store";
@@ -18,6 +18,7 @@ import { expiryLabel } from "@/lib/approvals";
 import { blockNote, inboxHref, inboxQuery, type InboxFilters } from "@/lib/inbox-view";
 import { isActiveState } from "@/shared/task-view";
 import { relativeTime } from "@/lib/format-time";
+import { cn } from "@/lib/utils";
 import { dueLabel, isOverdue } from "@/lib/workflow";
 import { usePagedResource } from "@/lib/use-paged-resource";
 import type { DecisionStatus } from "@/shared/decision-types";
@@ -69,7 +70,8 @@ function HomeShell({ children }: { children: React.ReactNode }) {
           controls={
             <div className="space-y-3">
               <FilterChips
-                className="md:flex-wrap md:overflow-x-visible"
+                className="md:flex-wrap md:gap-1 md:overflow-x-visible"
+                size="sm"
                 label="Home view"
                 options={VIEWS.map((candidate) => ({ value: candidate.id, label: candidate.label }))}
                 value={[view]}
@@ -112,20 +114,21 @@ function HomeShell({ children }: { children: React.ReactNode }) {
           {items.map((item) => (
             <ListRow key={`${item.kind}:${item.id}`} href={inboxHref(item)} active={activeId === item.id}>
               <div className="flex items-start gap-2">
-                <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title}</span>
+                {/* What waits for someone else steps back behind what waits for this person. */}
+                <span className={cn("min-w-0 flex-1 truncate text-sm", blockNote(item) ? "text-muted-foreground" : "font-medium")}>{item.title}</span>
                 {item.kind === "approval" ? <DecisionStatusChip status={item.status as DecisionStatus} /> : <StateChip state={item.status} />}
               </div>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                 <Tag>{item.kind === "approval" ? "Approval" : "Task"}</Tag>
                 {item.risk && <RiskChip risk={item.risk} />}
                 <span className="truncate">{item.agentName} · {relativeTime(item.updatedAt)}</span>
-                {item.assigneeName && <span>→ {item.assigneeName}</span>}
+                {item.assigneeName && <span>Assigned to {item.assigneeName}</span>}
                 {item.kind === "approval" && item.open && item.expiresAt && (
                   <span className={isOverdue(item.expiresAt) ? "text-danger" : undefined}>{expiryLabel(item.expiresAt)}</span>)}
                 {item.kind === "task" && item.dueAt && isActiveState(item.status) && (
                   <span className={isOverdue(item.dueAt) ? "text-danger" : undefined}>{dueLabel(item.dueAt)}</span>)}
                 {item.escalationLevel > 0 && <span className="text-info">escalated</span>}
-                {blockNote(item) && <span>{blockNote(item)}</span>}
+                {blockNote(item) && <span className="inline-flex items-center gap-1"><Lock className="size-3 shrink-0" aria-hidden /> {blockNote(item)}</span>}
               </div>
             </ListRow>
           ))}

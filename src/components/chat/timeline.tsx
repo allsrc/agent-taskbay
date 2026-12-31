@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { ChatApprovals } from "@/components/approvals/chat-approvals";
@@ -60,7 +60,7 @@ export function UserBubble({ message, notSent, form }: {
   form?: FormDefinition;
 }) {
   return (
-    <motion.div {...enter} className={`bg-brand-soft text-foreground border-brand/15 min-w-0 max-w-[92%] sm:max-w-[82%] self-end rounded-2xl rounded-br-sm border px-3.5 py-2.5${notSent ? " border-dashed opacity-70" : ""}`}>
+    <motion.div {...enter} className={`bg-brand-soft text-foreground border-brand/15 min-w-0 max-w-[92%] sm:max-w-[82%] self-end rounded-2xl rounded-br-sm border px-3.5 py-2.5 text-sm leading-relaxed${notSent ? " border-dashed opacity-70" : ""}`}>
       <div className="flex flex-col gap-3">
         {message.parts.map((part, index) => (
           <BubblePart key={index} part={part} onUser form={form} />
@@ -106,11 +106,11 @@ export function AgentBubble({
     <motion.div
       {...enter}
       className={cn(
-        "bg-popover flex max-w-[92%] sm:max-w-[82%] flex-col gap-2.5 self-start rounded-2xl rounded-bl-sm border px-3.5 py-2.5",
+        "bg-popover flex max-w-[92%] sm:max-w-[82%] flex-col gap-2.5 self-start rounded-2xl rounded-bl-sm border px-3.5 py-2.5 text-sm leading-relaxed",
         prompt === "INPUT_REQUIRED" ? "border-warning" : prompt === "AUTH_REQUIRED" ? "border-info" : "border-border",
       )}
     >
-      {prompt && <span><Pill tone={prompt === "INPUT_REQUIRED" ? "warning" : "info"} dot>{prompt === "INPUT_REQUIRED" ? "Input required" : "Authorization required"}</Pill></span>}
+      {prompt && <span><Pill tone={prompt === "INPUT_REQUIRED" ? "warning" : "info"} dot>{stateLabel(prompt)}</Pill></span>}
       {message.parts.some(isReasoningPart) && (
         <details className="text-xs text-muted-foreground">
           <summary className="cursor-pointer font-medium">Reasoning</summary>
@@ -138,7 +138,7 @@ export function AgentBubble({
       )}
       {prompt === "AUTH_REQUIRED" && (
         <p className="text-muted-foreground text-xs">
-          Complete the authorization the agent asked for, then reply here to resume. In-app credential exchange is not built yet.
+          Give the agent the access it asks for, then reply here so it can go on. Taskbay cannot sign in for it or pass on a password.
         </p>
       )}
     </motion.div>
@@ -313,11 +313,14 @@ export function TaskCard({ task, approvals, onDecided, onCancel }: {
   onCancel?: () => void;
 }) {
   const state = stateName(task.state);
+  const card = useRef<HTMLElement>(null);
   return (
     <motion.section
+      ref={card}
+      tabIndex={-1}
       id={`task-${task.taskId}`}
       {...enter}
-      className="bg-card border-border flex w-full max-w-[560px] scroll-mt-16 flex-col gap-2.5 rounded-xl border p-3.5"
+      className="bg-card border-border focus-visible:ring-ring/50 flex w-full max-w-[560px] scroll-mt-16 outline-none focus-visible:ring-3 flex-col gap-2.5 rounded-xl border p-3.5"
     >
       <div className="flex flex-wrap items-center gap-2.5">
         <h2 className="min-w-0 flex-1 truncate font-heading text-[15px] font-semibold">{taskTitle(task, 48)}</h2>
@@ -354,7 +357,7 @@ export function TaskCard({ task, approvals, onDecided, onCancel }: {
           </li>
         ))}
       </ol>
-      {isActiveState(task.state) && <ChatApprovals requests={approvals} onDecided={onDecided} />}
+      {isActiveState(task.state) && <ChatApprovals requests={approvals} onDecided={onDecided} onApproved={() => card.current?.focus()} />}
     </motion.section>
   );
 }

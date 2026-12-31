@@ -17,6 +17,11 @@ it("offers Approve to someone who may decide", () => {
   const shown = html([request("a")]);
   expect(shown).toContain("Needs your approval"); expect(shown).toContain("Approve…"); expect(shown).toContain('href="/approvals/a"');
 });
+it("names approvals that share a title by their task", () => {
+  const shown = html([request("a", { title: "Delete it", taskTitle: "Clean up staging" }), request("b", { title: "Delete it", taskTitle: "Clean up preview" })]);
+  const names = [...shown.matchAll(/role="group" aria-label="([^"]*)"/g)].map(([, name]) => name);
+  expect(names).toEqual(["Approval: Delete it, for “Clean up staging”", "Approval: Delete it, for “Clean up preview”"]);
+});
 it("tells everyone else why, and never offers Approve", () => {
   for (const viewer of [{ mayDecide: false, mayReject: true, barred: "starter" as const }, { mayDecide: false, mayReject: false, barred: null }, undefined]) {
     const shown = html([request("a", { viewer })]);

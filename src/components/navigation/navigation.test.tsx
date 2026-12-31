@@ -9,6 +9,7 @@ import ScreenError from "@/app/error";
 import { SESSION_ENDED } from "@/lib/api-fetch";
 import { useTaskStore } from "@/store/task-store";
 import { SessionEnded, signInAgainHref, useSessionEnded } from "./session-ended";
+import { EmptyState } from "@/components/a2a/primitives";
 import { ScreenTitle } from "./screen-title";
 
 let path = "/inbox";
@@ -35,6 +36,16 @@ describe("the browser title", () => {
     expect(document.title).toBe("Home · Agent Taskbay");
     path = "/chat/c-1"; await render(null);
     expect(document.title).toBe("Work · Agent Taskbay");
+  });
+});
+
+describe("a screen that is only a message", () => {
+  it("has a main heading and names the browser tab", async () => {
+    await render(home(<EmptyState icon={() => null} heading="h1" title="This page isn't here" screenTitle="Page not found" />));
+    expect(document.title).toBe("Page not found · Agent Taskbay");
+    expect(container.querySelector("section[aria-label=Detail] h1")!.textContent).toBe("This page isn't here");
+    await render(home(<EmptyState icon={() => null} title="Pick a task" />));
+    expect(document.title).toBe("Home · Agent Taskbay");
   });
 });
 
@@ -96,6 +107,13 @@ describe("an ended session", () => {
 });
 
 describe("the shell", () => {
+  it("lets the keyboard skip the navigation", async () => {
+    await render(<button>First control</button>);
+    const first = container.querySelector<HTMLButtonElement>("a, button")!;
+    expect(first.textContent).toBe("Skip to the content");
+    await act(async () => first.click());
+    expect(document.activeElement).toBe(container.querySelector("main"));
+  });
   it("counts only what waits for this person", async () => {
     inbox = [{ needsYou: true }, { needsYou: true }, { needsYou: false }];
     await render(null);
@@ -109,7 +127,7 @@ describe("the shell", () => {
   it("offers to sign in again on the same screen when the session ended", async () => {
     useTaskStore.setState({ error: "Could not read tasks." });
     await render("My unsent text");
-    expect(container.querySelector("main [role=alert]")?.textContent).toContain("Could not read tasks.");
+    expect(container.querySelector("main [role=alert]")?.textContent).toContain("Your tasks may be out of date.");
     await act(async () => { window.dispatchEvent(new Event(SESSION_ENDED)); });
     const alerts = [...container.querySelectorAll("main [role=alert]")].map((element) => element.textContent);
     expect(alerts).toHaveLength(1);

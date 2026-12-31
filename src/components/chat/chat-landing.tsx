@@ -25,7 +25,8 @@ import { useTaskStore } from "@/store/task-store";
 function AgentCard({ agent }: { agent: CatalogAgent }) {
   const status = agentStatus(agent);
   const { view } = agent;
-  const facts = advertisedName(agent) ?? (view?.skills.length ? `${view.skills.length} skill${view.skills.length === 1 ? "" : "s"}` : view && `v${view.version}`);
+  // What the agent says it does, so the list helps to choose.
+  const facts = view?.description || advertisedName(agent) || (view && `${view.skills.length} skill${view.skills.length === 1 ? "" : "s"}`);
   return (
     <Link href={(status === "ready" ? `/chat?agent=${agent.id}` : `/agents/${agent.id}`) as Route} className={cn(cardSurface, "flex-row items-center gap-3 p-3 outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50")}>
       <AgentAvatar name={agentLabel(agent)} id={agent.id} />
@@ -47,7 +48,7 @@ function NoAgents({ readOnly }: { readOnly: boolean }) {
         <div className="min-w-0 flex-1">
           <p className="text-sm font-medium">{readOnly ? "You can read conversations, but not start one" : "No agents yet"}</p>
           <p className="text-sm text-muted-foreground">
-            {admin ? "Add an agent by its Agent Card URL, then come back to start a chat." : "Sending to an agent needs operate access. An administrator can grant it."}
+            {admin ? "Add an agent by its Agent Card URL, then come back to start a chat." : "Sending to an agent needs operate access to it. An administrator can grant it."}
           </p>
         </div>
       </div>

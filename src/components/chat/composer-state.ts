@@ -3,6 +3,7 @@ import { isA2uiPart } from "@/shared/a2ui";
 import { BAR_TEXT } from "@/shared/bar-text";
 import type { ApprovalBlock } from "@/shared/approval-block";
 import type { DecisionRequestView, DecisionStatus } from "@/shared/decision-types";
+import { isOnItsWay, type LastApproval } from "@/components/approvals/use-last-approval";
 import { APPROVAL_REQUEST_MEDIA_TYPE, quickReplies } from "@/lib/chat-activity";
 import { formFromPart } from "@/shared/structured-form";
 import { needsYou, stateName } from "@/shared/task-view";
@@ -46,7 +47,9 @@ export interface ComposerLock {
   taskId?: string;
   canPropose?: boolean;
 }
-export type ComposerState = { mode: "open"; hint?: string } | { mode: "wait"; hint: string } | { mode: "locked"; lock: ComposerLock };
+/** Said above the box: what became of the approval that the agent waits for. */
+export interface ComposerNotice { text: string; approvalId: string }
+export type ComposerState = { mode: "open"; hint?: string; notice?: ComposerNotice } | { mode: "wait"; hint: string } | { mode: "locked"; lock: ComposerLock };
 
 export interface ComposerFacts {
   /** `gone`: the agent is no longer in the list. */
@@ -54,6 +57,8 @@ export interface ComposerFacts {
   /** Whether this person may send something from here. Undefined until the agent list has arrived. */
   canOperate: boolean | undefined;
   approvals: ConversationApprovals | undefined;
+  /** The newest approval of `target`, once it is closed. Undefined while that is not known yet. */
+  last?: LastApproval | null;
   target: Pick<TrackedTask, "state" | "messages"> | undefined;
   extensions: readonly string[];
   a2ui: boolean;
@@ -91,16 +96,32 @@ function approvalLock({ decisions, block }: ConversationApprovals): ComposerLock
   };
 }
 
+/** What became of an approval that the agent has no use of, in one sentence. */
+export const whatBecameOf = ({ title, status, delivery }: LastApproval) => `“${title}”: ${delivery === "failed" ? "The approved answer could not be delivered."
+  : delivery === "uncertain" ? "Taskbay can't tell whether the approved answer arrived." : NOT_GIVEN[status]}`;
+
+/** A person who may answer can do so also after an approval, so they read what became of it first. */
+function noticeOf(last: LastApproval | null | undefined, asked: Asked | null | undefined): ComposerNotice | undefined {
+  if (!last) return undefined;
+  if (isOnItsWay(last)) return { approvalId: last.id, text: "The approved answer is on its way to the agent. Write only if you have something to add." };
+  const lost = last.delivery === "failed" || last.delivery === "uncertain";
+  if (!lost && (asked !== "approval" || last.status === "approved")) return undefined;
+  return { approvalId: last.id, text: `${whatBecameOf(last)} ${last.delivery === "uncertain" ? "Check the task before you answer." : "You can answer the agent here."}` };
+}
+
 /** What the message box offers now. It only words what the server answered: whether a message is accepted is never worked out here. */
-export function composerState({ agent, canOperate, approvals, target, extensions, a2ui }: ComposerFacts): ComposerState {
+export function composerState({ agent, canOperate, approvals, last, target, extensions, a2ui }: ComposerFacts): ComposerState {
   if (agent === "gone") return { mode: "locked", lock: { kind: "agent_gone", title: "This agent is no longer available", text: "It was removed, or you lost access to it. You can still read the conversation." } };
-  if (canOperate === false) return { mode: "locked", lock: { kind: "read_only", title: "You can read this conversation", text: "Sending here needs operate access. An administrator can grant it." } };
+  if (canOperate === false) return { mode: "locked", lock: { kind: "read_only", title: "You can read here, but not send", text: "Sending here needs operate access to the agent. An administrator can grant it." } };
   if (agent === "no_supported_interface") return { mode: "locked", lock: { kind: "agent_unsupported", title: "Taskbay cannot talk to this agent", text: "" } };
   const lock = approvals && approvalLock(approvals);
   if (lock) return { mode: "locked", lock };
   if (agent === "checking") return { mode: "wait", hint: "Waiting for the agent's card…" };
   const asked = target && askedFor(target, extensions, a2ui);
-  return { mode: "open", hint: asked ? HINT[asked] : target ? "Send more input to the running task. The agent decides whether to use it." : undefined };
+  // Between the decision and its delivery the box would look as if the agent still waited for an answer.
+  if (asked === "approval" && last === undefined) return { mode: "wait", hint: "Checking what became of the approval…" };
+  const notice = noticeOf(last, asked);
+  return { mode: "open", ...(notice ? { notice } : {}), hint: isOnItsWay(last) ? "Add something to the approved answer…" : asked ? HINT[asked] : target ? "Send more input to the running task. The agent decides whether to use it." : undefined };
 }
 
 /**

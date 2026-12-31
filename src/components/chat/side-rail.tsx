@@ -30,7 +30,7 @@ function RailBody({
       <div className="border-border flex shrink-0 items-center gap-1 border-b px-3 py-2">
         <TabsList aria-label="Request details">
           <TabsTrigger value="sequence" className="px-2.5">
-            Sequence{entries.length > 0 && <span className="text-muted-foreground font-mono text-xs">{entries.length}</span>}
+            Wire{entries.length > 0 && <span className="text-muted-foreground font-mono text-xs">{entries.length}</span>}
           </TabsTrigger>
           <TabsTrigger value="options" className="px-2.5">Options</TabsTrigger>
         </TabsList>

@@ -10,9 +10,9 @@ describe("live reads", () => {
     vi.stubGlobal("window", target);
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce(new Response("<h1>Bad gateway</h1>", { status: 502 }))
       .mockResolvedValueOnce(Response.json({ error: { message: "Sign in." } }, { status: 401 })));
-    expect(await fetchJson("/api/inbox")).toEqual({ ok: false, body: {}, unchanged: false });
+    expect(await fetchJson("/api/inbox")).toEqual({ ok: false, body: {}, unchanged: false, status: 502 });
     expect(ended).not.toHaveBeenCalled();
-    expect((await fetchJson("/api/inbox")).ok).toBe(false);
+    expect(await fetchJson("/api/inbox")).toMatchObject({ ok: false, status: 401 });
     expect(ended).toHaveBeenCalledTimes(1);
   });
 });

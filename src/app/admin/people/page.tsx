@@ -8,6 +8,7 @@ import { useAdminData } from "@/components/admin/admin-data";
 import { ErrorLine, WhenLoaded } from "@/components/admin/admin-status";
 import { useKnownAgents } from "@/components/admin/use-known-agents";
 import { Callout } from "@/components/patterns/data-display";
+import { PersonAvatar } from "@/components/patterns/person-avatar";
 import { Pill } from "@/components/patterns/status";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -61,6 +62,9 @@ function AddPerson({ issuer }: { issuer: string | null }) {
   );
 }
 
+/** More grants than this fold away, so one person with many agents does not fill the screen. */
+const FIRST_GRANTS = 4;
+
 function Person({ view, member, manage }: { view: SecurityView; member: Member; manage: boolean }) {
   const { change, busy } = useAdminData();
   const { confirm, dialog } = useConfirm();
@@ -68,6 +72,7 @@ function Person({ view, member, manage }: { view: SecurityView; member: Member; 
   const self = member.id === view.identity.selfMembershipId;
   const teams = teamsOf(view, member.id);
   const grants = effectiveGrants(view, member.id, agents.ids);
+  const [allGrants, setAllGrants] = useState(false);
   // Asked first, because the arrow keys change a closed select at once.
   const changeRole = async (role: string) => {
     if (await confirm({ title: `Make ${member.name} ${role === "viewer" ? "a" : "an"} ${role}?`, description: ROLE_HELP[role], confirmLabel: "Change role" }))
@@ -77,7 +82,7 @@ function Person({ view, member, manage }: { view: SecurityView; member: Member; 
     <li className="flex flex-col gap-2 px-4 py-3 @2xl:flex-row @2xl:items-start @2xl:gap-4">
       {dialog}
       <div className="flex min-w-0 items-center gap-3 @2xl:w-64 @2xl:shrink-0">
-        <span className="bg-brand-soft text-brand-text flex size-8 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold uppercase" aria-hidden>{member.name.slice(0, 2)}</span>
+        <PersonAvatar name={member.name} />
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{member.name}{self && <span className="text-muted-foreground font-normal"> (you)</span>}</p>
           {manage && !self ? (
@@ -98,7 +103,7 @@ function Person({ view, member, manage }: { view: SecurityView; member: Member; 
         <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
           {member.role === "admin" ? <Pill tone="info">Every agent (administrator)</Pill>
             : grants.length === 0 ? <span className="text-danger">No grants, so no agents are visible</span>
-            : grants.map((grant) => (
+            : (allGrants ? grants : grants.slice(0, FIRST_GRANTS)).map((grant) => (
               <Pill key={grant.id} tone="neutral" className="h-auto max-w-full py-1 whitespace-normal">
                 <span>
                   {agents.name(grant.agentId)}{grant.skillId ? ` · ${agents.scope(grant.agentId, grant.skillId)}` : ""} · {grant.permission === "operate" ? "read and operate" : "read"}{" "}
@@ -106,6 +111,9 @@ function Person({ view, member, manage }: { view: SecurityView; member: Member; 
                 </span>
               </Pill>
             ))}
+          {member.role !== "admin" && grants.length > FIRST_GRANTS && (
+            <Button variant="ghost" size="xs" aria-expanded={allGrants} aria-label={allGrants ? `Show fewer grants of ${member.name}` : `Show all ${grants.length} grants of ${member.name}`} onClick={() => setAllGrants(!allGrants)}>{allGrants ? "Show fewer" : `Show all ${grants.length}`}</Button>
+          )}
         </dd>
       </dl>
       {manage && !self && (

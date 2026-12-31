@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { ContentViewer } from "@/components/content-viewer";
 import { PartRenderer } from "@/components/PartRenderer";
 import { APPROVAL_REQUEST_MEDIA_TYPE } from "@/lib/chat-activity";
+import { valueInWords } from "@/lib/form-values";
 import { A2UI_MEDIA_TYPES, isA2uiPart } from "@/shared/a2ui";
 import type { NormalizedPart } from "@/shared/parts";
 import { FORM_LIMITS, STRUCTURED_FORM_MEDIA_TYPE, parseFormDefinition, type FormDefinition } from "@/shared/structured-form";
@@ -13,7 +14,6 @@ type Value = string | number | boolean;
 type Values = Record<string, Value | Value[]>;
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
 const isPlain = (value: unknown): value is Value => ["string", "number", "boolean"].includes(typeof value);
-const inWords = (value: Value) => (typeof value === "boolean" ? (value ? "Yes" : "No") : String(value));
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : undefined);
 
 /** An object of plain values or lists of them, such as the answer to a form. Anything deeper keeps the full JSON view. */
@@ -39,12 +39,10 @@ function ValueList({ values, form }: { values: Values; form?: FormDefinition }) 
     <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
       {keys.map((key) => {
         const field = form?.fields.find((candidate) => candidate.key === key);
-        const value = values[key];
-        const label = field?.type === "enum" ? field.options.find((option) => option.value === value)?.label : undefined;
         return (
           <div key={key} className="contents">
             <dt className="text-muted-foreground">{field?.label ?? key}</dt>
-            <dd className="font-medium break-words whitespace-pre-wrap">{label ?? (Array.isArray(value) ? value.map(inWords).join(", ") : inWords(value))}</dd>
+            <dd className="font-medium break-words whitespace-pre-wrap">{valueInWords(values[key], field)}</dd>
           </div>
         );
       })}

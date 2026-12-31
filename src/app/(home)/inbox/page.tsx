@@ -14,6 +14,7 @@ import { useSession } from "@/components/session-context";
 import { buttonVariants } from "@/components/ui/button";
 import { groupConversations } from "@/lib/conversations";
 import { relativeTime } from "@/lib/format-time";
+import { unreadLabel } from "@/lib/notification-view";
 import { useServerResource } from "@/lib/use-server-resource";
 import type { InboxPageView } from "@/shared/inbox-types";
 import { agentStatus } from "@/shared/agent-status";
@@ -35,6 +36,7 @@ export default function HomeOverview() {
   const admin = useSession().role === "admin";
   const agents = useAgentStore((state) => state.agents);
   const agentsStatus = useAgentStore((state) => state.status);
+  const agentsError = useAgentStore((state) => state.error);
   const tasks = useTaskStore(useShallow((state) => Object.values(state.tasks)));
   const tasksLoaded = useTaskStore((state) => state.loaded);
   const needs = useServerResource<InboxPageView>("/api/inbox?view=needs-input&limit=100");
@@ -43,8 +45,9 @@ export default function HomeOverview() {
   const listed = needs.data?.items ?? [];
   const waiting = listed.filter((item) => item.needsYou).length;
   const others = listed.length - waiting;
+  const clear = needs.data !== undefined && waiting === 0;
 
-  if (!loadingAgents && agents.length === 0) {
+  if (agentsStatus === "ready" && agents.length === 0) {
     return (
       <div className="flex flex-1 items-center justify-center p-6 md:p-10">
         <div className="w-full max-w-md">
@@ -72,13 +75,14 @@ export default function HomeOverview() {
   return (
     <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 p-6 md:p-10">
       <div className="flex flex-col items-center text-center">
-        {waiting === 0 && !needs.loading && <InboxClearIllustration />}
-        <h2 className={cn("font-heading font-semibold", waiting === 0 ? "mt-5 text-lg" : "text-base")}>
-          {needs.loading ? "Loading…" : waiting === 0 ? "You're all caught up" : "Pick an item to review it"}
+        {/* Without an answer nothing is said about what waits. The list beside this says what went wrong. */}
+        {clear && <InboxClearIllustration />}
+        <h2 className={cn("font-heading font-semibold", clear ? "mt-5 text-lg" : "text-base")}>
+          {needs.loading ? "Loading…" : !needs.data ? "What needs you could not be loaded" : clear ? "You're all caught up" : waiting === 1 ? "1 item needs you" : `${unreadLabel(waiting)} items need you`}
         </h2>
-        <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-          {waiting === 0 ? others > 0 ? `${others === 1 ? "The item in the list waits" : `The ${others} items in the list wait`} for someone else. New questions from agents appear there too.`
-            : "Nothing is waiting for you. New approvals and questions from agents appear in the list." : "Approve, answer or take ownership from the item itself."}
+        <p className="mt-1 max-w-sm text-sm text-balance text-muted-foreground">
+          {!needs.data ? null : clear ? others > 0 ? `${others === 1 ? "The item in the list waits" : `The ${others} items in the list wait`} for someone else. New questions from agents appear there too.`
+            : "Nothing is waiting for you. New approvals and questions from agents appear in the list." : "Pick one from the list to decide it or to answer the agent."}
         </p>
       </div>
 
@@ -125,6 +129,8 @@ export default function HomeOverview() {
         >
           {loadingAgents ? (
             <div className="p-4" role="status" aria-label="Loading"><ListSkeleton rows={2} /></div>
+          ) : agents.length === 0 ? (
+            <p role="alert" className="px-4 py-5 text-sm text-danger">{agentsError ?? "The agents could not be loaded."}</p>
           ) : (
             <ul className="divide-y">
               {agents.slice(0, 6).map((agent) => {

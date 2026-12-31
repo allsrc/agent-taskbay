@@ -18,4 +18,6 @@ const BLOCK_NOTE: Record<InboxBlock, string> = {
   approval_open: "An approval must be decided first", approval_unanswered: "Someone else must answer",
 };
 /** Why an item that waits for a person is listed but not counted as needing you. */
-export const blockNote = (item: Pick<InboxItem, "blocked">) => (item.blocked ? BLOCK_NOTE[item.blocked] : undefined);
+export const blockNote = ({ blocked, status }: Pick<InboxItem, "blocked" | "status">) => (!blocked ? undefined
+  // It can't be decided by anyone now, and whoever had a part in the work may write the new version.
+  : blocked === "barred" && status === "changes_requested" ? "Waiting for a new version" : BLOCK_NOTE[blocked]);
