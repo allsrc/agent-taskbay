@@ -1,4 +1,4 @@
-/** Who sent one message to an agent. `userId` is null when the command was stored without an author. */
+/** Who sent one message to an agent. `userId` is null when the command was stored without an author, or when several people used the message's ID. */
 export interface MessageAuthor {
   taskId: string;
   messageId: string;

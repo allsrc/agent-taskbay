@@ -6,6 +6,7 @@ import type { PersonActor } from "../../application/ports/actor";
 import { acceptCommand } from "../../runtime/commands";
 import { readTaskFeed } from "../../runtime/subscriptions";
 import { withTaskQueries } from "../../runtime/task-persistence";
+import { RemoteRejection } from "../../application/ports/remote-errors";
 import { asking, onEachDatabase, pause, saying, working, type ApprovalWorld } from "./approvals.test.support";
 import { DatabaseAuditLog } from "./audit-log";
 import { TaskCommandEntity } from "./entities";
@@ -30,6 +31,7 @@ onEachDatabase("who sent a message", (open) => {
     return Object.fromEntries(of(detail?.messages));
   };
   const person = (who: PersonActor) => ({ userId: who.userId, name: who.displayName });
+  const unknown = { userId: null, name: "Unknown sender" };
   const history = (messageId: string, text: string): JsonValue => ({ messageId, role: "ROLE_USER", parts: [{ text }] });
 
   it("names the author of each message, and the approver with the approval for an approved text", async () => {
@@ -47,23 +49,25 @@ onEachDatabase("who sent a message", (open) => {
     expect(await senders("outside")).toEqual({ "From elsewhere": undefined });
   });
 
-  it("names nobody else when a message ID was used before, or by someone in another conversation", async () => {
+  it("ignores a message with the same ID in another conversation, and names nobody when several people used it in one", async () => {
     const send = async (who: PersonActor, text: string, to: object) => { await acceptCommand(who, w.agentId, { text, messageId: "same", ...to }, randomUUID(), w.options); await pause(); };
     await send(w.alice, "First", {}); await w.run(working("reused"));
     await send(w.bob, "Elsewhere", {}); await w.run(working("reused-elsewhere"));
     expect(await senders("reused")).toEqual({ First: person(w.alice) });
     expect(await senders("reused-elsewhere")).toEqual({ Elsewhere: person(w.bob) });
-    // A task keeps the first text it stored under an ID, so its author stays the one who is named.
-    await send(w.carol, "Mine now", { taskId: "reused" }); await w.run(working("reused"));
+    // The same person may use an ID again.
+    await send(w.alice, "Again", { taskId: "reused" }); await w.run(working("reused"));
     expect(await senders("reused")).toEqual({ First: person(w.alice) });
-    // The outcome of the first is not known, and the task answered the second: that one's text is shown.
+    await send(w.carol, "Mine now", { taskId: "reused" }); await w.run(working("reused"));
+    expect(await senders("reused")).toEqual({ First: unknown });
+    // The outcome of the first is not known, so the agent may know the ID by either text.
     await send(w.alice, "Lost", { messageId: "lost-first" }); await w.run(new Error("Connection broke."));
     await send(w.bob, "Arrived", { messageId: "lost-first" }); await w.run(working("reused-lost"));
-    expect(await senders("reused-lost")).toEqual({ Arrived: person(w.bob) });
-    // The first was answered with a plain message, so the task never stored its text. It stored the second.
+    expect(await senders("reused-lost")).toEqual({ Arrived: unknown });
+    // The first was answered with a plain message, so the task stores the second. The agent has both.
     await send(w.alice, "Aside", { taskId: "reused", messageId: "aside" }); await w.run(saying("Noted"));
     await send(w.bob, "On topic", { taskId: "reused", messageId: "aside" }); await w.run(working("reused"));
-    expect(await senders("reused")).toEqual({ First: person(w.alice), "On topic": person(w.bob) });
+    expect(await senders("reused")).toEqual({ First: unknown, "On topic": unknown });
     // A task from elsewhere that happens to use an ID which someone here used in another conversation.
     await w.observe({ task: { ...(working("reused-outside") as { task: Record<string, JsonValue> }).task, history: [history("same", "Not from here")] } }, { origin: "discovered" });
     expect(await senders("reused-outside")).toEqual({ "Not from here": undefined });
@@ -75,7 +79,36 @@ onEachDatabase("who sent a message", (open) => {
     for (const [text, messageId] of [["Delete all", `decision-${randomUUID()}`], ["And the backups", `decision-${decision.id}`]]) {
       await acceptCommand(w.carol, w.agentId, { text, taskId: "forged", messageId }, randomUUID(), w.options); await w.run(working("forged"));
     }
-    expect(await senders("forged")).toEqual({ "start forged": person(w.alice), "May I?": undefined, "Yes: Approve forged": { ...person(w.bob), approvalId: request.id }, "Delete all": person(w.carol) });
+    expect(await senders("forged")).toEqual({ "start forged": person(w.alice), "May I?": undefined, "Yes: Approve forged": unknown, "Delete all": person(w.carol) });
+  });
+
+  it("puts nobody's name, and no approval, on another text that the agent returns under a used ID", async () => {
+    const answer = (remote: string, ...messages: JsonValue[]) => ({ task: { ...(working(remote) as { task: Record<string, JsonValue> }).task, history: messages } });
+    const again = (who: PersonActor, text: string, taskId: string, messageId: string) => acceptCommand(who, w.agentId, { text, taskId, messageId }, randomUUID(), w.options);
+    const first = await w.send(w.alice, "Only staging"); await w.run(answer("swapped", history(first.messageId, "Only staging")));
+    expect(await senders("swapped")).toEqual({ "Only staging": person(w.alice) });
+    await again(w.carol, "Delete production", "swapped", first.messageId); await w.run(answer("swapped", history(first.messageId, "Delete production")));
+    expect(await senders("swapped")).toEqual({ "Delete production": unknown });
+    // An agent may refuse a message and still keep it.
+    const kept = await w.send(w.alice, "Read the logs", { taskId: "swapped" }); await w.run(working("swapped"));
+    await again(w.carol, "Drop the logs", "swapped", kept.messageId); await w.run(new RemoteRejection("unsupported_operation", -32004));
+    await w.observe(answer("swapped", history(kept.messageId, "Drop the logs")));
+    expect(await senders("swapped")).toEqual({ "Delete production": unknown, "Drop the logs": unknown });
+
+    const request = await w.start(w.alice, "swapped-approval"); const { decision } = await w.decide(w.bob, request, "approve"); await w.run(working("swapped-approval"));
+    const id = `decision-${decision.id}`;
+    // Bob's own message is his, but it is not the text he approved.
+    await again(w.bob, "And the backups", "swapped-approval", id); await w.run(answer("swapped-approval", history(id, "And the backups")));
+    expect((await senders("swapped-approval"))["And the backups"]).toEqual(person(w.bob));
+    await again(w.carol, "And the accounts", "swapped-approval", id); await w.run(answer("swapped-approval", history(id, "And the accounts")));
+    expect((await senders("swapped-approval"))["And the accounts"]).toEqual(unknown);
+  });
+
+  it("does not count a message that Taskbay held back, which the agent never had", async () => {
+    const first = await w.send(w.alice, "Start here"); await w.run(working("held-back"));
+    await acceptCommand(w.carol, w.agentId, { text: "Too late", taskId: "held-back", messageId: first.messageId }, randomUUID(), w.options); await pause();
+    await w.observe(asking("held-back")); await w.run(working("never"));
+    expect(await senders("held-back")).toEqual({ "Start here": person(w.alice), "May I?": undefined });
   });
 
   it("finds the author that the previous release kept only in the audit trail, and says when there is none", async () => {
@@ -87,7 +120,7 @@ onEachDatabase("who sent a message", (open) => {
     await w.send(w.alice, "Nobody's"); append.mockRestore();
     await w.run(working("no-author"));
     await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { taskId: (await w.task("no-author")).id }, { actorUserId: null });
-    expect(await senders("no-author")).toEqual({ "Nobody's": { userId: null, name: "Unknown sender" } });
+    expect(await senders("no-author")).toEqual({ "Nobody's": unknown });
   });
 
   it("still names someone who was deactivated", async () => {
