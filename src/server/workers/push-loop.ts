@@ -35,8 +35,3 @@ export function startPushLoop() {
   })();
   return async () => { shutdown.abort(); await loop; endHeartbeat("push"); };
 }
-type WorkerGlobal = typeof globalThis & { __a2aPushLoopStop?: () => Promise<void> };
-export function startEmbeddedPushLoop() {
-  const state = globalThis as WorkerGlobal;
-  state.__a2aPushLoopStop ??= startPushLoop();
-}

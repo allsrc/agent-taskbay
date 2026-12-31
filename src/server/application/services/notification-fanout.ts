@@ -25,7 +25,7 @@ interface Resolved { title: string; body: string; link: string; recipients: stri
  * Decides who is told, and what they read, from the event and the current state. Wording never includes the content
  * of proposals, rationales or notes: only titles the console already shows to anyone who can open the task.
  */
-async function resolve(ports: FanoutPorts, organizationId: string, event: NotificationEvent): Promise<Resolved | undefined> {
+async function resolve(ports: FanoutPorts, organizationId: string, event: NotificationEvent, now: Date): Promise<Resolved | undefined> {
   // An administrator's own check that the pipeline and channel work end to end; it names no task or approval.
   if (event.kind === "test") return { title: "Test notification", body: "If you can read this, notifications are working.", link: "/notifications", recipients: event.toMembershipId ? [event.toMembershipId] : [] };
   const task = event.taskId ? await ports.tasks.findById(organizationId, event.taskId) : undefined;
@@ -35,18 +35,10 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
   const agentName = subject ? await ports.agentName(organizationId, subject.agentId) : "Agent";
   const actorMembership = event.actorUserId ? await ports.membershipOfUser(organizationId, event.actorUserId) : undefined;
 
-  const eligibleReviewers = async (target: { agentId: string; skillId: string | null }, exclude: Array<string | undefined>) => {
-    const out: string[] = [];
-    for (const membership of await ports.reviewers(organizationId))
-      if (!exclude.includes(membership) && await ports.membershipCan(organizationId, membership, target.agentId, target.skillId, "operate")) out.push(membership);
-    return out;
-  };
-  const filterReadable = async (membershipIds: Array<string | null | undefined>, target: { agentId: string; skillId: string | null }) => {
-    const out: string[] = [];
-    for (const id of new Set(membershipIds.filter((candidate): candidate is string => Boolean(candidate) && candidate !== actorMembership)))
-      if (await ports.membershipCan(organizationId, id, target.agentId, target.skillId, "read")) out.push(id);
-    return out;
-  };
+  const eligibleReviewers = async (target: { agentId: string; skillId: string | null }, exclude: Array<string | undefined>) =>
+    (await ports.eligibleMembers(organizationId, target, "operate")).filter((id) => !exclude.includes(id));
+  const filterReadable = (membershipIds: Array<string | null | undefined>, target: { agentId: string; skillId: string | null }) =>
+    ports.eligibleMembers(organizationId, target, "read", membershipIds.filter((id): id is string => Boolean(id) && id !== actorMembership));
 
   if (request) {
     const link = `/approvals/${request.id}`;
@@ -99,6 +91,9 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
         body: to ? `${quote(label)} moved from ${from} to ${to}` : `${quote(label)} is overdue; ${from} keeps it` };
     }
     case "task.needs_input": {
+      // The task's question is with whoever decides the approval, and that has its own notice. Being told twice about one question teaches people
+      // to skip both. An approval that was sent back for changes or ran out holds nothing, so then people hear about the question.
+      if ((await ports.requests.listRequests(organizationId, { status: "pending", taskId: task.id }, 20)).some((open) => open.expiresAt > now)) return undefined;
       const owner = assignment?.assigneeMembershipId;
       const recipients = owner ? await filterReadable([owner], target) : (await eligibleReviewers(target, [actorMembership])).slice(0, MAX_NEEDS_INPUT_RECIPIENTS);
       const outside = task?.origin === "discovered" ? "A task started outside Taskbay needs" : undefined;
@@ -126,7 +121,7 @@ export class NotificationFanout {
     const event = message.payloadJson as unknown as NotificationEvent;
     try {
       await this.work.run(async (ports) => {
-        const resolved = await resolve(ports, message.organizationId, event);
+        const resolved = await resolve(ports, message.organizationId, event, this.clock.now());
         const finishedAt = this.clock.now();
         if (resolved && resolved.recipients.length > 0) {
           const record: NotificationRecord = { id: message.id, organizationId: message.organizationId, kind: event.kind as NotificationKind, taskId: event.taskId ?? null,
@@ -166,6 +161,11 @@ export class NotificationDelivery {
     const { message } = claimed;
     const outcome = await this.send(message.organizationId, (message.payloadJson as { notificationId: string }).notificationId, signal).then(() => undefined, (error: unknown) => error);
     const at = this.clock.now();
+    // Stopping the process says nothing about the receiver, so the message goes back as it was.
+    if (outcome !== undefined && signal.aborted) {
+      await this.work.run((ports) => ports.outbox.release(message.id, message.organizationId, owner, at));
+      return true;
+    }
     await this.work.run((ports) => ports.outbox.finish(message.id, message.organizationId, owner, at, outcome === undefined
       ? { status: "processed", availableAt: at, processedAt: at, lastError: null }
       : message.attempts >= MAX_DELIVERY_ATTEMPTS

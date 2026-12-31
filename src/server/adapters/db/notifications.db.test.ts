@@ -3,7 +3,7 @@ import { createServer, type IncomingMessage } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
@@ -23,7 +23,7 @@ import { NOTIFICATION_TOPIC, WEBHOOK_TOPIC } from "../../application/ports/notif
 import { decisionUnitOfWork } from "../../runtime/decisions";
 import { workflowUnitOfWork } from "../../runtime/workflow";
 import { channelStatus, listInbox, markRead, sendTestNotification } from "../../runtime/notifications";
-import { createNotificationDelivery, createNotificationFanout } from "../../runtime/notification-delivery";
+import { createNotificationDelivery, createNotificationFanout, resetNotificationChannelForTests } from "../../runtime/notification-delivery";
 import type { Principal } from "../../application/ports/identity";
 
 const HOUR = 3_600_000;
@@ -279,12 +279,41 @@ async function contract(config: DatabaseConfig, directory: string) {
     // Another organization never uses this organization's channel.
     expect(channel.enabledFor(foreign.id, "foreign")).toBe(false);
 
+    // --- One question, one notice: while a task's approval is open, the approval alone announces it.
+    const needsInput = (taskId: string) => orm.em.fork().transactional((tx) => enqueueNotificationEvent(createPersistenceRepositories(tx).outbox, org.id, { kind: "task.needs_input", taskId, detail: "input" }, new Date()));
+    const told = async (taskId: string) => (await inbox(op1)).items.filter((item) => item.taskId === taskId).map((item) => item.kind).sort();
+    const asked = await task("TASK_STATE_INPUT_REQUIRED");
+    await open(asked, "asked", "Restart the queue"); await needsInput(asked); await drain();
+    expect(await told(asked)).toEqual(["approval.requested"]);
+    // One that was sent back for changes waits for a new version, not for a decision, so the question is open to everyone again.
+    const returned = await task("TASK_STATE_INPUT_REQUIRED");
+    const sentBack = (await open(returned, "returned", "Restart everything")).request;
+    await decide(op2, sentBack.id, "changes-returned", { outcome: "request_changes", rationale: "Only the queue" }); await needsInput(returned); await drain();
+    expect(await told(returned)).toEqual(["approval.requested", "task.needs_input"]);
+    // An approval that ran out answers nothing, even before the sweep has marked it, so people hear about the question again.
+    const lapsed = await task("TASK_STATE_INPUT_REQUIRED");
+    const earlier = new DecisionService(decisionUnitOfWork({ orm, store }), { now: () => new Date(Date.now() - HOUR) });
+    await as(admin, () => earlier.open({ principal: admin, taskId: lapsed, requestKey: "lapsed", title: "Approve lapsed", summary: "", risk: "low",
+      action: { kind: "send_message", text: "Too late" }, expiresAt: new Date(Date.now() - 1000) }));
+    await needsInput(lapsed); await drain();
+    expect(await told(lapsed)).toEqual(["approval.requested", "task.needs_input"]);
+
     // --- Configuration is validated before anything is sent.
     expect(loadNotifyConfig({})).toEqual({});
     expect(() => loadNotifyConfig({ A2A_NOTIFY_WEBHOOK_URL: url, A2A_NOTIFY_WEBHOOK_SECRET: "short" })).toThrow(/at least 32/);
     expect(() => loadNotifyConfig({ A2A_NOTIFY_WEBHOOK_URL: "ftp://example.test/x", A2A_NOTIFY_WEBHOOK_SECRET: SECRET })).toThrow();
     expect(() => loadNotifyConfig({ A2A_NOTIFY_WEBHOOK_URL: `${url}?token=x`, A2A_NOTIFY_WEBHOOK_SECRET: SECRET })).toThrow();
     expect(loadNotifyConfig({ A2A_NOTIFY_WEBHOOK_URL: url, A2A_NOTIFY_WEBHOOK_SECRET: SECRET }).webhook).toMatchObject({ organizationSlug: "local" });
+    // A channel that is set up wrongly is named once in the log, and people are still told in the app.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubEnv("A2A_NOTIFY_WEBHOOK_URL", url); vi.stubEnv("A2A_NOTIFY_WEBHOOK_SECRET", "short"); resetNotificationChannelForTests();
+    try {
+      expect(createNotificationDelivery({ orm })).toBeUndefined();
+      await as(admin, () => sendTestNotification({ orm }));
+      expect(await createNotificationFanout({ orm }).runOne()).toBe(true);
+      expect((await as(admin, () => channelStatus({ orm }))).configured).toBe(false);
+      expect(logged.mock.calls).toEqual([["A2A_NOTIFY_WEBHOOK_SECRET must be at least 32 characters when A2A_NOTIFY_WEBHOOK_URL is set."]]);
+    } finally { vi.unstubAllEnvs(); resetNotificationChannelForTests(); logged.mockRestore(); }
 
     // --- Records are tamper-resistant; only the read mark moves.
     const notification = (await orm.em.fork().find(NotificationEntity, {}, { limit: 1 }))[0]!;
