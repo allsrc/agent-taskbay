@@ -20,9 +20,12 @@ export class Migration0014_CommandAuthorship extends Migration {
     this.addSql(`alter table "task_commands" add constraint "task_commands_actor_user_id_foreign" foreign key ("actor_user_id") references "users" ("id") on delete no action;`);
     this.addSql(`create index "idx_task_commands_task" on "task_commands" ("task_id", "created_at");`);
     this.addSql(`create index "idx_task_commands_agent_message" on "task_commands" ("agent_id", "message_id");`);
+    // One conversation, however its ID is spelled: the same expression as in `conversation-sql.ts`.
+    this.addSql(`create index "idx_tasks_conversation" on "tasks" ("agent_id", (nullif(translate(btrim("remote_context_id", E' \\t\\r\\n{}'), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), '')));`);
   }
 
   async down() {
+    this.addSql(`drop index "idx_tasks_conversation";`);
     this.addSql(`drop index "idx_task_commands_agent_message";`);
     this.addSql(`drop index "idx_task_commands_task";`);
     this.addSql(`alter table "task_commands" drop constraint "task_commands_actor_user_id_foreign";`);

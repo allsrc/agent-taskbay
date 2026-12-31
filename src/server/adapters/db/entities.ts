@@ -13,6 +13,7 @@ import type {
   PushStatus,
   SyncCursorRecord,
 } from "../../domain/persistence-model";
+import { contextSql } from "./conversation-sql";
 
 // Entity names must remain stable across independently minified Next.js chunks.
 const OrganizationSchema = defineEntity({
@@ -150,6 +151,10 @@ const TaskSchema = defineEntity({
     {
       name: "idx_tasks_context",
       properties: ["organizationId", "agentId", "tenant", "remoteContextId"],
+    },
+    {
+      name: "idx_tasks_conversation",
+      expression: `create index "idx_tasks_conversation" on "tasks" ("agent_id", (${contextSql('"remote_context_id"')}))`,
     },
   ],
   uniques: [

@@ -11,9 +11,8 @@ const SENT = "('dispatching', 'succeeded', 'uncertain')";
 const SETTLED = "('succeeded', 'uncertain')";
 const marks = (count: number) => Array(count).fill("?").join(", ");
 
-const AUDIT_OF = "a.event_key = 'command:' || c.id::text";
-/** Who sent the command `c`. Rows that the previous release wrote name them only in their audit fact `a`. */
-const SENDER = "coalesce(c.actor_user_id, a.actor_user_id)";
+/** Who sent the command `c`. Rows that the previous release wrote name them only in their audit fact, which is looked up for those alone. */
+const SENDER = "coalesce(c.actor_user_id, (select a.actor_user_id from security_audit_events a where a.event_key = 'command:' || c.id::text))";
 /** Approvals travel as commands too. Those are answers, not messages from the people who caused the work. */
 const TYPED = "c.action = 'send' and not exists (select 1 from decision_executions x where x.command_id = c.id)";
 
@@ -23,12 +22,13 @@ const TYPED = "c.action = 'send' and not exists (select 1 from decision_executio
  */
 function reach(organizationId: string, agentId: string, { taskId, contextId, referenceTaskIds }: SendTarget) {
   const named = [taskId ?? "", ...referenceTaskIds];
-  return { args: [organizationId, agentId, ...named, contextId ?? "", organizationId, agentId, taskId ?? ""],
-    sql: `reach as (select t.id, t.state from tasks t
-      where t.organization_id = ? and t.agent_id = ? and t.terminal_at is null and t.state not in ${TERMINAL_STATES_SQL}
-        and (t.remote_task_id in (${marks(named.length)}) or ${contextSql("t.remote_context_id")} in (
-          select ${contextSql("?")} union all
-          select ${contextSql("n.remote_context_id")} from tasks n where n.organization_id = ? and n.agent_id = ? and n.remote_task_id = ?)))` };
+  const context = contextSql("n.remote_context_id");
+  return { args: [organizationId, agentId, ...named, agentId, contextId ?? "", agentId, taskId ?? ""],
+    // Each part has an index to start from. An OR of them has none, and then every send reads all tasks of the agent.
+    sql: `reach as (select t.id, t.state from tasks t where t.organization_id = ? and t.terminal_at is null and t.state not in ${TERMINAL_STATES_SQL} and t.id in (
+        select n.id from tasks n where n.agent_id = ? and n.remote_task_id in (${marks(named.length)})
+        union all select n.id from tasks n where n.agent_id = ? and ${context} = any(array(
+          select ${contextSql("?")} union all select ${context} from tasks n where n.agent_id = ? and n.remote_task_id = ?))))` };
 }
 
 const REQUEST = "r.id, r.task_id, r.title, r.status, r.agent_id, r.skill_id, r.expires_at, r.requester_user_id is null as from_agent";
@@ -91,18 +91,17 @@ export class DatabaseApprovalGate implements ApprovalGate {
       ), caused as (
         select t.id as task_id, ${SENDER} as user_id, c.created_at,
           c.created_at <= t.created_at as started, true as certain -- accepted before the task existed here: it started it
-        from linked l join subject t on t.id = l.task_id join task_commands c on c.id = l.command_id left join security_audit_events a on ${AUDIT_OF}
+        from linked l join subject t on t.id = l.task_id join task_commands c on c.id = l.command_id
         where ${TYPED} and c.status in ${SENT}
         union all
         select v.task_id, ${SENDER}, c.created_at, coalesce(v.started, false), v.certain
-        from conversation v join task_commands c on c.id = v.command_id left join security_audit_events a on ${AUDIT_OF}
+        from conversation v join task_commands c on c.id = v.command_id
         where ${TYPED} and c.status in ${SENT}
         union all
         select task_id, author_user_id, created_at, false, true from delivered where author_type = 'user' and author_user_id <> reviewer_user_id
         union all -- a first message whose outcome is not known yet, or never was
         select t.id, ${SENDER}, c.created_at, true, false from subject t join task_commands c on c.organization_id = t.organization_id and c.agent_id = t.agent_id
           and c.action = 'send' and c.status in ('dispatching', 'uncertain') and c.task_id is null and c.created_at between t.created_at - interval '1 day' and t.created_at
-          left join security_audit_events a on ${AUDIT_OF}
         where t.origin = 'discovered'
       )
       select s.task_id, s.user_id, bool_or(s.started) as started
@@ -127,7 +126,7 @@ export class DatabaseApprovalGate implements ApprovalGate {
       ), lost as (
         select c.id, c.task_id, c.message_id, c.created_at, c.updated_at, s.context from scope s
           join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = ${laneSql("?", "coalesce(s.context, s.task)")}
-          join task_commands c on c.id = q.aggregate_id and c.status = 'uncertain' left join security_audit_events a on ${AUDIT_OF}
+          join task_commands c on c.id = q.aggregate_id and c.status = 'uncertain'
         where ${TYPED} and ${SENDER} = ?
       )
       select 1 from lost l where not exists (select 1 from tasks t where t.id = l.task_id and (t.updated_at > l.updated_at or exists (select 1 from sync_cursors y
@@ -139,7 +138,7 @@ export class DatabaseApprovalGate implements ApprovalGate {
   }
 
   async sender(commandId: string) {
-    const rows = await this.query<{ user_id: string | null }>(`select ${SENDER} as user_id from task_commands c left join security_audit_events a on ${AUDIT_OF} where c.id = ?`, [commandId]);
+    const rows = await this.query<{ user_id: string | null }>(`select ${SENDER} as user_id from task_commands c where c.id = ?`, [commandId]);
     return rows[0]?.user_id ?? null;
   }
 
