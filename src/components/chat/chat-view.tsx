@@ -54,9 +54,11 @@ import { cn } from "@/lib/utils";
 /** A message can be restarted while its task has not finished. */
 const canRestart = (task: TrackedTask) => task.kind !== "message" && isOpenTask(task);
 
-/** What happened to the messages sent to a working task. The labels are a convenience, so a failed read changes nothing. */
-const readSteering = (localId: string, signal?: AbortSignal) =>
-  apiFetch<{ task?: DurableTaskView }>(`/api/tasks/${localId}`, { signal }).then(({ task }) => task?.steering ?? [], () => undefined);
+/** What only a task's detail says: what happened to the messages sent while it worked, and whether this person may send to it. */
+interface TaskFacts { steering: SteeringEntry[]; canOperate?: boolean }
+/** A failed read changes nothing on screen: the server still judges every message. */
+const readFacts = (localId: string, signal?: AbortSignal) =>
+  apiFetch<{ task?: DurableTaskView }>(`/api/tasks/${localId}`, { signal }).then(({ task }): TaskFacts => ({ steering: task?.steering ?? [], canOperate: task?.canOperate }), () => undefined);
 
 /** `held`: an approval of another task in the conversation would refuse the new task after this one was canceled. */
 function RestartButton({ held, onClick }: { held: boolean; onClick: () => void }) {
@@ -117,8 +119,8 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
   const [renderedAt] = useState(() => Date.now());
   // What the person last tried to send, so a finished task can be replaced by a new one in the same conversation.
   const [lastSend, setLastSend] = useState<OutgoingPart[] | null>(null);
-  // What happened to each message sent to a working task, by task. Read from the task's detail: list rows and snapshots do not carry it.
-  const [steering, setSteering] = useState<Record<string, SteeringEntry[]>>({});
+  // By task. Read from the task's detail: list rows and snapshots do not carry it.
+  const [facts, setFacts] = useState<Record<string, TaskFacts>>({});
   // "Stop and restart with this instruction" in progress: which message, and how far the two steps got.
   const [restart, setRestart] = useState<{ task: TrackedTask; messageId: string; startMessageId?: string; parts: OutgoingPart[]; progress: RestartProgress; attempt: number } | null>(null);
   const restartInFlight = useRef(false);
@@ -136,22 +138,28 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
   }, []);
 
   const outputModes = outOverride ?? (view?.outputModes.length ? view.outputModes : settings.acceptedOutputModes);
-  const openTasks = tasks.filter(isOpenTask);
+  const agentGone = !agent && agentsStatus === "ready";
+  const mayOperate = !agentGone && agent?.canOperate !== false;
+  // Operating one skill of the agent is enough for the agent's own `canOperate`, so each task is judged by what the server says about
+  // its skill. A person refused for one of them does not operate the whole agent, and then a new task cannot join this conversation.
+  const refusedSkills = new Set(tasks.filter((task) => facts[task.localId ?? ""]?.canOperate === false).map((task) => task.skillId ?? ""));
+  const mayOperateOn = (task: TrackedTask) => mayOperate && !refusedSkills.has(task.skillId ?? "");
+  const mayStartHere = refusedSkills.size === 0;
+  const openTasks = tasks.filter((task) => isOpenTask(task) && mayOperateOn(task));
   const defaultTarget =
     [...openTasks].reverse().find((task) => needsYou(task.state))?.taskId ??
     openTasks.at(-1)?.taskId ??
     NEW_TASK;
-  const target = override && (override === NEW_TASK || openTasks.some((task) => task.taskId === override)) ? override : defaultTarget;
+  const target = override && ((override === NEW_TASK && mayStartHere) || openTasks.some((task) => task.taskId === override)) ? override : defaultTarget;
   const targetTask = openTasks.find((task) => task.taskId === target);
   const extensions = view?.extensions ?? [];
   const a2uiOn = extensions.includes(A2UI_EXTENSION_URI);
   const composer = composerState({
     // A list that could not be loaded says nothing about the agent, so the server decides.
-    agent: agent ? agentStatus(agent) : agentsStatus === "ready" ? "gone" : agentsStatus === "error" ? "unreachable" : "checking",
-    canOperate: agent?.canOperate, approvals, target: targetTask, extensions, a2ui: a2uiOn,
+    agent: agent ? agentStatus(agent) : agentGone ? "gone" : agentsStatus === "error" ? "unreachable" : "checking",
+    canOperate: mayStartHere || openTasks.length > 0 ? agent?.canOperate : false, approvals, target: targetTask, extensions, a2ui: a2uiOn,
   });
   const locked = composer.mode === "locked";
-  const mayOperate = agent?.canOperate !== false;
 
   const liveTask = [...tasks].reverse().find((task) => task.kind !== "message");
   const headerState = liveTask ? stateLabel(liveTask.state) : tasks.length ? "Message" : null;
@@ -159,19 +167,20 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
   // Follow new content while you are at the bottom, however it grows; scrolling up to read pauses it.
   const { follow } = useStickToBottom({ scroller, watch: [column, composerBar] });
 
-  const showSteering = useCallback((localId: string, entries: SteeringEntry[] | undefined) => {
-    if (entries) setSteering((current) => ({ ...current, [localId]: entries }));
+  const showFacts = useCallback((localId: string, read: TaskFacts | undefined) => {
+    if (read) setFacts((current) => ({ ...current, [localId]: read }));
   }, []);
-  // Read again whenever a task of this conversation changes: the agent may have answered since.
-  const taskVersions = tasks.filter((task) => task.kind !== "message" && task.localId).map((task) => `${task.localId}:${(task as { version?: number }).version ?? ""}:${task.state}`).join("|");
+  // Read again whenever a task of this conversation changes: the agent may have answered since. A direct message has nothing to steer,
+  // so it is read only when no earlier entry tells whether this person may use its skill.
+  const taskVersions = tasks.filter((task, index) => task.localId && (task.kind !== "message" || tasks.findIndex((other) => other.skillId === task.skillId) === index)).map((task) => `${task.localId}:${(task as { version?: number }).version ?? ""}:${task.state}`).join("|");
   useEffect(() => {
     const controller = new AbortController();
     for (const entry of taskVersions ? taskVersions.split("|") : []) {
       const localId = entry.split(":")[0];
-      void readSteering(localId, controller.signal).then((entries) => showSteering(localId, entries));
+      void readFacts(localId, controller.signal).then((read) => showFacts(localId, read));
     }
     return () => controller.abort();
-  }, [taskVersions, showSteering]);
+  }, [taskVersions, agent?.canOperate, showFacts]);
 
   const pushWire = (dir: WireEntry["dir"], kind: string, json: unknown) =>
     setWire((entries) => [...entries.slice(-199), { id: wireId.current++, at: Date.now(), dir, kind, json }]);
@@ -275,7 +284,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
       setSending(false);
       setPending(null);
       const sentTo = effectiveTarget?.localId;
-      if (sentTo) void readSteering(sentTo).then((entries) => showSteering(sentTo, entries));
+      if (sentTo) void readFacts(sentTo).then((read) => showFacts(sentTo, read));
     }
   }
 
@@ -308,7 +317,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
     try {
       const result = await runRestart(restartSteps(current), from, (progress) => setRestart((now) => (now ? { ...now, progress } : now)), current.progress);
       const { localId } = current.task;
-      if (localId) void readSteering(localId).then((entries) => showSteering(localId, entries));
+      if (localId) void readFacts(localId).then((read) => showFacts(localId, read));
       if (result.start.status === "done") toast.success("New task started");
     } finally { restartInFlight.current = false; }
   }
@@ -333,7 +342,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
   const theAgent: Speaker = { name, agentId };
   const taskCard = (task: TrackedTask) => (
     <TaskCard key={`card-${task.taskId}`} task={task} approvals={approvals?.decisions.filter((decision) => decision.taskId === task.localId) ?? []}
-      onDecided={refreshApprovals} onCancel={mayOperate ? () => cancelTask(task) : undefined} />
+      onDecided={refreshApprovals} onCancel={mayOperateOn(task) ? () => cancelTask(task) : undefined} />
   );
 
   const contextId = tasks.find((task) => task.contextId)?.contextId;
@@ -424,22 +433,26 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
                 if (startsRun) runs.set(index, [message]);
                 else for (const [start, list] of runs) if (start + list.length === index) list.push(message);
               });
+              const operable = mayOperateOn(task);
+              const { steering = [] } = facts[task.localId ?? ""] ?? {};
+              // The new task of a restart joins this conversation, which takes access to the whole agent.
+              const restartable = operable && mayStartHere && !view?.requiresSkill && canRestart(task);
               const rows = task.messages.flatMap((message, index) => [
                 ...(activityMessageIds.has(message.id) || isUpdate(index) || (repeated && index === lastIndex) ? [] : [
                   ...sender(message.role === "user" ? personOf(message, viewerId) : theAgent, message.id),
                   message.role === "user" ? (
                     <Fragment key={message.id}>
                       <UserBubble message={message} form={answeredForm(task.messages, index, startForm)} />
-                      {(steering[task.localId ?? ""] ?? []).filter((entry) => entry.messageId === message.id).map((entry) => (
+                      {steering.filter((entry) => entry.messageId === message.id).map((entry) => (
                         <Fragment key={entry.commandId}>
                           <SteeringChip entry={entry} />
-                          {mayOperate && canRestart(task) && <RestartButton held={restartHeld(approvals?.block, task)} onClick={() => setRestart({ task, messageId: message.id, parts: outgoingFromParts(message.parts), progress: initialRestart(), attempt: 0 })} />}
+                          {restartable && <RestartButton held={restartHeld(approvals?.block, task)} onClick={() => setRestart({ task, messageId: message.id, parts: outgoingFromParts(message.parts), progress: initialRestart(), attempt: 0 })} />}
                         </Fragment>
                       ))}
                     </Fragment>
                   ) : (
                     <AgentBubble key={message.id} message={message} taskState={task.kind === "message" ? undefined : task.state} onReply={(text) => void send([{ text, mediaType: "text/plain" }], task)}
-                      extensions={extensions} a2ui={a2uiOn} answered={sending || index !== task.messages.length - 1} locked={composer.mode !== "open"}
+                      extensions={extensions} a2ui={a2uiOn} answered={sending || index !== task.messages.length - 1} locked={composer.mode !== "open" || !operable}
                       onSubmitForm={(submission) => send([{ data: submission, mediaType: "application/json" }], task)} />
                   ),
                 ]),
@@ -447,10 +460,10 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
                 ...(runs.has(index) ? [...sender(theAgent, `log-${message.id}`), <ProgressLog key={`log-${message.id}`} messages={runs.get(index)!} active={isOpenTask(task)} agentName={name} />] : []),
               ]);
               // Messages that never reached the task (the agent refused them, or Taskbay cannot tell) are not in its history, so they are shown here.
-              const unsent = (steering[task.localId ?? ""] ?? []).filter((entry) => entry.text && !task.messages.some((message) => message.id === entry.messageId));
+              const unsent = steering.filter((entry) => entry.text && !task.messages.some((message) => message.id === entry.messageId));
               return (
                 <div key={task.taskId} className="flex flex-col gap-3.5">
-                  {mayOperate && <LoadAgentHistoryButton task={task} onLoaded={upsertTask} />}
+                  {operable && <LoadAgentHistoryButton task={task} onLoaded={upsertTask} />}
                   {task.origin === "discovered" && <DiscoveredMarker task={task} now={renderedAt} />}
                   {history.length > 0 && <AgentHistoryDivider>What Taskbay received</AgentHistoryDivider>}
                   {rows}
@@ -458,12 +471,12 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
                     <Fragment key={entry.commandId}>
                       <UserBubble message={{ id: entry.messageId, role: "user", parts: normalizeParts([{ text: entry.text }]), timestamp: entry.sentAt }} />
                       <SteeringChip entry={entry} />
-                      {mayOperate && canRestart(task) && <RestartButton held={restartHeld(approvals?.block, task)} onClick={() => setRestart({ task, messageId: entry.messageId, parts: [{ text: entry.text!, mediaType: "text/plain" }], progress: initialRestart(), attempt: 0 })} />}
+                      {restartable && <RestartButton held={restartHeld(approvals?.block, task)} onClick={() => setRestart({ task, messageId: entry.messageId, parts: [{ text: entry.text!, mediaType: "text/plain" }], progress: initialRestart(), attempt: 0 })} />}
                     </Fragment>
                   ))}
                   {a2uiOn && (
                     <A2uiSurfaces state={surfacesFromParts(task.messages.filter((message) => message.role === "agent").flatMap((message) => message.parts))}
-                      interactive={!sending && composer.mode === "open" && isOpenTask(task)} onAction={(message) => send([{ data: message, mediaType: "application/a2ui+json" }], task)} />
+                      interactive={!sending && composer.mode === "open" && operable && isOpenTask(task)} onAction={(message) => send([{ data: message, mediaType: "application/a2ui+json" }], task)} />
                   )}
                   {task.kind !== "message" && task.messages.length === 0 && taskCard(task)}
                   {(activity.length > 0 || activityMessages.length > 0) && [...sender(theAgent, `act-${task.taskId}`), <ActivityLog key="activity" artifacts={activity} messages={activityMessages} active={isOpenTask(task)} />]}
@@ -482,7 +495,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
             {error && failedSend && !tasks.some((task) => task.messages.some((message) => message.id === failedSend.message.id)) &&
               [...sender(YOU, `failed-${failedSend.message.id}`), <UserBubble key={`failed-${failedSend.message.id}`} message={failedSend.message} notSent />]}
             {error && <CommandError failure={error}
-              onStartNew={lastSend && !locked ? () => { setError(null); void send(lastSend, undefined, { forceNew: true }); } : undefined}
+              onStartNew={lastSend && !locked && mayStartHere ? () => { setError(null); void send(lastSend, undefined, { forceNew: true }); } : undefined}
               onRetry={failedSend && !locked && canResend(error) ? () => { void send(failedSend.parts, failedSend.forTask, { forceNew: failedSend.forceNew }); } : undefined} />}
           </div>
         </div>
@@ -496,7 +509,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
             )}
             {/* Hidden instead of removed while it is locked, so nothing that was typed or attached is lost. */}
             <div ref={messageBox} hidden={locked}>
-              <ReplyTargetPicker tasks={openTasks} value={target} onChange={setOverride} />
+              <ReplyTargetPicker tasks={openTasks} value={target} newTask={mayStartHere} onChange={setOverride} />
               {view?.requiresSkill && !targetTask && (
                 <label className="mx-4 mt-2.5 flex items-center gap-2 text-sm md:mx-6">
                   Skill

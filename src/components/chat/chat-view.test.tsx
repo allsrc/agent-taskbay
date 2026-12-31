@@ -35,9 +35,11 @@ const held: ConversationApprovals = { block: { kind: "approval_open", hidden: 0,
   decisions: [{ id: "ap", taskId: "local-one", title: "Delete it", summary: "", risk: "high", status: "pending", expiresAt: "2030-01-01T00:00:00Z", viewer: { mayDecide: true, mayReject: true, barred: null } } as unknown as ConversationApprovals["decisions"][number]] };
 
 let container: HTMLDivElement, root: Root, approvals: ConversationApprovals, agents: CatalogEntry[], sent: Array<Record<string, unknown>>, answer: () => Response;
+/** What a task's own page adds to it, by local ID. */
+let details: Record<string, Partial<DurableTaskView>>;
 beforeEach(() => {
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
-  approvals = { decisions: [], block: null }; agents = [agent()]; sent = []; answer = () => new Response("event: end\ndata: {}\n\n"); router.push.mockClear();
+  approvals = { decisions: [], block: null }; agents = [agent()]; details = {}; sent = []; answer = () => new Response("event: end\ndata: {}\n\n"); router.push.mockClear();
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   Element.prototype.scrollTo = () => undefined; window.scrollTo = () => undefined;
@@ -45,7 +47,7 @@ beforeEach(() => {
     if (url === "/api/agents") return Response.json({ agents });
     if (url.startsWith("/api/decisions?conversationOf=")) return Response.json(approvals);
     if (url.endsWith("/stream")) { sent.push(JSON.parse(String(init?.body))); return answer(); }
-    return Response.json({ task: {} });
+    return Response.json({ task: details[url.replace("/api/tasks/", "")] ?? {} });
   }));
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
@@ -121,6 +123,47 @@ describe("someone who may only read", () => {
     expect(container.querySelector("[data-lock]")!.textContent).toContain("needs operate access");
     expect(button("Staging")!.disabled).toBe(true);
     for (const name of ["Cancel", "Load agent history", "Stop and restart with this", "New conversation"]) expect(button(name), name).toBeUndefined();
+  });
+  const working = (id: string, minute: number, extra: Partial<DurableTaskView> = {}) => task(id, minute, data({}), { state: "TASK_STATE_WORKING", messages: [said(`${id}-u`, "user", `Start ${id}`)], ...extra });
+  const steered = (id: string) => [{ messageId: `${id}-u`, commandId: `${id}-c`, sentAt: "2026-01-01T00:00:00Z", outcome: "delivered" as const }];
+  it("is told so in a conversation of a skill they may not use, although they may use another one", async () => {
+    details = { "local-one": { canOperate: false } };
+    await show([task("one", 1, data({ options: ["Staging"] }))]);
+    expect(container.querySelector("[data-lock]")!.textContent).toContain("needs operate access");
+    expect(button("Staging")!.disabled).toBe(true);
+    for (const name of ["Cancel", "Load agent history"]) expect(button(name), name).toBeUndefined();
+    expect(button("New conversation")).toBeDefined();
+  });
+  it("can still answer the tasks of their own skill beside the others", async () => {
+    details = { "local-one": { canOperate: true, steering: steered("one") }, "local-two": { canOperate: false, steering: steered("two") } };
+    await show([working("one", 1, { skillId: "alpha" }), working("two", 2)]);
+    expect(container.querySelector("[data-lock]")).toBeNull();
+    const targets = [...container.querySelectorAll("input[name=reply-target]")].map((input) => input.parentElement!.textContent);
+    expect(targets).toEqual([expect.stringContaining("Task one")]);
+    expect([...container.querySelectorAll("button")].filter((item) => item.textContent?.trim() === "Cancel")).toHaveLength(1);
+    // A new task would not be let into this conversation, so stopping the old one for it would only lose work.
+    expect(button("Stop and restart with this")).toBeUndefined();
+    await write("More");
+    await press("Send");
+    expect(sent[0]).toMatchObject({ taskId: "one", skillId: "alpha" });
+  });
+  it("is not offered a restart when every new task starts a new conversation", async () => {
+    details = { "local-one": { canOperate: true, steering: steered("one") } };
+    await show([working("one", 1, { skillId: "s" })]);
+    expect(button("Stop and restart with this")).toBeDefined();
+    agents = [agent({ card: { ...(agent().card as object), access: { requiresSkill: true } } })];
+    await show([working("one", 1, { skillId: "s" })]);
+    expect(button("Stop and restart with this")).toBeUndefined();
+  });
+});
+
+describe("an agent that was removed", () => {
+  it("offers nothing that would need it", async () => {
+    agents = [];
+    details = { "local-one": { canOperate: true } };
+    await show([task("one", 1, data({ options: ["Staging"] }))]);
+    expect(container.querySelector("[data-lock]")!.textContent).toContain("no longer available");
+    for (const name of ["Cancel", "Load agent history", "New conversation"]) expect(button(name), name).toBeUndefined();
   });
 });
 

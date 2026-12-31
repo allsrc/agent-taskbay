@@ -14,7 +14,12 @@ const chip = "inline-flex max-w-full items-center rounded-full border font-mono 
 const chosen = "border-brand bg-brand-soft text-brand-text";
 
 /** Which task the next message goes to. Native radio buttons, so the arrow keys work. */
-export function ReplyTargetPicker({ tasks, value, onChange }: { tasks: TrackedTask[]; value: string; onChange: (target: string) => void }) {
+export function ReplyTargetPicker({ tasks, value, newTask, onChange }: {
+  tasks: TrackedTask[]; value: string;
+  /** This person may start a new task in the conversation. */
+  newTask: boolean;
+  onChange: (target: string) => void;
+}) {
   if (tasks.length === 0) return null;
   const radio = (target: string) => (
     <input type="radio" name="reply-target" className="sr-only" checked={value === target} onChange={() => onChange(target)} />
@@ -32,10 +37,10 @@ export function ReplyTargetPicker({ tasks, value, onChange }: { tasks: TrackedTa
           <CopyIdButton value={task.taskId} label="Copy Task ID" className="mr-1 text-current" />
         </span>
       ))}
-      <label className={cn(chip, "cursor-pointer gap-1 px-2.5 py-1", value === NEW_TASK ? chosen : "border-border text-muted-foreground hover:text-foreground")}>
+      {newTask && <label className={cn(chip, "cursor-pointer gap-1 px-2.5 py-1", value === NEW_TASK ? chosen : "border-border text-muted-foreground hover:text-foreground")}>
         {radio(NEW_TASK)}
         <Plus className="size-3" aria-hidden /> New task
-      </label>
+      </label>}
     </fieldset>
   );
 }

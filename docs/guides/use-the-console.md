@@ -124,7 +124,7 @@ The whole request, including base64 files, must stay under 16 MB. Larger request
 
 ### Pick which task a message goes to
 
-When the conversation has unfinished tasks, a **Send to** row appears above the box. Each chip shows the start of a task ID and its state. The default is the newest task waiting for input or authorization, otherwise the newest unfinished task. **New task** sends inside the same conversation without a task ID, so the agent can open a new task or just reply.
+When the conversation has unfinished tasks, a **Send to** row appears above the box. Each chip shows the start of a task ID and its state. The default is the newest task waiting for input or authorization, otherwise the newest unfinished task. **New task** sends inside the same conversation without a task ID, so the agent can open a new task or just reply. Tasks of a skill you may not send to are left out, and so is **New task** when the conversation has one, because that needs access to the whole agent.
 
 If your access to an agent is limited to one skill, a **Skill** picker appears for new tasks, and each new task starts a new conversation context. See [skill routing](../reference/extensions/skill-routing.md).
 
@@ -152,7 +152,7 @@ To change direction, choose **Stop and restart with this** under a message you s
 1. Cancel the task. The agent decides whether it stops.
 2. Start a new task in this conversation with the same message, referencing the old one (`referenceTaskIds`). The old task then lists it under related tasks.
 
-Step 2 runs only after the old task reads back as canceled. If the agent says the task can no longer be canceled and it has in fact finished, step 2 runs too. Partial work may or may not be kept; Taskbay cannot tell.
+Step 2 runs only after the old task reads back as canceled. If the agent says the task can no longer be canceled and it has in fact finished, step 2 runs too. Partial work may or may not be kept; Taskbay cannot tell. The button is there only for people with **operate** access to the whole agent: with access to one skill, a new task cannot join the conversation.
 
 | What happens | What you see |
 | --- | --- |
@@ -190,7 +190,7 @@ A notice takes the place of the message box when the server would refuse a messa
 | --- | --- | --- |
 | This conversation is waiting for an approval | An approval is open for a task in it, and that holds the whole conversation, for everyone. | **Review approval** if you may decide it. Otherwise the notice says why someone else must, and **Open approval** leads to it. **New conversation** is always possible. |
 | Someone else must answer the agent | The agent asked for an approval and did not get one: it was rejected, expired, replaced or sent back, or the approved answer has not reached the agent yet. You had a part in this work. | **Propose a reply** opens a request that someone else approves. **Open approval** shows what happened, and is where to submit a new version of a request that was sent back. **Cancel task**, or **New conversation**. |
-| You can read this conversation | You have no **operate** access to the agent. | Ask an administrator for a grant. |
+| You can read this conversation | You have no **operate** access to the agent, or to the skill of the tasks here. | Ask an administrator for a grant. |
 | Taskbay cannot talk to this agent | Its card offers nothing Taskbay can use. | See the agent page. |
 | This agent is no longer available | It was removed, or you lost access to it. | You can still read the conversation. |
 
