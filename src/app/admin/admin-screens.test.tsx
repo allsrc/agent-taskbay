@@ -26,17 +26,18 @@ const base: SecurityView = {
 };
 let container: HTMLDivElement, root: Root, view: SecurityView;
 let sent: unknown[];
-let refusal: string | undefined;
+let refusal: string | undefined, unreadable: boolean;
 
 beforeEach(() => {
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
-  view = structuredClone(base); sent = []; refusal = undefined;
+  view = structuredClone(base); sent = []; refusal = undefined; unreadable = false;
   useAgentStore.setState({ agents: [{ id: "a1", cardUrl: "https://agent.test/card", source: "managed" }], status: "ready" });
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method && init.method !== "GET") {
       sent.push(JSON.parse(String(init.body)));
       return refusal ? Response.json({ error: { message: refusal } }, { status: 409 }) : Response.json({ updated: true });
     }
+    if (unreadable && url === "/api/admin/security") return Response.json({ error: { message: "Something went wrong on the server. Try again." } }, { status: 500 });
     return Response.json(url === "/api/escalation-policies" ? { policies: [], people: {} } : view);
   }));
 });
@@ -58,6 +59,8 @@ async function fill(selector: string, value: string) {
     field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
   });
 }
+const focusWindow = () => act(async () => { window.dispatchEvent(new Event("focus")); });
+const alert = () => container.querySelector("[role=alert]")?.textContent;
 const listed = (label: string) => container.querySelector(`ul[aria-label="${label}"]`)?.textContent ?? "";
 
 describe("Admin forms send what was filled in", () => {
@@ -99,6 +102,12 @@ describe("Admin shows what is really in effect", () => {
     expect(listed("Active grants")).toContain("Team: Ops"); expect(listed("Active grants")).not.toContain("Team: Old");
     expect(listed("Paused grants")).toContain("Team: Old · The team is disabled");
   });
+  it("counts a team's grants by the same rule", async () => {
+    await show(<TeamsPage />);
+    expect(container.textContent).toContain("1 person · 1 grant"); expect(listed("Disabled teams")).toContain("0 people · 1 paused grant");
+    await act(async () => useAgentStore.setState({ agents: [] }));
+    expect(container.textContent).toContain("1 person · 1 paused grant");
+  });
   it("lists disabled teams with a way back, and names deactivated members", async () => {
     await show(<TeamsPage />);
     expect(listed("Members of Ops")).toContain("Cy deactivated");
@@ -114,7 +123,31 @@ describe("Admin shows what is really in effect", () => {
     expect(sent).toEqual([]);
     await press("Change role");
     expect(sent).toEqual([{ action: "changeRole", membershipId: "bo", role: "admin" }]);
-    expect(container.querySelector("[role=alert]")?.textContent).toBe(refusal);
+    expect(alert()).toBe(refusal);
     expect(container.querySelector<HTMLSelectElement>("select[aria-label='Role of Bo']")!.value).toBe("operator");
+    await focusWindow();
+    expect(alert()).toBe(refusal);
+  });
+});
+
+describe("Admin when the organization cannot be read", () => {
+  it("offers to try again, also on the page for policies", async () => {
+    unreadable = true;
+    await show(<PoliciesPage />);
+    expect(alert()).toContain("Something went wrong on the server.");
+    expect(container.querySelector("#escalation-target")).toBeNull();
+    unreadable = false;
+    await press("Try again");
+    expect(container.querySelector("#escalation-target")?.textContent).toContain("Bo (operator)");
+  });
+  it("drops the message as soon as a later read works, and keeps the screen when a later one fails", async () => {
+    unreadable = true;
+    await show(<PeoplePage />);
+    unreadable = false;
+    await focusWindow();
+    expect(listed("People")).toContain("Bo"); expect(alert()).toBeUndefined();
+    unreadable = true;
+    await focusWindow();
+    expect(listed("People")).toContain("Bo"); expect(alert()).toBeUndefined();
   });
 });

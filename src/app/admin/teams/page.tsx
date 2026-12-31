@@ -6,30 +6,35 @@ import { Plus, X } from "lucide-react";
 import { Page } from "@/components/console/page";
 import { useAdminData } from "@/components/admin/admin-data";
 import { ErrorLine, WhenLoaded } from "@/components/admin/admin-status";
+import { useKnownAgents } from "@/components/admin/use-known-agents";
 import { Panel } from "@/components/patterns/layout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { NativeSelect } from "@/components/ui/native-select";
-import { personName, type SecurityView } from "@/lib/admin-access";
+import { grantStanding, personName, type SecurityView } from "@/lib/admin-access";
 
 type Team = SecurityView["teams"][number];
 
-/** "2 people · 1 grant". */
-function teamSize(view: SecurityView, team: Team) {
+/** "2 people · 1 grant", and the paused grants when there are any. */
+function teamSize(view: SecurityView, team: Team, agentIds?: ReadonlySet<string>) {
   const people = view.teamMembers.filter((link) => link.teamId === team.id).length;
-  const grants = view.grants.filter((grant) => grant.enabled && grant.subjectType === "team" && grant.subjectId === team.id).length;
-  return `${people} ${people === 1 ? "person" : "people"} · ${grants} ${grants === 1 ? "grant" : "grants"}`;
+  const standings = view.grants.filter((grant) => grant.subjectType === "team" && grant.subjectId === team.id)
+    .map((grant) => grantStanding(view, grant, agentIds)).filter((standing) => standing !== "revoked");
+  const active = standings.filter((standing) => standing === "in_effect").length, paused = standings.length - active;
+  return [`${people} ${people === 1 ? "person" : "people"}`, (active > 0 || !paused) && `${active} ${active === 1 ? "grant" : "grants"}`,
+    paused > 0 && `${paused} paused ${paused === 1 ? "grant" : "grants"}`].filter(Boolean).join(" · ");
 }
 
 function TeamPanel({ view, team }: { view: SecurityView; team: Team }) {
   const { change, busy } = useAdminData();
   const { confirm, dialog } = useConfirm();
+  const { ids } = useKnownAgents();
   const members = view.teamMembers.filter((link) => link.teamId === team.id)
     .map((link) => ({ ...link, name: personName(view, link.membershipId), role: view.memberships.find((member) => member.id === link.membershipId)?.role }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const candidates = view.memberships.filter((member) => !members.some((link) => link.membershipId === member.id)).sort((a, b) => a.name.localeCompare(b.name));
   return (
-    <Panel title={team.name} description={teamSize(view, team)}
+    <Panel title={team.name} description={teamSize(view, team, ids)}
       action={<Button variant="outline" size="sm" disabled={busy} aria-label={`Disable ${team.name}`} onClick={async () => {
         if (await confirm({ title: `Disable team “${team.name}”?`, description: "Its grants stop applying now. The team keeps its people and grants, and you can enable it again.", confirmLabel: "Disable team", destructive: true }))
           void change({ action: "disableTeam", teamId: team.id });
@@ -61,6 +66,7 @@ function TeamPanel({ view, team }: { view: SecurityView; team: Team }) {
 
 export default function TeamsPage() {
   const { change, busy } = useAdminData();
+  const { ids } = useKnownAgents();
   const [name, setName] = useState("");
   return (
     <Page title="Teams" description="A team is a group of people. Give the team a grant once and everyone in it gets that access.">
@@ -84,7 +90,7 @@ export default function TeamsPage() {
                   <ul className="divide-y rounded-xl border bg-card" aria-label="Disabled teams">
                     {disabled.map((team) => (
                       <li key={team.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
-                        <div className="min-w-0 flex-1"><p className="truncate font-medium">{team.name}</p><p className="text-xs text-muted-foreground">{teamSize(view, team)}</p></div>
+                        <div className="min-w-0 flex-1"><p className="truncate font-medium">{team.name}</p><p className="text-xs text-muted-foreground">{teamSize(view, team, ids)}</p></div>
                         <Button variant="outline" size="sm" disabled={busy} aria-label={`Enable ${team.name}`} onClick={() => void change({ action: "enableTeam", teamId: team.id })}>Enable</Button>
                       </li>
                     ))}

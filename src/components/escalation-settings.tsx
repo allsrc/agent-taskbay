@@ -1,20 +1,20 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
-import { useAdminData } from "./admin/admin-data";
 import { Panel } from "./patterns/layout";
 import { Button } from "./ui/button";
 import { Label } from "./ui/label";
 import { NativeSelect } from "./ui/native-select";
 import { apiFetch } from "@/lib/api-fetch";
+import type { SecurityView } from "@/lib/admin-access";
 import { failureFromError } from "@/lib/command-failure";
 import { agentOptionLabel, useAgentStore } from "@/store/agent-store";
 import type { EscalationPolicyView } from "@/shared/workflow-types";
 
 interface PolicyData { policies: EscalationPolicyView[]; people: Record<string, string> }
 
-/** Where overdue, owned work goes. Part of the Admin screens, which load the organization's people. */
-export function EscalationSettings() {
-  const members = useAdminData().data?.memberships.filter((member) => ["admin", "operator"].includes(member.role)) ?? [];
+/** Where overdue, owned work goes. */
+export function EscalationSettings({ memberships }: Pick<SecurityView, "memberships">) {
+  const members = memberships.filter((member) => ["admin", "operator"].includes(member.role));
   const agents = useAgentStore((state) => state.agents);
   const [data, setData] = useState<PolicyData>();
   const [error, setError] = useState("");

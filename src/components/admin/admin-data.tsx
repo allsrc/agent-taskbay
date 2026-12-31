@@ -20,39 +20,47 @@ const AdminContext = createContext<AdminData | null>(null);
 /** Loads the organization's people, teams and grants once for every Admin screen. The layout mounts it for administrators only. */
 export function AdminDataProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<SecurityView>();
-  const [error, setError] = useState("");
+  /** Why the last read failed, and why the last change was refused. Reading again only settles the first. */
+  const [unread, setUnread] = useState("");
+  const [refused, setRefused] = useState("");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
-  // Only the latest read counts, so a slow one never puts an older state back on the screen.
-  const latest = useRef(0);
+  // Reads are numbered, so a slow one never puts an older state back on the screen.
+  const started = useRef(0), shown = useRef(0);
 
+  /** Reads the organization and answers with the step that puts the result on the screen. A quiet one keeps a failure to itself. */
   const read = useCallback(async () => {
-    const turn = ++latest.current;
-    const next = await apiFetch<SecurityView>("/api/admin/security");
-    return () => { if (turn === latest.current) setData(next); };
+    const turn = ++started.current;
+    const { next, failure } = await apiFetch<SecurityView>("/api/admin/security").then((value) => ({ next: value, failure: "" }),
+      (cause: unknown) => ({ next: undefined, failure: failureFromError(cause, "Could not load the organization.").message }));
+    return ({ quiet = false } = {}) => {
+      if (turn < shown.current || (quiet && failure)) return;
+      shown.current = turn;
+      if (next) setData(next);
+      setUnread(failure);
+    };
   }, []);
-  /** Shows what was read and answers with the reason when that failed. */
-  const refresh = useCallback(() => read().then((show) => { show(); return ""; }, (cause: unknown) => failureFromError(cause, "Could not load the organization.").message), [read]);
 
   useEffect(() => {
-    void refresh().then(setError);
+    void read().then((show) => show());
     // Another administrator may have changed something while this tab was in the background. A failure here leaves the screen as it is.
-    const onFocus = () => { void refresh(); };
+    const onFocus = () => { void read().then((show) => show({ quiet: true })); };
     window.addEventListener("focus", onFocus);
     return () => window.removeEventListener("focus", onFocus);
-  }, [refresh]);
+  }, [read]);
 
-  const reload = useCallback(async () => { setError(await refresh()); }, [refresh]);
+  const reload = useCallback(async () => { (await read())(); }, [read]);
 
   const change = useCallback(async (input: Record<string, unknown>) => {
-    setBusy(true); setSaved(false); setError("");
-    const refused = await apiFetch("/api/admin/security", { json: input }).then(() => "", (cause: unknown) => failureFromError(cause, "Could not make the change.").message);
+    setBusy(true); setSaved(false); setRefused("");
+    const refusal = await apiFetch("/api/admin/security", { json: input }).then(() => "", (cause: unknown) => failureFromError(cause, "Could not make the change.").message);
     // After a refusal too: the reason is often that someone else changed the same thing first.
-    const unread = await refresh();
-    setError(refused || unread); setSaved(!refused); setBusy(false);
-    return !refused;
-  }, [refresh]);
+    await reload();
+    setRefused(refusal); setSaved(!refusal); setBusy(false);
+    return !refusal;
+  }, [reload]);
 
+  const error = refused || unread;
   const value = useMemo(() => ({ data, error, busy, reload, change }), [data, error, busy, reload, change]);
   return (
     <AdminContext.Provider value={value}>
