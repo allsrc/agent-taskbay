@@ -62,7 +62,7 @@ Check these before you start the new version.
 - **One person and real sign-in: set `A2A_APPROVAL_SELF_REVIEW=allow` first**, for the web process and the worker. Outside development sign-in, nobody can approve work they caused any more. Without the setting, a person who works alone can only reject approvals and cancel tasks. Local mode (`npx agent-taskbay`) needs nothing. See [If you work alone](approvals-and-ownership.md#if-you-work-alone).
 - **Two or more people: check that somebody else can decide.** For each agent that asks for approvals, at least two people need the `operator` or `admin` role and access to it. Administrators cannot approve work they caused either.
 - **Microsoft Entra ID: check `A2A_OIDC_ISSUER`.** Only `https://login.microsoftonline.com/<tenant ID>/v2.0` and its US Government and China hosts are accepted. With any other form nobody can sign in. People you added by `sub` keep working; add new ones by Object ID. See [Your provider](sign-in-and-roles.md#your-provider).
-- **Rules and scripts that match names:** the worker loops `reconciliation-1` and `reconciliation-2` are now one, `reconciliation`, and some audit entries have a new name. The [changelog](../../CHANGELOG.md#unreleased) lists them, with the answers that API clients see for the first time.
+- **Scripts that read the audit trail or call the API:** some audit entries have a new name, the CSV export has more columns, and API clients can get answers they did not get before. The [changelog](../../CHANGELOG.md#unreleased) lists them.
 
 ### Migrations
 
