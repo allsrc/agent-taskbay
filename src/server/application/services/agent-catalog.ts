@@ -10,6 +10,7 @@ import type { CatalogEntry } from "../../../shared/agent-types";
 import { buildConnectionView, cardInterfaces, type ConnectionView } from "../../../shared/connection-interface";
 import { viewExtendedCard } from "../../../shared/extended-card";
 import { advertisedExtensionUris, negotiateExtensions, requiredExtensionUris, unsupportedRequiredExtensionUris, type CardExtensions } from "../../../shared/extensions/negotiation";
+import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
 import { filterCard } from "./access-policy";
 import { canonicalJson } from "./event-identity";
 
@@ -46,6 +47,14 @@ export function connectionOf(card: unknown, understood: readonly string[]): Conn
   });
 }
 
+/** Which skills this person must choose from, the way a send is checked: only an agent that promises to stay within a skill gets a message for one. */
+function operableSkills(access: Access, agentId: string, card: unknown): string[] | null {
+  if (access.allows(agentId, "operate")) return null;
+  if (!advertisedExtensionUris((card as CardExtensions | undefined) ?? {}).includes(SKILL_ROUTING_EXTENSION)) return [];
+  const skills = (card as { skills?: unknown }).skills;
+  return (Array.isArray(skills) ? skills : []).flatMap((skill: { id?: unknown } | null) => (typeof skill?.id === "string" && access.allows(agentId, "operate", skill.id) ? [skill.id] : []));
+}
+
 /** One agent of the list as this person may see it, from what is stored. */
 export function catalogEntry(agent: RegisteredAgent, health: Pick<AgentRecord, "lastDiscoveryAt" | "lastHealthyAt">, stored: { card?: StoredCard; extended?: StoredCard },
   access: Access, understood: readonly string[]): CatalogEntry {
@@ -55,7 +64,9 @@ export function catalogEntry(agent: RegisteredAgent, health: Pick<AgentRecord, "
     id: agent.id, cardUrl: agent.cardUrl, source: agent.source, nickname: agent.nickname, streamReplaysChunks: agent.streamReplaysChunks ?? false,
     checkedAt: lastDiscoveryAt?.toISOString() ?? null, reachedAt: lastHealthyAt?.toISOString() ?? null, reachable,
   };
-  if (!stored.card) return { ...known, canOperate: access.allows(agent.id, "operate"), ...(reachable === false ? { error: "The agent has not answered yet." } : {}) };
+  const operable = operableSkills(access, agent.id, stored.card?.normalizedCardJson);
+  const permission = { canOperate: operable === null || operable.length > 0, operableSkills: operable };
+  if (!stored.card) return { ...known, ...permission, ...(reachable === false ? { error: "The agent has not answered yet." } : {}) };
   const whole = stored.card.normalizedCardJson as Record<string, unknown>;
   const card = filterCard(access, agent.id, whole) as Record<string, unknown> & Pick<CatalogEntry, "name" | "description" | "skills">;
   const connection = connectionOf(whole, understood);
@@ -64,8 +75,7 @@ export function catalogEntry(agent: RegisteredAgent, health: Pick<AgentRecord, "
     // Extra skills of the extended card are only for people who may read the whole agent.
     ...(stored.extended && access.allows(agent.id, "read") ? { extendedCard: viewExtendedCard(stored.extended.normalizedCardJson, stored.extended.fetchedAt) } : {}),
     extensions: { required: connection.required, unsupportedRequired: connection.unsupportedRequired, override: agent.extensionOverride ?? false },
-    // A grant for one skill is enough to send to that skill.
-    canOperate: access.allows(agent.id, "operate") || (Array.isArray(card.skills) && card.skills.some((skill) => access.allows(agent.id, "operate", skill.id))),
+    ...permission,
   };
 }
 

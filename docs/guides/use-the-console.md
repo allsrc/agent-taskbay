@@ -126,7 +126,7 @@ The whole request, including base64 files, must stay under 16 MB. Larger request
 
 When the conversation has unfinished tasks, a **Send to** row appears above the box. Each chip shows the start of a task ID and its state. The default is the newest task waiting for input or authorization, otherwise the newest unfinished task. **New task** sends inside the same conversation without a task ID, so the agent can open a new task or just reply. Tasks of a skill you may not send to are left out, and so is **New task** when the conversation has one, because that needs access to the whole agent.
 
-If your access to an agent is limited to one skill, a **Skill** picker appears for new tasks, and each new task starts a new conversation context. See [skill routing](../reference/extensions/skill-routing.md).
+If you may operate only some skills of an agent, a **Skill** picker with exactly those appears for new tasks, also when you can read more, and each new task starts a new conversation context. See [skill routing](../reference/extensions/skill-routing.md).
 
 ### Sending more input to a running task
 

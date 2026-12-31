@@ -7,7 +7,7 @@ import { join } from "node:path";
 import type { MikroORM } from "@mikro-orm/core";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { agentStatus } from "../../shared/agent-status";
-import { APPROVAL_REQUEST_EXTENSION_URI } from "../../shared/extensions/uris";
+import { APPROVAL_REQUEST_EXTENSION_URI, SKILL_ROUTING_EXTENSION } from "../../shared/extensions/uris";
 import type { DurableTaskView } from "../../shared/task-types";
 import { FilesystemArtifactStore } from "../adapters/blob/filesystem-artifact-store";
 import { EncryptedDatabaseCredentialVault } from "../adapters/db/credential-vault";
@@ -266,22 +266,38 @@ it("asks no token server when it lists an agent with OAuth credentials", async (
   await removeAll();
 });
 
-it("shows each person their agents and whether they may send", async () => {
+it("shows each person their agents and what they may send to", async () => {
+  cards.set("shared", card("shared", { capabilities: { extensions: [{ uri: SKILL_ROUTING_EXTENSION }] } }));
   const agent = await add("shared");
   const grant = (who: PersonActor, skillId: string | null, permission: "read" | "operate") => orm.em.fork().transactional((tx) =>
     createGrant(tx, admin, { subjectType: "membership", subjectId: who.membershipId, agentId: agent.id, skillId, permission }));
   const [operator, reader, viewer, skilled, nobody] = [await person("operator", "operator"), await person("reader", "operator"), await person("viewer", "viewer"),
     await person("skilled", "operator"), await person("nobody", "operator")];
+  // Reads all of the agent, or another skill of it, and may send to one skill.
+  const [reads, mixed] = [await person("reads", "operator"), await person("mixed", "operator")];
   await grant(operator, null, "operate"); await grant(reader, null, "read"); await grant(viewer, null, "operate");
   const seen = async (who: PersonActor) => (await listAgents(who, options())).agents[0];
   await (await listAgents(admin, options())).checks;
-  await grant(skilled, "public", "operate");
-  const entries = await Promise.all([admin, operator, reader, viewer, skilled].map(seen));
-  expect(entries.map((entry) => [entry.canOperate, entry.skills!.map((skill) => skill.id).join(" ")]))
-    .toEqual([[true, "public private"], [true, "public private"], [false, "public private"], [false, "public private"], [true, "public"]]);
+  await grant(skilled, "public", "operate"); await grant(reads, null, "read"); await grant(reads, "public", "operate"); await grant(mixed, "private", "read"); await grant(mixed, "public", "operate");
+  const everyone = [admin, operator, reader, viewer, skilled, reads, mixed];
+  const entries = await Promise.all(everyone.map(seen));
+  expect(entries.map((entry) => [entry.canOperate, entry.operableSkills, entry.skills!.map((skill) => skill.id).join(" ")]))
+    .toEqual([[true, null, "public private"], [true, null, "public private"], [false, [], "public private"], [false, [], "public private"], [true, ["public"], "public"], [true, ["public"], "public private"], [true, ["public"], "public private"]]);
+  // Exactly what the server accepts: without a skill only where none is needed, otherwise the listed ones.
+  const store = new FilesystemArtifactStore(join(directory, "artifacts"));
+  const accepted = (who: PersonActor, skillId?: string) => acceptCommand(who, agent.id, { text: "Hello", skillId }, randomUUID(), { orm, store }).then(() => true, (error: { status?: number }) => { expect(error.status).toBe(403); return false; });
+  for (const [index, who] of everyone.entries()) {
+    const skills = entries[index].operableSkills!;
+    expect([who.displayName, await accepted(who), await accepted(who, "public"), await accepted(who, "private")])
+      .toEqual([who.displayName, skills === null, skills === null || skills.includes("public"), skills === null || skills.includes("private")]);
+  }
   expect((await listAgents(nobody, options())).agents).toEqual([]);
   await expect(checkAgent(nobody, agent, options())).rejects.toThrow("Unknown agent.");
   // A check shows a person no more than the list does.
   expect(await checkAgent(skilled, agent, options())).toMatchObject({ card: { description: "Restricted skill access", skills: [{ id: "public" }] }, report: { issues: [], passed: [] } });
+  // An agent that does not promise to stay within a skill gets no message for one, so there is nothing they can send.
+  cards.set("shared", card("shared")); await checkAgent(admin, agent, options());
+  expect(await seen(reads)).toMatchObject({ canOperate: false, operableSkills: [] }); expect(await accepted(reads, "public")).toBe(false);
+  expect(await seen(operator)).toMatchObject({ canOperate: true, operableSkills: null });
   await removeAll();
 });

@@ -255,6 +255,7 @@ Each entry has `id`, `cardUrl`, `source` (`env` or `managed`), `nickname` when s
 | `reachable` | Whether the last check succeeded; `null` before the first one. |
 | `checking` | A check is running now. |
 | `canOperate` | Whether you may send to it, or to at least one of its skills. |
+| `operableSkills` | The skills you must choose from: a new message has to name one as `skillId`, or it is refused with `403`. `null` when you may operate the whole agent, so no skill is needed. You can see more skills in `skills` than you may operate. Empty also when the agent does not advertise [skill routing](extensions/skill-routing.md), because then it gets no message for a single skill. |
 | `name`, `description`, `skills`, `card`, `trust`, `connection`, `extensions` | From the last card, also while the agent is unreachable. Absent until there is one. |
 | `extendedCard` | See [below](#post-apiagentsagentidextended-cardrefresh). |
 | `error` | Only for an agent that was asked and never gave a card. |

@@ -10,7 +10,6 @@ export interface AgentSkill {
 }
 
 export interface AgentView {
-  requiresSkill?: boolean;
   name: string;
   description: string;
   version: string;
@@ -69,7 +68,6 @@ export function viewAgentCard(card: unknown): AgentView {
   const extensionParams: Record<string, Record<string, unknown>> = {};
   for (const item of declared) if (isObj(item.params)) extensionParams[String(item.uri)] = item.params;
   return {
-    requiresSkill: isObj(c.access) && c.access.requiresSkill === true,
     name: String(c.name ?? "Unnamed agent"),
     description: String(c.description ?? ""),
     version: String(c.version ?? "—"),
