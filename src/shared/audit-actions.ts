@@ -2,7 +2,7 @@
 export const AUDIT_ACTIONS = [
   "session.started", "session.ended", "identity.provisioned", "identity.relinked",
   "member.provisioned", "member.role_changed", "member.deactivated", "member.reactivated",
-  "team.created", "team.disabled", "team.enabled", "team.member_added", "team.member_removed",
+  "team.created", "team.renamed", "team.disabled", "team.enabled", "team.member_added", "team.member_removed",
   "access.granted", "access.revoked",
   "agent.registered", "agent.removed", "agent.nickname.set", "agent.nickname.cleared", "agent.stream_replay.enabled", "agent.stream_replay.disabled",
   "agent.extension.override", "agent.extension.override.removed", "credential.rotated", "credential.revoked", "push.cleanup",

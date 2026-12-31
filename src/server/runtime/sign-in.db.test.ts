@@ -76,7 +76,7 @@ describe("a sign-in that works", () => {
     const sessions = await (await em()).find(UserSessionEntity, {});
     expect(sessions.map((session) => session.tokenHash)).toEqual([tokenHash(second.token)]);
     const actor = personActor(member, "web");
-    expect(sessionView(actor)).toEqual({ user: { displayName: "Ada", role: "operator" }, mode: "oidc", taskDiscoveryCap: "browse" });
+    expect(sessionView(actor)).toEqual({ user: { membershipId: member.membershipId, displayName: "Ada", role: "operator" }, mode: "oidc", taskDiscoveryCap: "browse" });
     await signOut(actor, second.token);
     expect(await (await em()).count(UserSessionEntity, {})).toBe(0);
     const facts = await (await em()).find(SecurityAuditEntity, { targetId: member.membershipId, actorUserId: member.userId }, { orderBy: { createdAt: "asc" } });

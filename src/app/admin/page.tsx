@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import type { Route } from "next";
-import { ArrowRight, KeyRound, Users, UsersRound } from "lucide-react";
+import { ArrowRight, KeyRound, LayoutGrid, Users, UsersRound } from "lucide-react";
 import { Page } from "@/components/console/page";
 import { WhenLoaded } from "@/components/admin/admin-status";
 import { StatTile } from "@/components/patterns/data-display";
 import { cardSurface } from "@/components/patterns/card-surface";
 import { overviewCounts, ROLE_HELP, ROLE_ORDER } from "@/lib/admin-access";
-import { useAgentStore } from "@/store/agent-store";
+import { useKnownAgents } from "@/components/admin/use-known-agents";
 import { cn } from "@/lib/utils";
 
 const SHORTCUTS = [
@@ -18,22 +18,22 @@ const SHORTCUTS = [
 ];
 
 export default function AdminOverviewPage() {
-  const agents = useAgentStore((state) => state.agents);
+  const { agents, ids } = useKnownAgents();
   return (
     <Page title="Organization" description="Who is in your organization and which agents they can reach.">
       <WhenLoaded>
         {(view) => {
-          const counts = overviewCounts(view);
+          const counts = overviewCounts(view, ids);
           const unreachable = agents.filter((agent) => !agent.view).length;
           return (
             <div className="space-y-6">
-              <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
                 <StatTile label="People" value={counts.people} icon={Users} />
                 <StatTile label="Teams" value={counts.teams} icon={UsersRound} />
-                <StatTile label="Active grants" value={counts.grants} icon={KeyRound} />
-                <StatTile label="Agents" value={agents.length} unit={unreachable ? `${unreachable} unreachable` : undefined} />
+                <StatTile label="Grants in effect" value={counts.grants} icon={KeyRound} />
+                <StatTile label="Agents" value={agents.length} unit={unreachable ? `${unreachable} unreachable` : undefined} icon={LayoutGrid} />
               </div>
-              <div className="grid gap-3 md:grid-cols-3">
+              <div className="grid gap-3 lg:grid-cols-3">
                 {SHORTCUTS.map((item) => (
                   <Link key={item.href} href={item.href as Route} className={cn(cardSurface, "flex flex-col gap-2 p-4")}>
                     <span className="flex items-center gap-2 text-sm font-medium"><item.icon className="size-4 text-brand-text" /> {item.title}<ArrowRight className="text-muted-foreground ml-auto size-4" /></span>

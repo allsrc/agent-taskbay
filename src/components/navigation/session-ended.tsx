@@ -17,7 +17,7 @@ export const signInAgainHref = ({ pathname, search }: { pathname: string; search
  * True once a request of this page found that the person is signed out, until they are signed in again, for example in another
  * tab. If someone else signed in, or the person's role changed, the page reloads: what it holds is not theirs to see.
  */
-export function useSessionEnded({ displayName, role }: { displayName: string; role: string }, startAnew = reloadPage) {
+export function useSessionEnded({ membershipId, role }: { membershipId: string; role: string }, startAnew = reloadPage) {
   const [ended, setEnded] = React.useState(false)
   React.useEffect(() => {
     const show = () => setEnded(true)
@@ -29,16 +29,16 @@ export function useSessionEnded({ displayName, role }: { displayName: string; ro
     const controller = new AbortController()
     const check = queuedRead(async () => {
       // Still signed out, or the server cannot be reached: the next signal asks again.
-      const session = await apiFetch<{ user: { displayName: string; role: string } }>("/api/auth/session", { signal: controller.signal }).catch(() => undefined)
+      const session = await apiFetch<{ user: { membershipId: string; role: string } }>("/api/auth/session", { signal: controller.signal }).catch(() => undefined)
       if (!session || controller.signal.aborted) return
-      if (session.user.displayName === displayName && session.user.role === role) setEnded(false)
+      if (session.user.membershipId === membershipId && session.user.role === role) setEnded(false)
       else startAnew()
     }, controller.signal)
     const ask = () => { void check() }
     const unsubscribe = subscribeTaskFreshness(ask)
     window.addEventListener("focus", ask)
     return () => { controller.abort(); unsubscribe(); window.removeEventListener("focus", ask) }
-  }, [ended, displayName, role, startAnew])
+  }, [ended, membershipId, role, startAnew])
   return ended
 }
 
