@@ -1,5 +1,6 @@
 import type { MikroORM } from "@mikro-orm/core";
 import { z } from "zod";
+import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { withJobEntityManager } from "../adapters/db/orm";
 import { MikroOrmNotificationRepository } from "../adapters/db/notification-repository";
 import { OrganizationEntity, OutboxMessageEntity } from "../adapters/db/entities";
@@ -96,6 +97,7 @@ export async function sendTestNotification(actor: PersonActor, options: { orm?: 
   await withJobEntityManager((em) => em.transactional(async (transaction) => {
     const access = await accessFor(transaction, actor);
     authorize(access.actor, "administer");
+    await new DatabaseAuditLog(transaction).append(actor.organizationId, access.actor, { action: "notification.test_sent", targetId: actor.membershipId });
     await enqueueNotificationEvent(sharedPorts(transaction, access).outbox, actor.organizationId, { kind: "test", actorUserId: actor.userId, toMembershipId: actor.membershipId }, new Date());
   }), options.orm);
 }

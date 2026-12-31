@@ -149,7 +149,7 @@ export class MikroOrmTaskRepository implements TaskRepository {
   }
 
   async countDiscovered(organizationId: string, agentId: string) {
-    return this.entityManager.count(TaskEntity, { organizationId, agentId, origin: "discovered" });
+    return this.entityManager.count(TaskEntity, { organizationId, agentId, origin: "discovered", $and: [taskFilter(this.access)] });
   }
 
   async insert(task: TaskRecord) {

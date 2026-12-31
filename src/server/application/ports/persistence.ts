@@ -113,7 +113,7 @@ export interface TaskRepository {
    * to an agent any other tenant means nothing, so it answers with the same task.
    */
   findUnderOtherTenant(identity: { organizationId: string; agentId: string; tenant: string; remoteTaskId: string }, named: readonly string[]): Promise<string | undefined>;
-  /** Tasks stored because someone tracked them or automatic discovery found them. */
+  /** Tasks stored because someone tracked them or automatic discovery found them, of those the caller may see. */
   countDiscovered(organizationId: string, agentId: string): Promise<number>;
   insert(task: TaskRecord): Promise<TaskRecord>;
 }

@@ -84,6 +84,8 @@ const SENTENCE: Record<AuditAction, (words: Words) => string> = {
     const mode = DISCOVERY_MODES.find((candidate) => candidate.value === w.text("mode"));
     return `${w.actor} ${mode ? `set task discovery for ${w.agent} to “${mode.label}”` : `changed task discovery for ${w.agent}`}`;
   },
+  "task.discovery.history_changed": (w) => `${w.actor} set task discovery for ${w.agent} to include tasks finished in the last ${count(w.number("days"), "day")}`,
+  "notification.test_sent": ({ actor }) => `${actor} sent a test notification`,
   "task.discovery.tracked": ({ actor, agent }) => `${actor} started to track a task of ${agent} from outside Taskbay`,
   "task.discovery.found": ({ actor, agent }) => `${actor} found tasks of ${agent} from outside Taskbay`,
   "task.discovery.paused": ({ actor, agent }) => `${actor} paused task discovery for ${agent}`,

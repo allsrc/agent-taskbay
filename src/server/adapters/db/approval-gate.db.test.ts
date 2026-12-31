@@ -6,6 +6,7 @@ import type { PersonActor } from "../../application/ports/actor";
 import { startAgUiRun } from "../../runtime/ag-ui";
 import { acceptCommand, waitForCommand } from "../../runtime/commands";
 import { readConversationApprovals, readDecision } from "../../runtime/decisions";
+import { createAuditService } from "../../runtime/audit";
 import { createNotificationFanout } from "../../runtime/notification-delivery";
 import { listInbox } from "../../runtime/notifications";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
@@ -327,6 +328,13 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
       expect((await held(waiting.id, "sender_not_permitted")).lastError, label).toBe("Not sent: the sender no longer has access to this agent.");
       expect(sentTexts()).not.toContain(`from someone ${label}`);
     }
+    // A process of the previous release stored no sender with the message, but its audit entry names one.
+    const older = await w.send(leaver, "from an older process", { taskId: "left" });
+    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { id: older.id }, { actorUserId: null });
+    await w.enabled(leaver, false); await w.run(working("left")); await w.enabled(leaver, true);
+    await held(older.id, "sender_not_permitted");
+    const { entries } = await createAuditService(w.options).page(w.admin, { group: "commands", limit: 5 });
+    expect(entries.find((entry) => entry.kind === "task.send.held")!.data).toMatchObject({ commandId: older.id, senderUserId: leaver.userId });
     // A decision stands: it was valid when it was made.
     const request = await w.start(w.alice, "stands");
     const { execution } = await w.decide(leaver, request, "approve");

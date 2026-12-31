@@ -11,7 +11,7 @@ import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
 import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { type PersonActor, personActor, systemActor } from "../../application/ports/actor";
-import { AccessGrantEntity, NotificationEntity, NotificationRecipientEntity, OutboxMessageEntity, TaskEntity } from "./entities";
+import { AccessGrantEntity, NotificationEntity, NotificationRecipientEntity, OutboxMessageEntity, SecurityAuditEntity, TaskEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { WebhookChannel, loadNotifyConfig } from "../notify/webhook-channel";
 import { bootstrapDefaultLocalOrganization } from "./default-organization";
@@ -279,6 +279,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await sendTestNotification(admin, { orm }); await drain();
     expect((await inbox(admin)).items[0]).toMatchObject({ title: "Test notification", link: "/notifications" });
     await expect(sendTestNotification(viewer, { orm })).rejects.toMatchObject({ status: 403 });
+    expect(await orm.em.fork().find(SecurityAuditEntity, { action: "notification.test_sent" })).toMatchObject([{ actorUserId: admin.userId, surface: "web" }]);
     // Another organization never uses this organization's channel.
     expect(channel.enabledFor(foreign.id, "foreign")).toBe(false);
 

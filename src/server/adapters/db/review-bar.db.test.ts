@@ -201,6 +201,9 @@ onEachDatabase("nobody approves work they caused", (open) => {
     const request = await w.latest("unconfirmed");
     await barred(w.alice, request, "starter");
     expect((await readDecision(w.bob, request.id, w.options))!.origin).toEqual({ startedByUserId: w.alice.userId, outside: false });
+    // Also when a process of the previous release accepted it, which stored no sender.
+    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { status: "uncertain" }, { actorUserId: null });
+    expect(await contributors("unconfirmed")).toEqual(["alice: starter"]);
     // What was sent later has nothing to do with it, and neither has a message from days before.
     await w.send(w.carol, "other"); await w.run(new Error("The connection broke."));
     expect(await contributors("unconfirmed")).toEqual(["alice: starter"]);
