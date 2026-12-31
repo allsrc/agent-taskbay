@@ -60,7 +60,7 @@ The route takes Taskbay's local agent ID (a UUID), not the agent's name or card 
 curl -s http://127.0.0.1:3002/api/agents
 ```
 
-Take the `id` of the entry whose `cardUrl` is the form agent. Loading the catalog also stores the agent's card. The adapter needs that stored card to include the form's JSON Schema in an interrupt, so load the catalog (this command or the **Agents** page) at least once after registering the agent.
+Take the `id` of the entry whose `cardUrl` is the form agent. The adapter needs the agent's stored card to include the form's JSON Schema in an interrupt. Registering the agent stores its card if the agent answers; if it did not, or if its card changed since, choose **Refresh Agent Card** or **Check now** on the agent's page, or call `GET /api/agents/{agentId}`.
 
 In `oidc` mode this call needs a session cookie. Copy the ID from the agent's page in the console instead.
 

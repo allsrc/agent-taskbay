@@ -119,7 +119,7 @@ When the agent advertises the extension and the definition validates, the chat s
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| The form shows as raw JSON data | The card does not advertise the URI, the stored card is stale (load the catalog to refresh it), the media type differs, the definition is outside the subset, or the message was already answered or is not the latest | Advertise the URI; check the media type string exactly; simplify the schema; check each rule above |
+| The form shows as raw JSON data | The card does not advertise the URI, the stored card is stale (choose **Refresh Agent Card** on the agent's page, or call `GET /api/agents/{agentId}`), the media type differs, the definition is outside the subset, or the message was already answered or is not the latest | Advertise the URI; check the media type string exactly; simplify the schema; check each rule above |
 | Only some fields appear | Not possible: any invalid field rejects the whole form | Fix the offending field |
 | A `pattern` is not enforced | Patterns are ignored by design | Validate in the agent |
 | The start form does not show | `params.startForm` missing or invalid, or the extension is not advertised | As above |

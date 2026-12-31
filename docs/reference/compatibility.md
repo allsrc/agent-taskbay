@@ -61,7 +61,7 @@ The gateway uses the official `@a2a-js/sdk` for protocol handling.
 | Command refusals | Classified | Definite A2A refusals settle as `rejected` with `errorKind`; unknown failures after dispatch stay `uncertain` and are not resent automatically. Console notices use the kind to explain what to do. |
 | Task states | The A2A set | `AUTH_REQUIRED` is displayed with instructions to authorize elsewhere and reply to resume; no guided authorization handoff is implemented ([#1](https://github.com/allsrc/agent-taskbay/issues/1)). |
 
-Network limits that apply to every outbound call: redirects are never followed; responses over 25 MiB and Agent Cards over 2 MiB are rejected; the default timeout is 60 seconds; private,
+Network limits that apply to every outbound call: redirects are never followed; responses over 25 MiB and Agent Cards over 2 MiB are rejected; the default timeout is 60 seconds, or 10 seconds when Taskbay only reads the Agent Card for the console; private,
 loopback and reserved addresses are blocked unless allowed; the destination must be on the origin allowlist when one is configured or in production ([Configuration](configuration.md#outbound-network-policy)).
 
 ### Authentication Agent Taskbay can present to an agent

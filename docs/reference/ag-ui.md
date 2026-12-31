@@ -106,7 +106,7 @@ An interrupted run is never reported as success.
 
 An interrupt is `{ id: "task:<local task id>", reason, message, responseSchema?, metadata: { taskId, formExtension? } }`. `message` is the agent's question. When the agent advertises the
 [structured-form extension](extensions/structured-form.md) **and** the form validates, `responseSchema` is the form's JSON Schema and `metadata.formExtension` names the extension. Observed: with the card
-loaded through the catalog, the interrupt for the fixture's deploy form included `responseSchema` (an object schema with `environment` and `replicas`); before the card had been discovered it did not.
+stored, the interrupt for the fixture's deploy form included `responseSchema` (an object schema with `environment` and `replicas`); before a card was stored it did not.
 
 To answer, start the next run with a `resume` list holding **exactly one** entry:
 

@@ -45,15 +45,15 @@ try {
 
   const agents = {};
   for (const variant of ["approver", "rogue"]) agents[variant] = (await call("/api/agents", { method: "POST", body: JSON.stringify({ cardUrl: fixture.cardUrl(variant) }) })).body.agent;
-  const listed = (await call("/api/agents")).body.agents;
-  const advertises = (variant) => (listed.find((agent) => agent.id === agents[variant].id).card.capabilities.extensions ?? []).some((extension) => extension.uri === APPROVAL_EXTENSION_URI);
-  assert.equal(advertises("approver"), true);
-  assert.equal(advertises("rogue"), false);
-
+  // Nobody has read the agent list yet: registering alone must be enough for an agent's first request to open.
   // The agent asks inside its input request; a pending request appears with no human requester, and nothing is sent to the agent.
   await send(agents.approver.id, "ask-1", { text: "delete the staging cluster" });
   const task = await waiting(agents.approver.id, "approver waiting");
   const request = await until(async () => (await decisions(task.localId))[0], "agent-originated request");
+  const listed = (await call("/api/agents")).body.agents;
+  const advertises = (variant) => (listed.find((agent) => agent.id === agents[variant].id).card.capabilities.extensions ?? []).some((extension) => extension.uri === APPROVAL_EXTENSION_URI);
+  assert.equal(advertises("approver"), true);
+  assert.equal(advertises("rogue"), false);
   assert.equal(request.status, "pending");
   assert.equal(request.kind, "send_message");
   assert.equal(request.requesterUserId ?? null, null, "no human requester");

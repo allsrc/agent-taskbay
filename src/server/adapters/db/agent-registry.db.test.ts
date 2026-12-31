@@ -10,7 +10,7 @@ import type { AgentDiscoverySnapshot } from "../../application/ports/agent-regis
 import type { DatabaseConfig } from "./config";
 import { DatabaseAgentRegistry } from "./agent-registry";
 import { personActor, systemActor } from "../../application/ports/actor";
-import { AgentCardSnapshotEntity, SecurityAuditEntity } from "./entities";
+import { AgentCardSnapshotEntity, MembershipEntity, SecurityAuditEntity } from "./entities";
 import { provisionIdentity } from "./identity-repository";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
@@ -74,10 +74,24 @@ async function registryContract(config: DatabaseConfig, legacyFilePath: string) 
       lastHealthyAt: firstSnapshot.fetchedAt,
     });
     // A failed metadata write must roll back the preceding snapshot append.
-    await expect(registry.recordDiscovery(managed.id, { ...snapshot, displayName: "x".repeat(301) })).rejects.toThrow();
+    await expect(registry.recordDiscovery(managed.id, { ...snapshot, digest: "c".repeat(64), displayName: "x".repeat(301) })).rejects.toThrow();
     expect(await orm.em.fork().count(AgentCardSnapshotEntity, { agentId: managed.id })).toBe(1);
+    // The same card again adds no row, whatever the order of its fields; the check itself is recorded.
+    await registry.recordDiscovery(managed.id, { ...snapshot, normalizedCardJson: { supportedInterfaces: [], name: "Normalized agent" } });
+    expect(await orm.em.fork().count(AgentCardSnapshotEntity, { agentId: managed.id })).toBe(1);
+    const checked = async () => (await createPersistenceRepositories(orm.em.fork()).agents.findById(organization.id, managed.id))!;
+    const reached = await checked();
+    expect(reached.lastHealthyAt!.getTime()).toBeGreaterThan(firstSnapshot.fetchedAt.getTime());
+    // A failed check moves nothing but its own time.
+    await registry.recordFailure(managed.id);
+    const failed = await checked();
+    expect(failed.lastDiscoveryAt!.getTime()).toBeGreaterThan(reached.lastDiscoveryAt!.getTime());
+    expect({ ...failed, lastDiscoveryAt: null }).toEqual({ ...reached, lastDiscoveryAt: null });
+    // The trust in the same card can change, for example when a key is pinned.
+    await registry.recordDiscovery(managed.id, { ...snapshot, signatureStatus: "verified" });
+    expect((await repositories.agents.findLatestCardSnapshot(managed.id))!.signatureStatus).toBe("verified");
     await registry.recordDiscovery(managed.id, { ...snapshot, rawCardJson: { name: "Changed" }, digest: "b".repeat(64) });
-    expect(await orm.em.fork().count(AgentCardSnapshotEntity, { agentId: managed.id })).toBe(2);
+    expect(await orm.em.fork().count(AgentCardSnapshotEntity, { agentId: managed.id })).toBe(3);
     await expect(registry.recordDiscovery("unknown", snapshot)).rejects.toThrow("Unknown agent");
 
     const otherOrganization = await repositories.organizations.getOrCreate({
@@ -125,9 +139,17 @@ async function registryContract(config: DatabaseConfig, legacyFilePath: string) 
     await expect(catalog.as(operator).add("https://refused.example.test/card.json")).rejects.toMatchObject({ status: 403 });
     await expect(catalog.as(operator).remove(shared.id)).rejects.toMatchObject({ status: 403 });
     expect(await catalog.as(operator).list()).toEqual([]);
+    // For someone who may not see an agent it does not exist, so they cannot record a check of it either.
+    await expect(catalog.as(operator).recordDiscovery(shared.id, snapshot)).rejects.toThrow("Unknown agent.");
+    await expect(catalog.as(operator).recordFailure(shared.id)).rejects.toThrow("Unknown agent.");
     expect((await catalog.as(admin).list()).length).toBeGreaterThan(0);
     const own = await catalog.as(admin).add("https://own.example.test/card.json");
     expect(await catalog.as(admin).remove(own.id)).toBe(true); expect(await catalog.as(admin).remove(own.id)).toBe(false);
+    // The role that counts is the one the person has now.
+    await orm.em.fork().nativeUpdate(MembershipEntity, { id: admin.membershipId }, { role: "viewer" });
+    await expect(catalog.as(admin).add("https://late.example.test/card.json")).rejects.toMatchObject({ status: 403 });
+    await orm.em.fork().nativeUpdate(MembershipEntity, { id: admin.membershipId }, { enabled: false });
+    await expect(catalog.as(admin).list()).rejects.toMatchObject({ status: 401 });
     const entries = async (agentId: string) => (await orm.em.fork().find(SecurityAuditEntity, { agentId }, { orderBy: { createdAt: "asc" } }))
       .map((row) => [row.action, row.actorUserId ?? row.actorType, row.surface ?? (row.dataJson as { reason: string }).reason]);
     expect(await entries(own.id)).toEqual([["agent.registered", admin.userId, "web"], ["agent.removed", admin.userId, "web"]]);
@@ -168,6 +190,26 @@ describe("PGlite durable registry", () => {
         await expect(registry.list()).rejects.toThrow("Legacy agents.json");
         await writeFile(legacyFilePath, JSON.stringify([{ cardUrl: managedUrl }]));
         expect(await registry.list()).toHaveLength(1);
+      } finally { await orm.close(true); }
+    });
+  });
+
+  it("keeps a broken import away from other organizations, also while it runs", async () => {
+    await inTemporaryDirectory(async (directory) => {
+      const orm = await createDatabaseOrm({ profile: "pglite", dataDir: join(directory, "db") });
+      try {
+        await orm.migrator.up();
+        const organizations = createPersistenceRepositories(orm.em.fork()).organizations;
+        const [local, other] = [await organizations.getOrCreate({ id: randomUUID(), slug: "local", name: "Local", createdAt: new Date(), updatedAt: new Date() }),
+          await organizations.getOrCreate({ id: randomUUID(), slug: "other", name: "Other", createdAt: new Date(), updatedAt: new Date() })];
+        const [home, foreign] = await Promise.all([local, other].map(async ({ id, slug }) => personActor(await provisionIdentity(orm.em.fork(),
+          { issuer: "https://idp.example.test", subject: slug, organizationId: id, displayName: slug, role: "admin" }), "web")));
+        const legacyFilePath = join(directory, "agents.json");
+        await writeFile(legacyFilePath, "{invalid json");
+        const registry = new DatabaseAgentRegistry({ orm, legacyFilePath, environmentUrls: () => [] });
+        const [own, ...others] = await Promise.allSettled([registry.as(home).list(), registry.as(foreign).list(), registry.as(foreign).list()]);
+        expect(own.status).toBe("rejected");
+        expect(others).toEqual([{ status: "fulfilled", value: [] }, { status: "fulfilled", value: [] }]);
       } finally { await orm.close(true); }
     });
   });

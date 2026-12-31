@@ -127,7 +127,7 @@ Errors from **Administration** appear as a red message above the forms.
 | --- | --- | --- |
 | **Administration** is missing, or says "Administrators only" | You are not an administrator. `GET /api/admin/security` returns `403`. | Sign in as an `admin`, or ask one to run `auth:provision` with `--role admin` for you. |
 | A person is missing from a team's **Add a person…** list or the recipient list | Their membership or user is disabled, or they were never provisioned in this organization. | Add them under **Administration → People**, or run `npm run auth:provision`. |
-| Only **Whole agent** is offered as a scope | The agent's card has not been discovered, or it lists no skills. | Open the agent on the **Agents** page so its card loads, then reload **Agent access**. |
+| Only **Whole agent** is offered as a scope | The agent's card has not been discovered, or it lists no skills. | Open the agent on the **Agents** page and choose **Check now** or **Refresh Agent Card**, then reload **Agent access**. |
 | `400 Invalid access management request.` | The API body has a missing or extra field, an ID that is not a UUID, an unknown `permission` or `subjectType`, or a `name` longer than 200 characters. | Match the bodies above exactly. |
 | `Unknown agent.` | The agent ID is not an enabled agent in your organization. | Use an `id` from `GET /api/agents`. |
 | `This team is disabled. Enable it first.` | You added a person to a disabled team through the API. | Enable the team. |
@@ -139,7 +139,7 @@ Errors from **Administration** appear as a red message above the forms.
 | `Unknown grant.` | The grant ID does not exist in your organization. | Use an ID from `grants` in `GET /api/admin/security`. |
 | `403 This action is not permitted.` | A non-admin called the access API, or a mutating request had the wrong `Origin`. For a member: their role is `viewer`, or their grant does not cover the action or the skill they named. | Check the role and the grant. A viewer needs a role change to operate. |
 | A member sees an empty catalog, or `404` on a task link | They have no enabled grant for that agent or skill. Taskbay answers `404`, not `403`, so it does not reveal that the task exists. | Grant the agent or skill to the person, a team they belong to, or the organization. |
-| `403 This agent does not support bounded skill routing.` | The agent's stored card does not advertise the skill-routing extension, or does not list that skill id. | Add the extension and skill to the agent's card and reload the catalog, or grant the whole agent instead. |
+| `403 This agent does not support bounded skill routing.` | The agent's stored card does not advertise the skill-routing extension, or does not list that skill id. | Add the extension and skill to the agent's card and choose **Refresh Agent Card** on the agent's page, or grant the whole agent instead. |
 | `403 A skill-scoped send must start a new context.` | A member with only skill grants sent a `contextId` without a task. | Start a new task, or continue an existing one by its task ID. |
 | `403 Task skill cannot be changed.` | A follow-up named a different skill than the task's. | Send follow-ups without a skill, or with the task's skill. |
 | `429 Too many requests. Try again shortly.` | More than 60 administrative calls in one minute from your membership. | Wait a minute. |
