@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { NotificationEvent, NotificationKind, NotificationRecord } from "../../domain/notification-model";
 import type { TaskRecord } from "../../domain/persistence-model";
+import { untitledTask } from "../../../shared/task-view";
 import type { OutboxRepository } from "../ports/persistence";
 import { NOTIFICATION_TOPIC, WEBHOOK_TOPIC, type DeliveryUnitOfWork, type FanoutPorts, type FanoutUnitOfWork, type NotificationChannel } from "../ports/notifications";
 import type { Clock } from "../ports/clock";
@@ -18,7 +19,8 @@ export function enqueueNotificationEvent(outbox: OutboxRepository, organizationI
 }
 
 const quote = (text: string) => `“${text}”`;
-const taskLabel = (task: TaskRecord | undefined, agent: string) => (task?.title?.trim() ? task.title.trim().slice(0, 120) : agent);
+/** The stored title is what a person first asked for. Without one the task is named by its ID, never after the agent. */
+const taskLabel = (task: TaskRecord) => task.title?.trim().slice(0, 120) || untitledTask(task.remoteTaskId ?? task.id);
 
 interface Resolved { title: string; body: string; link: string; recipients: string[] }
 
@@ -86,7 +88,7 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
   if (!task) return undefined;
   const link = `/tasks/${task.id}`;
   const target = { agentId: task.agentId, skillId: task.skillId ?? null };
-  const label = taskLabel(task, agentName);
+  const label = taskLabel(task);
   const assignment = await ports.assignments.findAssignment(organizationId, task.id);
   switch (event.kind) {
     case "task.assigned":

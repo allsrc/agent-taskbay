@@ -171,6 +171,12 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(op1Items.find((item) => item.link === `/tasks/${unowned}`)?.title).toBe("Authorization needed");
     expect(op1Items.some((item) => item.title === "Task finished")).toBe(false); // No owner, so no finished notice.
     for (const quiet of [unscoped, viewer, outsider]) expect((await inbox(quiet)).items.some((item) => item.link === `/tasks/${unowned}`)).toBe(false);
+    // A task without a title is named by the agent's ID for it, as on every screen, and not after the agent.
+    const untitled = await task("TASK_STATE_INPUT_REQUIRED", null);
+    await sql("update tasks set remote_task_id = '7f3a9c21-5b1e' where id = ?", [untitled]);
+    await as(op1, () => workflow.claim(op1, untitled));
+    await orm.em.fork().transactional((tx) => enqueueNotificationEvent(createPersistenceRepositories(tx).outbox, org.id, { kind: "task.needs_input", taskId: untitled, detail: "input" }, new Date())); await drain();
+    expect((await inbox(op1)).items.find((item) => item.link === `/tasks/${untitled}`)?.body).toMatch(/: “Task 7f3a9c21”$/);
 
     // --- Read state is durable, private and per person.
     const before = await inbox(op1);

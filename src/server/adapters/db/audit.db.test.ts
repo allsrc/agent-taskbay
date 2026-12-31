@@ -186,6 +186,13 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await orm.em.fork().findOneOrFail(DecisionRequestEntity, { id: approved.id }, { refresh: true })).toMatchObject({ title: "Approve approved", status: "approved" });
     await orm.em.fork().nativeUpdate(TaskEntity, { id: t2 }, { state: "TASK_STATE_WORKING" }); // Unrelated rows stay writable.
 
+    // --- An escalation rule names the person who gets the tasks, also when no other entry of the page is about them.
+    await workflow.setPolicy(admin, { agentId: null, targetMembershipId: op2.membershipId, enabled: true });
+    const { at: ruleAt } = (await page(admin)).entries.find((entry) => entry.kind === "escalation.policy_saved")!;
+    const rule = await page(admin, { since: ruleAt, until: ruleAt });
+    expect(rule.entries).toMatchObject([{ kind: "escalation.policy_saved", data: { enabled: true, targetMembershipId: op2.membershipId } }]);
+    expect(rule.people[op2.membershipId]).toBe("op2");
+
     // --- Export neutralizes spreadsheet formulas in any text cell and quotes separators.
     const injected = (await open(await task(), "formula", "Text, with \"quotes\"", { title: "=HYPERLINK(\"http://evil.example\",\"x\")" })).request;
     const evil = await person("=SUM(1,1)", "operator");

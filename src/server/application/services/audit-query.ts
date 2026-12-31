@@ -8,7 +8,7 @@ export class AuditError extends Error {
   constructor(message: string, public readonly status: number) { super(message); }
 }
 
-const MEMBERSHIP_FIELDS = ["fromMembershipId", "toMembershipId", "delegateMembershipId", "reviewerMembershipId", "assignedMembershipId", "membershipId", "subjectId"];
+const MEMBERSHIP_FIELDS = ["fromMembershipId", "toMembershipId", "delegateMembershipId", "reviewerMembershipId", "assignedMembershipId", "targetMembershipId", "membershipId", "subjectId"];
 /** The sender of a message that Taskbay held back, and the person that a change of people, teams or access is about. */
 const USER_FIELDS = ["senderUserId", "userId"];
 /** Entries about a person whose subject is a membership. Those of older releases, and of provisioning, name the person nowhere else. */
