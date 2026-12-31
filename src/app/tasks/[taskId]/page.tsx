@@ -9,7 +9,7 @@ import { CancelTasksDialog } from "@/components/tasks/cancel-tasks-dialog";
 import { ContextSiblings } from "@/components/tasks/context-siblings";
 import { RelatedTasks } from "@/components/tasks/related-tasks";
 import { DiscoveredTaskNotice } from "@/components/tasks/discovered-task-notice";
-import { attentionOf, TaskAttention, useDelivery } from "@/components/tasks/task-attention";
+import { attentionOf, TaskAttention } from "@/components/tasks/task-attention";
 import { answeredForm, BubblePart } from "@/components/chat/part-content";
 import { personOf } from "@/components/chat/timeline";
 import { useConversationApprovals } from "@/components/chat/use-conversation-approvals";
@@ -18,7 +18,9 @@ import { Page, PageMessage } from "@/components/console/page";
 import { Callout } from "@/components/patterns/data-display";
 import { Eyebrow, Pill, StatusDot } from "@/components/patterns/status";
 import { TaskAudit } from "@/components/audit/task-audit";
+import { RequestApprovalDialog } from "@/components/approvals/request-approval-dialog";
 import { TaskApprovals } from "@/components/approvals/task-approvals";
+import { useLastApproval } from "@/components/approvals/use-last-approval";
 import { TaskNotes, TaskOwnership } from "@/components/workflow/task-ownership";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { conversationKey } from "@/lib/conversations";
@@ -39,11 +41,12 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
   const stored = task && task.kind !== "message" ? task.localId : undefined;
   const conversation = useConversationApprovals(stored);
   const requests = useServerResource<{ decisions: DecisionRequestView[] }>(stored ? `/api/decisions?taskId=${encodeURIComponent(stored)}` : null);
-  const delivery = useDelivery(task, requests);
+  const last = useLastApproval(task?.state, requests);
   const viewer = useSession();
   const upsertTask = useTaskStore((state) => state.upsertTask);
   const [busy, setBusy] = useState<"subscribe" | null>(null);
   const [cancelSelection, setCancelSelection] = useState<"current" | "related" | null>(null);
+  const [proposing, setProposing] = useState(false);
 
   if (resource.loading) return <PageMessage>Loading task…</PageMessage>;
   if (!task) {
@@ -60,7 +63,8 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
 
   const active = task.kind !== "message" && isActiveState(task.state);
   const references = referencesOf(task);
-  const attention = attentionOf(task, conversation.approvals, delivery);
+  const attention = attentionOf(task, conversation.approvals, last);
+  const approvalsChanged = () => { requests.refresh(); conversation.refresh(); };
 
   async function subscribe() {
     if (!task) return;
@@ -80,7 +84,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
     <Page
       detail
       size="wide"
-      title={taskTitle(task, 80)}
+      title={taskTitle(task, 200)}
       eyebrow={<StateChip state={task.state} />}
       description={
         <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
@@ -91,6 +95,8 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
       }
       actions={
         <>
+          {/* The way on comes first; when the notice below has it, this one steps back. */}
+          <Link href={`/chat/${conversationKey(task)}`} onClick={() => upsertTask(task)} className={buttonVariants({ variant: attention?.yours ? "outline" : "default" })}><MessageSquare /> Open in chat</Link>
           <Button variant="outline" onClick={resource.refresh}><RefreshCw /> Refresh</Button>
           {/* Only a running task can be followed live or canceled, so finished tasks don't show dead buttons. */}
           {active && task.canOperate && (
@@ -103,12 +109,12 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
               <CircleStop /> Cancel task
             </Button>
           )}
-          <Link href={`/chat/${conversationKey(task)}`} onClick={() => upsertTask(task)} className={buttonVariants()}><MessageSquare /> Open in chat</Link>
         </>
       }
     >
       {resource.error && <Callout tone="danger" className="mb-4">{resource.error}</Callout>}
-      {attention && <TaskAttention attention={attention} onOpen={() => upsertTask(task)} />}
+      {attention && <TaskAttention attention={attention} onOpen={() => upsertTask(task)} onPropose={() => setProposing(true)} />}
+      {proposing && <RequestApprovalDialog taskId={task.localId} open onOpenChange={setProposing} onCreated={approvalsChanged} />}
       <DiscoveredTaskNotice task={task} />
       {cancelSelection && <CancelTasksDialog taskId={task.localId} selectRelated={cancelSelection === "related"} onClose={() => { setCancelSelection(null); resource.refresh(); }} onUpdated={(updated) => { upsertTask(updated); resource.refresh(); }} />}
 
@@ -152,7 +158,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
                   ))}
                 </li>
               ))}
-              {task.artifacts.length === 0 && <li className="text-sm text-muted-foreground">No artifacts yet.</li>}
+              {task.artifacts.length === 0 && <li className="text-sm text-muted-foreground">{active ? "No artifacts yet." : "No artifacts."}</li>}
             </ul>
           </InfoCard>
 
@@ -175,7 +181,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
               ))}
             </ol>
           </InfoCard>
-          {task.kind !== "message" && <TaskApprovals taskId={task.localId} requests={requests.data?.decisions} error={requests.error} canRequest={active && task.canOperate === true} onChanged={() => { requests.refresh(); conversation.refresh(); }} />}
+          {task.kind !== "message" && <TaskApprovals taskId={task.localId} requests={requests.data?.decisions} error={requests.error} canRequest={active && task.canOperate === true} onChanged={approvalsChanged} />}
           {task.kind !== "message" && <TaskNotes taskId={task.localId} canOperate={task.canOperate === true} />}
           <InfoCard label="Identifiers">
             <p className="text-muted-foreground mb-3 text-xs">

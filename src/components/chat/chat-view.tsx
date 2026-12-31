@@ -1,6 +1,8 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import type { Route } from "next";
 import { useRouter } from "next/navigation";
 import { SlidersHorizontal, SquarePen } from "lucide-react";
 import { toast } from "sonner";
@@ -23,6 +25,9 @@ import { composerState, restartHeld } from "@/components/chat/composer-state";
 import { answeredForm } from "@/components/chat/part-content";
 import { NEW_TASK, ReplyTargetPicker } from "@/components/chat/reply-target-picker";
 import { useConversationApprovals } from "@/components/chat/use-conversation-approvals";
+import { useLastApproval } from "@/components/approvals/use-last-approval";
+import { useServerResource } from "@/lib/use-server-resource";
+import type { DecisionRequestView } from "@/shared/decision-types";
 import { StructuredForm } from "@/components/chat/structured-form";
 import { startFormFromCard } from "@/shared/structured-form";
 import { A2uiSurfaces } from "@/components/a2ui/surface";
@@ -155,12 +160,15 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
     NEW_TASK;
   const target = override && ((override === NEW_TASK && mayStartHere) || openTasks.some((task) => task.taskId === override)) ? override : defaultTarget;
   const targetTask = openTasks.find((task) => task.taskId === target);
+  // An approval of this task that is closed: the box says what became of it, so nobody answers a second time unknowingly.
+  const settled = targetTask?.localId && needsYou(targetTask.state) && approvals && !approvals.block ? targetTask.localId : undefined;
+  const last = useLastApproval(settled && targetTask?.state, useServerResource<{ decisions: DecisionRequestView[] }>(settled ? `/api/decisions?taskId=${encodeURIComponent(settled)}` : null));
   const extensions = view?.extensions ?? [];
   const a2uiOn = extensions.includes(A2UI_EXTENSION_URI);
   const composer = composerState({
     // A list that could not be loaded says nothing about the agent, so the server decides.
     agent: agent ? agentStatus(agent) : agentGone ? "gone" : agentsStatus === "error" ? "unreachable" : "checking",
-    canOperate: mayStartHere || openTasks.length > 0 ? agent?.canOperate : false, approvals, target: targetTask, extensions, a2ui: a2uiOn,
+    canOperate: mayStartHere || openTasks.length > 0 ? agent?.canOperate : false, approvals, last, target: targetTask, extensions, a2ui: a2uiOn,
   });
   const locked = composer.mode === "locked";
 
@@ -540,6 +548,11 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
               )}
               {agent && agentStatus(agent) === "unreachable" && (
                 <p className="px-4 pt-2.5 text-xs text-warning md:px-6">This agent did not answer when Taskbay last asked. {agentProblem(agent)} A message may not get through.</p>
+              )}
+              {composer.mode === "open" && composer.notice && (
+                <p role="status" className="text-info px-4 pt-2.5 text-xs md:px-6" data-testid="composer-notice">
+                  {composer.notice.text} <Link href={`/approvals/${composer.notice.approvalId}` as Route} className="underline underline-offset-2">Open approval</Link>
+                </p>
               )}
               <Composer
                 inputModes={view?.inputModes ?? []}

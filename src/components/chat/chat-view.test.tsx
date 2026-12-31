@@ -8,7 +8,9 @@ import type { ConversationApprovals } from "@/components/chat/composer-state";
 import { SessionProvider } from "@/components/session-context";
 import { conversationKey } from "@/lib/conversations";
 import { navigationStarted } from "@/lib/pending-navigation";
+import { APPROVAL_REQUEST_MEDIA_TYPE } from "@/lib/chat-activity";
 import type { CatalogEntry } from "@/shared/agent-types";
+import type { DecisionRequestView, ExecutionStatus } from "@/shared/decision-types";
 import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE } from "@/shared/structured-form";
 import type { DurableTaskView, ThreadMessage } from "@/shared/task-types";
 import { useAgentStore } from "@/store/agent-store";
@@ -38,15 +40,19 @@ const held: ConversationApprovals = { block: { kind: "approval_open", hidden: 0,
 let container: HTMLDivElement, root: Root, approvals: ConversationApprovals, agents: CatalogEntry[], sent: Array<Record<string, unknown>>, answer: () => Response;
 /** What a task's own page adds to it, by local ID. */
 let details: Record<string, Partial<DurableTaskView>>;
+/** The approvals of a waiting task, and how far the text of the newest one got. */
+let closed: Array<Partial<DecisionRequestView>>, delivery: ExecutionStatus;
 beforeEach(() => {
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
-  approvals = { decisions: [], block: null }; agents = [agent()]; details = {}; sent = []; answer = () => new Response("event: end\ndata: {}\n\n"); router.push.mockClear();
+  approvals = { decisions: [], block: null }; agents = [agent()]; details = {}; closed = []; delivery = "pending"; sent = []; answer = () => new Response("event: end\ndata: {}\n\n"); router.push.mockClear();
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   Element.prototype.scrollTo = () => undefined; window.scrollTo = () => undefined;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (url === "/api/agents") return Response.json({ agents });
     if (url.startsWith("/api/decisions?conversationOf=")) return Response.json(approvals);
+    if (url.startsWith("/api/decisions?taskId=")) return Response.json({ decisions: closed });
+    if (url.startsWith("/api/decisions/")) return Response.json({ executions: [{ status: delivery }] });
     if (url.endsWith("/stream")) { sent.push(JSON.parse(String(init?.body))); return answer(); }
     return Response.json({ task: details[url.replace("/api/tasks/", "")] ?? {} });
   }));
@@ -106,6 +112,19 @@ describe("while an approval is open", () => {
     await act(async () => { window.dispatchEvent(new Event("focus")); });
     expect(box().closest("[hidden]")).toBeNull();
     expect(box().value).toBe("Half a sentence");
+  });
+  it("says that the approved answer is on its way when the box comes back, until it arrived", async () => {
+    approvals = held;
+    const asks = { ...data({ title: "Delete it" }), mediaType: APPROVAL_REQUEST_MEDIA_TYPE };
+    await show([task("one", 1, asks)]);
+    const notice = () => container.querySelector("[data-testid=composer-notice]")?.textContent;
+    const decided = async (status: ExecutionStatus) => { approvals = { decisions: [], block: null }; closed = [{ id: "ap", title: "Delete it", status: "approved" }]; delivery = status; await act(async () => { window.dispatchEvent(new Event("focus")); }); };
+    expect(notice()).toBeUndefined();
+    await decided("pending");
+    await act(async () => { await vi.waitFor(() => expect(notice()).toContain("The approved answer is on its way to the agent.")); });
+    expect(box().disabled).toBe(false);
+    await decided("failed");
+    await act(async () => { await vi.waitFor(() => expect(notice()).toContain("could not be delivered")); });
   });
   it("keeps a message the server refused on screen and locks the box", async () => {
     await show([task("one", 1, data({ question: "Which?" }))]);
