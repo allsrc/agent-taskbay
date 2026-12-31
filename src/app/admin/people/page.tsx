@@ -6,6 +6,7 @@ import { Search, UserPlus } from "lucide-react";
 import { Page } from "@/components/console/page";
 import { useAdminData } from "@/components/admin/admin-data";
 import { ErrorLine, WhenLoaded } from "@/components/admin/admin-status";
+import { useKnownAgents } from "@/components/admin/use-known-agents";
 import { Callout } from "@/components/patterns/data-display";
 import { Pill } from "@/components/patterns/status";
 import { Button } from "@/components/ui/button";
@@ -14,13 +15,18 @@ import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/in
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { effectiveGrants, ROLE_HELP, ROLE_ORDER, teamsOf, type SecurityView } from "@/lib/admin-access";
-import { useAgentStore } from "@/store/agent-store";
+import { identityProviderKind, personIdName } from "@/shared/identity-provider";
 
 type Member = SecurityView["memberships"][number];
+
+const roleName = (role: string) => role[0].toUpperCase() + role.slice(1);
 
 function AddPerson({ issuer }: { issuer: string | null }) {
   const { change, busy } = useAdminData();
   const [open, setOpen] = useState(false);
+  const [role, setRole] = useState("viewer");
+  const idName = personIdName(issuer);
+  const entra = identityProviderKind(issuer) === "entra";
   if (!open) return <Button onClick={() => setOpen(true)}><UserPlus /> Add person</Button>;
   return (
     <form className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2" onSubmit={(event) => {
@@ -28,23 +34,27 @@ function AddPerson({ issuer }: { issuer: string | null }) {
       const form = new FormData(event.currentTarget);
       void change({ action: "provisionMember", subject: form.get("subject"), displayName: form.get("displayName"), role: form.get("role") }).then((ok) => ok && setOpen(false));
     }}>
-      <div className="space-y-1.5"><Label htmlFor="person-name">Name</Label><Input id="person-name" name="displayName" required maxLength={200} placeholder="Ada Lovelace" /></div>
+      <div className="space-y-1.5"><Label htmlFor="person-name">Name</Label><Input id="person-name" name="displayName" autoFocus required maxLength={200} placeholder="Ada Lovelace" /></div>
       <div className="space-y-1.5">
-        <Label htmlFor="person-subject">Identity-provider subject</Label>
-        <Input id="person-subject" name="subject" required maxLength={255} className="font-mono text-xs" placeholder="The exact `sub` claim" />
+        <Label htmlFor="person-subject">{idName}</Label>
+        <Input id="person-subject" name="subject" required maxLength={255} aria-describedby="person-subject-help" autoComplete="off" spellCheck={false} className="font-mono" />
+        <p id="person-subject-help" className="text-xs text-muted-foreground">
+          {entra ? "Copy it from the person's page in the Entra admin center. It is not their email address." : <>The exact <code>sub</code> claim from your sign-in provider. It is not their email address.</>}
+        </p>
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="person-role">Role</Label>
-        <NativeSelect id="person-role" name="role" defaultValue="viewer">
-          {ROLE_ORDER.map((role) => <option key={role} value={role}>{role[0].toUpperCase() + role.slice(1)}: {ROLE_HELP[role]}</option>)}
+        <NativeSelect id="person-role" name="role" value={role} onChange={(event) => setRole(event.target.value)} aria-describedby="person-role-help">
+          {ROLE_ORDER.map((name) => <option key={name} value={name}>{roleName(name)}</option>)}
         </NativeSelect>
+        <p id="person-role-help" className="text-xs text-muted-foreground">{ROLE_HELP[role]}</p>
       </div>
-      <p className="text-xs text-muted-foreground sm:self-end">
+      <p className="text-xs text-muted-foreground sm:pt-6">
         They can sign in as soon as you add them, through <span className="font-mono">{issuer}</span>. A new operator or viewer sees no agents until you grant access.
         Adding someone who is already here changes their role and turns them back on.
       </p>
       <div className="flex gap-2 sm:col-span-2">
-        <Button disabled={busy}>Add person</Button>
+        <Button type="submit" disabled={busy}>Add person</Button>
         <Button type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Button>
       </div>
     </form>
@@ -54,44 +64,52 @@ function AddPerson({ issuer }: { issuer: string | null }) {
 function Person({ view, member, manage }: { view: SecurityView; member: Member; manage: boolean }) {
   const { change, busy } = useAdminData();
   const { confirm, dialog } = useConfirm();
-  const agents = useAgentStore((state) => state.agents);
+  const agents = useKnownAgents();
   const self = member.id === view.identity.selfMembershipId;
   const teams = teamsOf(view, member.id);
-  const grants = effectiveGrants(view, member.id);
-  const agentName = (id: string) => agents.find((agent) => agent.id === id)?.view?.name ?? "Agent";
+  const grants = effectiveGrants(view, member.id, agents.ids);
+  // Asked first, because the arrow keys change a closed select at once.
+  const changeRole = async (role: string) => {
+    if (await confirm({ title: `Make ${member.name} ${role === "viewer" ? "a" : "an"} ${role}?`, description: ROLE_HELP[role], confirmLabel: "Change role" }))
+      void change({ action: "changeRole", membershipId: member.id, role });
+  };
   return (
-    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:gap-4">
+    <li className="flex flex-col gap-2 px-4 py-3 @2xl:flex-row @2xl:items-start @2xl:gap-4">
       {dialog}
-      <div className="flex min-w-0 items-center gap-3 sm:w-64 sm:shrink-0">
+      <div className="flex min-w-0 items-center gap-3 @2xl:w-64 @2xl:shrink-0">
         <span className="bg-brand-soft text-brand-text flex size-8 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold uppercase" aria-hidden>{member.name.slice(0, 2)}</span>
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{member.name}{self && <span className="text-muted-foreground font-normal"> (you)</span>}</p>
           {manage && !self ? (
-            <NativeSelect value={member.role} disabled={busy} aria-label={`Role of ${member.name}`} className="mt-0.5 h-7 text-xs"
-              onChange={(event) => void change({ action: "changeRole", membershipId: member.id, role: event.target.value })}>
-              {ROLE_ORDER.map((role) => <option key={role} value={role}>{role}</option>)}
-            </NativeSelect>
+            <div className="mt-1 w-28">
+              <NativeSelect value={member.role} disabled={busy} aria-label={`Role of ${member.name}`} onChange={(event) => void changeRole(event.target.value)}>
+                {ROLE_ORDER.map((role) => <option key={role} value={role}>{roleName(role)}</option>)}
+              </NativeSelect>
+            </div>
           ) : <p className="text-xs text-muted-foreground capitalize">{member.role}</p>}
         </div>
       </div>
-      <div className="min-w-0 flex-1 space-y-1.5 text-sm">
-        <p className="flex flex-wrap items-center gap-1.5">
-          <span className="text-muted-foreground text-xs">Teams</span>
-          {teams.length ? teams.map((name) => <Pill key={name} tone="neutral">{name}</Pill>) : <span className="text-muted-foreground text-xs">none</span>}
-        </p>
-        <p className="flex flex-wrap items-center gap-1.5">
-          <span className="text-muted-foreground text-xs">Access</span>
+      <dl className="grid min-w-0 flex-1 grid-cols-[3rem_1fr] gap-x-2 gap-y-1.5 text-xs">
+        <dt className="text-muted-foreground flex min-h-6 items-center self-start">Teams</dt>
+        <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {teams.length ? teams.map((name) => <Pill key={name} tone="neutral">{name}</Pill>) : <span className="text-muted-foreground">none</span>}
+        </dd>
+        <dt className="text-muted-foreground flex min-h-6 items-center self-start">Access</dt>
+        <dd className="flex min-w-0 flex-wrap items-center gap-1.5">
           {member.role === "admin" ? <Pill tone="info">Every agent (administrator)</Pill>
-            : grants.length === 0 ? <span className="text-danger text-xs">No grants, so no agents are visible</span>
+            : grants.length === 0 ? <span className="text-danger">No grants, so no agents are visible</span>
             : grants.map((grant) => (
-              <Pill key={grant.id} tone={grant.permission === "operate" ? "success" : "neutral"}>
-                {agentName(grant.agentId)}{grant.skillId ? ` · ${grant.skillId}` : ""} · {grant.permission} <span className="opacity-70">via {grant.via === "team" ? grant.teamName : grant.via}</span>
+              <Pill key={grant.id} tone="neutral" className="h-auto max-w-full py-1 whitespace-normal">
+                <span>
+                  {agents.name(grant.agentId)}{grant.skillId ? ` · ${agents.scope(grant.agentId, grant.skillId)}` : ""} · {grant.permission === "operate" ? "read and operate" : "read"}{" "}
+                  <span className="text-muted-foreground">({grant.via === "team" ? `team ${grant.teamName}` : grant.via === "organization" ? "everyone" : "directly"})</span>
+                </span>
               </Pill>
             ))}
-        </p>
-      </div>
+        </dd>
+      </dl>
       {manage && !self && (
-        <Button variant="outline" size="sm" disabled={busy} className="sm:self-start"
+        <Button variant="outline" size="sm" disabled={busy} className="self-start" aria-label={`Deactivate ${member.name}`}
           onClick={async () => { if (await confirm({ title: `Deactivate ${member.name}?`, description: "They are signed out now and can't sign in. Their tasks and audit history stay.", confirmLabel: "Deactivate", destructive: true })) void change({ action: "deactivateMember", membershipId: member.id }); }}>
           Deactivate
         </Button>
@@ -127,7 +145,7 @@ export default function PeoplePage() {
               </InputGroup>
               {members.length === 0
                 ? <p className="text-sm text-muted-foreground">{view.memberships.length ? "No one matches." : "No one has been added yet."}</p>
-                : <ul className="divide-y rounded-xl border bg-card" aria-label="People">{members.map((member) => <Person key={member.id} view={view} member={member} manage={manage} />)}</ul>}
+                : <ul className="@container divide-y rounded-xl border bg-card" aria-label="People">{members.map((member) => <Person key={member.id} view={view} member={member} manage={manage} />)}</ul>}
               {manage && view.inactiveMemberships.length > 0 && (
                 <section className="space-y-2">
                   <h2 className="font-heading text-base font-semibold">Deactivated</h2>
@@ -135,7 +153,7 @@ export default function PeoplePage() {
                     {view.inactiveMemberships.map((member) => (
                       <li key={member.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
                         <span className="min-w-0 flex-1 truncate">{member.name} <span className="text-muted-foreground text-xs capitalize">{member.role}</span></span>
-                        <Button variant="outline" size="sm" disabled={busy} onClick={() => void change({ action: "reactivateMember", membershipId: member.id })}>Reactivate</Button>
+                        <Button variant="outline" size="sm" disabled={busy} aria-label={`Reactivate ${member.name}`} onClick={() => void change({ action: "reactivateMember", membershipId: member.id })}>Reactivate</Button>
                       </li>
                     ))}
                   </ul>

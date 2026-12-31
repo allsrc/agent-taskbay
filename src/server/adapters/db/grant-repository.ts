@@ -1,30 +1,63 @@
 import { randomUUID } from "node:crypto";
 import type { EntityManager } from "@mikro-orm/core";
 import type { Principal } from "../../application/ports/identity";
+import type { GrantRepository, NewGrant } from "../../application/ports/people";
 import type { AccessGrant } from "../../application/ports/security";
 import { viewAgentCard } from "../../../shared/agent-card";
 import { AccessGrantEntity, AgentEntity, MembershipEntity, TeamEntity } from "./entities";
 import { DatabaseIdentityRepository } from "./identity-repository";
 import { createPersistenceRepositories } from "./repositories";
 
-export async function createGrant(em: EntityManager, principal: Principal, input: Omit<AccessGrant, "id" | "organizationId" | "enabled">) {
-  if (principal.role !== "admin") throw new Error("Administrator required.");
-  if (!["read", "operate"].includes(input.permission) || !["organization", "membership", "team"].includes(input.subjectType) ||
-    (input.skillId !== null && (!input.skillId || input.skillId.length > 255))) throw new Error("Invalid grant.");
-  if (!await em.findOne(AgentEntity, {id: input.agentId, organizationId: principal.organizationId, enabled: true})) throw new Error("Unknown agent.");
-  if (input.skillId !== null) {
-    const agents = createPersistenceRepositories(em).agents;
-    const snapshot = await agents.findLatestCardSnapshot(input.agentId);
-    if (!viewAgentCard(snapshot?.normalizedCardJson).skills.some((skill) => skill.id === input.skillId) &&
-      (snapshot || await agents.findLatestExtendedCardSnapshot(principal.organizationId, input.agentId)))
-      throw new Error("Only skills on the public Agent Card can be granted.");
+function grantRecord(row: AccessGrantEntity): AccessGrant {
+  return { id: row.id, organizationId: row.organizationId, subjectType: row.subjectType as AccessGrant["subjectType"], subjectId: row.subjectId,
+    agentId: row.agentId, skillId: row.skillId ?? null, permission: row.permission as AccessGrant["permission"], enabled: row.enabled };
+}
+
+export class DatabaseGrantRepository implements GrantRepository {
+  constructor(private readonly em: EntityManager) {}
+
+  async missing(organizationId: string, { agentId, skillId, subjectType, subjectId }: NewGrant) {
+    if (!await this.em.findOne(AgentEntity, { id: agentId, organizationId, enabled: true })) return "agent";
+    if (skillId !== null && !await this.hasPublicSkill(organizationId, agentId, skillId)) return "skill";
+    const target = { id: subjectId, organizationId, enabled: true };
+    const known = subjectType === "organization" ? subjectId === organizationId
+      : subjectType === "team" ? await this.em.findOne(TeamEntity, target) : await this.em.findOne(MembershipEntity, target);
+    return known ? undefined : "subject";
   }
-  const valid = input.subjectType === "organization" ? input.subjectId === principal.organizationId :
-    input.subjectType === "membership" ? Boolean(await em.findOne(MembershipEntity, { id: input.subjectId, organizationId: principal.organizationId, enabled: true })) :
-      Boolean(await em.findOne(TeamEntity, { id: input.subjectId, organizationId: principal.organizationId, enabled: true }));
-  if (!valid) throw new Error("Unknown grant subject.");
-  const grant = em.create(AccessGrantEntity, { ...input, id: randomUUID(), organizationId: principal.organizationId, enabled: true });
-  await em.flush();
+  async find(organizationId: string, grantId: string) {
+    const row = await this.em.findOne(AccessGrantEntity, { id: grantId, organizationId });
+    return row ? grantRecord(row) : undefined;
+  }
+  async findSame(organizationId: string, grant: NewGrant) {
+    const row = await this.em.findOne(AccessGrantEntity, { ...grant, organizationId, enabled: true });
+    return row ? grantRecord(row) : undefined;
+  }
+  async add(organizationId: string, { subjectType, subjectId, agentId, skillId, permission }: NewGrant) {
+    const row = this.em.create(AccessGrantEntity, { id: randomUUID(), organizationId, subjectType, subjectId, agentId, skillId, permission, enabled: true });
+    await this.em.flush();
+    return grantRecord(row);
+  }
+  async disable(grantId: string) {
+    this.em.assign(await this.em.findOneOrFail(AccessGrantEntity, { id: grantId }), { enabled: false });
+    await this.em.flush();
+  }
+
+  /** Before the first card was read any skill ID is accepted; sending checks it again. */
+  private async hasPublicSkill(organizationId: string, agentId: string, skillId: string) {
+    const agents = createPersistenceRepositories(this.em).agents;
+    const snapshot = await agents.findLatestCardSnapshot(agentId);
+    return viewAgentCard(snapshot?.normalizedCardJson).skills.some((skill) => skill.id === skillId) ||
+      (!snapshot && !await agents.findLatestExtendedCardSnapshot(organizationId, agentId));
+  }
+}
+
+/** For tests and the `verify-*` scripts, which set up access without the console. Everything else uses `GrantService`. */
+export async function createGrant(em: EntityManager, principal: Principal, input: NewGrant) {
+  if (principal.role !== "admin") throw new Error("Administrator required.");
+  const grants = new DatabaseGrantRepository(em);
+  const missing = await grants.missing(principal.organizationId, input);
+  if (missing) throw new Error({ agent: "Unknown agent.", subject: "Unknown grant subject.", skill: "Only skills on the public Agent Card can be granted." }[missing]);
+  const grant = await grants.add(principal.organizationId, input);
   await new DatabaseIdentityRepository(em).appendAudit(principal, "access.granted", grant.id);
   return grant;
 }

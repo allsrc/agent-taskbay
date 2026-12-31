@@ -199,11 +199,28 @@ Domain, application, ports and `src/shared` also never use `process`: read a set
 The console uses the http2xx design system: Tailwind 4 with Base UI primitives, tokens in `src/styles/globals.css`, and a light and dark theme stored under `agent-taskbay-theme`. Rules when you change the UI:
 
 - Take colors from the semantic tokens (`bg-card`, `text-muted-foreground`, `text-brand-text`, `bg-signal`). Do not write hex values, `oklch()` or Tailwind palette classes.
-- Status colors are tones (`brand`, `success`, `warning`, `danger`, `info`, `neutral`). Task and approval states map onto them in `src/shared/task-view.ts` and `src/lib/approvals.ts`.
-- Use the existing primitives and patterns (`Button`, `Dialog`/`ResponsiveDialog`, `Panel`, `EmptyState`, `Pill`). Buttons that navigate use `buttonVariants` on a link; Base UI has no `asChild`, it uses `render`.
-- Components in `ui/`, `patterns/`, `theme/` and `navigation/` come from the design system. Add product-specific components next to the feature that needs them. The one addition to `ui/` is `NativeSelect`, for plain forms that read values with `FormData`.
+- Text colors must read at 4.5:1 on every surface, in both themes. Fix a color in the tokens, not where it is used; `src/styles/contrast.test.ts` measures them. `signal` and `attention` are for dots only, `brand-strong` is the blue behind small text.
+- Status colors are tones (`brand`, `success`, `warning`, `danger`, `info`, `neutral`). `Pill` colors its border and text by its tone. Task and approval states map onto the tones in `src/shared/task-view.ts` and `src/lib/approvals.ts`.
+- Use the existing primitives and patterns; the table below says which. Buttons that navigate use `buttonVariants` on a link; Base UI has no `asChild`, it uses `render`.
+- Components in `ui/`, `patterns/`, `theme/` and `navigation/` come from the design system. Add product-specific components next to the feature that needs them. The one addition to `ui/` is `NativeSelect`, for plain forms that read values with `FormData`. The repository keeps only what a screen uses: delete a shared component when its last user goes, and get a missing primitive with the shadcn generator. A file in `ui/` stays whole, as the generator wrote it.
 - Screens are built from `src/components/console/`. `Page` is a full page (design-system header, width-limited container). `MasterDetail`, `ListPane`, `ListRow` and `ListStatus` build list-and-detail screens (Tasks, Inbox, Approvals, Agents). Do not hand-roll a scroll container.
-- Layout is responsive by default. From `md` up the screen fills the viewport and each pane scrolls on its own. On a phone the document scrolls, the top bar shows a back button for detail screens (see `parentOf` in `app-shell.tsx`) and the tab bar stays fixed. Check a new screen at phone width, and make sure nothing makes the page scroll sideways.
+- Layout is responsive by default. From `md` up the screen fills the viewport and each pane scrolls on its own. On a phone the document scrolls, the top bar shows a back button for detail screens (see `parentOf` in `app-shell.tsx`) and the tab bar stays fixed. Check a new screen at phone width, and make sure nothing makes the page scroll sideways. A scroll region you add yourself needs `relative`: a visually hidden label inside it would otherwise stretch the document into a second scrollbar.
+
+| You need | Use |
+| --- | --- |
+| Data from Taskbay that stays live | `useServerResource(url)`, or `usePagedResource(url)` for a list with "load more" (`src/lib/`). The second reads every open page again after a change, so no row is lost between pages. |
+| To send something, or read once | `apiFetch(url, { json, idempotencyKey })` from `src/lib/api-fetch.ts`, never `fetch`. It throws a `CommandFailureError` with the server's message, `kind` and `status`. |
+| To handle an ended session | Nothing. Both report a 401 as the `SESSION_ENDED` window event, and the shell offers to sign in again on the same screen. It takes the offer back once the person is signed in again, for example in another tab. |
+| A date | `formatDateTime`, `formatDate` or `relativeTime` from `src/lib/format-time.ts`. Never format one yourself, and never cut a date out of ISO text: that is the date in UTC. |
+| The signed-in person's name and role | `useSession()`. For wording only; the server decides. |
+| To ask before acting | `useConfirm()` with `destructive` (removes or stops something) or `irreversible` (cannot be undone). Either starts the focus on **Cancel**. |
+| Any other dialog | `ResponsiveDialog`: a dialog on a desktop, a sheet on a phone. To start in a field, pass its ref as `initialFocus`. Do not use `autoFocus`: closing the dialog would then not return the focus to the button that opened it. |
+| Filters | `FilterChips`. Without `multiple` exactly one stays chosen. |
+| A name for the screen | `Page`, `PageHeader` or `ListPane` with a `title`. They set the browser tab, the phone's top bar and what a screen reader announces, also when the title comes later with the data. Elsewhere render `ScreenTitle`. Do not export `metadata.title` or render `<title>`. |
+| Nothing to show, or a message | `EmptyState` from `src/components/a2a/primitives.tsx` (`heading="h1"` when it is the whole screen), `Callout`, or `ListStatus` in a list. |
+| A different layout by width | CSS first. In code `useIsDesktop()` (768 px and up) or `useIsWide()` (1024 px and up). |
+
+- A screen that throws is replaced by `src/app/error.tsx`, and by `src/app/global-error.tsx` when the shell itself throws. `src/app/loading.tsx` shows while a screen is on its way. Because it starts the response early, `redirect()` in a page answers 200 and moves on in the browser: put a fixed redirect in `redirects()` in `next.config.mjs`.
 
 ## Next.js caveat
 

@@ -189,8 +189,12 @@ try {
   refusedSignIn(await request(`/api/auth/callback?${denial}`, cookie(begun, "__Host-a2a-login")), "denied", "/agents");
   assert.match(log, /reason=denied attempt=[0-9a-f]{12} provider_code=access_denied error=AuthorizationResponseError\//);
   // Without a session every page is the sign-in card, and it leads back to that page. With one, the sign-in page has nothing to show.
-  const card = await (await request("/approvals?tab=a")).text();
-  assert.ok(card.includes('href="/api/auth/login?returnTo=%2Fapprovals%3Ftab%3Da"'));
+  const card = await (await request("/agents?tab=a")).text();
+  assert.ok(card.includes('href="/api/auth/login?returnTo=%2Fagents%3Ftab%3Da"'));
+  // An address that only points at another screen moves on first, so signing in leads to that screen.
+  const moved = await request("/approvals?tab=a"); assert.equal(moved.status, 307);
+  const target = new URL(moved.headers.get("location"), base); assert.equal(target.pathname, "/inbox");
+  assert.ok((await (await request(target.pathname + target.search)).text()).includes(`href="/api/auth/login?${new URLSearchParams({ returnTo: target.pathname + target.search })}"`.replaceAll("&", "&amp;")));
   assert.match(await (await request("/sign-in?reason=not_a_member")).text(), /This account has no access yet/);
   const otherAlphabet = await request(`/sign-in?returnTo=${encodeURIComponent("/agents?q=日本")}`, adminSession);
   assert.ok(otherAlphabet.status < 500); assert.ok(`${otherAlphabet.headers.get("location")} ${await otherAlphabet.text()}`.includes("/agents?q=%E6%97%A5%E6%9C%AC"));

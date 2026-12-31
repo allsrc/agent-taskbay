@@ -85,7 +85,7 @@ function Review({ detail, refresh, error }: { detail: DecisionDetail; refresh: (
       title: `Approve “${request.title}”?`,
       description: "This exact content is sent to the agent once. It cannot be undone.",
       body: <div className="max-h-64 overflow-y-auto rounded-lg border bg-sunken p-3"><ProposedActionView action={current.action} /></div>,
-      confirmLabel: "Approve and send",
+      confirmLabel: "Approve and send", irreversible: true,
     })) return;
     const result = await send(`/api/decisions/${request.id}/decisions`, {
       outcome, rationale: rationale.trim(), expectedRevision: request.currentRevision,

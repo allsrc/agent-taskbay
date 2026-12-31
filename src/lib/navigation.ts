@@ -1,22 +1,30 @@
 import type { Route } from "next"
 import type { LucideIcon } from "lucide-react"
 
-export type NavItem = {
-  title: string
+export interface NavItem {
   href: Route
+  label: string
+  /** The label under the icon on the phone tab bar. */
+  short: string
   icon: LucideIcon
-  /** Match prefix for the active state when it differs from `href`. */
-  match?: string
-  description?: string
-  /**
-   * Active only on an exact pathname. Set this on a root tab such as Home
-   * so `/` or `/app` does not stay selected on child screens.
-   */
-  exact?: boolean
+  /** Primary destinations sit at the top of the sidebar and on the phone tab bar; the rest sit at the bottom. */
+  group: "primary" | "account"
+  /** Other paths that belong to this destination, so it stays highlighted on them. */
+  also?: string[]
+  /** Shown only to administrators; the server enforces access regardless. */
+  adminOnly?: boolean
 }
 
-export function isActive(pathname: string, item: NavItem) {
-  const target = item.match ?? item.href.split("?")[0]
-  if (item.exact || target === "/") return pathname === target
-  return pathname === target || pathname.startsWith(`${target}/`)
+const matches = (path: string, prefix: string) => (prefix === "/" ? path === "/" : path === prefix || path.startsWith(`${prefix}/`))
+
+/** The destination a path belongs to, so the navigation highlights Work on a chat and Home on an approval. */
+export function activeNavItem(nav: NavItem[], path: string) {
+  return nav.find((item) => [item.href, ...(item.also ?? [])].some((prefix) => matches(path, prefix)))
+}
+
+/** The phone tab bar holds Home, Work and Agents. Everything else opens from "You", which is highlighted on those screens. */
+export function phoneTabs(nav: NavItem[], path: string) {
+  const tabs = nav.filter((item) => item.group === "primary" && !item.adminOnly)
+  const you = nav.filter((item) => !tabs.includes(item))
+  return { tabs, you, active: activeNavItem(tabs, path) ?? (activeNavItem(you, path) ? ("you" as const) : undefined) }
 }

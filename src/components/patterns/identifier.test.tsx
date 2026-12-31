@@ -30,8 +30,10 @@ describe("Identifier", () => {
     expect(html).toContain("Builds on");
   });
 
-  it("gives the copy icon a larger target on touch screens", () => {
-    expect(render(<Identifier kind="task" value="abc" />)).toContain("pointer-coarse:size-8");
+  it("gives the copy icon 24 px, and more on touch screens", () => {
+    const html = render(<Identifier kind="task" value="abc" />);
+    expect(html).toMatch(/[" ]size-6[" ]/);
+    expect(html).toContain("pointer-coarse:size-8");
   });
 });
 
@@ -50,6 +52,12 @@ describe("IdentifierList", () => {
     expect(html).toContain("A2A");
     expect(html).toContain("Groups related tasks and messages");
     expect(html).toContain('aria-label="Copy Taskbay ID"');
+  });
+
+  it("holds nothing in the list but terms and their descriptions", () => {
+    const html = render(<IdentifierList items={[{ kind: "context", value: "ctx" }]} />);
+    expect(html.match(/<(dt|dd)[ >]/g)).toHaveLength(3);
+    expect(html).not.toMatch(/<p[ >]/);
   });
 
   it("skips an ID that has no value and links one that has a target", () => {

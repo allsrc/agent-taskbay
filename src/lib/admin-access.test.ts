@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { effectiveGrants, overviewCounts, recipientName, teamsOf, type SecurityView } from "./admin-access";
+import { effectiveGrants, grantStanding, overviewCounts, recipientName, teamsOf, type SecurityView } from "./admin-access";
 
 const view: SecurityView = {
   organizationId: "org",
@@ -32,8 +32,23 @@ describe("admin access reading", () => {
 
   it("lists only enabled teams", () => expect(teamsOf(view, "m1")).toEqual(["Ops"]));
 
-  it("counts people by role, enabled teams, enabled grants and enabled credentials", () => {
-    expect(overviewCounts(view)).toEqual({ people: 3, byRole: { admin: 1, operator: 1, viewer: 1 }, teams: 1, grants: 5, credentials: 1 });
+  it("says for every grant whether it applies now, and if not, why", () => {
+    const away = { ...view, inactiveMemberships: [{ id: "m9", name: "Di", role: "viewer" }], grants: [...view.grants, { ...view.grants[4], id: "g7", subjectId: "m9" }] };
+    const standings = (agents?: Set<string>) => away.grants.map((grant) => grantStanding(away, grant, agents));
+    expect(standings()).toEqual(["in_effect", "in_effect", "team_disabled", "in_effect", "in_effect", "revoked", "person_deactivated"]);
+    expect(standings(new Set(["a2", "a3"]))).toEqual(["agent_removed", "in_effect", "team_disabled", "agent_removed", "agent_removed", "revoked", "agent_removed"]);
+    expect(recipientName(away, away.grants[6])).toBe("Di");
+  });
+
+  it("counts people by role, enabled teams, grants in effect and enabled credentials", () => {
+    expect(overviewCounts(view)).toEqual({ people: 3, byRole: { admin: 1, operator: 1, viewer: 1 }, teams: 1, grants: 4, credentials: 1 });
+    expect(overviewCounts(view, new Set(["a1", "a2"])).grants).toBe(2);
+  });
+
+  it("shows a viewer's grant to operate as read, because viewers never operate", () => {
+    const joined = { ...view, teamMembers: [...view.teamMembers, { id: "l3", teamId: "t1", membershipId: "m2" }] };
+    expect(effectiveGrants(joined, "m2").find((grant) => grant.id === "g2")?.permission).toBe("read");
+    expect(effectiveGrants(joined, "m1").find((grant) => grant.id === "g2")?.permission).toBe("operate");
   });
 
   it("names a grant's recipient", () => {

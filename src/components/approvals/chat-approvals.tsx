@@ -49,7 +49,7 @@ function ApprovalCard({ request, onDecided }: { request: DecisionRequestView; on
         title: `Approve “${request.title}”?`,
         description: "This exact content is sent to the agent once. It cannot be undone.",
         body: <div className="max-h-64 overflow-y-auto rounded-lg border bg-sunken p-3"><ProposedActionView action={current.action} /></div>,
-        confirmLabel: "Approve and send",
+        confirmLabel: "Approve and send", irreversible: true,
       });
       if (!confirmed) return;
       const body = { outcome: "approve", rationale: "", expectedRevision: detail.request.currentRevision };
