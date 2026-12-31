@@ -6,6 +6,8 @@ import { TERMINAL_STATES_SQL } from "./task-state-sql";
 
 /** A send with one of these may have reached the agent. */
 const SENT = "('dispatching', 'succeeded', 'uncertain')";
+/** The same, once its outcome cannot change any more. One that is still on its way may yet fail, and then it answered nothing. */
+const SETTLED = "('succeeded', 'uncertain')";
 const marks = (count: number) => Array(count).fill("?").join(", ");
 
 /**
@@ -45,7 +47,7 @@ export class DatabaseApprovalGate implements ApprovalGate {
     const { sql, args } = reach(organizationId, agentId, target);
     return (await this.query<RequestRow>(`with ${sql} select distinct on (t.id) ${REQUEST} from reach t join decision_requests r on r.task_id = t.id
       where t.state = 'TASK_STATE_INPUT_REQUIRED' and r.requester_user_id is null and not exists (select 1 from task_commands c
-        where c.task_id = t.id and c.action = 'send' and c.status in ${SENT} and c.created_at >= r.created_at)
+        where c.task_id = t.id and c.action = 'send' and c.status in ${SETTLED} and c.created_at >= r.created_at)
       order by t.id, r.created_at desc`, args)).map(waiting);
   }
 
@@ -57,14 +59,15 @@ export class DatabaseApprovalGate implements ApprovalGate {
     const found = new Map<string, Contributor[]>();
     if (!taskIds.length) return found;
     const rows = await this.query<{ task_id: string; user_id: string; started: boolean }>(`
-      with subject as (select id, organization_id, agent_id, origin, created_at from tasks where organization_id = ? and id in (${marks(taskIds.length)})),
-      linked as ( -- a message belongs to the task it named, and to the task that shows it
+      with subject as (select id, organization_id, agent_id, origin, remote_context_id, created_at from tasks where organization_id = ? and id in (${marks(taskIds.length)})),
+      linked as ( -- a message belongs to the task it named, and to the task that shows it. Senders choose the message ID, so one that ended in another conversation is another message
         select t.id as task_id, c.id as command_id from subject t join task_commands c on c.task_id = t.id
         union
         select t.id, c.id from subject t join message_projections m on m.task_id = t.id and m.content_json->>'role' = 'user'
           join task_commands c on c.agent_id = t.agent_id and c.message_id = m.remote_message_id
+        where not exists (select 1 from tasks o where o.id = (c.result_json->>'localId')::uuid and nullif(o.remote_context_id, '') <> nullif(t.remote_context_id, ''))
       ), delivered as ( -- approvals that reached the agent
-        select r.task_id, d.created_at, d.reviewer_user_id, v.author_type, v.author_user_id
+        select r.task_id, d.created_at, d.reviewer_user_id, v.author_type, v.author_user_id, c.status
         from subject t join decision_requests r on r.task_id = t.id join decisions d on d.request_id = r.id join decision_revisions v on v.id = d.revision_id
           join decision_executions x on x.decision_id = d.id join task_commands c on c.id = x.command_id and c.status in ${SENT}
       ), caused as (
@@ -74,13 +77,13 @@ export class DatabaseApprovalGate implements ApprovalGate {
         where c.action = 'send' and c.status in ${SENT} and not exists (select 1 from decision_executions x where x.command_id = c.id)
         union all
         select task_id, author_user_id, created_at, false, true from delivered where author_type = 'user' and author_user_id <> reviewer_user_id
-        union all -- a first message whose outcome was never confirmed
+        union all -- a first message whose outcome is not known yet, or never was
         select t.id, c.actor_user_id, c.created_at, true, false from subject t join task_commands c on c.organization_id = t.organization_id and c.agent_id = t.agent_id
-          and c.action = 'send' and c.status = 'uncertain' and c.task_id is null and c.created_at between t.created_at - interval '1 day' and t.created_at
+          and c.action = 'send' and c.status in ('dispatching', 'uncertain') and c.task_id is null and c.created_at between t.created_at - interval '1 day' and t.created_at
         where t.origin = 'discovered'
       )
       select s.task_id, s.user_id, bool_or(s.started) as started
-      from caused s left join (select task_id, max(created_at) as since from delivered group by task_id) round on round.task_id = s.task_id
+      from caused s left join (select task_id, max(created_at) as since from delivered where status in ${SETTLED} group by task_id) round on round.task_id = s.task_id
       where s.user_id is not null and (s.started or round.since is null or s.created_at >= round.since)
         and (s.certain or not exists (select 1 from caused k where k.task_id = s.task_id and k.certain and k.started))
       group by s.task_id, s.user_id order by s.task_id, min(s.created_at), s.user_id`, [organizationId, ...taskIds]);

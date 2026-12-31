@@ -196,7 +196,9 @@ export class DecisionService {
       if (older.id === id) continue;
       if (author.kind === "person" && older.requesterUserId === null) {
         // A person's request must not end the agent's own question without an answer to it. The refusal undoes the insert above.
-        if (older.expiresAt > now) throw new DecisionError("The agent is waiting for a decision on its own request. Decide that one first.", 409);
+        if (older.expiresAt > now) throw new DecisionError(older.status === "changes_requested"
+          ? "The agent's own request was sent back for changes. Submit a revised proposal on that request instead."
+          : "The agent is waiting for a decision on its own request. Decide that one first.", 409);
         await this.close(ports, older, "expired", now);
         continue;
       }

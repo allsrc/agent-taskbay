@@ -1,10 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { BAR_TEXT } from "../../../shared/bar-text";
 import type { BarReason } from "../../../shared/decision-types";
 import type { PersonActor } from "../../application/ports/actor";
+import { RemoteRejection } from "../../application/ports/remote-errors";
+import { acceptCommand } from "../../runtime/commands";
 import { detailView, listDecisions, listEligibleReviewers, readDecision } from "../../runtime/decisions";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
-import { asking, onEachDatabase, saying, working, type ApprovalWorld } from "./approvals.test.support";
+import { asking, onEachDatabase, pause, saying, working, type ApprovalWorld } from "./approvals.test.support";
 import { DecisionEntity, SecurityAuditEntity, TaskCommandEntity } from "./entities";
 
 onEachDatabase("nobody approves work they caused", (open) => {
@@ -139,6 +142,33 @@ onEachDatabase("nobody approves work they caused", (open) => {
     await barred(w.alice, request, "starter");
   });
 
+  it("does not mistake a message for another one with the same ID", async () => {
+    // Senders choose the ID, and many clients start at the same one.
+    const sendAs = async (who: PersonActor, id: string) => { await acceptCommand(who, w.agentId, { text: `work on ${id}`, messageId: "msg-1" }, randomUUID(), w.options); await pause(); };
+    await sendAs(w.bob, "same-id-one"); await w.run(working("same-id-one"));
+    await sendAs(w.alice, "same-id-two"); await w.run(asking("same-id-two"));
+    expect([await contributors("same-id-one"), await contributors("same-id-two")]).toEqual([["bob: starter"], ["alice: starter"]]);
+    const request = await w.latest("same-id-two");
+    await barred(w.alice, request, "starter"); await able(w.bob, request);
+    expect((await readDecision(w.bob, request.id, w.options))!.origin).toEqual({ startedByUserId: w.alice.userId, outside: false });
+  });
+
+  it("finds the sender of a message that a second task in the conversation shows", async () => {
+    const message = await w.send(w.alice, "do both"); await w.run(working("both-one", "ctx-both"));
+    await w.observe(asking("both-two", undefined, { contextId: "ctx-both", history: [{ messageId: message.messageId, role: "ROLE_USER", parts: [{ text: "do both" }] }] }), { origin: "discovered" });
+    expect(await contributors("both-two")).toEqual(["alice: starter"]);
+  });
+
+  it("clears the senders only when the outcome of the approval's delivery is known", async () => {
+    await w.send(w.alice, "start"); await w.run(working("in-flight"));
+    await w.send(w.bob, "also this", { taskId: "in-flight" }); await w.run(asking("in-flight"));
+    await w.decide(w.carol, await w.latest("in-flight"), "approve");
+    let during: string[] = [];
+    await w.run(new RemoteRejection("unsupported_operation", -32004), async () => { during = await contributors("in-flight"); });
+    expect(during).toEqual(["alice: starter", "bob: sender"]);
+    expect(await contributors("in-flight")).toEqual(during);
+  });
+
   it("knows no starter for a task from outside, so anyone may decide, and says so", async () => {
     await w.observe(asking("outside"), { origin: "discovered" });
     const request = await w.latest("outside");
@@ -161,6 +191,25 @@ onEachDatabase("nobody approves work they caused", (open) => {
     expect(await contributors("unconfirmed")).toEqual(["alice: starter"]);
     await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { status: "uncertain" }, { createdAt: new Date(Date.now() - 25 * 3_600_000) });
     expect(await contributors("unconfirmed")).toEqual([]);
+  });
+
+  it("counts the sender of a first message that is still on its way as the starter of a task found meanwhile", async () => {
+    await w.send(w.alice, "purge");
+    await w.run(asking("early"), async () => {
+      await w.observe(asking("early"), { origin: "discovered" });
+      const request = await w.latest("early");
+      await barred(w.alice, request, "starter"); await able(w.bob, request);
+      expect((await readDecision(w.bob, request.id, w.options))!.origin).toEqual({ startedByUserId: w.alice.userId, outside: false });
+    });
+    expect(await contributors("early")).toEqual(["alice: starter"]);
+  });
+
+  it("ignores an unconfirmed message when the starter is known", async () => {
+    await w.send(w.carol, "something"); await w.run(new Error("The connection broke."));
+    const message = await w.send(w.alice, "purge"); await w.run(saying("On it"));
+    await w.observe(asking("known", undefined, { history: [{ messageId: message.messageId, role: "ROLE_USER", parts: [{ text: "purge" }] }] }), { origin: "discovered" });
+    expect(await contributors("known")).toEqual(["alice: starter"]);
+    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { status: "uncertain" }, { createdAt: new Date(Date.now() - 25 * 3_600_000) });
   });
 
   it("refuses a request that asks to be decided by its own author", async () => {

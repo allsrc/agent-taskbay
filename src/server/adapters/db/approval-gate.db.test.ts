@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { SafeDispatchRetry } from "../../application/ports/command-dispatch";
+import { RemoteRejection } from "../../application/ports/remote-errors";
 import type { PersonActor } from "../../application/ports/actor";
 import { startAgUiRun } from "../../runtime/ag-ui";
 import { acceptCommand, waitForCommand } from "../../runtime/commands";
 import { readConversationApprovals, readDecision } from "../../runtime/decisions";
+import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, saying, working, type ApprovalWorld, type Target } from "./approvals.test.support";
 import { AccessGrantEntity, DecisionExecutionEntity, DecisionRequestEntity, MembershipEntity, OutboxMessageEntity, SecurityAuditEntity, TaskCommandEntity } from "./entities";
 
@@ -220,11 +222,55 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     await w.run(working("queued-approval"));
   });
 
+  it("does not take an answer that is still on its way as given", async () => {
+    // The approval was given, but the agent turns its delivery down.
+    const approved = await w.start(w.alice, "refused-delivery");
+    const { execution } = await w.decide(w.bob, approved, "approve");
+    let during: string | undefined;
+    await w.run(new RemoteRejection("unsupported_operation", -32004), async () => { during = await refused(w.alice, { taskId: "refused-delivery" }); });
+    expect(during).toBe("409 approval_unanswered");
+    expect((await w.command(execution!.commandId)).status).toBe("rejected");
+    // Someone else answers after a rejection, but the agent cannot be reached.
+    const rejected = await w.start(w.alice, "unreachable");
+    await w.decide(w.bob, rejected, "reject");
+    const reply = await w.send(w.carol, "do not do it", { taskId: "unreachable" });
+    for (let attempt = 0; attempt < 3; attempt++) {
+      await w.orm.em.fork().nativeUpdate(OutboxMessageEntity, { aggregateId: reply.id }, { availableAt: new Date() });
+      await w.run(working("unreachable"), async () => { during = await refused(w.alice, { taskId: "unreachable" }); throw new SafeDispatchRetry("The card could not be read."); });
+      expect(during, `attempt ${attempt}`).toBe("409 approval_unanswered");
+    }
+    expect((await w.command(reply.id)).status).toBe("failed");
+    expect(await refused(w.alice, { taskId: "unreachable" })).toBe("409 approval_unanswered");
+  });
+
+  it("tries again when the check itself fails, because nothing was sent", async () => {
+    const request = await w.start(w.alice, "check-fails");
+    const { execution } = await w.decide(w.bob, request, "approve");
+    const failing = vi.spyOn(DatabaseApprovalGate.prototype, "isDelivery").mockRejectedValue(new Error("Connection terminated"));
+    try {
+      await w.run(working("check-fails"));
+      expect(await w.command(execution!.commandId)).toMatchObject({ status: "pending", lastError: "Taskbay could not prepare the command for dispatch; retry scheduled." });
+      expect(await refused(w.alice, { taskId: "check-fails" })).toBe("409 approval_unanswered");
+    } finally { failing.mockRestore(); }
+    await w.orm.em.fork().nativeUpdate(OutboxMessageEntity, { aggregateId: execution!.commandId }, { availableAt: new Date() });
+    await w.run(working("check-fails"));
+    expect((await w.command(execution!.commandId)).status).toBe("succeeded");
+    expect(sentTexts().filter((text) => text === "Yes: Approve check-fails")).toHaveLength(1);
+  });
+
+  it("lets the starter steer the task again once the agent went on without an approval", async () => {
+    const request = await w.start(w.alice, "went-on"); await w.expire(request.id);
+    expect(await refused(w.alice, { taskId: "went-on" })).toBe("409 approval_unanswered");
+    await w.observe(working("went-on"));
+    expect(await refused(w.alice, { taskId: "went-on" })).toBeUndefined();
+    await w.run(working("went-on"));
+  });
+
   it("does not let a person's request replace the one the agent opened", async () => {
     const request = await w.start(w.alice, "replace");
     await expect(w.propose(w.alice, "replace", "ping", { expiresAt: new Date(Date.now() + 1000) })).rejects.toMatchObject({ status: 409, message: "The agent is waiting for a decision on its own request. Decide that one first." });
     await w.decide(w.bob, request, "request_changes");
-    await expect(w.propose(w.bob, "replace", "ping")).rejects.toMatchObject({ status: 409 });
+    await expect(w.propose(w.bob, "replace", "ping")).rejects.toMatchObject({ status: 409, message: "The agent's own request was sent back for changes. Submit a revised proposal on that request instead." });
     expect(await w.orm.em.fork().count(DecisionRequestEntity, { taskId: request.taskId })).toBe(1);
     // The agent itself may ask something newer, and a person may once its request ran out.
     await w.observe(asking("replace", "Newer"));

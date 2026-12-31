@@ -34,6 +34,7 @@ export class CommandDispatcher {
         new Date(time.getTime() + COMMAND_LEASE_MS))).catch(() => undefined);
     }, COMMAND_LEASE_MS / 3);
     heartbeat.unref?.();
+    let handedOver = false;
     try {
       const agent = await this.work.run((ports) => ports.agents.findById(command.organizationId, command.agentId));
       if (!agent?.enabled) throw new PermanentDispatchFailure("Agent is disabled.");
@@ -50,6 +51,7 @@ export class CommandDispatcher {
         if (!await ports.outbox.renew(message.id, message.organizationId, this.owner, time, new Date(time.getTime() + COMMAND_LEASE_MS))) throw new Error("Lease lost.");
         await ports.commands.update(command.organizationId, command.id, { status: "dispatching", resultJson: null, lastError: null, updatedAt: time });
       });
+      handedOver = true;
       const event = await this.gateway.dispatch(agent, command, params, check);
       const userMessage = command.action === "send" ? {
         messageId: command.messageId, role: "ROLE_USER", taskId: params.taskId ?? "", contextId: params.contextId ?? "",
@@ -57,16 +59,19 @@ export class CommandDispatcher {
         referenceTaskIds: params.referenceTaskIds ?? [], metadata: object(params.metadata),
       } as JsonValue : undefined;
       await this.sink.commit(message, command, event, userMessage);
-    } catch (error) {
+    } catch (caught) {
+      // Until the gateway has it nothing can have left, so whatever went wrong (a lost database, say) is safe to try again.
+      const error = handedOver || caught instanceof HeldMessage || caught instanceof PermanentDispatchFailure ? caught : new SafeDispatchRetry("Preparation failed.");
+      const failed = handedOver ? "Agent discovery failed before dispatch" : "Taskbay could not prepare the command for dispatch";
       if (error instanceof HeldMessage) {
         await this.settle(message, "rejected", error.message, 0, error.kind, command);
       } else if (error instanceof RemoteRejection) {
         // The agent said it did not act. The command is settled and safe to resend with a new key; nothing is resent automatically.
         await this.settle(message, "rejected", error.message, 0, error.kind);
       } else if (error instanceof SafeDispatchRetry && message.attempts < 3) {
-        await this.settle(message, "pending", "Agent discovery failed before dispatch; retry scheduled.", 1000 * 2 ** (message.attempts - 1));
+        await this.settle(message, "pending", `${failed}; retry scheduled.`, 1000 * 2 ** (message.attempts - 1));
       } else if (error instanceof PermanentDispatchFailure || error instanceof SafeDispatchRetry) {
-        await this.settle(message, "failed", error instanceof SafeDispatchRetry ? "Agent discovery failed before dispatch after three attempts." : "Command could not dispatch: unavailable agent or input archive.");
+        await this.settle(message, "failed", error instanceof SafeDispatchRetry ? `${failed} after three attempts.` : "Command could not dispatch: unavailable agent or input archive.");
       } else {
         await this.settle(message, "uncertain", "Remote outcome is uncertain. Automatic resend is disabled; check the task before submitting new work.");
       }

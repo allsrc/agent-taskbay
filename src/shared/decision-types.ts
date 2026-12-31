@@ -27,7 +27,7 @@ export interface DecisionRevisionView { id: string; number: number; action: Prop
 export interface DecisionView {
   id: string; requestId: string; revisionId: string; revisionDigest: string; outcome: DecisionOutcome; rationale: string;
   reviewerUserId: string; reviewerMembershipId: string; delegateMembershipId: string | null; createdAt: string;
-  /** The reviewer had a part in the work, and this installation allowed it. */
+  /** The reviewer had a part in the work. Recorded for every outcome, so also when such a person rejected, which they always may. */
   selfReview: boolean;
 }
 export interface DecisionExecutionView {
