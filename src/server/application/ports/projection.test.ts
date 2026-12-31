@@ -106,15 +106,16 @@ describe("incremental projection", () => {
       expect(new Set(artifact.parts.map((part) => part.id)).size).toBe(artifact.parts.length);
   });
 
-  it("takes the title from the next user message when the first one turns out to be the agent's", () => {
+  it("takes the title from the first text of a person, also when messages turn out to be from someone else", () => {
     const events: JsonValue[] = [
       { message: { messageId: "m1", role: "ROLE_USER", parts: [{ url: "https://files.test/a.pdf" }], taskId: "remote" } },
       { message: { messageId: "m2", role: "ROLE_USER", parts: [{ text: "Plan the trip" }], taskId: "remote" } },
       { message: { messageId: "m1", role: "ROLE_AGENT", parts: [{ text: "Here it is" }], taskId: "remote" } },
     ];
-    const ledger = events.map((event, index) => ({ ...randomLedger(1, 1)[0], id: String(index), sequence: index + 1, remoteTimestamp: null, payloadDigest: eventDigest(event), payloadJson: { event } }));
-    expect(replayTaskLedger(task, "Agent", ledger.slice(0, 2)).head.title).toBeUndefined();
-    expect(replayTaskLedger(task, "Agent", ledger).head.title).toBe("Plan the trip");
+    const titles = (list: JsonValue[]) => list.map((_, count) => replayTaskLedger(task, "Agent", list.slice(0, count + 1).map((event, index) => ({ ...randomLedger(1, 1)[0], id: String(index), sequence: index + 1, remoteTimestamp: null, payloadDigest: eventDigest(event), payloadJson: { event } }))).head.title);
+    expect(titles(events)).toEqual([undefined, "Plan the trip", "Plan the trip"]);
+    const said = (role: string): JsonValue => ({ message: { messageId: "m1", role, parts: [{ text: "Book a hotel" }], taskId: "remote" } });
+    expect(titles([said("ROLE_AGENT"), said("ROLE_USER")])).toEqual([undefined, "Book a hotel"]);
   });
 
   it("writes only the rows an event touches", () => {

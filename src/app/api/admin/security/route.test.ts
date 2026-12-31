@@ -5,7 +5,7 @@ import { AuthorizationError } from "@/server/application/ports/identity";
 const service = vi.hoisted(() => ({ create: vi.fn(), setEnabled: vi.fn(), add: vi.fn(), read: vi.fn() }));
 const person = vi.hoisted(() => ({ userId: "u", organizationId: "org", membershipId: "m", displayName: "Ada", role: "admin" }));
 vi.mock("next/headers", () => ({ cookies: async () => ({ get: () => undefined }) }));
-vi.mock("@/server/runtime/identity", () => ({ SESSION_COOKIE: "session", requiredOrigin: () => ({ development: true }), resolvePrincipal: async () => person, withPrincipal: (_: unknown, work: () => unknown) => work() }));
+vi.mock("@/server/runtime/identity", () => ({ SESSION_COOKIE: "session", requiredOrigin: () => ({ development: true }), resolvePrincipal: async () => person }));
 vi.mock("@/server/runtime/rate-limit", () => ({ memberRateLimit: async () => undefined }));
 vi.mock("@/server/runtime/access-administration", async () => ({
   AccessAdminError: (await import("@/server/application/ports/people")).AccessAdminError,

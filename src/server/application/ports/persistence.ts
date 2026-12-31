@@ -152,5 +152,10 @@ export interface TaskCommandRepository {
   findSendsByMessageIds(organizationId: string, agentId: string, tenant: string, messageIds: string[]): Promise<TaskCommandRecord[]>;
   /** `send` commands for the agent and tenant created at or after `since` that did not succeed (their message may never have reached the task). Newest first. */
   listUnsettledSends(organizationId: string, agentId: string, tenant: string, since: Date, limit: number): Promise<TaskCommandRecord[]>;
+  /**
+   * The `send` commands that may have brought this message ID to the agent, or still may, whatever their tenant, with the conversations each is
+   * known to belong to. Until the transaction ends nobody else gets an answer for the same ID.
+   */
+  lockMessageId(organizationId: string, agentId: string, messageId: string): Promise<Array<{ command: TaskCommandRecord; contextIds: string[] }>>;
   update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt" | "errorKind" | "taskId">): Promise<void>;
 }

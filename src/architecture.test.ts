@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { dirname, join, relative, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { ESLint } from "eslint";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
@@ -47,11 +47,33 @@ function cycles(): string[][] {
   return [...new Set(groups)].map((group) => group.split(" "));
 }
 
-/** The wrong imports that `eslint-suppressions.json` stands for. That file holds only a count per file, so without this list one of
- * them could be swapped for another. The list only gets shorter; the last slice of stage 1 deletes it together with the file. */
-const SUPPRESSED: Record<string, string[]> = {
-  "src/server/adapters/db/agent-registry.ts": ["../../runtime/agent-registry"],
-};
+/** The only files that may make an actor or add a person on their own. Tests and `scripts/verify-*` may too. A new entry is a new way to act. */
+const MAKERS: Array<[what: string, names: string[], files: string[]]> = [
+  ["acts as Taskbay itself", ["systemActor", "SystemActor"], [
+    "scripts/load-events.ts", "scripts/manage-credentials.ts", "scripts/provision-identity.ts",
+    "src/server/adapters/db/identity-repository.ts", "src/server/adapters/db/push-repository.ts",
+    "src/server/application/services/agent-registry.ts", "src/server/application/services/decisions.ts",
+    "src/server/application/services/dispatch-command.ts", "src/server/application/services/task-workflow.ts",
+    "src/server/runtime/commands.ts", "src/server/runtime/decisions.ts", "src/server/runtime/notification-delivery.ts",
+    "src/server/runtime/projection-rebuild.ts", "src/server/runtime/push.ts", "src/server/runtime/reconciliation.ts",
+    "src/server/runtime/subscriptions.ts", "src/server/runtime/task-persistence.ts"]],
+  ["acts as a person", ["personActor", "PersonActor"], ["src/server/http/authenticated-route.ts", "src/server/runtime/access.ts", "src/server/runtime/sign-in.ts"]],
+  ["adds a person without an administrator", ["provisionIdentity"], ["src/server/runtime/identity.ts"]],
+];
+
+/** Whether code takes one of these names from another module as a value. A type does not count. */
+function takes(names: readonly string[], code: string, file = "probe.ts"): boolean {
+  const visit = (node: ts.Node): boolean => {
+    if (ts.isImportClause(node) && node.isTypeOnly || ts.isExportDeclaration(node) && node.isTypeOnly) return false;
+    if ((ts.isImportSpecifier(node) || ts.isExportSpecifier(node)) && !node.isTypeOnly && names.includes((node.propertyName ?? node.name).text)) return true;
+    // From `import * as module` or `await import()`.
+    if (ts.isPropertyAccessExpression(node) && names.includes(node.name.text)) return true;
+    if (ts.isBindingElement(node) && names.includes((node.propertyName ?? node.name).getText(source))) return true;
+    return ts.forEachChild(node, visit) ?? false;
+  };
+  const source = ts.createSourceFile(file, code, ts.ScriptTarget.Latest);
+  return visit(source);
+}
 
 describe("architecture", () => {
   const eslint = new ESLint({ cwd: ROOT });
@@ -61,6 +83,7 @@ describe("architecture", () => {
     ["src/server/application/services/probe.ts", 'export const a = () => import("../../adapters/db/orm");'],
     ["src/server/adapters/a2a/probe.ts", 'export { withJobEntityManager } from "../db/orm";'],
     ["src/app/api/probe/route.ts", 'export { TeamEntity } from "@/server/adapters/db/entities";'],
+    ["src/app/probe/page.tsx", 'import { TeamEntity } from "@/server/adapters/db/entities"; export default TeamEntity;'],
     ["src/app/layout.tsx", 'export { loadAuthConfig } from "@/server/adapters/auth/config";'],
     ["src/lib/probe.ts", 'export const a = () => import("@/server/runtime/identity");'],
     ["src/components/probe.tsx", 'export { resolvePrincipal } from "@/server/runtime/identity";'],
@@ -81,22 +104,46 @@ describe("architecture", () => {
     ["a server import in a client page", "src/app/probe/page.tsx", '"use client"; import { a } from "@/server/runtime/identity"; export default a;', "no-restricted-syntax"],
     ["a server export in a client page", "src/app/probe/page.tsx", '"use client"; export { resolvePrincipal } from "@/server/runtime/identity";', "no-restricted-syntax"],
     ["a server module loaded later in a client page", "src/app/probe/page.tsx", '"use client"; export const a = () => import("@/server/runtime/identity");', "no-restricted-syntax"],
+    ["a hidden value along a request in runtime", "src/server/runtime/probe.ts", 'export { AsyncLocalStorage } from "node:async_hooks";', "no-restricted-imports"],
+    ["the same in an adapter, without the prefix", "src/server/adapters/db/probe.ts", 'export { AsyncLocalStorage } from "async_hooks";', "no-restricted-imports"],
+    ["the same loaded later in a route", "src/app/api/probe/route.ts", 'export const a = () => import("node:async_hooks");', "no-restricted-syntax"],
+    ["a fetch of its own in a page", "src/app/probe/page.tsx", 'export const a = () => fetch("/api/agents");', "no-restricted-globals"],
+    ["a fetch of its own in a component", "src/components/probe.tsx", 'export const a = () => window.fetch("/api/agents");', "no-restricted-globals"],
     ["an inline import type", "src/server/runtime/probe.ts", 'export type A = import("./audit").AuditPage;', "no-restricted-syntax"],
   ])("refuses %s", async (_name, filePath, code, rule) => {
     const [result] = await eslint.lintText(code, { filePath });
     expect(result.messages.map((message) => message.ruleId)).toContain(rule);
   }, 60_000);
 
-  it("suppresses only the wrong imports that are listed", async () => {
-    const suppressed = Object.keys(JSON.parse(readFileSync(join(ROOT, "eslint-suppressions.json"), "utf8"))).filter((file) => files.includes(file));
-    const results = suppressed.length ? await eslint.lintFiles(suppressed) : []; // The ESLint class does not read the suppressions file.
-    const unlisted = results.flatMap(({ filePath, messages }) => {
-      const file = relative(ROOT, filePath).replaceAll("\\", "/");
-      return messages.filter(({ severity }) => severity === 2).filter(({ message }) => !SUPPRESSED[file]?.some((name) => message.startsWith(`Unexpected path "${name}" `)))
-        .map(({ message }) => `${file}: ${message}`);
-    });
-    expect(unlisted).toEqual([]);
+  it.each([
+    ["its button has no type", '<form onSubmit={save}><Button>Save</Button></form>', 2],
+    ["one of its buttons has no type", '<form onSubmit={save}><div><button>More</button></div><Button type="submit">Save</Button></form>', 1],
+    ["no button submits it", '<form onSubmit={save}><Button type="button">Save</Button></form>', 1],
+    ["the button outside it has no type", '<><form id="note" onSubmit={save}><input /></form><Button form="note">Save</Button></>', 1],
+    ["every button says what it does", '<form onSubmit={save}><Button type="button">More</Button><Button type="submit">Save</Button></form>', 0],
+    ["a button outside submits it", '<><form id="note" onSubmit={save}><input /></form><Button type="submit" form="note">Save</Button><Button>Close</Button></>', 0],
+  ])("checks a form: %s", async (_case, jsx, problems) => {
+    const code = `export function Probe({ save, Button }: { save: () => void; Button: "button" }) { return ${jsx}; }`;
+    for (const filePath of ["src/components/probe.tsx", "src/app/probe/page.tsx"]) {
+      const [result] = await eslint.lintText(code, { filePath });
+      expect(result.messages.map((message) => message.ruleId), filePath).toEqual(Array.from({ length: problems }, () => "no-restricted-syntax"));
+    }
   }, 60_000);
+
+  it("keeps no list of exceptions", () => {
+    expect(existsSync(join(ROOT, "eslint-suppressions.json"))).toBe(false);
+    expect(JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8")).scripts.lint).toBe("eslint");
+  });
+
+  it.each(MAKERS)("only the listed code %s", (_what, names, expected) => {
+    const scripts = list("scripts", /\.(ts|mjs)$/).filter((file) => !file.startsWith("scripts/verify-"));
+    expect([...scripts, ...files].filter((file) => takes(names, readFileSync(join(ROOT, file), "utf8"), file)).sort()).toEqual([...expected].sort());
+  });
+  it.each([
+    [true, 'import { systemActor } from "./actor";'], [true, 'import { type Actor, systemActor as me } from "./actor";'], [true, 'export { systemActor } from "./actor";'],
+    [true, 'import * as actors from "./actor"; actors.systemActor("push");'], [true, 'const { systemActor } = await import("./actor");'],
+    [false, 'import type { systemActor } from "./actor";'], [false, 'import { type systemActor } from "./actor";'], [false, "// systemActor"],
+  ])("finds a taken name (%s): %s", (found, code) => { expect(takes(["systemActor"], code)).toBe(found); });
 
   it("puts every source file in a layer", async () => {
     const configs = await Promise.all(files.map(async (file) => [file, await eslint.calculateConfigForFile(join(ROOT, file))] as const));

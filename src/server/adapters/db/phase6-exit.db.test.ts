@@ -8,7 +8,7 @@ import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { SystemAccess } from "../../application/services/access-policy";
 import { personActor, systemActor } from "../../application/ports/actor";
 import { DecisionEntity, DecisionRequestEntity, TaskCommandEntity } from "./entities";

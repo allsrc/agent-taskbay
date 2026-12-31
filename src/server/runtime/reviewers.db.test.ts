@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { DatabaseAgentRegistry } from "../adapters/db/agent-registry";
+import { DatabaseAgentRegistry } from "./agent-registry";
 import type { DatabaseConfig } from "../adapters/db/config";
 import { bootstrapDefaultLocalOrganization } from "../adapters/db/default-organization";
 import { AccessGrantEntity, MembershipEntity, TeamEntity, TeamMembershipEntity, UserEntity } from "../adapters/db/entities";

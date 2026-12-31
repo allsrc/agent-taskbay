@@ -1,3 +1,4 @@
+import type { AuditTaskContext } from "../../../shared/audit-types";
 import type { Actor } from "./actor";
 import type { TaskRecord } from "../../domain/persistence-model";
 
@@ -43,7 +44,7 @@ export interface AuditPorts {
   /** Names of agents by ID, those that were removed included. */
   agentNames(organizationId: string, agentIds: string[]): Promise<Record<string, { name: string }>>;
   /** Task titles, agent names and states for the tasks an entry set refers to. */
-  taskContext(organizationId: string, taskIds: string[]): Promise<Record<string, { title: string | null; agentName: string; state: string }>>;
+  taskContext(organizationId: string, taskIds: string[]): Promise<Record<string, AuditTaskContext>>;
 }
 
 export interface AuditUnitOfWork {

@@ -82,6 +82,7 @@ Common statuses:
 | `409` | State conflict: idempotency key reuse with different content, closed or expired approval, task already finished, task already owned. |
 | `422` | Well-formed but not allowed: assignee or delegate cannot operate the agent, an edit that changes nothing. |
 | `429` | Rate limit. `Too many requests. Try again shortly.` |
+| `500` | `Something went wrong on the server. Try again.` An unexpected failure. The text is always this one; the server log says what it was, after `[agent-taskbay] request failed:`. |
 | `502` | Upstream agent error on routes that call the agent directly (for example agent discovery). |
 | `503` | `Identity service unavailable.` (sign-in or database problem). |
 | `504` | A blocking route stopped waiting; the work continues (see `/messages`). |
@@ -255,6 +256,7 @@ Each entry has `id`, `cardUrl`, `source` (`env` or `managed`), `nickname` when s
 | `reachable` | Whether the last check succeeded; `null` before the first one. |
 | `checking` | A check is running now. |
 | `canOperate` | Whether you may send to it, or to at least one of its skills. |
+| `operableSkills` | The skills you must choose from: a new message has to name one as `skillId`, or it is refused with `403`. `null` when you may operate the whole agent, so no skill is needed. You can see more skills in `skills` than you may operate. Empty also when the agent does not advertise [skill routing](extensions/skill-routing.md), because then it gets no message for a single skill. |
 | `name`, `description`, `skills`, `card`, `trust`, `connection`, `extensions` | From the last card, also while the agent is unreachable. Absent until there is one. |
 | `extendedCard` | See [below](#post-apiagentsagentidextended-cardrefresh). |
 | `error` | Only for an agent that was asked and never gave a card. |
@@ -289,7 +291,7 @@ Does not store the card. Fails with `400` when there is no answer within 10 seco
 ### `GET /api/agents/{agentId}`
 
 `read`. Asks the agent for its card now and waits up to 10 seconds: `{ "id", "cardUrl", "source", "card", "trust", "report", "extendedCard"? }`. `404` if unknown or not visible. Failures talking to
-the agent surface as `502` (or the status of the underlying error). Either way the outcome is stored, so the next list shows it. A call made during a running check gets the result of that check.
+the agent surface as `502`. Either way the outcome is stored, so the next list shows it. A call made during a running check gets the result of that check.
 
 ### `PATCH /api/agents/{agentId}/settings`
 
@@ -360,7 +362,7 @@ All sends are recorded as a durable command first, then dispatched by a worker. 
 | `taskId` | string | Remote task ID. Required for `cancelTask`; on `send` it continues that task. |
 | `contextId` | string | Remote context ID. Must match the task's context when `taskId` is given (`403 Task context mismatch.`). |
 | `tenant` | string, at most 255 | Omitted or empty uses the selected interface’s default for new work. Existing empty-tenant tasks retain their identity. An explicit tenant selects a compatible advertised interface within connection pins. |
-| `messageId` | string, 1 to 255 | Becomes the A2A `messageId`; generated if omitted. |
+| `messageId` | string, 1 to 255 | Becomes the A2A `messageId`; generated if omitted. Use each ID once: see [Message IDs](#message-ids). |
 | `skillId` | string, 1 to 255 | Restrict the send to one skill. Needs a skill-routing agent; see [Skill routing](extensions/skill-routing.md). |
 | `config` | object | `returnImmediately`, `historyLength`, `acceptedOutputModes`, `referenceTaskIds`, `extensions`, `metadata`, `requestMetadata`. Strict. Referenced tasks must be known (`404 Referenced task not found.`). `metadata` and `requestMetadata` may not have a key `approval` or `decision` (`400`): those mark an approved text. |
 
@@ -388,7 +390,7 @@ Observed: `202 Accepted`, header `Location: /api/commands/<id>`, body:
 
 Repeating the request with the same key and body returns `202` with the same command and its current state, also when the task has finished or the agent's card has changed
 since. It still needs operate access to the agent and skill the command addressed. Same key with different content:
-`409 This idempotency key already belongs to different command content.` Unknown agent: `404 Unknown agent.` Unknown keys or an empty send: `400` with the validation message.
+`409 This idempotency key already belongs to different command content.` with `error.kind` `idempotency_key_used`. Unknown agent: `404 Unknown agent.` Unknown keys or an empty send: `400` with the validation message.
 
 Command `status` values: `pending`, `dispatching`, `succeeded`, `failed`, `uncertain`, `rejected`. `uncertain` means the request may have reached the agent and
 the result is unknown; Agent Taskbay does not resend automatically. `rejected` means the agent returned a definite A2A error saying it did not carry the request
@@ -401,6 +403,19 @@ A send to an agent whose card requires an extension Taskbay does not support is 
 A send to a task, or a cancel, that names a task which is already `COMPLETED`, `FAILED`, `CANCELED` or `REJECTED` is refused before anything is saved:
 `409 This task is finished. Start a new task in the same conversation.` with `error.kind` `task_terminal`. A2A terminal states are final, so Taskbay does not ask the
 agent. To continue the work, send without `taskId` and with the same `contextId`. This applies to `/commands`, `/messages`, `/stream` and `/tasks/{taskId}/cancel`.
+
+#### Message IDs
+
+An agent and Taskbay recognize a message by its `messageId`. Leave it out, or use a new UUID for every message.
+
+| Refused before anything is saved | When |
+| --- | --- |
+| `409` `error.kind` `message_id_used` | A different command already brought this ID to the agent, or is about to, in the same conversation. |
+| `400` `error.kind` `message_id_reserved` | The ID starts with `decision-`. Those are the IDs of texts that were approved in Taskbay. |
+
+- An ID may be used again in a conversation that is known to be another one. While the conversation of the earlier message is not known, for example because it started one and has no answer yet, the ID counts as used.
+- You may correct a message and send it again with the same ID when the first one certainly never reached the agent: its command is `failed`, or `rejected` with `errorKind` `approval_open` or `sender_not_permitted`. A message that the agent refused counts as used, because the agent may have kept it.
+- A retry with the same idempotency key is not a second message. It returns the first command.
 
 #### Messages that wait for an approval
 
@@ -512,8 +527,8 @@ Bad filter: `400 Invalid task filter.`
 
 A message that was sent from Taskbay has `sender`: `{ userId, name, approvalId? }`. For a text that was sent by an approval it names the person who approved it, and `approvalId` is the ID of the approval request. `userId` is `null` when the command was stored without a person. A `user` message without `sender` was not sent from Taskbay. `GET /api/task-views` and the `snapshot` event of a stream say the same.
 
-A message is recognized by its `messageId`, which the sender may choose. When several people sent the same `messageId` in one conversation, Taskbay cannot tell whose text the agent returned: `sender` is then
-`{ "userId": null, "name": "Unknown sender" }`. `approvalId` is left out as soon as an ordinary message used the ID of an approved text. Let Taskbay choose the ID, or use a new UUID for every message. The text itself is what the agent returned, if it returns its history; Taskbay does not compare it with what was sent. The audit trail names the sender of every command.
+A message is recognized by its `messageId`. Earlier releases let several people send the same `messageId` in one conversation ([now refused](#message-ids)). For those messages Taskbay cannot tell whose text the agent returned: `sender` is then
+`{ "userId": null, "name": "Unknown sender" }`. `approvalId` is left out as soon as an ordinary message used the ID of an approved text. The text itself is what the agent returned, if it returns its history; Taskbay does not compare it with what was sent. The audit trail names the sender of every command.
 
 A message that reached Taskbay only because the agent's history was loaded has `origin: "agent-history"`. Messages Taskbay received itself have no `origin`.
 
@@ -599,11 +614,23 @@ reassigns it to the target once per due time. With no policy it only shows as ov
 With `view=needs-input` and no `kind=task`, a task that is waiting on an open approval is returned only as that approval, so one decision is one row.
 
 Response `{ "items": [ ... ], "next": "<cursor>" | null }`. Each item: `kind`, `id` (task local ID or request ID), `taskId`, `agentId`, `agentName`, `skillId`,
-`status`, `open`, `title`, `risk`, `barred` (approvals only), `assigneeMembershipId`, `assigneeName`, `dueAt`, `expiresAt`, `escalationLevel`, `updatedAt`. Errors are `400` (`Unknown inbox view.`, `Invalid cursor.`, ...).
+`status`, `open`, `needsYou`, `blocked`, `title`, `risk`, `barred` (approvals only), `assigneeMembershipId`, `assigneeName`, `dueAt`, `expiresAt`, `escalationLevel`, `updatedAt`. Errors are `400` (`Unknown inbox view.`, `Invalid cursor.`, ...).
 No event payloads are read, so the route stays cheap on large histories.
 
-`title` of a task is what the person first asked for. A task without one is called `Task` and the first 8 characters of the agent's task ID. `barred` says why someone else must decide an open approval:
+`title` of a task is the first text that a person wrote in it. A task without one, for example because it was started with a form or a file, is called `Task` and the first 8 characters of the agent's task ID. `barred` says why someone else must decide an open approval:
 `requester`, `author`, `starter`, `sender` or `null`, as in [`viewer`](#get-apidecisions). It is `null` for a request that is closed or ran out. An approval you may not decide stays in the list.
+
+`needsYou` is `true` when the item waits for a person and you may settle it: decide an approval, write the new version that a reviewer asked for, or answer an agent that waits for input or access. Count these to say how many items need someone.
+What waits for a person who can't be you is listed with `needsYou: false` and `blocked`:
+
+| `blocked` | Meaning |
+| --- | --- |
+| `read_only` | You may read it but not operate the agent. |
+| `barred` | You had a part in the work; `barred` says which. |
+| `assigned` | The approval is assigned to someone else, and you are not an administrator. |
+| `approval_open`, `approval_unanswered` | A message from you would be [refused](#messages-that-wait-for-an-approval) with this `error.kind`. |
+
+An item that waits for nobody, such as a running task or an approval that ran out, has `needsYou: false` and no `blocked`.
 
 ## Approvals
 

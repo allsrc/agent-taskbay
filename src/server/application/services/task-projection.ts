@@ -1,5 +1,6 @@
 import { assembleArtifacts, extractMessages, normalizeParts } from "../../../shared/content";
 import type { DurableTaskView, ThreadMessage } from "../../../shared/task-types";
+import { firstText } from "../../../shared/task-view";
 import type { JsonValue } from "../../domain/persistence-model";
 
 export const object = (value: unknown): Record<string, unknown> =>
@@ -16,11 +17,8 @@ export function eventSubject(event: JsonValue) {
   throw new Error("Unsupported task observation.");
 }
 
-/** A task is named after the first text of its first user message. */
-export function titleFrom(message: ThreadMessage | undefined): string | undefined {
-  const text = message?.parts.find((part) => part.kind === "text");
-  return text ? String(text.value).trim().slice(0, 500) : undefined;
-}
+/** The title that is stored: what a person first wrote, as `taskTitle` reads it from the messages. One with only files or form values names nothing. */
+export const titleFrom = (messages: ThreadMessage[]): string | undefined => firstText(messages, "user")?.slice(0, 500);
 
 export function projectTaskEvent(base: DurableTaskView, event: JsonValue, receivedAt: string, eventKey: string, acceptStatus = true): DurableTaskView {
   const { subject, kind } = eventSubject(event);
@@ -69,6 +67,6 @@ export function projectTaskEvent(base: DurableTaskView, event: JsonValue, receiv
   return {
     ...base, contextId: typeof subject.contextId === "string" && subject.contextId ? subject.contextId : base.contextId,
     state: nextState, transitions, messages: [...messages.values()], artifacts, updatedAt: receivedAt,
-    title: base.title ?? titleFrom([...messages.values()].find((message) => message.role === "user")),
+    title: base.title || titleFrom([...messages.values()]),
   };
 }

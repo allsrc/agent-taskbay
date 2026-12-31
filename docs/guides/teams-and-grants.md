@@ -89,7 +89,7 @@ Use `"skillId": null` for the whole agent. For everyone, use `"subjectType": "or
 
 1. In **Administration**, **Agent access** lists each grant with the recipient, agent, skill and permission. **Active grants** apply now. **Paused grants** were not revoked but do not apply, and each says why: the team is disabled, the person is deactivated, or the agent was removed. They apply again when that reason is gone, so revoke the ones you no longer want.
 2. Ask a team member to sign in and open **Agents**. They see `Billing agent` with the description `Restricted skill access` and only the `Refunds` skill. The other skills, and the agent's own description, are hidden.
-3. When they start a task with that agent, the chat shows a **Skill** picker with only the granted skills. Taskbay sends the skill id to the agent in the skill-routing metadata.
+3. When they start a task with that agent, the chat shows a **Skill** picker with only the skills they were granted with Read and operate. Taskbay sends the skill id to the agent in the skill-routing metadata.
 4. Their task lists show only tasks recorded for that skill.
 5. **Administration → Audit trail** records each change: `team.created`, `team.member_added`, `access.granted`. Each entry stores the person, team, agent, skill and permission it is about.
 
@@ -139,7 +139,7 @@ Errors from **Administration** appear as a red message above the forms.
 | `Unknown grant.` | The grant ID does not exist in your organization. | Use an ID from `grants` in `GET /api/admin/security`. |
 | `403 This action is not permitted.` | A non-admin called the access API, or a mutating request had the wrong `Origin`. For a member: their role is `viewer`, or their grant does not cover the action or the skill they named. | Check the role and the grant. A viewer needs a role change to operate. |
 | A member sees an empty catalog, or `404` on a task link | They have no enabled grant for that agent or skill. Taskbay answers `404`, not `403`, so it does not reveal that the task exists. | Grant the agent or skill to the person, a team they belong to, or the organization. |
-| `403 This agent does not support bounded skill routing.` | The agent's stored card does not advertise the skill-routing extension, or does not list that skill id. | Add the extension and skill to the agent's card and choose **Refresh Agent Card** on the agent's page, or grant the whole agent instead. |
+| `403 This agent does not support bounded skill routing.` | The agent's stored card does not advertise the skill-routing extension, or does not list that skill id. | Add the extension and skill to the agent's card and choose **Refresh Agent Card** on the agent's page, or grant the whole agent instead. Until then the console offers members with only a skill grant no chat with this agent. |
 | `403 A skill-scoped send must start a new context.` | A member with only skill grants sent a `contextId` without a task. | Start a new task, or continue an existing one by its task ID. |
 | `403 Task skill cannot be changed.` | A follow-up named a different skill than the task's. | Send follow-ups without a skill, or with the task's skill. |
 | `429 Too many requests. Try again shortly.` | More than 60 administrative calls in one minute from your membership. | Wait a minute. |

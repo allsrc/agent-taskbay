@@ -5,11 +5,12 @@ import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
+import { DatabaseAuditLog } from "./audit-log";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseIdentityRepository, provisionIdentity } from "./identity-repository";
 import { MembershipEntity, UserEntity, UserSessionEntity, LoginAttemptEntity, SecurityAuditEntity } from "./entities";
 import { tokenHash, opaqueToken, sealFlow } from "../auth/oidc";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import type { Principal } from "../../application/ports/identity";
 import { personActor, systemActor } from "../../application/ports/actor";
 import { acceptCommand, readCommand } from "../../runtime/commands";
@@ -95,10 +96,10 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await store.get(foreign.id, binary.digest)).toBeUndefined();
     // Audit failure/transaction rollback cannot leave accepted unaudited work.
     await expect(orm.em.fork().transactional(async (tx) => {
-      await new DatabaseIdentityRepository(tx).appendAudit(admin, "test.rollback", agent.id);
+      await new DatabaseAuditLog(tx).append(org.id, web(admin), { action: "agent.removed", targetId: agent.id });
       throw new Error("rollback");
     })).rejects.toThrow("rollback");
-    expect(await orm.em.fork().count(SecurityAuditEntity, { action: "test.rollback" })).toBe(0);
+    expect(await orm.em.fork().count(SecurityAuditEntity, { action: "agent.removed" })).toBe(0);
     // Identity map refresh observes membership/user revocation immediately.
     const persistent = identities();
     expect(await persistent.resolveSession(tokenHash(token), new Date())).toEqual(admin);

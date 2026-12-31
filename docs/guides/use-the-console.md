@@ -26,7 +26,7 @@ The sidebar has four destinations, one per job: **Home** (what needs you), **Wor
 
 On a medium screen the sidebar shrinks to an icon rail; from a large screen it shows labels. On a phone the bottom bar shows **Home**, **Work** and **Agents**, plus a **You** tab that opens a sheet with **Admin** (administrators), **Notifications**, **Settings**, your identity menu and the theme switch. The tab of the screen you are on is highlighted: **Work** on a chat, **Home** on an approval, **You** on Admin, Notifications and Settings.
 
-**Home** shows a badge with the number of items that need you. An approval that someone else must decide is listed but not counted. **Notifications** shows your unread count. Both show "99+" above 99. **You** shows a dot when anything inside it has a count.
+**Home** shows a badge with the number of items that need you. What someone else must decide or answer, or what you can only read, is listed but not counted, and the list says why. **Notifications** shows your unread count. Both show "99+" above 99. **You** shows a dot when anything inside it has a count.
 
 Screens that serve one of these jobs sit inside it: chats, **Find** (tasks started elsewhere) and **How tasks connect** are part of **Work**, and approval pages are part of **Home**. Opening the console root (`/`) takes you to **Home**.
 
@@ -126,7 +126,7 @@ The whole request, including base64 files, must stay under 16 MB. Larger request
 
 When the conversation has unfinished tasks, a **Send to** row appears above the box. Each chip shows the start of a task ID and its state. The default is the newest task waiting for input or authorization, otherwise the newest unfinished task. **New task** sends inside the same conversation without a task ID, so the agent can open a new task or just reply. Tasks of a skill you may not send to are left out, and so is **New task** when the conversation has one, because that needs access to the whole agent.
 
-If your access to an agent is limited to one skill, a **Skill** picker appears for new tasks, and each new task starts a new conversation context. See [skill routing](../reference/extensions/skill-routing.md).
+If you may operate only some skills of an agent, a **Skill** picker with exactly those appears for new tasks, also when you can read more, and each new task starts a new conversation context. See [skill routing](../reference/extensions/skill-routing.md).
 
 ### Sending more input to a running task
 

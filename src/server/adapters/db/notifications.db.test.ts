@@ -9,10 +9,9 @@ import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { type PersonActor, personActor, systemActor } from "../../application/ports/actor";
 import { AccessGrantEntity, NotificationEntity, NotificationRecipientEntity, OutboxMessageEntity, TaskEntity } from "./entities";
-import { withPrincipal } from "../auth/principal-context";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { WebhookChannel, loadNotifyConfig } from "../notify/webhook-channel";
 import { bootstrapDefaultLocalOrganization } from "./default-organization";
@@ -68,7 +67,6 @@ async function contract(config: DatabaseConfig, directory: string) {
     const realFanout = createNotificationFanout({ orm, channel });
     const decisions = new DecisionService(decisionUnitOfWork({ orm, store }), clock);
     const workflow = new TaskWorkflowService(workflowUnitOfWork({ orm }), clock);
-    const as = <T>(principal: PersonActor, work: () => Promise<T>) => withPrincipal(principal, work);
     const drain = async () => { let ran = 0; while (await realFanout.runOne()) { ran += 1; if (ran > 60) throw new Error("fan-out did not settle: " + JSON.stringify(await orm.em.getConnection().execute("select id, status, attempts, last_error from outbox_messages where topic = 'notification.event' order by created_at desc limit 3"))); } return ran; };
     const delivery = createNotificationDelivery({ orm, channel })!;
     const sql = (text: string, args: unknown[] = []) => orm.em.getConnection().execute(text, args);
@@ -144,12 +142,12 @@ async function contract(config: DatabaseConfig, directory: string) {
 
     // --- Task ownership events.
     const o1 = await task();
-    await as(op1, () => workflow.claim(op1, o1));
+    await workflow.claim(op1, o1);
     expect((await inbox(op2)).items.some((item) => item.kind === "task.assigned")).toBe(false); // Claiming for yourself tells no one.
-    await as(op1, () => workflow.assign(op1, o1, op2.membershipId)); await drain();
+    await workflow.assign(op1, o1, op2.membershipId); await drain();
     expect((await inbox(op2)).items.find((item) => item.kind === "task.assigned")).toMatchObject({ title: "Task assigned to you", link: `/tasks/${o1}` });
-    await as(admin, () => workflow.setPolicy(admin, { agentId: null, targetMembershipId: op1.membershipId, enabled: true }));
-    await as(op2, () => workflow.setDue(op2, o1, new Date(now.getTime() + HOUR)));
+    await workflow.setPolicy(admin, { agentId: null, targetMembershipId: op1.membershipId, enabled: true });
+    await workflow.setDue(op2, o1, new Date(now.getTime() + HOUR));
     now = new Date(now.getTime() + 2 * HOUR);
     await workflow.sweepEscalations(); await drain();
     const escalated = (await inbox(op1)).items.find((item) => item.kind === "task.escalated")!;
@@ -159,7 +157,7 @@ async function contract(config: DatabaseConfig, directory: string) {
 
     // --- Input needed, finished and failed: the owner, otherwise eligible reviewers (never ineligible people).
     const owned = await task(); const unowned = await task();
-    await as(op1, () => workflow.claim(op1, owned));
+    await workflow.claim(op1, owned);
     await orm.em.fork().transactional((tx) => enqueueNotificationEvent(createPersistenceRepositories(tx).outbox, org.id, { kind: "task.needs_input", taskId: owned, detail: "input" }, new Date())); await drain();
     await orm.em.fork().transactional((tx) => enqueueNotificationEvent(createPersistenceRepositories(tx).outbox, org.id, { kind: "task.needs_input", taskId: unowned, detail: "auth" }, new Date())); await drain();
     await orm.em.fork().transactional((tx) => enqueueNotificationEvent(createPersistenceRepositories(tx).outbox, org.id, { kind: "task.finished", taskId: unowned }, new Date())); await drain();
@@ -174,7 +172,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     // A task without a title is named by the agent's ID for it, as on every screen, and not after the agent.
     const untitled = await task("TASK_STATE_INPUT_REQUIRED", null);
     await sql("update tasks set remote_task_id = '7f3a9c21-5b1e' where id = ?", [untitled]);
-    await as(op1, () => workflow.claim(op1, untitled));
+    await workflow.claim(op1, untitled);
     await orm.em.fork().transactional((tx) => enqueueNotificationEvent(createPersistenceRepositories(tx).outbox, org.id, { kind: "task.needs_input", taskId: untitled, detail: "input" }, new Date())); await drain();
     expect((await inbox(op1)).items.find((item) => item.link === `/tasks/${untitled}`)?.body).toMatch(/: “Task 7f3a9c21”$/);
 
@@ -229,7 +227,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     row = await orm.em.fork().findOneOrFail(OutboxMessageEntity, { id: poison.id }, { refresh: true });
     expect(row).toMatchObject({ status: "failed", lastError: "Notification could not be created after several attempts." });
     const unrelated = await task();
-    await as(op1, () => workflow.claim(op1, unrelated)); await as(op1, () => workflow.assign(op1, unrelated, op2.membershipId)); await drain();
+    await workflow.claim(op1, unrelated); await workflow.assign(op1, unrelated, op2.membershipId); await drain();
     expect((await inbox(op2)).items[0]).toMatchObject({ link: `/tasks/${unrelated}` });
 
     // --- The external channel: signed, deduplicable, retried, redacted, and only for its organization.

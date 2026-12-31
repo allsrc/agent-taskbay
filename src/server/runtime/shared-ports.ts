@@ -51,10 +51,10 @@ export function sharedPorts(em: EntityManager, access: Access) {
     },
     taskContext: async (organizationId: string, taskIds: string[]) => {
       const ids = [...new Set(taskIds)];
-      const tasks = ids.length ? await em.find(TaskEntity, { organizationId, id: { $in: ids } }, { fields: ["id", "agentId", "title", "state"] }) : [];
+      const tasks = ids.length ? await em.find(TaskEntity, { organizationId, id: { $in: ids } }, { fields: ["id", "agentId", "title", "state", "remoteTaskId"] }) : [];
       const agentIds = [...new Set(tasks.map((task) => task.agentId))];
       const agents = agentIds.length ? await em.find(AgentEntity, { organizationId, id: { $in: agentIds } }) : [];
-      return Object.fromEntries(tasks.map((task) => [task.id, { title: task.title ?? null, state: task.state,
+      return Object.fromEntries(tasks.map((task) => [task.id, { title: task.title ?? null, taskId: task.remoteTaskId ?? null, state: task.state,
         agentName: (() => { const agent = agents.find((candidate) => candidate.id === task.agentId); return agent?.nickname || agent?.displayName || agent?.cardUrl || "Agent"; })() }]));
     },
     freshen: async (organizationId: string, taskId: string) => { await enqueueTaskFreshness(base.outbox, organizationId, taskId, new Date()); },

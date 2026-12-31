@@ -54,7 +54,7 @@ The whole part may be at most 128 KB of JSON. Scope (agent, tenant, skill, task)
 ## What happens
 
 1. After the observation is stored, Agent Taskbay looks at the task's **latest agent message that carries the input request** (a status message of an `INPUT_REQUIRED` task). If it contains a valid approval part, a **pending** request is opened. The first valid part in the message wins.
-2. The agent must advertise the URI in its stored card. The check reads the latest stored card snapshot. Registering an agent stores its card; after a change of the card choose **Refresh Agent Card** on the agent's page, or call `GET /api/agents/{agentId}` ([negotiation rules](README.md#negotiation-rules)).
+2. The agent must advertise the URI in its stored card. The check reads the latest stored card snapshot. Registering an agent stores its card, and so does every message that finds a new or changed one, before it leaves. If your card changes while a task is running, choose **Refresh Agent Card** on the agent's page, or call `GET /api/agents/{agentId}` ([negotiation rules](README.md#negotiation-rules)).
 3. Validation happens before anything is written. A malformed, over-limit or non-advertised request is ignored and the message stays ordinary content; it never fails the observation.
 4. The request key is `agent:<local task id>:<message id>:<first 16 hex characters of the action digest>`. A message ID longer than 195 characters is replaced by its SHA-256. A replay of the same message opens nothing new. A **changed** request (different message or different action) creates a new request, and the older open request on that task is marked `superseded`: only one approval is live per task. An existing request is never edited by the agent.
 5. The request has no requester (`requesterUserId` is `null`) and its audit entries record actor type `agent`. All outcomes are allowed and nobody is assigned. A person who opens a request on the task meanwhile is refused, so your request cannot be replaced by theirs.
@@ -87,7 +87,7 @@ Agent Taskbay records an execution for each approval and shows the task state it
 
 | Situation | Result |
 | --- | --- |
-| Extension not advertised, or card never discovered | The part is shown as ordinary data; no request is opened |
+| Extension not advertised in the stored card | The part is shown as ordinary data; no request is opened |
 | Invalid title, risk, action, form or values, or part over 128 KB | Same: ignored |
 | Task not `INPUT_REQUIRED`, or the part is in an older message | No request |
 | Task finished before a decision | The request becomes `superseded`; a decision attempt answers `409` and authorizes nothing |
