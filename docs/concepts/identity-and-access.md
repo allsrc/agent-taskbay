@@ -69,8 +69,6 @@ Every read and every change is made as an **actor**, and the code that does it i
 
 If nobody is known, nothing is allowed. A person's membership, role and grants are read again inside each unit of work, so someone who was demoted a moment ago has only what they hold now, even if their request started earlier. Browsing and tracking an agent's tasks checks again when the agent has answered, and tracking once more when the task is stored. An open live stream checks again before it sends anything. Each accepted message, cancellation, approval decision, assignment, note and tracked task is stored with the person, the way they came in, the agent and the task.
 
-Agent cards and an agent's discovery status still take the signed-in person from the request instead of being told. They check the same roles and grants.
-
 ### What access checks do not cover
 
 - Work already accepted into the queue continues after the person logs out or loses access. It is system work.

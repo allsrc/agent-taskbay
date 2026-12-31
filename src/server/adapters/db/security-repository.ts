@@ -2,8 +2,6 @@ import type { EntityManager, FilterQuery } from "@mikro-orm/core";
 import type { Access } from "../../application/ports/access";
 import type { Principal } from "../../application/ports/identity";
 import type { AccessGrant, AccessPolicyRepository } from "../../application/ports/security";
-import { AccessPolicy } from "../../application/services/access-policy";
-import { currentPrincipal } from "../auth/principal-context";
 import { AccessGrantEntity, TaskEntity, TeamEntity, TeamMembershipEntity } from "./entities";
 
 export class DatabaseAccessPolicyRepository implements AccessPolicyRepository {
@@ -19,12 +17,6 @@ export class DatabaseAccessPolicyRepository implements AccessPolicyRepository {
     return grants.filter((grant) => ["read", "operate"].includes(grant.permission)).map((grant) => ({ ...grant,
       skillId: grant.skillId ?? null, subjectType: grant.subjectType as AccessGrant["subjectType"], permission: grant.permission as AccessGrant["permission"] }));
   }
-}
-
-/** Only for the agent settings and card code, until it is told who is acting. */
-export async function requestAccessPolicy(em: EntityManager): Promise<AccessPolicy | undefined> {
-  const principal = currentPrincipal();
-  return principal ? new AccessPolicy(principal, await new DatabaseAccessPolicyRepository(em).grantsFor(principal)) : undefined;
 }
 
 /** The tasks an actor may read. A person is always kept to their organization; Taskbay itself is not. */
