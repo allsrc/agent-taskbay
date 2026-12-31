@@ -195,12 +195,14 @@ onEachDatabase("nobody approves work they caused", (open) => {
 
   it("counts the sender of a first message that is still on its way as the starter of a task found meanwhile", async () => {
     await w.send(w.alice, "purge");
-    await w.run(asking("early"), async () => {
+    let during: Promise<void> | undefined; // Awaited below too: what fails while a message is being sent only ends that message.
+    await w.run(asking("early"), () => during = (async () => {
       await w.observe(asking("early"), { origin: "discovered" });
       const request = await w.latest("early");
       await barred(w.alice, request, "starter"); await able(w.bob, request);
       expect((await readDecision(w.bob, request.id, w.options))!.origin).toEqual({ startedByUserId: w.alice.userId, outside: false });
-    });
+    })());
+    await during;
     expect(await contributors("early")).toEqual(["alice: starter"]);
   });
 
