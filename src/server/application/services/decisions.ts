@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import type {
-  DecisionExecutionRecord, DecisionOutcome, DecisionPolicy, DecisionRecord, DecisionRequestRecord, DecisionRequestStatus,
-  DecisionRevisionRecord, DecisionRisk, ProposedAction,
-} from "../../domain/decision-model";
-import { systemActor, type PersonActor } from "../ports/actor";
+import { chatRefusal } from "../../domain/card-view";
+import { SIGN_IN_TEXT, signInTooOld } from "../../domain/channel-model";
+import { CLICK_KEY, executionStatus, type ClickEvidence, type DecisionExecutionRecord, type DecisionOutcome, type DecisionPolicy, type DecisionRecord, type DecisionRefusal,
+  type DecisionRequestRecord, type DecisionRequestStatus, type DecisionRevisionRecord, type DecisionRisk, type ProposedAction } from "../../domain/decision-model";
+import { IS_CHAT, systemActor, type PersonActor } from "../ports/actor";
+import { AuthenticationError, AuthorizationError } from "../ports/identity";
 import type { AuditAuthor } from "../ports/audit-log";
 import type { DecisionPorts, DecisionUnitOfWork } from "../ports/decisions";
 import type { Clock } from "../ports/clock";
@@ -20,7 +21,13 @@ import type { NotificationEvent } from "../../domain/notification-model";
 import { parseFormDefinition, validateForm } from "../../../shared/structured-form";
 
 export class DecisionError extends Error {
-  constructor(message: string, public readonly status: number) { super(message); }
+  /** `code` is there for every refusal of `decide`. */
+  constructor(message: string, public readonly status: number, public readonly code?: DecisionRefusal) { super(message); }
+}
+/** Why `decide` said no, whatever kind of error it used. Undefined for a fault that may pass, such as a lost database. */
+export function refusalOf(error: unknown): DecisionRefusal | undefined {
+  if (error instanceof DecisionError) return error.code ?? "invalid";
+  return error instanceof AuthorizationError || error instanceof AuthenticationError ? "not_allowed" : undefined;
 }
 
 export const MAX_DECISION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
@@ -28,6 +35,8 @@ export const ALL_OUTCOMES: DecisionOutcome[] = ["approve", "reject", "edit", "re
 export const DEFAULT_POLICY: DecisionPolicy = { allowedOutcomes: ALL_OUTCOMES, separationOfDuties: true };
 /** What reviewers may choose. A rejection is always among it, also on requests stored without: an open request holds its conversation, so anyone must be able to end it. */
 export const withRejection = (allowed: readonly DecisionOutcome[]): DecisionOutcome[] => [...new Set<DecisionOutcome>([...allowed, "reject"])];
+/** Saying no is never hard, and it authorizes nothing. The other outcomes leave somebody else with work, who has to know why. */
+const NEEDS_REASON: ReadonlySet<DecisionOutcome> = new Set(["edit", "request_changes", "delegate"]);
 const BARRED_REVIEWER = "This person had a part in the work, so someone else must review it.";
 const MAX_ACTION_DATA_BYTES = 64 * 1024;
 /** Closing a request that ran out or whose task is finished is Taskbay's own act, whoever happened to notice. */
@@ -96,6 +105,8 @@ export interface DecideInput {
   idempotencyKey: string;
   edit?: ProposedAction;
   delegateMembershipId?: string;
+  /** The press behind a decision made in a chat. Its key is `click:<clickId>`, and nobody else can use such a key. */
+  evidence?: ClickEvidence;
 }
 
 export type DecideResult =
@@ -108,7 +119,7 @@ export class DecisionService {
   constructor(private readonly work: DecisionUnitOfWork, private readonly clock: Clock = { now: () => new Date() }, private readonly selfReview = false) {}
 
   /** Every state change is audited and announces itself to live views in the same transaction. */
-  private async record(ports: DecisionPorts, author: AuditAuthor, request: Pick<DecisionRequestRecord, "organizationId" | "taskId" | "agentId">, fact: { action: AuditAction; targetId: string; eventKey: string }, event: NotificationEvent) {
+  private async record(ports: DecisionPorts, author: AuditAuthor, request: Pick<DecisionRequestRecord, "organizationId" | "taskId" | "agentId">, fact: { action: AuditAction; targetId: string; eventKey: string; data?: Record<string, JsonValue> }, event: NotificationEvent) {
     await ports.audit.append(request.organizationId, author, { ...fact, agentId: request.agentId, taskId: request.taskId });
     await ports.freshen(request.organizationId, request.taskId);
     await ports.notify(request.organizationId, event);
@@ -240,15 +251,18 @@ export class DecisionService {
 
   async decide(input: DecideInput): Promise<DecideResult> {
     authorize(input.principal, "operate");
-    if (!ALL_OUTCOMES.includes(input.outcome)) throw new DecisionError("Unknown decision outcome.", 400);
-    if (!input.idempotencyKey || input.idempotencyKey.length > 255) throw new DecisionError("An idempotency key of 1–255 characters is required.", 400);
+    if (!ALL_OUTCOMES.includes(input.outcome)) throw new DecisionError("Unknown decision outcome.", 400, "invalid");
+    if (!input.idempotencyKey || input.idempotencyKey.length > 255) throw new DecisionError("An idempotency key of 1–255 characters is required.", 400, "invalid");
+    const { evidence } = input, chat = IS_CHAT[input.principal.surface];
+    if (evidence ? !chat || input.idempotencyKey !== CLICK_KEY + evidence.clickId : input.idempotencyKey.startsWith(CLICK_KEY))
+      throw new DecisionError(`Idempotency keys that start with "${CLICK_KEY}" belong to buttons in a chat.`, 400, "invalid");
     if (typeof input.rationale !== "string" || input.rationale.length > 4000 ||
-      (input.outcome !== "approve" && !input.rationale.trim())) throw new DecisionError("A rationale is required for this decision.", 400);
-    if (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 1) throw new DecisionError("expectedRevision is required.", 400);
-    if (input.outcome === "edit" && !input.edit) throw new DecisionError("An edit needs the edited action.", 400);
-    if (input.outcome === "delegate" && !input.delegateMembershipId) throw new DecisionError("A delegation needs a delegate.", 400);
-    if (input.outcome !== "edit" && input.edit) throw new DecisionError("Only an edit carries edited content.", 400);
-    if (input.outcome !== "delegate" && input.delegateMembershipId) throw new DecisionError("Only a delegation names a delegate.", 400);
+      (NEEDS_REASON.has(input.outcome) && !input.rationale.trim())) throw new DecisionError("A rationale is required for this decision.", 400, "invalid");
+    if (!Number.isInteger(input.expectedRevision) || input.expectedRevision < 1) throw new DecisionError("expectedRevision is required.", 400, "invalid");
+    if (input.outcome === "edit" && !input.edit) throw new DecisionError("An edit needs the edited action.", 400, "invalid");
+    if (input.outcome === "delegate" && !input.delegateMembershipId) throw new DecisionError("A delegation needs a delegate.", 400, "invalid");
+    if (input.outcome !== "edit" && input.edit) throw new DecisionError("Only an edit carries edited content.", 400, "invalid");
+    if (input.outcome !== "delegate" && input.delegateMembershipId) throw new DecisionError("Only a delegation names a delegate.", 400, "invalid");
     const edit = input.edit ? validateAction(input.edit) : undefined;
     const inputDigest = eventDigest({ requestId: input.requestId, outcome: input.outcome, rationale: input.rationale,
       expectedRevision: input.expectedRevision, edit: (edit ?? null) as JsonValue, delegate: input.delegateMembershipId ?? null });
@@ -256,21 +270,21 @@ export class DecisionService {
     return this.work.run(input.principal, async (ports): Promise<DecideResult> => {
       const org = input.principal.organizationId;
       const request = await ports.decisions.lockRequest(org, input.requestId);
-      if (!request) throw new DecisionError("Decision request not found.", 404);
+      if (!request) throw new DecisionError("Decision request not found.", 404, "not_found");
       // Without a read grant the request does not exist for this reviewer; with one, operate is still required.
-      if (!ports.canRead(request.agentId, request.skillId)) throw new DecisionError("Decision request not found.", 404);
+      if (!ports.canRead(request.agentId, request.skillId)) throw new DecisionError("Decision request not found.", 404, "not_found");
       ports.requireOperate(request.agentId, request.skillId);
 
       // A replay of the same decision returns the original outcome and never dispatches again.
       const prior = await ports.decisions.findDecisionByKey(org, input.idempotencyKey);
       if (prior) {
         if (prior.requestId !== request.id || prior.inputDigest !== inputDigest || prior.reviewerUserId !== input.principal.userId)
-          throw new DecisionError("This idempotency key already belongs to a different decision.", 409);
+          throw new DecisionError("This idempotency key already belongs to a different decision.", 409, "invalid");
         return { kind: "decided", request, decision: prior, execution: await ports.decisions.findExecutionByDecision(org, prior.id) ?? null, replay: true };
       }
 
       const now = this.clock.now();
-      if (!ACTIVE.includes(request.status)) throw new DecisionError(`This request is already ${request.status.replace("_", " ")}.`, 409);
+      if (!ACTIVE.includes(request.status)) throw new DecisionError(`This request is already ${request.status.replace("_", " ")}.`, 409, "closed");
       if (now >= request.expiresAt) return { kind: "refused", reason: "expired", request: await this.close(ports, request, "expired", now) };
       // Not `tasks`: a task this reviewer cannot see is still there, and must not close the request for everyone.
       const task = await ports.facts.task(org, request.taskId);
@@ -278,29 +292,30 @@ export class DecisionService {
       const rejects = input.outcome === "reject";
       // The person who opened a request may always take it back, whatever it is waiting for and whatever its policy allows.
       const withdraws = rejects && request.requesterUserId === input.principal.userId;
-      if (request.status !== "pending" && !withdraws) throw new DecisionError("Awaiting a revised proposal before it can be decided.", 409);
-      if (!withRejection(request.policy.allowedOutcomes).includes(input.outcome)) throw new DecisionError("Policy does not allow this outcome.", 403);
+      if (request.status !== "pending" && !withdraws) throw new DecisionError("Awaiting a revised proposal before it can be decided.", 409, "awaiting_revision");
+      if (!withRejection(request.policy.allowedOutcomes).includes(input.outcome)) throw new DecisionError("Policy does not allow this outcome.", 403, "outcome_not_allowed");
       const involved = await loadInvolvement({ gate: ports.gate, requests: ports.decisions }, org, [request]);
       const part = involved.part(request, input.principal.userId);
       // A rejection authorizes nothing, so neither a part in the work nor an assignment stands in its way. No request can lock a conversation.
       const barred = barFor(request, part, this.selfReview);
-      if (barred && !rejects) throw new DecisionError(BAR_TEXT[barred], 403);
+      if (barred && !rejects) throw new DecisionError(BAR_TEXT[barred], 403, "barred");
       if (request.assignedMembershipId && request.assignedMembershipId !== input.principal.membershipId && !isAdministrator(ports.actor) && !rejects)
-        throw new DecisionError("This request is assigned to someone else.", 403);
-      if (input.expectedRevision !== request.currentRevision) throw new DecisionError("A newer revision exists; review it before deciding.", 409);
+        throw new DecisionError("This request is assigned to someone else.", 403, "assigned_elsewhere");
+      if (input.expectedRevision !== request.currentRevision) throw new DecisionError("A newer revision exists; review it before deciding.", 409, "outdated");
 
       const revisions = await ports.decisions.revisions(org, request.id);
       let revision = revisions.find((candidate) => candidate.number === request.currentRevision);
-      if (!revision) throw new DecisionError("Decision revision is missing.", 500);
+      if (!revision) throw new DecisionError("Decision revision is missing.", 500, "invalid");
+      if (chat) await this.checkChat(ports, input, request, revision.action, now);
       if (input.outcome === "delegate") {
         const [delegate] = input.delegateMembershipId === input.principal.membershipId ? [] : await ports.operators(org, request, [input.delegateMembershipId!]);
-        if (!delegate) throw new DecisionError("The delegate cannot operate this agent.", 422);
-        if (barFor(request, involved.part(request, delegate.userId), this.selfReview)) throw new DecisionError(BARRED_REVIEWER, 422);
+        if (!delegate) throw new DecisionError("The delegate cannot operate this agent.", 422, "invalid");
+        if (barFor(request, involved.part(request, delegate.userId), this.selfReview)) throw new DecisionError(BARRED_REVIEWER, 422, "invalid");
       }
-      if (edit && edit.kind !== revision.action.kind) throw new DecisionError("An edit cannot change the kind of action.", 422);
+      if (edit && edit.kind !== revision.action.kind) throw new DecisionError("An edit cannot change the kind of action.", 422, "invalid");
       if (edit && edit.kind === "send_data" && revision.action.kind === "send_data" && formDigest(edit) !== formDigest(revision.action))
-        throw new DecisionError("An edit can change the values but not the form they answer.", 422);
-      if (edit && actionDigest(edit) === revision.digest) throw new DecisionError("The edit does not change the proposal.", 422);
+        throw new DecisionError("An edit can change the values but not the form they answer.", 422, "invalid");
+      if (edit && actionDigest(edit) === revision.digest) throw new DecisionError("The edit does not change the proposal.", 422, "invalid");
 
       let nextStatus: DecisionRequestStatus = request.status;
       let nextRevision = request.currentRevision;
@@ -340,11 +355,19 @@ export class DecisionService {
           revisionDigest: revision.digest, commandId: command.id, messageId: command.messageId, status: "pending", observedTaskState: null,
           observedAt: null, lastError: null, createdAt: now, updatedAt: now });
       }
-      await this.record(ports, input.principal, request, { action: `decision.${input.outcome}`, targetId: decision.id, eventKey: `decision:${decision.id}` }, {
+      await this.record(ports, input.principal, request, { action: `decision.${input.outcome}`, targetId: decision.id, eventKey: `decision:${decision.id}`, ...(evidence ? { data: { ...evidence } } : {}) }, {
         taskId: request.taskId, subjectId: request.id, actorUserId: input.principal.userId,
         ...(input.outcome === "delegate" ? { kind: "approval.assigned", toMembershipId: input.delegateMembershipId } : { kind: "approval.decided", detail: input.outcome }) });
       return { kind: "decided", request: updated, decision, execution, replay: false };
     });
+  }
+
+  /** What may never be decided in a chat, however the press got here. The card was drawn by the same rule; this is the check that counts. */
+  private async checkChat(ports: DecisionPorts, { principal, outcome, evidence }: DecideInput, request: DecisionRequestRecord, action: ProposedAction, now: Date) {
+    const { agent, signedInAt } = await ports.chat(request.organizationId, request.agentId, principal.membershipId);
+    if (signInTooOld(signedInAt, now)) throw new DecisionError(SIGN_IN_TEXT, 403, "not_allowed");
+    const refusal = evidence && (outcome === "approve" || outcome === "reject") ? chatRefusal({ request, action, agent }) : "Decide this in Agent Taskbay.";
+    if (refusal) throw new DecisionError(refusal, 403, "console_only");
   }
 
   /** Read-through correlation of the approved revision with command dispatch and the observed task state. */
@@ -354,8 +377,7 @@ export class DecisionService {
       if (!execution) return undefined;
       const command = await ports.commands.findById(organizationId, execution.commandId);
       if (!command) return execution;
-      // An approval delivery the agent refused did not execute: it is a definite failure, not an uncertain one.
-      const status = command.status === "rejected" ? "failed" : command.status;
+      const status = executionStatus(command.status);
       const now = this.clock.now();
       const result = command.resultJson as { localId?: string } | null;
       const task = status === "succeeded" && result?.localId ? await ports.facts.task(organizationId, result.localId) : undefined;

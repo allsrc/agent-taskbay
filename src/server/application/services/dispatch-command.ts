@@ -121,12 +121,15 @@ export class CommandDispatcher {
       });
       if (!finished) return;
       await ports.commands.update(message.organizationId, message.aggregateId, { status, resultJson: null, lastError, errorKind, updatedAt: now });
-      if (!held) return;
-      const { command, delivery } = held;
-      await ports.audit.append(command.organizationId, systemActor("command-dispatch"), { action: "task.send.held", targetId: command.id,
-        eventKey: `held:${command.id}`, agentId: command.agentId, taskId: command.taskId ?? null, data: { errorKind } });
-      if (delivery) await enqueueNotificationEvent(ports.outbox, command.organizationId,
-        { kind: "approval.not_sent", subjectId: delivery.requestId, toMembershipId: delivery.reviewerMembershipId, ...(command.taskId ? { taskId: command.taskId } : {}) }, now);
+      if (status === "pending") return;
+      if (held) await ports.audit.append(message.organizationId, systemActor("command-dispatch"), { action: "task.send.held", targetId: held.command.id,
+        eventKey: `held:${held.command.id}`, agentId: held.command.agentId, taskId: held.command.taskId ?? null, data: { errorKind } });
+      // This is where the outcome is first known, and only one worker gets here, so whoever approved the text is told once.
+      const delivery = held ? held.delivery : await ports.gate.delivery(message.aggregateId);
+      if (!delivery) return;
+      const taskId = (held?.command ?? await ports.commands.findById(message.organizationId, message.aggregateId))?.taskId;
+      await enqueueNotificationEvent(ports.outbox, message.organizationId,
+        { kind: held ? "approval.not_sent" : "approval.not_received", subjectId: delivery.requestId, toMembershipId: delivery.reviewerMembershipId, ...(taskId ? { taskId } : {}) }, now);
     });
   }
 }

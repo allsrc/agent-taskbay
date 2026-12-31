@@ -72,6 +72,18 @@ describe("audit descriptions", () => {
     expect(say("escalation.policy_saved", { enabled: true, targetMembershipId: "m-cy" }, { agentId: null })).toBe("Alice set overdue tasks of all agents to go to Cy");
     expect(say("escalation.policy_saved", { enabled: false, targetMembershipId: "m-cy" })).toBe("Alice turned off the escalation rule for overdue tasks of Deployer");
   });
+  it("words what happened to the channels, and how much of an agent may be shown there", () => {
+    const you = { actorUserId: "u-bob" }, slack = { channel: "slack" };
+    expect(say("channel.saved", slack)).toBe("Alice saved the settings of Slack");
+    expect(say("channel.broken", { ...slack, problem: "token_revoked" }, bySystem)).toBe("Taskbay found that Slack stopped working");
+    expect([say("channel.linked", slack), say("channel.linked", slack, you)]).toEqual(["Alice linked their account in Slack", "You linked your account in Slack"]);
+    expect([say("channel.unlinked", { ...slack, membershipId: "m-bob" }, you), say("channel.unlinked", { ...slack, membershipId: "m-cy" })]).toEqual(["You removed your link to Slack", "Alice removed the link of Cy to Slack"]);
+    expect(say("channel.click_refused", { ...slack, refusal: "late", membershipId: "m-cy" }, bySystem)).toBe("Taskbay did not count a press by Cy in Slack: it came too late");
+    expect([say("agent.approval_team_changed", { teamName: "Finance" }), say("agent.approval_team_changed")]).toEqual(["Alice set approvals of Deployer to tell the team “Finance” first", "Alice set approvals of Deployer to tell everyone who can review"]);
+    expect([say("agent.share_action_changed", { from: "never", to: "unstated" }), say("agent.share_action_changed", { from: "stated", to: "never" })]).toEqual([
+      "Alice allowed approvals of Deployer to be shown and decided in Slack and Teams, also when the agent does not say how high the risk is", "Alice stopped showing titles and actions of Deployer in Slack and Teams"]);
+    expect(describeAs({ surface: "slack", data: { title: "T", externalId: "U1" } }).facts).toEqual([["Via", "Slack"], ["Outside account", "U1"]]);
+  });
   it("tells a typed message, an approved text and a held message apart", () => {
     const sent = { commandId: "c", messageId: "m", delivery: "succeeded" };
     const typed = describeAs({ kind: "task.send.accepted", data: sent, surface: "ag-ui" });

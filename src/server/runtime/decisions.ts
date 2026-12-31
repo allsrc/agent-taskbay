@@ -5,7 +5,7 @@ import type { DecisionDetail, DecisionRequestView, DecisionView, ReviewerOption,
 import { DatabaseApprovalGate } from "../adapters/db/approval-gate-repository";
 import { withJobEntityManager } from "../adapters/db/orm";
 import { MikroOrmDecisionRepository } from "../adapters/db/decision-repository";
-import { AgentEntity, MembershipEntity, TaskEntity, UserEntity } from "../adapters/db/entities";
+import { AgentEntity, MembershipEntity, SecurityAuditEntity, TaskEntity, UserEntity } from "../adapters/db/entities";
 import type { Access } from "../application/ports/access";
 import { systemActor, type PersonActor } from "../application/ports/actor";
 import { AuthorizationError } from "../application/ports/identity";
@@ -16,7 +16,7 @@ import { barFor, loadInvolvement, reviewerStanding, sendBlock } from "../applica
 import { SystemAccess, personAccess } from "../application/services/access-policy";
 import { accessFor } from "./access";
 import { understoodExtensions } from "./agent-extensions";
-import { selfReviewAllowed } from "./approval-policy";
+import { developmentSignIn, selfReviewAllowed } from "./approval-policy";
 import { artifactStore } from "./artifact-store";
 import { DecisionError, DecisionService, loadDecisionDetail, withRejection } from "../application/services/decisions";
 import type { DecisionPorts, DecisionUnitOfWork } from "../application/ports/decisions";
@@ -72,6 +72,9 @@ export function decisionPorts(em: EntityManagerLike, access: Access, store: Arti
     requireOperate: (agentId, skillId) => access.require(agentId, "operate", skillId), canRead: (agentId, skillId) => access.allows(agentId, "read", skillId),
     mayOperate: (agentId, skillId) => access.allows(agentId, "operate", skillId),
     operators: (organizationId, { agentId, skillId }, only) => eligibleMembers(em, organizationId, { agentId, skillId }, "operate", only), gate,
+    chat: async (organizationId, agentId, membershipId) => ({
+      agent: { name: await shared.agentName(organizationId, agentId), shareAction: (await repositories.agents.findById(organizationId, agentId))?.shareAction ?? "never" },
+      signedInAt: developmentSignIn() ? "development" : (await em.findOne(MembershipEntity, { id: membershipId, organizationId }, { refresh: true }))?.signedInAt ?? null }),
     freshen: shared.freshen, notify: shared.notify, audit,
     acceptCommand: (input) => new AcceptCommandService({ store, understoodExtensions: understoodExtensions() }).acceptWithin(
       { ...repositories, access: personAccess(access), audit, gate },
@@ -113,7 +116,7 @@ export function requestView(request: DecisionRequestRecord, context?: RequestCon
 }
 export const revisionView = (revision: DecisionRevisionRecord) => ({ id: revision.id, number: revision.number, action: revision.action,
   digest: revision.digest, authorType: revision.authorType, authorUserId: revision.authorUserId, createdAt: revision.createdAt.toISOString() });
-export const decisionView = (decision: DecisionRecord): DecisionView => ({ id: decision.id, requestId: decision.requestId, revisionId: decision.revisionId,
+export const decisionView = (decision: DecisionRecord, via?: DecisionView["via"]): DecisionView => ({ ...(via ? { via } : {}), id: decision.id, requestId: decision.requestId, revisionId: decision.revisionId,
   revisionDigest: decision.revisionDigest, outcome: decision.outcome, rationale: decision.rationale, reviewerUserId: decision.reviewerUserId,
   reviewerMembershipId: decision.reviewerMembershipId, delegateMembershipId: decision.delegateMembershipId,
   selfReview: decision.policy.selfReview ?? false, createdAt: decision.createdAt.toISOString() });
@@ -123,7 +126,7 @@ export const executionView = (execution: DecisionExecutionRecord) => ({ id: exec
   error: execution.lastError, updatedAt: execution.updatedAt.toISOString() });
 
 /** What the person these ports are bound to may do with each request, and who caused the work. Two queries for a whole page. */
-async function standings({ actor, gate, decisions, mayOperate }: DecisionPorts, organizationId: string, requests: readonly DecisionRequestRecord[]) {
+export async function standings({ actor, gate, decisions, mayOperate }: DecisionPorts, organizationId: string, requests: readonly DecisionRequestRecord[]) {
   if (actor.kind !== "person") throw new AuthorizationError();
   const involved = await loadInvolvement({ gate, requests: decisions }, organizationId, requests);
   const selfReview = selfReviewAllowed(), now = new Date();
@@ -185,7 +188,13 @@ export async function readDecision(actor: PersonActor, id: string, options: { or
   const fresh = await load();
   if (!fresh) return undefined;
   const context = (await withJobEntityManager((em) => contextFor(em, actor.organizationId, [fresh.request]), options.orm)).get(fresh.request.id);
-  return { ...fresh, context, people: await peopleFor(fresh, options.orm) };
+  return { ...fresh, context, people: await peopleFor(fresh, options.orm), via: await viaOf(actor.organizationId, fresh.decisions, options.orm) };
+}
+
+/** Which of these decisions were made in a chat, by decision ID. The audit trail is the one place that says so. */
+async function viaOf(organizationId: string, decisions: readonly DecisionRecord[], orm?: MikroORM) {
+  const facts = decisions.length ? await withJobEntityManager((em) => em.find(SecurityAuditEntity, { organizationId, eventKey: { $in: decisions.map(({ id }) => `decision:${id}`) }, surface: { $in: ["slack", "teams"] } }), orm) : [];
+  return new Map(facts.map((fact) => [fact.eventKey.slice("decision:".length), { surface: fact.surface as "slack" | "teams", account: String((fact.dataJson as { externalId?: unknown } | null)?.externalId ?? "") }]));
 }
 
 /** Display names for the people named in a request, keyed by user ID and membership ID (same organization only). */
@@ -231,6 +240,6 @@ export async function listEligibleReviewers(actor: PersonActor, taskId: string, 
 
 export function detailView(detail: NonNullable<Awaited<ReturnType<typeof readDecision>>>, { userId, membershipId, role }: PersonActor): DecisionDetail {
   return { request: requestView(detail.request, detail.context), revisions: detail.revisions.map(revisionView),
-    decisions: detail.decisions.map(decisionView), executions: detail.executions.map(executionView), people: detail.people,
+    decisions: detail.decisions.map((decision) => decisionView(decision, detail.via.get(decision.id))), executions: detail.executions.map(executionView), people: detail.people,
     viewer: { userId, membershipId, role, ...detail.viewer }, origin: detail.origin };
 }

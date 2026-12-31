@@ -11,6 +11,8 @@ export const AUDIT_ACTIONS = [
   "task.claimed", "task.released", "task.assigned", "task.due_set", "task.due_cleared", "task.escalated", "task.note_added", "escalation.policy_saved",
   "decision.requested", "decision.revised", "decision.approve", "decision.edit", "decision.reject", "decision.request_changes", "decision.delegate",
   "decision.expired", "decision.superseded", "notification.test_sent",
+  "channel.saved", "channel.turned_off", "channel.forgotten", "channel.broken", "channel.restored", "channel.linked", "channel.unlinked", "channel.click_refused",
+  "agent.approval_team_changed", "agent.share_action_changed",
 ] as const;
 export type AuditAction = (typeof AUDIT_ACTIONS)[number];
 

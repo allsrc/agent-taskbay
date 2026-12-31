@@ -104,7 +104,7 @@ export async function approvalWorld(config: DatabaseConfig, directory: string) {
     return request;
   };
   /** Changes what is fixed once a request is open, behind the database's back. */
-  const rewrite = async (id: string, column: "expires_at" | "policy_json", value: unknown) => {
+  const rewrite = async (id: string, column: "expires_at" | "policy_json" | "risk", value: unknown) => {
     await orm.em.fork().transactional(async (tx) => {
       const sql = (text: string, args: unknown[] = []) => tx.getConnection().execute(text, args, "all", tx.getTransactionContext());
       await sql("alter table decision_requests disable trigger user");

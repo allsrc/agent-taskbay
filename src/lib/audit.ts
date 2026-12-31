@@ -52,6 +52,14 @@ const arrived = (w: Words) => (HELD[w.text("errorKind") ?? ""] ? " (held back)" 
 const theRole = ({ member }: Words) => (member === "yourself" ? "your own role" : member === "you" ? "your role" : `the role of ${member}`);
 const was = (w: Words) => (w.has("fromMembershipId") ? ` (was ${w.person("fromMembershipId")})` : "");
 
+const CHANNEL: Record<string, string> = { webhook: "the webhook", slack: "Slack", teams: "Teams", email: "email" };
+const channel = (w: Words) => CHANNEL[w.text("channel") ?? ""] ?? "a channel";
+/** Why a press in a chat did not count. */
+const REFUSED: Record<string, string> = { late: "it came too late", outdated: "it was about an older version", already_decided: "somebody had decided already", expired: "the approval had run out",
+  not_allowed: "the person may not decide this", console_only: "this has to be decided in Taskbay", not_linked: "the account is not linked any more", unknown_card: "it did not come from that person's own card",
+  channel_off: "the channel was off", failed: "something went wrong" };
+const SHARED: Record<string, string> = { stated: "when the agent says that the risk is low or medium", unstated: "also when the agent does not say how high the risk is" };
+
 const SENTENCE: Record<AuditAction, (words: Words) => string> = {
   "session.started": ({ actor }) => `${actor} signed in`,
   "session.ended": ({ actor }) => `${actor} signed out`,
@@ -116,12 +124,23 @@ const SENTENCE: Record<AuditAction, (words: Words) => string> = {
   "decision.delegate": (w) => `${w.actor} handed ${w.request} to ${w.whom("delegateMembershipId")}`,
   "decision.expired": ({ request }) => `${request} expired without a decision`,
   "decision.superseded": ({ request }) => `${request} was superseded and can no longer authorize anything`,
+  "channel.saved": (w) => `${w.actor} saved the settings of ${channel(w)}`,
+  "channel.turned_off": (w) => `${w.actor} turned off ${channel(w)}`,
+  "channel.forgotten": (w) => `${w.actor} removed the settings, the secrets and all links of ${channel(w)}`,
+  "channel.broken": (w) => `${w.actor} found that ${channel(w)} stopped working`,
+  "channel.restored": (w) => `${w.actor} found that ${channel(w)} works again`,
+  "channel.linked": (w) => `${w.actor} linked ${w.actor === "You" ? "your" : "their"} account in ${channel(w)}`,
+  "channel.unlinked": (w) => (w.whom("membershipId") === "yourself" || !w.has("membershipId") ? `${w.actor} removed ${w.actor === "You" ? "your" : "their"} link to ${channel(w)}` : `${w.actor} removed the link of ${w.whom("membershipId")} to ${channel(w)}`),
+  "channel.click_refused": (w) => `${w.actor} did not count a press${w.has("membershipId") ? ` by ${w.person("membershipId")}` : ""} in ${channel(w)}${REFUSED[w.text("refusal") ?? ""] ? `: ${REFUSED[w.text("refusal")!]}` : ""}`,
+  "agent.approval_team_changed": (w) => `${w.actor} set approvals of ${w.agent} to tell ${w.has("teamName") ? `${w.team} first` : "everyone who can review"}`,
+  "agent.share_action_changed": (w) => (SHARED[w.text("to") ?? ""] ? `${w.actor} allowed approvals of ${w.agent} to be shown and decided in Slack and Teams, ${SHARED[w.text("to")!]}`
+    : `${w.actor} stopped showing titles and actions of ${w.agent} in Slack and Teams`),
 };
 
 /** An action this version of the console does not know, for example one written by a newer release. */
 const humanized = (action: string) => action.replace(/[._]+/g, " ").toLowerCase();
 
-const VIA: Record<string, string> = { web: "Console", "ag-ui": "AG-UI" };
+const VIA: Record<string, string> = { web: "Console", "ag-ui": "AG-UI", slack: "Slack", teams: "Teams" };
 const DELIVERY: Record<string, string> = { pending: "Queued", dispatching: "On its way", succeeded: "Delivered", failed: "Not delivered", uncertain: "Unknown: not sent again automatically", rejected: "Refused by the agent" };
 /** Why Taskbay itself acted. The rest are clear from the sentence. */
 const REASON: Record<string, string> = { provisioning: "Set up on the server", "registry-import": "Listed in the server's settings" };
@@ -147,6 +166,8 @@ function factsOf(entry: AuditEntryView): AuditDescription["facts"] {
   add("Message ID", text("messageId"));
   add("Command ID", text("commandId"));
   add("Via", entry.surface ? VIA[entry.surface] ?? entry.surface : undefined);
+  add("Outside account", text("externalId"));
+  add("Problem", text("problem"));
   const reason = text("reason");
   add("Reason", reason && REASON[reason]);
   return facts;

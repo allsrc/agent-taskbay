@@ -34,10 +34,12 @@ const DECISIONS: Source[] = [{
     from decision_revisions v join decision_requests r on r.id = v.request_id where v.id = p.id`,
 }, {
   name: "dec", from: "decisions d join decision_requests r on r.id = d.request_id", id: "d.id", at: "d.created_at", kind: "'decision.' || d.outcome", actor: "d.reviewer_user_id", task: "r.task_id = :task",
-  entry: `select r.task_id, r.agent_id, null, r.id::text,
+  // Only a decision made in a chat says how the person came in: with which outside account, and which press.
+  entry: `select r.task_id, r.agent_id, a.surface, r.id::text, coalesce(a.data_json, '{}'::jsonb) ||
       jsonb_build_object('title', r.title, 'decisionId', d.id, 'rationale', d.rationale, 'revision', v.number, 'digest', d.revision_digest, 'text', v.action_json->>'text',
         'reviewerMembershipId', d.reviewer_membership_id, 'delegateMembershipId', d.delegate_membership_id, 'delivery', x.status, 'observedTaskState', x.observed_task_state, 'messageId', x.message_id)
-    from decisions d join decision_requests r on r.id = d.request_id join decision_revisions v on v.id = d.revision_id left join decision_executions x on x.decision_id = d.id where d.id = p.id`,
+    from decisions d join decision_requests r on r.id = d.request_id join decision_revisions v on v.id = d.revision_id left join decision_executions x on x.decision_id = d.id
+      left join security_audit_events a on a.event_key = 'decision:' || d.id::text and a.surface in ('slack', 'teams') where d.id = p.id`,
 }, {
   name: "aud", from: "security_audit_events a join decision_requests r on r.id::text = a.target_id", id: "a.id", at: "a.created_at", kind: "a.action", actor: "a.actor_user_id", where: "a.action in ('decision.expired', 'decision.superseded')", task: "r.task_id = :task",
   entry: `select r.task_id, r.agent_id, null, r.id::text, coalesce(a.data_json, '{}'::jsonb) || jsonb_build_object('title', r.title, 'actorType', a.actor_type)

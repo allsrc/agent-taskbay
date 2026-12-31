@@ -85,7 +85,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await expect(decide(viewer, r1.id, { key: "viewer" })).rejects.toMatchObject({ status: 403 });
     await expect(decide(unscoped, r1.id, { key: "unscoped" })).rejects.toMatchObject({ status: 404 });
     await expect(decide(outsider, r1.id, { key: "outsider" })).rejects.toMatchObject({ status: 404 });
-    await expect(decide(op1, r1.id, { key: "reject-no-reason", outcome: "reject" })).rejects.toMatchObject({ status: 400 });
+    await expect(decide(op1, r1.id, { key: "changes-no-reason", outcome: "request_changes" })).rejects.toMatchObject({ status: 400 });
     await expect(decide(op1, r1.id, { key: "stale", expectedRevision: 2 })).rejects.toMatchObject({ status: 409 });
     expect(await commandCount()).toBe(0);
 
