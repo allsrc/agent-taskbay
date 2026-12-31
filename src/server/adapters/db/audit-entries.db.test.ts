@@ -106,6 +106,9 @@ onEachDatabase("what an audit entry says", (open) => {
   });
 
   it("gives the same entries page by page as at once, in every group", async () => {
+    // More entries of one moment than fit on a page.
+    await w.orm.em.getConnection().execute(`insert into security_audit_events (id, organization_id, actor_type, action, target_id, event_key, created_at)
+      select gen_random_uuid(), ?, 'system', 'team.created', 'same moment', 'same-moment-' || i, '2026-01-01T00:00:00Z' from generate_series(1, 7) i`, [w.org]);
     const all = (await page()).entries;
     for (const group of ["all", "approvals", "ownership", "commands", "access"] as const) {
       const whole = (await page({ group })).entries;
