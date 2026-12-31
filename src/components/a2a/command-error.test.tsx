@@ -48,11 +48,15 @@ describe("CommandError", () => {
 
   it("leads to the approval that is in the way, when the server named one", () => {
     const details = { kind: "approval_open", hidden: 0, requests: [{ id: "a/1", title: hostile }] };
-    const html = render({ failure: { kind: "approval_open", message: "m", details }, onRetry: () => undefined });
+    const html = render({ failure: { kind: "approval_open", message: "m", details } });
     expect(html).toContain('href="/approvals/a%2F1"');
     expect(html).not.toContain("Remote said");
     expect(html).not.toContain("Try again");
     expect(render({ failure: { kind: "approval_unanswered", message: "m", details } })).toContain("Open approval");
+    // Once the approval is out of the way, the message can be sent again.
+    const again = render({ failure: { kind: "approval_open", message: "m", details }, onRetry: () => undefined });
+    expect(again).toContain("Open approval");
+    expect(again).toContain("Try again");
     // A message held after it was accepted says why, without naming the approval.
     expect(render({ failure: { kind: "approval_open", message: "m" } })).not.toContain("<a ");
     expect(render({ failure: { kind: "invalid_request", message: "m", details } })).not.toContain("<a ");

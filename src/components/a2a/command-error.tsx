@@ -30,8 +30,9 @@ export const COMMAND_ERROR_COPY: Record<string, Copy> = {
   task_not_found_on_agent: { tone: "warning", text: "The agent does not have a task with that ID." },
   unknown_agent: { tone: "warning", text: "This agent is not available." },
   uncertain: { tone: "warning", text: "Taskbay can't tell whether the agent received this. It will not resend automatically. Check the task before trying again." },
-  approval_open: { tone: "warning", text: "Not sent. This conversation is waiting for an approval." },
-  approval_unanswered: { tone: "warning", text: "Not sent. The agent asked for an approval and did not get one. You had a part in this work, so someone else must answer." },
+  // In the past tense: the words stay on screen after the approval was decided.
+  approval_open: { tone: "warning", text: "Not sent. An approval was open in this conversation." },
+  approval_unanswered: { tone: "warning", text: "Not sent. The agent asked for an approval and did not get one. You had a part in this work, so someone else had to answer." },
   sender_not_permitted: { tone: "danger", text: "Not sent. The sender no longer has access to this agent." },
   dispatch_failed: { tone: "warning", text: "The request could not be sent to the agent. Check the connection and try again." },
 };
@@ -53,6 +54,7 @@ export function CommandError({ failure, onStartNew, onRetry, className }: {
   failure: CommandFailure;
   /** Offered for a finished task: send the same message as a new task in the same conversation. */
   onStartNew?: () => void;
+  /** Left out while trying again is certain to fail. */
   onRetry?: () => void;
   className?: string;
 }) {
@@ -65,9 +67,13 @@ export function CommandError({ failure, onStartNew, onRetry, className }: {
     <Callout
       tone={copy?.tone ?? "danger"}
       className={className}
-      action={approval ? <Link href={`/approvals/${encodeURIComponent(approval)}` as Route} className={buttonVariants({ size: "sm", variant: "outline" })}>Open approval</Link>
-        : startNew ? <Button size="sm" variant="outline" onClick={onStartNew}>Start new task</Button>
-        : retry ? <Button size="sm" variant="outline" onClick={onRetry}>Try again</Button> : undefined}
+      action={(approval || startNew || retry) && (
+        <div className="flex flex-wrap justify-end gap-2">
+          {approval && <Link href={`/approvals/${encodeURIComponent(approval)}` as Route} className={buttonVariants({ size: "sm", variant: "outline" })}>Open approval</Link>}
+          {startNew && <Button size="sm" variant="outline" onClick={onStartNew}>Start new task</Button>}
+          {retry && <Button size="sm" variant="outline" onClick={onRetry}>Try again</Button>}
+        </div>
+      )}
     >
       <p>{copy?.text ?? (message || GENERIC)}</p>
     </Callout>

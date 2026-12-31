@@ -111,12 +111,15 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
   const [outOverride, setOutOverride] = useState<string[] | null>(null);
   const [refIds, setRefIds] = useState<string[]>([]);
   const [override, setOverride] = useState<string | null>(null);
-  const [pending, setPending] = useState<ThreadMessage | null>(null);
+  // `task`: the one the message goes to, which need not be the one chosen in the picker.
+  const [pending, setPending] = useState<{ message: ThreadMessage; task?: TrackedTask } | null>(null);
+  // The messages written on this screen. Nothing else names the author of one that never reached its task.
+  const [written, setWritten] = useState<ReadonlySet<string>>(new Set());
   const [sending, setSending] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<string | null>(null);
   const [error, setError] = useState<CommandFailure | null>(null);
   // The message whose send just failed, kept on screen so it is not lost, with what is needed to send it again.
-  const [failedSend, setFailedSend] = useState<{ message: ThreadMessage; parts: OutgoingPart[]; forTask?: TrackedTask; forceNew?: boolean } | null>(null);
+  const [failedSend, setFailedSend] = useState<{ message: ThreadMessage; parts: OutgoingPart[]; task?: TrackedTask } | null>(null);
   const [renderedAt] = useState(() => Date.now());
   // What the person last tried to send, so a finished task can be replaced by a new one in the same conversation.
   const [lastSend, setLastSend] = useState<OutgoingPart[] | null>(null);
@@ -237,7 +240,8 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
     follow();
     const userMessage = { ...userThreadMessage(parts, { contextId, taskId: effectiveTarget?.taskId }, config), ...(options?.messageId ? { id: options.messageId } : {}) };
     const base = effectiveTarget;
-    setPending(userMessage);
+    setPending({ message: userMessage, task: base });
+    setWritten((current) => new Set(current).add(userMessage.id));
     pushWire("out", "SendMessage", {
       jsonrpc: "2.0",
       method: "SendMessage",
@@ -280,7 +284,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
       if (options?.rethrow) throw cause;
       setError(failureFromError(cause, "Failed to send the message."));
       refreshApprovals();
-      if (!options?.restartOf) setFailedSend({ message: userMessage, parts, forTask, forceNew: options?.forceNew });
+      if (!options?.restartOf) setFailedSend({ message: userMessage, parts, task: base });
     } finally {
       setSending(false);
       setPending(null);
@@ -343,6 +347,9 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
     return [<SenderLabel key={`who-${key}`} speaker={speaker} />];
   };
   const theAgent: Speaker = { name, agentId };
+  const inWords = ({ message, task }: { message: ThreadMessage; task?: TrackedTask }) => answeredForm([...(task?.messages ?? []), message], task?.messages.length ?? 0, startForm);
+  /** The conversation already shows this message, as part of its task or as one that never reached it. */
+  const isShown = ({ id }: ThreadMessage) => tasks.some((task) => task.messages.some((message) => message.id === id) || facts[task.localId ?? ""]?.steering.some((entry) => entry.text && entry.messageId === id));
   const taskCard = (task: TrackedTask) => (
     <TaskCard key={`card-${task.taskId}`} task={task} approvals={approvals?.decisions.filter((decision) => decision.taskId === task.localId) ?? []}
       onDecided={refreshApprovals} onCancel={mayOperateOn(task) ? () => cancelTask(task) : undefined} />
@@ -472,6 +479,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
                   {rows}
                   {unsent.map((entry) => (
                     <Fragment key={entry.commandId}>
+                      {sender(written.has(entry.messageId) ? YOU : personOf({}, viewerId), entry.commandId)}
                       <UserBubble message={{ id: entry.messageId, role: "user", parts: normalizeParts([{ text: entry.text }]), timestamp: entry.sentAt }} />
                       <SteeringChip entry={entry} />
                       {restartable && <RestartButton held={restartHeld(approvals?.block, task)} onClick={() => setRestart({ task, messageId: entry.messageId, parts: [{ text: entry.text!, mediaType: "text/plain" }], progress: initialRestart(), attempt: 0 })} />}
@@ -494,12 +502,15 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
                 </div>
               );
             })}
-            {pending && !tasks.some((task) => task.messages.some((message) => message.id === pending.id)) && [...sender(YOU, pending.id), <UserBubble key={pending.id} message={pending} form={answeredForm([...(targetTask?.messages ?? []), pending], targetTask?.messages.length ?? 0, startForm)} />]}
-            {error && failedSend && !tasks.some((task) => task.messages.some((message) => message.id === failedSend.message.id)) &&
-              [...sender(YOU, `failed-${failedSend.message.id}`), <UserBubble key={`failed-${failedSend.message.id}`} message={failedSend.message} notSent />]}
+            {pending && !isShown(pending.message) && [...sender(YOU, pending.message.id), <UserBubble key={pending.message.id} message={pending.message} form={inWords(pending)} />]}
+            {error && failedSend && !isShown(failedSend.message) &&
+              [...sender(YOU, `failed-${failedSend.message.id}`), <UserBubble key={`failed-${failedSend.message.id}`} message={failedSend.message} form={inWords(failedSend)} notSent />]}
             {error && <CommandError failure={error}
               onStartNew={lastSend && !locked && mayStartHere ? () => { setError(null); void send(lastSend, undefined, { forceNew: true }); } : undefined}
-              onRetry={failedSend && !locked && canResend(error) ? () => { void send(failedSend.parts, failedSend.forTask, { forceNew: failedSend.forceNew }); } : undefined} />}
+              onRetry={failedSend && !locked && canResend(error) ? () => {
+                const { parts, task } = failedSend;
+                void send(parts, tasks.find((other) => other.taskId === task?.taskId) ?? task, { forceNew: !task });
+              } : undefined} />}
           </div>
         </div>
 

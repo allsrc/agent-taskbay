@@ -75,6 +75,16 @@ describe("an answer", () => {
     await press("Deploy now");
     expect(sent[1]).toMatchObject({ taskId: "two", parts: [{ data: { env: "staging" } }] });
   });
+  it("is worded with the form it answers, also when it failed, and is tried again on the same task", async () => {
+    await show([task("one", 1, form), task("two", 2, data({ question: "Which?" }))]);
+    answer = () => Response.json({ error: { kind: "agent_unavailable", message: "x" } }, { status: 502 });
+    await press("Deploy now");
+    const unsent = [...container.querySelectorAll("[data-testid=part-in-words]")].at(-1)!;
+    expect(unsent.textContent).toContain("Where to");
+    expect(unsent.textContent).toContain("Environment");
+    await press("Try again");
+    expect(sent.map(({ taskId }) => taskId)).toEqual(["one", "one"]);
+  });
 });
 
 describe("while an approval is open", () => {
@@ -101,10 +111,16 @@ describe("while an approval is open", () => {
     answer = () => { approvals = held; return Response.json({ error: { kind: "approval_open", message: "x", details: held.block } }, { status: 409 }); };
     await write("Yes, go ahead");
     await press("Send");
-    expect(container.textContent).toContain("Not sent. This conversation is waiting for an approval.");
+    expect(container.textContent).toContain("Not sent. An approval was open in this conversation.");
     expect(container.textContent).toContain("Yes, go ahead");
     expect(container.querySelector("[data-lock]")).not.toBeNull();
     expect(button("Try again")).toBeUndefined();
+    // Decided: the same message can go to the same task.
+    approvals = { decisions: [], block: null };
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    answer = () => new Response("event: end\ndata: {}\n\n");
+    await press("Try again");
+    expect(sent[1]).toMatchObject({ taskId: "one", parts: [{ text: "Yes, go ahead" }] });
   });
   it("does not cancel a task for a restart when another task began to wait after the dialog had opened", async () => {
     details = { "local-two": { steering: [{ messageId: "two-u", commandId: "c", sentAt: "2026-01-01T00:00:00Z", outcome: "delivered" }] } };
@@ -188,6 +204,25 @@ describe("who wrote a message", () => {
     const labels = [...container.querySelectorAll("span.self-end")].map((item) => item.textContent);
     expect(labels).toEqual(["You", "Bob", "Bob · by approval", "Unknown sender"]);
     expect(container.querySelector('a[href="/approvals/ap"]')).not.toBeNull();
+  });
+  const names = () => [...container.querySelectorAll("span.self-end")].map((item) => item.textContent);
+  const lost = (messageId: string, text: string) => ({ messageId, commandId: `c-${messageId}`, sentAt: "2026-01-01T00:00:00Z", outcome: "refused" as const, errorKind: "approval_open", text });
+  it("does not put a message that never reached its task under the name above it", async () => {
+    details = { "local-one": { steering: [lost("x", "Hold on")] } };
+    await show([task("one", 1, data({}), { state: "TASK_STATE_WORKING", messages: [said("m1", "user", "first", { sender: { userId: "bob", name: "Bob" } })] })]);
+    expect(names()).toEqual(["Bob", "Unknown sender"]);
+  });
+  it("shows a message that was refused after it was accepted once, as the person's own", async () => {
+    await show([task("one", 1, data({}), { state: "TASK_STATE_WORKING", messages: [said("m1", "user", "first", { sender: { userId: "bob", name: "Bob" } })] })]);
+    answer = () => {
+      details = { "local-one": { steering: [lost(String(sent[0].messageId), "Hold on")] } };
+      return Response.json({ error: { kind: "approval_open", message: "x" } }, { status: 409 });
+    };
+    await write("Hold on");
+    await press("Send");
+    expect(names()).toEqual(["Bob", "You"]);
+    expect(container.textContent!.split("Hold on")).toHaveLength(2);
+    expect(container.textContent).toContain("Not sent: an approval opened first");
   });
 });
 
