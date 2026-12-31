@@ -4,8 +4,9 @@ import { PanelRightClose } from "lucide-react";
 import { OptionsPanel, type OptionsPanelProps } from "@/components/chat/options-panel";
 import { SequencePanel, type WireEntry } from "@/components/chat/wire-panel";
 import { useIsWide } from "@/hooks/use-media-query";
+import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
-import { cn } from "@/lib/utils";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 export type RailTab = "sequence" | "options";
 
@@ -24,38 +25,20 @@ function RailBody({
   options: OptionsPanelProps;
   onClose?: () => void;
 }) {
-  const tabs: Array<{ key: RailTab; label: string }> = [
-    { key: "sequence", label: "Sequence" },
-    { key: "options", label: "Options" },
-  ];
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="border-border flex shrink-0 items-center gap-1 border-b px-3 py-2.5" role="tablist" aria-label="Side panel">
-        {tabs.map((item) => (
-          <button
-            key={item.key}
-            role="tab"
-            aria-selected={tab === item.key}
-            onClick={() => onTab(item.key)}
-            className={cn(
-              "rounded-md px-2.5 py-1 font-mono text-xs font-medium transition-colors",
-              tab === item.key ? "bg-brand-soft text-brand-text" : "text-muted-foreground hover:text-foreground",
-            )}
-          >
-            {item.label}
-            {item.key === "sequence" && entries.length > 0 && <span className="text-muted-foreground ml-1.5">{entries.length}</span>}
-          </button>
-        ))}
-        {onClose && (
-          <button type="button" onClick={onClose} aria-label="Hide panel" className="text-muted-foreground hover:text-foreground ml-auto rounded-md p-1">
-            <PanelRightClose className="size-4" />
-          </button>
-        )}
+    <Tabs value={tab} onValueChange={(next) => onTab(next as RailTab)} className="min-h-0 flex-1 gap-0">
+      <div className="border-border flex shrink-0 items-center gap-1 border-b px-3 py-2">
+        <TabsList aria-label="Request details">
+          <TabsTrigger value="sequence" className="px-2.5">
+            Sequence{entries.length > 0 && <span className="text-muted-foreground font-mono text-xs">{entries.length}</span>}
+          </TabsTrigger>
+          <TabsTrigger value="options" className="px-2.5">Options</TabsTrigger>
+        </TabsList>
+        {onClose && <Button variant="ghost" size="icon-sm" onClick={onClose} aria-label="Hide panel" className="text-muted-foreground ml-auto"><PanelRightClose /></Button>}
       </div>
-      <div className="min-h-0 flex-1 overflow-auto p-4">
-        {tab === "sequence" ? <SequencePanel entries={entries} agentName={agentName} /> : <OptionsPanel {...options} />}
-      </div>
-    </div>
+      <TabsContent value="sequence" className="focus-visible:ring-ring/50 relative min-h-0 overflow-auto p-4 focus-visible:ring-3 focus-visible:ring-inset"><SequencePanel entries={entries} agentName={agentName} /></TabsContent>
+      <TabsContent value="options" className="focus-visible:ring-ring/50 relative min-h-0 overflow-auto p-4 focus-visible:ring-3 focus-visible:ring-inset"><OptionsPanel {...options} /></TabsContent>
+    </Tabs>
   );
 }
 

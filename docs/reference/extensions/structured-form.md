@@ -55,7 +55,7 @@ Top-level fields of the definition:
 | `order` | no | | Array of property names. Listed properties come first, in that order; the rest follow. Message parts are stored as JSON, which does not keep key order, so ordering must be explicit. Note `order` is a sibling of `schema`, not inside it. |
 
 The agent's text part in the same message is shown as the prompt. Only the **last** agent question of a task that is still waiting is rendered as a form;
-an earlier or answered form is shown as plain data.
+an earlier or answered form is shown in words, with its JSON one click away.
 
 ## Field types
 

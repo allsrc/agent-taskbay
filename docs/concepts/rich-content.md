@@ -37,7 +37,7 @@ Inline binary parts are archived by the server when the event is ingested, and t
 
 ## Composing messages
 
-The composer sends `text/plain`, `text/markdown` or `application/json` parts, and file attachments. Your input is checked against the input modes the agent advertises. The generic composer is always available, and none of the richer features below replace it. Where the composer, forms and A2UI surfaces appear on screen is in [Use the console](../guides/use-the-console.md#chat).
+The composer sends `text/plain`, `text/markdown` or `application/json` parts, and file attachments. Your input is checked against the input modes the agent advertises. None of the richer features below replace the generic composer. It gives way to a notice only when nothing can be sent, for example while an approval is open. Where the composer, forms and A2UI surfaces appear on screen is in [Use the console](../guides/use-the-console.md#chat).
 
 ## Structured forms
 
@@ -52,7 +52,7 @@ The schema is a deliberately small subset, not full JSON Schema:
 
 Fields are drawn by console components. The console validates and coerces what the person enters, keeps only declared keys, and sends them as one `application/json` data part through the normal send path, so permissions, skill routing, idempotency and audit are the same as for a typed reply. The agent still owns validation of what it receives.
 
-The same extension entry may carry `params.startForm`, which the chat page offers when starting a new task. If anything is wrong (no extension, wrong media type, unsupported schema, already answered, task no longer waiting), the part stays ordinary data and the composer stays available.
+The same extension entry may carry `params.startForm`, which the chat page offers when starting a new task. If anything is wrong (no extension, wrong media type, unsupported schema, already answered, task no longer waiting), the part is described in words or shown as ordinary data, and the composer stays available.
 
 Forms are also used inside approvals, where the form is pinned and only the values can be edited. See [Human in the loop](human-in-the-loop.md). Format details: [structured-form extension](../reference/extensions/structured-form.md).
 
@@ -64,7 +64,7 @@ Forms are also used inside approvals, where the form is pinned and only the valu
 - **Not rendered or run:** Image, Video, AudioPlayer and `openUrl` (nothing loads a URL), function calls, `checks` and `validationRegexp`. A surface in a different catalog shows a "catalog not rendered" notice.
 - **Limits:** 200 components per surface, 8 surfaces, 64 KB data model, 5,000 characters per text, 50 options, nesting depth 20. Pointers naming `__proto__`, `constructor` or `prototype` are rejected.
 - **Tolerant processing:** an invalid message is skipped and counted. The rest still apply.
-- **Input stays local** until the person presses a Button. The button's action goes back as one `application/a2ui+json` data part on the same task, through the ordinary send path. So it is an `operate` command with the same checks as a typed reply. Buttons are disabled once the task is finished.
+- **Input stays local** until the person presses a Button. The button's action goes back as one `application/a2ui+json` data part on the same task, through the ordinary send path. So it is an `operate` command with the same checks as a typed reply. Buttons are disabled once the task is finished and while an approval holds the conversation.
 - **A surface is a request for input, never an approval.** Approvals use the decision flow.
 
 A2UI renders in the chat view only. See [A2UI reference](../reference/a2ui.md) and the open limits in [#22](https://github.com/allsrc/agent-taskbay/issues/22) to [#25](https://github.com/allsrc/agent-taskbay/issues/25).

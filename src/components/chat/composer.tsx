@@ -1,11 +1,13 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { ArrowUp, FileUp, Link2, Loader2, Braces, Plus, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { mediaTypeIsAdvertised, type OutgoingPart } from "@/lib/message-parts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
 import { cn } from "@/lib/utils";
 
 type PartKind = "FILE" | "URL" | "DATA";
@@ -33,6 +35,17 @@ function toBase64(file: File): Promise<string> {
     reader.readAsDataURL(file);
   });
 }
+
+/** What the ending of an address says about the file behind it. Without one it is most likely a web page. The person can correct it. */
+const URL_TYPES: Record<string, string> = {
+  pdf: "application/pdf", json: "application/json", csv: "text/csv", txt: "text/plain", md: "text/markdown", xml: "application/xml", zip: "application/zip",
+  png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", gif: "image/gif", webp: "image/webp", svg: "image/svg+xml", mp3: "audio/mpeg", wav: "audio/wav", mp4: "video/mp4",
+};
+const ending = (address: string) => (URL.canParse(address) ? /\.([a-z0-9]+)$/i.exec(new URL(address).pathname)?.[1].toLowerCase() : undefined);
+export const urlMediaType = (address: string) => {
+  const found = ending(address);
+  return !found || found === "html" || found === "htm" ? "text/html" : Object.hasOwn(URL_TYPES, found) ? URL_TYPES[found] : "application/octet-stream";
+};
 
 /**
  * One A2A message: a text or Markdown part plus any number of file / URL /
@@ -62,10 +75,24 @@ export function Composer({
   const [parts, setParts] = useState<DraftPart[]>([]);
   const [menu, setMenu] = useState<null | "menu" | "url" | "data">(null);
   const [urlDraft, setUrlDraft] = useState("");
-  const [dataDraft, setDataDraft] = useState('{\n  "env": "prod"\n}');
+  /** Null while the type follows the address. */
+  const [urlType, setUrlType] = useState<string | null>(null);
+  const [dataDraft, setDataDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const nextId = useRef(0);
   const fileInput = useRef<HTMLInputElement>(null);
+  const adder = useRef<HTMLDivElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const id = useId();
+
+  // Each step of the menu starts on its first control.
+  useEffect(() => {
+    if (menu) adder.current?.querySelector<HTMLElement>("button, input, textarea")?.focus();
+  }, [menu]);
+  const closeMenu = () => {
+    setMenu(null);
+    addButton.current?.focus();
+  };
 
   if (seed && seed.id !== seedId) {
     setSeedId(seed.id);
@@ -79,7 +106,8 @@ export function Composer({
 
   const addPart = (part: Omit<DraftPart, "id">) => {
     setParts((list) => [...list, { ...part, id: nextId.current++ }]);
-    setMenu(null);
+    setError(null);
+    closeMenu();
   };
 
   async function onFiles(files: FileList | null) {
@@ -103,19 +131,20 @@ export function Composer({
   }
 
   function addUrl() {
-    try {
-      const url = new URL(urlDraft.trim());
-      addPart({ kind: "URL", name: url.host + url.pathname.replace(/\/$/, ""), mime: "text/html", meta: "url", wire: { url: url.toString(), mediaType: "text/html" } });
-      setUrlDraft("");
-    } catch {
-      setError("Enter a full URL, including https://");
-    }
+    const address = urlDraft.trim();
+    if (!URL.canParse(address)) return setError("Enter a full URL, including https://");
+    const url = new URL(address);
+    const mime = urlType?.trim() || urlMediaType(address);
+    addPart({ kind: "URL", name: url.host + url.pathname.replace(/\/$/, ""), mime, meta: "url", wire: { url: url.toString(), mediaType: mime } });
+    setUrlDraft("");
+    setUrlType(null);
   }
 
   function addData() {
     try {
       const data: unknown = JSON.parse(dataDraft);
       addPart({ kind: "DATA", name: "data.json", mime: "application/json", meta: JSON.stringify(data).slice(0, 40), wire: { data, mediaType: "application/json" } });
+      setDataDraft("");
     } catch (cause) {
       setError(`Invalid JSON: ${cause instanceof SyntaxError ? cause.message : "could not parse"}`);
     }
@@ -150,7 +179,7 @@ export function Composer({
               onClick={() => setTextType(type.key)}
               aria-pressed={on}
               className={cn(
-                "shrink-0 rounded-full border px-2.5 py-1 font-mono text-xs font-medium whitespace-nowrap transition-colors",
+                "shrink-0 rounded-full border px-2.5 py-1 font-mono text-xs font-medium whitespace-nowrap transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
                 on ? "border-brand bg-brand-soft text-brand-text" : "border-border text-muted-foreground hover:text-foreground",
               )}
             >
@@ -189,7 +218,7 @@ export function Composer({
                     type="button"
                     aria-label={`Remove ${part.name}`}
                     onClick={() => setParts((list) => list.filter((item) => item.id !== part.id))}
-                    className="text-muted-foreground hover:text-foreground"
+                    className="text-muted-foreground hover:text-foreground focus-visible:ring-ring/50 -mr-1 flex size-6 items-center justify-center rounded-md outline-none focus-visible:ring-3"
                   >
                     <X className="size-3.5" />
                   </button>
@@ -207,7 +236,16 @@ export function Composer({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 6 }}
             transition={{ duration: 0.14 }}
-            className="bg-popover border-border mx-4 mt-1.5 flex w-[290px] max-w-[calc(100%-2rem)] flex-col gap-1 rounded-xl border p-1.5 md:mx-6"
+            ref={adder}
+            id={`${id}-add`}
+            role="group"
+            aria-label="Add a part"
+            onKeyDown={(event) => {
+              if (event.key !== "Escape") return;
+              event.stopPropagation();
+              closeMenu();
+            }}
+            className="bg-popover border-border mx-4 mt-1.5 flex w-[320px] max-w-[calc(100%-2rem)] flex-col gap-1 rounded-xl border p-1.5 md:mx-6"
           >
             {menu === "menu" && (
               <>
@@ -217,38 +255,39 @@ export function Composer({
               </>
             )}
             {menu === "url" && (
-              <div className="flex flex-col gap-2 p-1.5">
-                <Input autoFocus value={urlDraft} onChange={(event) => setUrlDraft(event.target.value)} placeholder="https://github.com/acme/platform" className="font-mono text-xs" />
-                <Button size="sm" onClick={addUrl} disabled={!urlDraft.trim()}>Add URL part</Button>
-              </div>
+              <form className="flex flex-col gap-2 p-1.5" noValidate onSubmit={(event) => { event.preventDefault(); addUrl(); }}>
+                <Label htmlFor={`${id}-url`}>Address of the file</Label>
+                <Input id={`${id}-url`} type="url" value={urlDraft} onChange={(event) => setUrlDraft(event.target.value)} placeholder="https://example.com/report.pdf" className="font-mono text-xs" />
+                <Label htmlFor={`${id}-type`}>Media type</Label>
+                <Input id={`${id}-type`} value={urlType ?? urlMediaType(urlDraft.trim())} onChange={(event) => setUrlType(event.target.value)} className="font-mono text-xs" />
+                <Button type="submit" size="sm" disabled={!urlDraft.trim()}>Add URL part</Button>
+              </form>
             )}
             {menu === "data" && (
-              <div className="flex flex-col gap-2 p-1.5">
-                <textarea
-                  autoFocus
-                  value={dataDraft}
-                  onChange={(event) => setDataDraft(event.target.value)}
-                  rows={5}
-                  className="border-input bg-sunken rounded-md border p-2 font-mono text-xs outline-none"
-                />
-                <Button size="sm" onClick={addData}>Add data part</Button>
-              </div>
+              <form className="flex flex-col gap-2 p-1.5" onSubmit={(event) => { event.preventDefault(); addData(); }}>
+                <Label htmlFor={`${id}-data`}>JSON value</Label>
+                <Textarea id={`${id}-data`} value={dataDraft} onChange={(event) => setDataDraft(event.target.value)} rows={5} placeholder={'{ "env": "prod" }'} className="max-h-60 font-mono text-xs" />
+                <Button type="submit" size="sm" disabled={!dataDraft.trim()}>Add data part</Button>
+              </form>
             )}
           </motion.div>
         )}
       </AnimatePresence>
 
-      {error && <p className="text-danger px-4 pt-1 font-mono text-xs md:px-6">{error}</p>}
+      {error && <p role="alert" className="text-danger px-4 pt-1 font-mono text-xs md:px-6">{error}</p>}
 
       <div className="flex items-end gap-2 px-4 pt-1.5 pb-3 md:px-6">
         <input ref={fileInput} type="file" multiple hidden onChange={(event) => void onFiles(event.target.files)} />
         <button
+          ref={addButton}
           type="button"
+          disabled={disabled}
           aria-label="Add a part"
+          aria-controls={menu ? `${id}-add` : undefined}
           aria-expanded={menu !== null}
           onClick={() => setMenu((open) => (open ? null : "menu"))}
           className={cn(
-            "flex size-10 shrink-0 items-center justify-center rounded-lg border transition-colors",
+            "flex size-10 shrink-0 items-center justify-center rounded-lg border transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50 disabled:opacity-60",
             menu ? "border-brand text-brand-text" : "border-border text-muted-foreground hover:text-foreground",
           )}
         >
@@ -267,7 +306,7 @@ export function Composer({
           disabled={sending || disabled}
           placeholder={hint ?? current.hint}
           aria-label="Message"
-          className="bg-card border-input placeholder:text-muted-foreground focus-visible:border-ring field-sizing-content max-h-40 min-h-10 min-w-0 flex-1 resize-none rounded-lg border px-3 py-2.5 text-sm outline-none disabled:opacity-60"
+          className="bg-card border-input placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 field-sizing-content max-h-40 min-h-10 min-w-0 flex-1 resize-none rounded-lg border px-3 py-2.5 text-sm outline-none disabled:opacity-60"
         />
         <Button variant="default" size="icon" className="size-10 rounded-lg" disabled={!canSend} onClick={() => void submit()} aria-label="Send">
           {sending ? <Loader2 className="animate-spin" /> : <ArrowUp className="size-5" strokeWidth={2.5} />}
@@ -279,7 +318,7 @@ export function Composer({
 
 function MenuItem({ icon, title, desc, onClick }: { icon: React.ReactNode; title: string; desc: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="hover:bg-accent flex items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors">
+    <button type="button" onClick={onClick} className="hover:bg-accent focus-visible:ring-ring/50 flex items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors outline-none focus-visible:ring-3">
       <span className="text-brand-text mt-0.5">{icon}</span>
       <span>
         <span className="block font-medium">{title}</span>

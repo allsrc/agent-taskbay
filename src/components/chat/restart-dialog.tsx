@@ -67,8 +67,10 @@ export function RestartSteps({ taskTitle, progress, onSendAsInput, onRetryStart,
   );
 }
 
-export function RestartDialog({ open, onOpenChange, ...steps }: {
+export function RestartDialog({ open, onOpenChange, held, ...steps }: {
   open: boolean;
+  /** Why the new task would be refused now. While it is set, the old task cannot be canceled from here. */
+  held?: string;
   onOpenChange: (open: boolean) => void;
   progress: RestartProgress;
   taskTitle: string;
@@ -88,11 +90,12 @@ export function RestartDialog({ open, onOpenChange, ...steps }: {
       footer={
         <>
           <Button variant="outline" disabled={running} onClick={() => onOpenChange(false)}>{finished ? "Close" : "Back"}</Button>
-          {!finished && retryable && <Button disabled={running} onClick={onConfirm}>Cancel task, then start</Button>}
+          {!finished && retryable && <Button disabled={running || Boolean(held)} onClick={onConfirm}>Cancel task, then start</Button>}
         </>
       }
     >
       <RestartSteps taskTitle={steps.taskTitle} progress={progress} onSendAsInput={steps.onSendAsInput} onRetryStart={steps.onRetryStart} />
+      <p role="status" className="text-warning mt-3 text-sm empty:hidden">{retryable && !running ? held : null}</p>
     </ResponsiveDialog>
   );
 }

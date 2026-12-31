@@ -5,7 +5,8 @@ import { History, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { CommandError } from "@/components/a2a/command-error";
 import { Button } from "@/components/ui/button";
-import { CommandFailureError, failureFromError, failureFromResponse, type CommandFailure } from "@/lib/command-failure";
+import { apiFetch } from "@/lib/api-fetch";
+import { failureFromError, type CommandFailure } from "@/lib/command-failure";
 import type { DurableTaskView, ThreadMessage, TrackedTask } from "@/shared/task-types";
 
 /** Splits a task's messages into what Taskbay received and what only the agent's loaded history carried. */
@@ -39,12 +40,7 @@ export function LoadAgentHistoryButton({ task, onLoaded, className }: { task: Pi
     setBusy(true);
     setFailure(null);
     try {
-      const response = await fetch(`/api/tasks/${task.localId}/history/refresh`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
-      if (!response.ok) {
-        const refusal = await failureFromResponse(response, "Could not load the agent's history.");
-        throw new CommandFailureError(refusal.message, refusal);
-      }
-      const body = (await response.json()) as { task: DurableTaskView; added: number };
+      const body = await apiFetch<{ task: DurableTaskView; added: number }>(`/api/tasks/${task.localId}/history/refresh`, { json: {} });
       onLoaded(body.task);
       toast.success(body.added ? `Loaded ${body.added} ${body.added === 1 ? "message" : "messages"} from the agent's history` : "The agent's history had nothing new");
     } catch (cause) {

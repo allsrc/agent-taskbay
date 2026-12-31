@@ -18,13 +18,15 @@ const REFUSAL: Record<string, string> = {
   extension_required: "extension required",
   version_not_supported: "protocol version not supported",
 };
+/** The same for a message that Taskbay itself held back before it left. The agent never saw it. */
+const HELD: Record<string, string> = { approval_open: "an approval opened first", sender_not_permitted: "the sender lost access to this agent" };
 export const refusalLabel = (kind?: string) => (kind && REFUSAL[kind]) || "no reason given";
 
 export function steeringChip(entry: Pick<SteeringEntry, "outcome" | "errorKind" | "sentAt">, now: number): { tone: Tone; text: string } {
   switch (entry.outcome) {
     case "delivered": return { tone: "neutral", text: "Delivered" };
     case "responded": return { tone: "success", text: "Agent responded" };
-    case "refused": return { tone: "danger", text: `Agent refused: ${refusalLabel(entry.errorKind)}` };
+    case "refused": return entry.errorKind && HELD[entry.errorKind] ? { tone: "warning", text: `Not sent: ${HELD[entry.errorKind]}` } : { tone: "danger", text: `Agent refused: ${refusalLabel(entry.errorKind)}` };
     case "unknown": return { tone: "warning", text: "Not sure it arrived" };
     default: {
       const sent = Date.parse(entry.sentAt);
