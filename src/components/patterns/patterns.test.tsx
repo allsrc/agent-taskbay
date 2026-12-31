@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
-import { act } from "react";
+import { act, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useConfirm, type ConfirmOptions } from "./confirm-dialog";
 import { FilterChips } from "./filter-chips";
+import { ResponsiveDialog } from "./responsive-dialog";
 import { Pill } from "./status";
 import type { Tone } from "@/shared/tone";
 
@@ -83,5 +84,21 @@ describe("useConfirm", () => {
     expect(document.activeElement).toBe(button("Continue"));
     await act(async () => button("Continue").click());
     expect(await answer).toBe(true);
+  });
+});
+
+describe("ResponsiveDialog", () => {
+  function Form() {
+    const [open, setOpen] = useState(false), field = useRef<HTMLInputElement>(null);
+    return <><button type="button" onClick={() => setOpen(true)}>Add</button>
+      <ResponsiveDialog open={open} onOpenChange={setOpen} title="Add" initialFocus={field}><a href="/help">Help</a><input ref={field} aria-label="Name" /></ResponsiveDialog></>;
+  }
+  it("starts in the given field and returns the focus to the button that opened it", async () => {
+    await act(async () => root.render(<Form />));
+    const opener = container.querySelector("button")!; opener.focus();
+    await act(async () => opener.click());
+    await vi.waitFor(() => expect(document.activeElement?.getAttribute("aria-label")).toBe("Name"));
+    await act(async () => { document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); });
+    await vi.waitFor(() => expect(document.activeElement).toBe(opener));
   });
 });

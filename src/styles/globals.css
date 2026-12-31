@@ -274,6 +274,12 @@
       scrollbar-gutter: stable;
     }
   }
+  /* On a phone the document scrolls under the top bar and the tab bar: a control that takes the focus must not end up behind them */
+  @media (width < 48rem) {
+    html {
+      scroll-padding-block: calc(3rem + env(safe-area-inset-top)) calc(3.75rem + env(safe-area-inset-bottom));
+    }
+  }
   /* Interactive chrome responds instantly to touch, without double-tap zoom delay */
   a,
   button,

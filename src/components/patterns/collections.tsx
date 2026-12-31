@@ -67,7 +67,7 @@ export function ListItem({
     </>
   )
   const rowClass = "flex min-h-14 w-full items-center gap-3 px-4 py-2.5 text-left"
-  const interactive = "pressable transition-colors hover:bg-muted/60 active:bg-muted outline-none focus-visible:bg-muted"
+  const interactive = "pressable transition-colors hover:bg-muted/60 active:bg-muted outline-none focus-visible:bg-muted focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50"
   return (
     <li>
       {href !== undefined ? (

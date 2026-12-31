@@ -69,7 +69,7 @@ export function ListRow({ href, active, children, className }: { href: string; a
       transitionTypes={["nav-forward"]}
       aria-current={active ? "true" : undefined}
       className={cn(
-        "relative flex flex-col gap-1.5 border-b px-4 py-3 outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted",
+        "relative flex flex-col gap-1.5 border-b px-4 py-3 outline-none transition-colors hover:bg-muted/50 focus-visible:bg-muted focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50",
         active && "bg-accent before:absolute before:inset-y-0 before:left-0 before:w-0.5 before:bg-brand",
         className,
       )}
