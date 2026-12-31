@@ -6,6 +6,7 @@ import { AdminDataProvider } from "@/components/admin/admin-data";
 import type { SecurityView } from "@/lib/admin-access";
 import { useAgentStore } from "@/store/agent-store";
 import AgentAccessPage from "./access/page";
+import AdminOverviewPage from "./page";
 import PeoplePage from "./people/page";
 import PoliciesPage from "./policies/page";
 import TeamsPage from "./teams/page";
@@ -107,6 +108,12 @@ describe("Admin shows what is really in effect", () => {
     expect(container.textContent).toContain("1 person · 1 grant"); expect(listed("Disabled teams")).toContain("0 people · 1 paused grant");
     await act(async () => useAgentStore.setState({ agents: [] }));
     expect(container.textContent).toContain("1 person · 1 paused grant");
+  });
+  it("counts an agent as unreachable when its last check failed, not while the first one runs", async () => {
+    const agent = (id: string, reachable: boolean | null) => ({ id, cardUrl: "https://agent.test/card", source: "managed" as const, reachable, checking: reachable === null });
+    useAgentStore.setState({ agents: [agent("a1", null), agent("a2", false)] });
+    await show(<AdminOverviewPage />);
+    expect(container.textContent).toContain("1 unreachable");
   });
   it("lists disabled teams with a way back, and names deactivated members", async () => {
     await show(<TeamsPage />);
