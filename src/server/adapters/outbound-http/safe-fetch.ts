@@ -2,7 +2,7 @@ import { Agent, fetch as undiciFetch } from "undici";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { decodeBinary } from "../../domain/binary";
-import { addressAllowed, resolveTarget, validateTargetUrl } from "./url-safety";
+import { addressAllowed, resolveTarget } from "./url-safety";
 import type { AuthConfig, ConnectionConfig, WireEvent } from "./types";
 import { ExplainedError } from "../../domain/explained-error";
 
@@ -40,18 +40,25 @@ export function redactSecrets<T>(value: T, secrets: string[] = []): T {
   return visit(value) as T;
 }
 
-/** Each socket resolves and validates the exact address it connects to. No redirect or ambient proxy. */
+/** Nothing was sent: the address was refused or not found, or no connection was made. After any other error the request may have arrived. */
+export class NotConnectedError extends ExplainedError {}
+
+/**
+ * Each socket resolves and validates the exact address it connects to. No redirect or ambient proxy.
+ * `origins` is a fixed list that replaces the operator's list of agents. `keepHeaders` names response headers to keep beside the usual three.
+ */
 export function createSafeFetch(options: Pick<ConnectionConfig, "auth" | "headers"> & {
   telemetry: WireEvent[]; timeoutMs: number; credentialOrigins?: string[]; secrets?: string[];
   maxResponseBytes?: number;
+  origins?: readonly string[]; keepHeaders?: readonly string[];
   tls?: {cert?: string; key?: string; ca?: string};
 }): typeof fetch {
   const maxBytes = options.maxResponseBytes ?? MAX_AGENT_RESPONSE_BYTES;
   return async (input, init) => {
     const source = input instanceof Request ? input : undefined;
-    const url = validateTargetUrl(typeof input === "string" || input instanceof URL ? input.toString() : input.url);
-    await resolveTarget(url.href);
-    if (options.credentialOrigins && !options.credentialOrigins.includes(url.origin)) throw new ExplainedError("Agent credential destination is not permitted.");
+    const { url } = await resolveTarget(typeof input === "string" || input instanceof URL ? input.toString() : input.url, undefined, options.origins)
+      .catch((error: unknown) => { throw error instanceof ExplainedError ? new NotConnectedError(error.message) : error; });
+    if (options.credentialOrigins && !options.credentialOrigins.includes(url.origin)) throw new NotConnectedError("Agent credential destination is not permitted.");
     const dispatcher = new Agent({ connect: {
       ...options.tls, rejectUnauthorized: true,
       lookup(hostname, lookupOptions, callback) {
@@ -66,8 +73,10 @@ export function createSafeFetch(options: Pick<ConnectionConfig, "auth" | "header
     } });
     // Literal IPs bypass lookup, so validate them at every fetch admission.
     if (isIP(url.hostname.replace(/^\[|\]$/g, "")) && !addressAllowed(url.hostname.replace(/^\[|\]$/g, ""))) {
-      await dispatcher.destroy(); throw new ExplainedError("Agent network address is blocked.");
+      await dispatcher.destroy(); throw new NotConnectedError("Agent network address is blocked.");
     }
+    let connected = false;
+    dispatcher.once("connect", () => { connected = true; });
     const headers = new Headers(source?.headers);
     new Headers(init?.headers).forEach((value,key) => headers.set(key,value));
     Object.entries(options.headers).forEach(([key,value]) => headers.set(key,value));
@@ -101,11 +110,11 @@ export function createSafeFetch(options: Pick<ConnectionConfig, "auth" | "header
         async cancel() { await reader.cancel().catch(() => undefined); await dispatcher.destroy(); },
       }) : null;
       const responseHeaders = new Headers();
-      for (const key of ["content-type", "content-length", "cache-control"]) {
+      for (const key of ["content-type", "content-length", "cache-control", ...options.keepHeaders ?? []]) {
         const value = response.headers.get(key); if (value) responseHeaders.set(key,value);
       }
       if (!reader) await dispatcher.close();
       return new Response(body, {status: response.status, headers: responseHeaders});
-    } catch { await dispatcher.destroy(); throw new ExplainedError("Agent network request failed."); }
+    } catch { await dispatcher.destroy(); throw new (connected ? ExplainedError : NotConnectedError)("Agent network request failed."); }
   };
 }

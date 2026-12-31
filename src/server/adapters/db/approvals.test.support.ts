@@ -28,9 +28,9 @@ export const pause = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms
 /** What an agent reports about a task. Each task has a conversation of its own unless `contextId` says otherwise. */
 export const working = (id: string, contextId = `ctx-${id}`, state = "TASK_STATE_WORKING"): JsonValue => ({ task: { id, contextId, status: { state } } });
 /** The agent asks a person to approve something. `history` is what it remembers of the conversation. */
-export const asking = (id: string, title = `Approve ${id}`, options: { contextId?: string; messageId?: string; history?: JsonValue[] } = {}): JsonValue => ({
+export const asking = (id: string, title = `Approve ${id}`, options: { contextId?: string; messageId?: string; history?: JsonValue[]; risk?: string } = {}): JsonValue => ({
   task: { id, contextId: options.contextId ?? `ctx-${id}`, history: options.history ?? [], status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: options.messageId ?? randomUUID(), role: "ROLE_AGENT",
-    parts: [{ text: "May I?" }, { data: { title, risk: "high", action: { kind: "send_message", text: `Yes: ${title}` } }, mediaType: APPROVAL_REQUEST_MEDIA_TYPE }] } } } });
+    parts: [{ text: "May I?" }, { data: { title, risk: options.risk ?? "high", action: { kind: "send_message", text: `Yes: ${title}` } }, mediaType: APPROVAL_REQUEST_MEDIA_TYPE }] } } } });
 export const saying = (text: string): JsonValue => ({ message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text }] } });
 
 export interface Target { taskId?: string; contextId?: string; config?: Record<string, unknown>; skillId?: string }

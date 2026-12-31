@@ -147,7 +147,7 @@ onEachDatabase("the channel repository", (open) => {
     expect(await settle(taken!, { status: "pending", availableAt: at(1), countAttempt: false, errorCode: "unclear" }, 0, { channel: { version: 7, ...broken }, account: { problem: "gone", address: null } })).toEqual({ held: true, noted: false });
     expect(await store.run((channels) => channels.findById(slack.id))).toMatchObject({ state: "on", problem: null });
     expect(new Date((await store.sql<{ post_after: string }>("select post_after from channels"))[0]!.post_after)).toEqual(at(30));
-    expect(await store.run((channels) => channels.account(world.org, alice))).toMatchObject({ problem: "gone", address: null, externalId: "UA" });
+    expect(await store.run((channels) => channels.findAccount(world.org, alice))).toMatchObject({ problem: "gone", address: null, externalId: "UA" });
     const [again] = await claim(31);
     expect(again).toMatchObject({ attempts: 1, errorCode: "unclear" });
     expect(await settle(again!, { status: "pending" }, 32, { channel: { version: 1, ...broken } })).toEqual({ held: true, noted: true });
@@ -212,7 +212,7 @@ onEachDatabase("the channel repository", (open) => {
     const moved = await link(world.alice.membershipId, "UNEW");
     expect(moved.result).toBe("linked");
     expect(await store.run((channels) => channels.accountsOf(world.org, [world.alice.membershipId]))).toMatchObject([{ id: moved.id, state: "linked", externalId: "UNEW", label: "New\uFFFD name", pending: null }]);
-    expect(await store.run((channels) => channels.account(world.org, alice))).toMatchObject({ state: "ended", externalId: null, address: null });
+    expect(await store.run((channels) => channels.findAccount(world.org, alice))).toMatchObject({ state: "ended", externalId: null, address: null });
     expect((await row(alice, request)).status, "the old card is emptied").toBe("pending");
     expect(await store.run((channels) => channels.link(moved.id, { externalId: "UZ", address: null, label: "" }, at(6)))).toBe("gone");
   });
@@ -225,7 +225,7 @@ onEachDatabase("the channel repository", (open) => {
   });
 
   it("ends links once, remembers the choice, and finds only the links that can be reached", async () => {
-    await store.run(async (channels) => { await channels.saveAccount({ ...(await channels.account(world.org, alice))!, notify: "all" }); await channels.setQuietHours(world.org, world.alice.membershipId, { from: "22:00", to: "07:00", timeZone: "UTC" }); });
+    await store.run(async (channels) => { await channels.saveAccount({ ...(await channels.lockAccount(world.org, alice))!, notify: "all" }); await channels.setQuietHours(world.org, world.alice.membershipId, { from: "22:00", to: "07:00", timeZone: "UTC" }); });
     const members = [world.alice.membershipId, world.bob.membershipId, world.carol.membershipId];
     const reached = () => store.run(async (channels) => (await channels.destinations(world.org, members)).map(({ accountId, notify, quietHours }) => [accountId, notify, quietHours?.from ?? null]).sort());
     expect(await reached()).toEqual([[alice, "all", "22:00"], [bob, "needs_me", null]].sort());

@@ -51,6 +51,11 @@ export interface NotificationRecipientRecord {
 /** One inbox row: a notification as seen by one recipient. */
 export interface InboxItem extends NotificationRecord { recipientId: string; readAt: Date | null }
 
+const ASKS: ReadonlySet<NotificationKind> = new Set(["approval.requested", "approval.revised", "approval.assigned", "approval.unanswered", "approval.expiring", "approval.not_sent", "approval.not_received",
+  "task.assigned", "task.escalated", "task.needs_input"]);
+/** Whether a kind asks its reader to do something. The others only tell them something, so there is nothing that could be done already. */
+export const asksToAct = (kind: NotificationKind): boolean => ASKS.has(kind);
+
 /** An approved text did not reach the agent. The request is closed, so what is left to do shows only in the task. */
 const NOT_THERE: ReadonlySet<NotificationKind> = new Set(["approval.not_sent", "approval.not_received"]);
 

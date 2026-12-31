@@ -1,0 +1,194 @@
+import { createHash, randomUUID } from "node:crypto";
+import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { asking, onEachDatabase, pause, working, type ApprovalWorld } from "../../adapters/db/approvals.test.support";
+import { channelStore } from "../../adapters/db/channels.test.support";
+import { MembershipEntity } from "../../adapters/db/entities";
+import { createPersistenceRepositories } from "../../adapters/db/repositories";
+import { VaultSecretBox } from "../../adapters/db/secret-box";
+import { fakeChannel, type FakeChannel } from "../../adapters/testing/fake-channel";
+import type { PersonActor } from "../../application/ports/actor";
+import { CHANNEL_INBOUND_TOPIC, type ChannelPorts, type Inbound, type SignedRequest } from "../../application/ports/channels";
+import { channelSecretPlace } from "../../application/ports/secret-box";
+import { eventDigest } from "../../application/services/event-identity";
+import { refusalOf } from "../../application/services/decisions";
+import { openChannel } from "../../application/services/channels/wiring";
+import { cardView } from "../../domain/card-view";
+import type { ChannelRecord, ShareAction } from "../../domain/channel-model";
+import type { JsonValue } from "../../domain/persistence-model";
+import { createDecisionService } from "../decisions";
+import { channelUnitOfWork } from "./ports";
+import { channelAdapters, channelWiring } from "./wiring";
+
+/**
+ * The contracts of the channels at work, before the services exist: planned, sent, pressed, saved, decided and shown again, with nothing but
+ * the ports, the repository, the rules and the fake platform. The two loops below are as short as the contracts allow.
+ */
+onEachDatabase("one approval through a channel", (open) => {
+  let w: ApprovalWorld, close: () => Promise<void>, fake: FakeChannel, slack: ChannelRecord, store: ReturnType<typeof channelStore>;
+  const work = <T>(run: (ports: ChannelPorts) => Promise<T>) => channelUnitOfWork({ orm: w.orm }).run(run);
+  const box = new VaultSecretBox();
+  let clock = Date.now();
+  const now = () => new Date(clock += 2000);
+
+  beforeAll(async () => { ({ world: w, close } = await open()); store = channelStore(w.orm, w.org); }, 120_000);
+  afterAll(async () => { vi.unstubAllEnvs(); await close?.(); });
+  beforeEach(async () => {
+    vi.stubEnv("A2A_AUTH_MODE", "oidc"); vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", ""); vi.stubEnv("A2A_VAULT_KEYS", JSON.stringify({ k: "ab".repeat(32) })); vi.stubEnv("A2A_VAULT_ACTIVE_KEY", "k");
+    for (const table of ["channel_deliveries", "channel_accounts", "channels"]) await store.sql(`delete from ${table}`);
+    clock = Date.now();
+    fake = fakeChannel("slack", { people: { bob: "U-BOB", carol: "U-CAROL", alice: "U-ALICE" } });
+    const id = randomUUID();
+    slack = await store.channel("slack", { id, config: fake.channel.config, secret: await box.seal(channelSecretPlace({ organizationId: w.org, id }), fake.channel.secret) });
+    await w.orm.em.fork().nativeUpdate(MembershipEntity, { organizationId: w.org }, { signedInAt: new Date() });
+    await share("stated");
+  });
+  const share = (shareAction: ShareAction) => w.orm.em.fork().transactional((tx) => createPersistenceRepositories(tx).agents.setApprovals(w.org, w.agentId, { shareAction }, new Date()));
+
+  /** Alice starts a task, and the agent asks for an approval. */
+  const asked = async (risk = "medium") => { const id = `ch-${randomUUID()}`; await w.send(w.alice, "start"); await w.run(asking(id, "Refund order 1234", { risk })); return w.latest(id).then((request) => request!); };
+  const plan = (requestId: string, people: PersonActor[], revision = 1) => work(async ({ channels }) => {
+    const links = await channels.destinations(w.org, people.map((person) => person.membershipId));
+    return channels.plan(links.map(({ channelId, accountId }) => store.card({ channelId, accountId }, requestId, { revision })), new Date());
+  });
+  /** What the delivery loop does: take one, read everything again, call, settle. */
+  const deliver = async () => {
+    for (let at = now(), sent = 0; ; at = now(), sent++) {
+      const [taken] = await work(({ channels }) => channels.claim("slack", "worker", at, new Date(at.getTime() + 60_000), { pace: fake.adapter.pace, notices: 1 }));
+      if (!taken) return sent;
+      const { facts, channel } = await work(async (ports) => ({ facts: (await ports.cardFacts(taken, new Date()))!, channel: (await ports.channels.findById(taken.channelId))! }));
+      const { adapter } = fake, opened = (await openChannel(channel, { secrets: box, origin: "https://taskbay.test" }))!;
+      const card = cardView(facts, { shows: adapter.chat!.shows, origin: opened.origin, now: new Date() }), signal = new AbortController().signal;
+      const address = (await work(({ channels }) => channels.findAccount(w.org, taken.accountId)))!.address!;
+      for (const result of taken.messages.length ? await Promise.all(taken.messages.map((message) => adapter.chat!.update(opened, message, card, signal))) : [await adapter.chat!.post(opened, address, card, signal)]) {
+        if (result.kind !== "sent") throw new Error(result.kind);
+        await work(({ channels }) => channels.settle("worker", taken, { row: { status: "sent", shown: eventDigest(card as unknown as JsonValue), ...(taken.messages.length ? {} : { message: result.message! }) } }, at));
+      }
+    }
+  };
+  const card = (person: string) => fake.platform.messages().findLast(({ ref }) => ref.conversation === `D-${person}`)!;
+  /** What the web process does with a request: prove it and save it. */
+  const receive = async (request: SignedRequest) => {
+    const opened = (await openChannel(slack, { secrets: box, origin: "" }))!;
+    const inbound = await fake.adapter.chat!.receive(opened, request, new Date());
+    if (inbound.kind !== "click") return false;
+    const id = createHash("sha256").update(`${slack.id}.${inbound.delivery}`).digest("hex").replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, "$1-$2-5$3-8$4-$5"), at = new Date();
+    return work(({ outbox }) => outbox.enqueueOnce({ id, organizationId: w.org, topic: CHANNEL_INBOUND_TOPIC, aggregateType: "channel", aggregateId: slack.id, orderingKey: inbound.clickKey, payloadJson: inbound as unknown as JsonValue,
+      availableAt: at, attempts: 0, status: "pending", leaseOwner: null, leaseUntil: null, lastError: null, createdAt: at, processedAt: null }));
+  };
+  /** What the worker does with a saved press. */
+  const act = async () => {
+    const at = new Date(), claimed = await work(({ outbox }) => outbox.claim(CHANNEL_INBOUND_TOPIC, "worker", at, new Date(at.getTime() + 60_000)));
+    if (!claimed) return undefined;
+    const press = claimed.message.payloadJson as unknown as Extract<Inbound, { kind: "click" }>, clickId = claimed.message.id;
+    const { delivery, account, person } = await work(async (ports) => {
+      const delivery = (await ports.channels.byClickKey(slack.id, press.clickKey))!, account = (await ports.channels.findAccount(w.org, delivery.accountId))!;
+      return { delivery, account, person: await ports.person(w.org, account.membershipId, "slack") };
+    });
+    expect(account.externalId).toBe(press.externalId);
+    const answer = await createDecisionService(w.options).decide({ principal: person!, requestId: delivery.requestId!, outcome: press.approve ? "approve" : "reject", rationale: press.reason, expectedRevision: press.revision,
+      idempotencyKey: `click:${clickId}`, evidence: { clickId, channelId: slack.id, externalId: press.externalId } }).then((result) => result.kind, refusalOf);
+    await work(async ({ channels, outbox }) => { await channels.answered(delivery.id, null, press.message, new Date()); await channels.refreshRequest(delivery.requestId!, new Date());
+      await outbox.finish(clickId, w.org, "worker", new Date(), { status: "processed", availableAt: at, processedAt: new Date(), lastError: null }); });
+    return answer;
+  };
+
+  it("is planned, sent, pressed, decided and shown again", async () => {
+    await store.linked(slack.id, w.bob.membershipId, "U-BOB"); await store.linked(slack.id, w.carol.membershipId, "U-CAROL"); await store.linked(slack.id, w.alice.membershipId, "U-ALICE");
+    const request = await asked();
+    expect((await plan(request.id, [w.alice, w.bob, w.carol])).size).toBe(0);
+    expect(await deliver()).toBe(3);
+    expect(card("U-BOB")).toMatchObject({ buttons: ["approve", "reject", "open"], text: expect.stringContaining("Yes: Refund order 1234") });
+    expect(card("U-ALICE"), "she started the work").toMatchObject({ buttons: ["open"], text: expect.stringContaining("You started this work") });
+
+    const press = fake.platform.press(card("U-BOB").ref, "approve");
+    expect([await receive(press), await receive(press)], "a repeat is saved once").toEqual([true, false]);
+    expect([await act(), await act()]).toEqual(["decided", undefined]);
+    expect(await deliver()).toBe(3);
+    for (const person of ["U-BOB", "U-CAROL", "U-ALICE"]) expect(card(person), person).toMatchObject({ buttons: ["open"], text: expect.stringMatching(/^Approved\n[^]*By\nbob/) });
+    expect(fake.platform.messages().length, "changed, not sent again").toBe(3);
+    expect(await work(({ channels }) => channels.told(w.org, request.id))).toMatchObject([{ status: "sent" }, { status: "sent" }, { status: "sent" }]);
+
+    // The agent refuses the text: the same cards say so.
+    await w.run(new Error("connection broke"));
+    await work(({ channels }) => channels.refreshRequest(request.id, new Date()));
+    await deliver();
+    expect(card("U-CAROL").text).toContain("The agent may not have received this.");
+  });
+
+  it("does not count a press that somebody was faster than, and sends a new card for a new version", async () => {
+    await store.linked(slack.id, w.bob.membershipId, "U-BOB"); await store.linked(slack.id, w.carol.membershipId, "U-CAROL");
+    const request = await asked();
+    await plan(request.id, [w.bob, w.carol]); await deliver();
+    const early = card("U-CAROL");
+    await createDecisionService(w.options).revise({ principal: w.alice, requestId: request.id, expectedRevision: 1, action: { kind: "send_message", text: "Yes, but only 20 EUR" } });
+    await receive(fake.platform.press(early.ref, "approve"));
+    expect(await act()).toBe("outdated");
+    await plan(request.id, [w.bob, w.carol], 2); await deliver();
+    expect(fake.platform.messages().find(({ ref }) => ref.message === early.ref.message)).toMatchObject({ buttons: ["open"], text: expect.stringContaining("Replaced by a newer version") });
+    expect(card("U-CAROL")).toMatchObject({ buttons: ["approve", "reject", "open"], text: expect.stringContaining("only 20 EUR") });
+    await receive(fake.platform.press(card("U-BOB").ref, "reject", { reason: "Still too much" })); await receive(fake.platform.press(card("U-CAROL").ref, "approve"));
+    expect([await act(), await act()]).toEqual(["decided", "closed"]);
+    await deliver();
+    expect(card("U-CAROL").text).toMatch(/^Rejected\n[^]*By\nbob/);
+  });
+
+  it("takes text and buttons back when access, the link or the switch is gone", async () => {
+    const bob = await store.linked(slack.id, w.bob.membershipId, "U-BOB"); await store.linked(slack.id, w.carol.membershipId, "U-CAROL");
+    const request = await asked();
+    await plan(request.id, [w.bob, w.carol]); await deliver();
+    const again = async () => { await work(({ channels }) => channels.refreshRequest(request.id, new Date())); await deliver(); };
+    await share("never"); await again();
+    expect(card("U-BOB")).toMatchObject({ buttons: ["open"], text: expect.not.stringContaining("Refund") });
+    await share("stated"); await store.sql("update memberships set signed_in_at = now() - interval '15 days' where id = ?", [w.carol.membershipId]); await again();
+    expect([card("U-BOB").buttons.length, card("U-CAROL").text]).toEqual([3, expect.stringContaining("You have not signed in to Agent Taskbay for two weeks.")]);
+    await work(({ channels }) => channels.endLinks([bob], new Date()));
+    await deliver();
+    expect(card("U-BOB")).toMatchObject({ buttons: ["open"], text: expect.not.stringMatching(/Refund|Agent\n/) });
+    await w.enabled(w.carol, false); await again(); await w.enabled(w.carol, true);
+    expect(card("U-CAROL").text).toContain("This is no longer shown here.");
+    await store.sql("update channels set state = 'closing', heard_at = null"); await again();
+    expect(card("U-CAROL").buttons).toEqual(["open"]);
+  });
+
+  it("says why somebody may not decide", async () => {
+    const reader = await w.person(`reader-${randomUUID()}`); await w.grant(reader, null, "read");
+    const why = async (person: PersonActor, requestId: string) => { const account = await store.linked(slack.id, person.membershipId, `U-${randomUUID()}`);
+      return work(async (ports) => { const delivery = store.card({ channelId: slack.id, accountId: account }, requestId); await ports.channels.plan([delivery], new Date());
+        const [row] = await ports.channels.claim("slack", "w", now(), new Date(clock + 3_600_000), { pace: fake.adapter.pace, notices: 1 }); return (await ports.cardFacts(row!, new Date()))?.person; }); };
+    await w.observe(working("assigned-chat"));
+    const request = await w.propose(w.alice, "assigned-chat", "x", { assignedMembershipId: w.bob.membershipId });
+    expect(await why(w.carol, request.id)).toEqual({ why: "This is assigned to someone else." });
+    expect(await why(reader, (await asked()).id)).toMatchObject({ why: "You can read this, but not decide it." });
+    expect(await why(await w.person(`stranger-${randomUUID()}`), request.id)).toBeNull();
+    await w.orm.em.fork().nativeUpdate(MembershipEntity, { id: w.admin.membershipId }, { signedInAt: new Date() });
+    expect(await why(w.admin, request.id), "an administrator may").toEqual({ why: null });
+  });
+
+  it("knows whether a notice is still worth sending", async () => {
+    const account = await store.linked(slack.id, w.bob.membershipId, "U-BOB"), request = await asked();
+    const notice = async (kind: string, taskId: string | null, subjectId: string | null = null) => { const id = randomUUID();
+      await store.sql("insert into notifications (id, organization_id, kind, task_id, subject_id, title, body, link, created_at) values (?, ?, ?, ?, ?, 'T', 'B', '/', now())", [id, w.org, kind, taskId, subjectId]);
+      return work(async (ports) => { await ports.channels.plan([{ ...store.card({ channelId: slack.id, accountId: account }, id), kind: "notice", notificationId: id, requestId: null, revision: null }], new Date());
+        const [row] = await ports.channels.claim("slack", "w", now(), new Date(clock + 3_600_000), { pace: fake.adapter.pace, notices: 1 });
+        await ports.channels.settle("w", row!, { row: { status: "skipped" } }, now()); return ports.notice(row!); }); };
+    expect(await notice("test", null)).toMatchObject({ title: "T", stillUseful: true, agent: null });
+    expect(await notice("approval.requested", request.taskId, request.id)).toMatchObject({ stillUseful: true, agent: { name: "Agent", shareAction: "stated" } });
+    expect(await notice("task.assigned", request.taskId), "it is not his").toMatchObject({ stillUseful: false });
+    expect(await notice("task.escalated", request.taskId)).toMatchObject({ stillUseful: true });
+    await w.decide(w.carol, request, "reject"); await pause();
+    expect(await notice("approval.expiring", request.taskId, request.id)).toMatchObject({ stillUseful: false });
+    expect(await notice("approval.decided", request.taskId, request.id), "it only tells").toMatchObject({ stillUseful: true });
+    await w.enabled(w.bob, false);
+    expect(await notice("approval.decided", request.taskId, request.id)).toMatchObject({ stillUseful: false, agent: null });
+    await w.enabled(w.bob, true);
+  });
+
+  it("does not open a secret that was copied from another row, and has no adapter for what the operator did not open", async () => {
+    const copied = { ...slack, id: randomUUID() };
+    expect(await openChannel(copied, { secrets: box, origin: "" })).toBeUndefined();
+    expect((await openChannel({ ...slack, secret: null }, { secrets: box, origin: "" }))?.secret).toEqual({});
+    expect(channelAdapters({ webhook: true, slack: false, teams: false, emailHosts: [], testOrigin: null })).toEqual({ slack: undefined, teams: undefined, email: undefined });
+    vi.stubEnv("A2A_CHANNELS", "");
+    expect(channelWiring("channel-delivery", { orm: w.orm }).as).toMatchObject({ kind: "system", reason: "channel-delivery" });
+  });
+});

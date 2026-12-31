@@ -54,10 +54,10 @@ const MAKERS: Array<[what: string, names: string[], files: string[]]> = [
     "src/server/adapters/db/identity-repository.ts", "src/server/adapters/db/push-repository.ts",
     "src/server/application/services/agent-registry.ts", "src/server/application/services/decisions.ts",
     "src/server/application/services/dispatch-command.ts", "src/server/application/services/task-workflow.ts",
-    "src/server/runtime/commands.ts", "src/server/runtime/decisions.ts", "src/server/runtime/notification-delivery.ts",
+    "src/server/runtime/channels/wiring.ts", "src/server/runtime/commands.ts", "src/server/runtime/decisions.ts", "src/server/runtime/notification-delivery.ts",
     "src/server/runtime/projection-rebuild.ts", "src/server/runtime/push.ts", "src/server/runtime/reconciliation.ts",
     "src/server/runtime/subscriptions.ts", "src/server/runtime/task-persistence.ts"]],
-  ["acts as a person", ["personActor", "PersonActor"], ["src/server/http/authenticated-route.ts", "src/server/runtime/access.ts", "src/server/runtime/sign-in.ts"]],
+  ["acts as a person", ["personActor", "PersonActor"], ["src/server/http/authenticated-route.ts", "src/server/runtime/access.ts", "src/server/runtime/channels/ports.ts", "src/server/runtime/sign-in.ts"]],
   ["adds a person without an administrator", ["provisionIdentity"], ["src/server/runtime/identity.ts"]],
 ];
 

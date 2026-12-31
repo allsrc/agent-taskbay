@@ -449,7 +449,7 @@ export class DecisionService {
   }
 }
 
-export async function loadDecisionDetail(ports: DecisionPorts, organizationId: string, id: string) {
+export async function loadDecisionDetail(ports: Pick<DecisionPorts, "decisions">, organizationId: string, id: string) {
   const request = await ports.decisions.findRequest(organizationId, id);
   if (!request) return undefined;
   const [revisions, decisions] = await Promise.all([ports.decisions.revisions(organizationId, id), ports.decisions.decisions(organizationId, id)]);

@@ -156,9 +156,10 @@ export interface ChannelRepository {
   holdListener(channel: Pick<ChannelRecord, "id" | "version">, owner: string, connected: boolean, now: Date, leaseUntil: Date): Promise<boolean>;
   releaseListener(id: string, owner: string): Promise<void>;
 
-  /** Locked until the transaction ends, so that saving it again cannot bring back a link that was ended meanwhile. */
-  account(organizationId: string, id: string): Promise<AccountRecord | undefined>;
-  /** Pending and linked ones of these members, unlocked. */
+  findAccount(organizationId: string, id: string): Promise<AccountRecord | undefined>;
+  /** Before `saveAccount`: locked until the transaction ends, so that saving cannot bring back a link that was ended meanwhile. */
+  lockAccount(organizationId: string, id: string): Promise<AccountRecord | undefined>;
+  /** Pending and linked ones of these members. */
   accountsOf(organizationId: string, membershipIds: readonly string[]): Promise<AccountRecord[]>;
   /** What a member chose the last time they were linked here, undefined if never. */
   lastChoice(channelId: string, membershipId: string): Promise<NotifyChoice | undefined>;

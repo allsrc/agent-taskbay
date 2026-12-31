@@ -132,9 +132,13 @@ export class DatabaseChannelRepository implements ChannelRepository {
 
   // ---- links
 
-  async account(organizationId: string, id: string) {
-    if (!(await this.query("select id from channel_accounts where id = ? and organization_id = ? for no key update", [id, organizationId])).length) return undefined;
-    return accountRecord(await this.em.findOneOrFail(ChannelAccountEntity, { id }, { refresh: true }));
+  async findAccount(organizationId: string, id: string) {
+    const row = await this.em.findOne(ChannelAccountEntity, { id, organizationId }, { refresh: true });
+    return row ? accountRecord(row) : undefined;
+  }
+  async lockAccount(organizationId: string, id: string) {
+    await this.query("select id from channel_accounts where id = ? and organization_id = ? for no key update", [id, organizationId]);
+    return this.findAccount(organizationId, id);
   }
   async accountsOf(organizationId: string, membershipIds: readonly string[]) {
     if (!membershipIds.length) return [];

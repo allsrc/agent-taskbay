@@ -91,6 +91,8 @@ async function contract(config: DatabaseConfig, directory: string) {
     await takeRateLimit(orm.em.fork(), "contract", 1);
     await expect(takeRateLimit(orm.em.fork(), "contract", 1)).rejects.toMatchObject({status: 429});
     await takeRateLimit(orm.em.fork(), "contract", 1, new Date(Date.now() + 61_000));
+    const hour = (minutes: number) => takeRateLimit(orm.em.fork(), "hourly", 1, new Date(Date.now() + minutes * 60_000), 3_600_000);
+    await hour(0); await expect(hour(59)).rejects.toMatchObject({status: 429}); await hour(61);
     // Previous archives can reconstruct reference permissions after upgrade.
     await orm.em.fork().nativeDelete(ArtifactAccessEntity, {});
     await createProjectionRebuilder({orm, store}).rebuild(org.id, publicTask.localId);
