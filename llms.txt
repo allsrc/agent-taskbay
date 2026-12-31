@@ -2,7 +2,7 @@
 
 Agent Taskbay is a self-hosted console for people who work with A2A agents. It stores tasks in its own database, shows them after the browser closes, and asks a person when an agent needs input or an approval. It does not run agents.
 
-Created and maintained by Shashi Kanth G S, part of Allsrc. MIT license. Version 1.0.0 is published on npm as `agent-taskbay`. Experimental features, including this repository's extensions, are called out in the docs and can change in any minor release.
+Created and maintained by Shashi Kanth G S, part of Allsrc. MIT license. Version 1.1.0 is published on npm as `agent-taskbay`. Experimental features, including this repository's extensions, are called out in the docs and can change in any minor release.
 
 ## Quickstart
 
@@ -48,7 +48,7 @@ Extensions are objects, not bare strings. These two URIs are defined by this pro
 {
   "name": "Database migration agent",
   "description": "Asks a person before it applies a migration.",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "supportedInterfaces": [
     { "url": "http://127.0.0.1:5050/a2a", "protocolBinding": "JSONRPC", "protocolVersion": "1.0" }
   ],

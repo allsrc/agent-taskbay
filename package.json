@@ -1,6 +1,6 @@
 {
   "name": "agent-taskbay",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "The open-source human-in-the-loop (HITL) operations console for AI agents and A2A workflows. Discover agents, operate durable tasks, handle human approval gates, and inspect multi-modal artifacts.",
   "keywords": [
     "human-in-the-loop",

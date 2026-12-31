@@ -5,7 +5,7 @@
 Agent Taskbay has two ways to identify a person: a local development administrator (no sign-in, loopback only), and OpenID Connect (OIDC) for everything else. This page covers both, the three roles,
 and how access to agents is granted. How agents authenticate to Taskbay's outbound calls is a separate subject: see [Agent credentials](./agent-credentials.md).
 
-The package is stable (version 1.0.0). It is on npm (`npx agent-taskbay`), and running from a source checkout also works. Stable sign-in and access-control functionality follows semantic versioning.
+The package is stable (version 1.1.0). It is on npm (`npx agent-taskbay`), and running from a source checkout also works. Stable sign-in and access-control functionality follows semantic versioning.
 
 ## Before you start
 

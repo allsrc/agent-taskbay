@@ -70,7 +70,7 @@ npx agent-taskbay --port 3010 --data-dir ./taskbay-eval --no-open
 runs; without `-p` the port is 3002):
 
 ```text
-  Agent Taskbay 1.0.0 is running at http://127.0.0.1:3077
+  Agent Taskbay 1.1.0 is running at http://127.0.0.1:3077
   Data: <your data dir>
   Local mode: you are signed in as a development administrator. Only this machine can connect.
   Try it with sample agents: npx agent-taskbay demo-agent

@@ -17,7 +17,7 @@ propose, and later show what happened.
 
 Created and maintained by [Shashi Kanth G S](https://shashikanth.me), part of [Allsrc](https://allsrc.dev).
 
-> **Status: stable (`1.0.0`), published on npm as `agent-taskbay`.** The console is out of beta; experimental extensions and internal HTTP routes have separate compatibility limits. It has not been independently security-reviewed. See [Status and roadmap](docs/project/status-and-roadmap.md) for what
+> **Status: stable (`1.1.0`), published on npm as `agent-taskbay`.** The console is out of beta; experimental extensions and internal HTTP routes have separate compatibility limits. It has not been independently security-reviewed. See [Status and roadmap](docs/project/status-and-roadmap.md) for what
 > works, what is partial and what is planned.
 
 This README describes the current checkout; features under **Unreleased** in the [changelog](CHANGELOG.md#unreleased) require a source checkout until included in a published release.

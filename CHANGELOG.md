@@ -5,6 +5,23 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 
 ## [Unreleased]
 
+### Added
+
+- **Unused files are deleted.** The database now records what uses each stored file. Workers delete files nothing uses, and delivery records that finished 7 days ago or failed 30 days ago, so webhook delivery counts cover that window. `npm run artifacts:clean` shows what would be deleted, and `A2A_ARTIFACT_CLEANUP=report` turns deletion off. Requires **schema version 13**: apply the migration before deploying. See [Unused files](docs/operations/running-and-workers.md#unused-files) ([#96](https://github.com/allsrc/agent-taskbay/issues/96)).
+- **Helm chart** in `deploy/helm/agent-taskbay`: web and worker deployments, a migration job per install or upgrade, a `wait-for-schema` init container in every pod (new worker image command), probes on the health routes, a web disruption budget, optional ingress and network policies, and pods that run as non-root with a read-only root filesystem and no capabilities. See [Deploy on Kubernetes with Helm](docs/guides/kubernetes-deployment.md).
+- **Prometheus metrics.** `GET /api/metrics` on the web process (off until `A2A_METRICS_TOKEN` is set, then bearer-token protected) and `GET /metrics` on the worker's health listener report readiness, loop pass ages, stalls and retries, and work-queue gauges: commands, outbox messages, approval requests and executions by status, and the age of the oldest waiting send. No organization, task or person labels. See [Metrics](docs/operations/running-and-workers.md#metrics).
+
+## [1.1.0] - 2026-12-31
+
+**Long tasks stay fast, commands run side by side, and Taskbay can run in containers with files in S3 or Azure.** This release also fixes artifact text that could go missing after a reconnect, and known dependency vulnerabilities.
+
+### Upgrading from 1.0.0
+
+- Back up the database, artifact directory and vault keys, then stop web and workers. This release requires **schema version 12**. The local launcher migrates by itself and backs up an existing PGlite directory; for PostgreSQL run `npm run db:migrate` before you deploy.
+- No projection rebuild is needed. The next event of each existing task reads its stored history once and is then fast.
+- If you ran `main` between 1.0.0 and this release, your database may record `Migration0011_CommandOrdering`, which is now `Migration0012_CommandOrdering`. Rename that row in `agent_taskbay_migrations` before you migrate, or the migration stops because the column already exists.
+- See [Upgrading and backups](docs/guides/upgrading-and-backups.md) for the full procedure.
+
 ### Security
 
 - Updated Next.js to 16.5.0, DOMPurify to 3.5.1 and Vitest to 4.1.12, and refreshed vulnerable transitive dependencies (including `cross-spawn`). `npm audit` reported no known vulnerabilities after the update.
@@ -23,17 +40,14 @@ the project follows [semantic versioning](https://semver.org/) from 1.0.0. Exper
 
 ### Added
 
-- **Unused files are deleted.** The database now records what uses each stored file. Workers delete files nothing uses, and delivery records that finished 7 days ago or failed 30 days ago, so webhook delivery counts cover that window. `npm run artifacts:clean` shows what would be deleted, and `A2A_ARTIFACT_CLEANUP=report` turns deletion off. Requires **schema version 13**: apply the migration before deploying. See [Unused files](docs/operations/running-and-workers.md#unused-files) ([#96](https://github.com/allsrc/agent-taskbay/issues/96)).
 - **S3 and Azure Blob Storage.** `A2A_ARTIFACT_STORE` keeps artifacts and event archives in a bucket or container instead of a directory, so web and workers no longer need a shared disk. `npm run artifacts:copy` copies existing files and checks every one. Readiness now reports `artifacts` and fails when the store cannot be reached. See [Move to object storage](docs/guides/object-storage.md) ([#96](https://github.com/allsrc/agent-taskbay/issues/96)).
 - **Web and worker container images and a Compose project.** One `Dockerfile` builds a web image (Next.js standalone output, about 460 MB) and a worker image (the worker and operator commands compiled to JavaScript with only the packages they load, about 360 MB, with `migrate`, `provision-identity`, `manage-credentials` and `rebuild-projections` commands). Neither carries development tools; both run as an unprivileged user. `deploy/compose/` runs them with PostgreSQL 18, a one-shot migration and health checks; `compose.demo.yaml` is a local trial without OIDC. See [Run Agent Taskbay in containers](docs/guides/container-deployment.md).
-- **Helm chart** in `deploy/helm/agent-taskbay`: web and worker deployments, a migration job per install or upgrade, a `wait-for-schema` init container in every pod (new worker image command), probes on the health routes, a web disruption budget, optional ingress and network policies, and pods that run as non-root with a read-only root filesystem and no capabilities. See [Deploy on Kubernetes with Helm](docs/guides/kubernetes-deployment.md).
 - **Worker health listener.** With `A2A_WORKER_HEALTH_PORT` (the worker image sets `3030`), the worker answers `GET /health/live`, which fails naming any loop that has stopped starting passes, and `GET /health/ready`.
-- **Prometheus metrics.** `GET /api/metrics` on the web process (off until `A2A_METRICS_TOKEN` is set, then bearer-token protected) and `GET /metrics` on the worker's health listener report readiness, loop pass ages, stalls and retries, and work-queue gauges: commands, outbox messages, approval requests and executions by status, and the age of the oldest waiting send. No organization, task or person labels. See [Metrics](docs/operations/running-and-workers.md#metrics).
 - **`npm run build:worker`** compiles the worker for the container image.
 - **Health routes.** `GET /api/health/live` answers while the process serves HTTP. `GET /api/health/ready` answers `200` only when configuration loads, the database answers within 3 seconds and its schema is the one the release needs, and `503` otherwise, naming the failing check without error text.
 - **`A2A_TENANCY`.** One organization per deployment (`single`) is the default and the only mode built; `multi` is reserved and refused at start. Features that a license may unlock later are listed in code and gated by one check, which is not enforced. See [Deployment model](docs/concepts/deployment-model.md).
 - **Repository index for agents and search tools.** `llms.txt` and `llms-full.txt` describe the console, the real extension URIs, the approval data part, and the limits in the glossary and threat model.
-- **Citation file.** `CITATION.cff` records the 1.0.0 release.
+- **Citation file.** `CITATION.cff` records the current release.
 - **Experimental Python agent helper** (`sdk/python`, version 0.1.0). It serves an A2A agent that asks for an approval in the shape the console opens. It is not published on PyPI and it is not the client SDK ([#31](https://github.com/allsrc/agent-taskbay/issues/31)). Install it from a checkout or from git. `examples/python-requests-taskbay` is a small agent built with it.
 - **Illustrative sketches** for LangGraph, CrewAI, and Google ADK under `examples/`. They do not contact Taskbay. An ADK adapter remains [#18](https://github.com/allsrc/agent-taskbay/issues/18).
 

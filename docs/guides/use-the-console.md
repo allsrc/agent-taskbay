@@ -2,7 +2,7 @@
 
 > Who this is for: anyone who works in the Taskbay console day to day. You will have a map of every screen, know what each control does, and know which actions your role allows.
 
-The console is the web app you open in the browser. The sidebar lists its screens. The server keeps every task, message and artifact, so you can close the tab and come back later. This page walks through each screen in sidebar order. Taskbay is stable (version `1.0.0`), with labels and layouts that may evolve between minor versions.
+The console is the web app you open in the browser. The sidebar lists its screens. The server keeps every task, message and artifact, so you can close the tab and come back later. This page walks through each screen in sidebar order. Taskbay is stable (version `1.1.0`), with labels and layouts that may evolve between minor versions.
 
 ## Before you start
 
@@ -22,7 +22,7 @@ The console is the web app you open in the browser. The sidebar lists its screen
 
 ## The sidebar
 
-The sidebar has four destinations, one per job: **Home** (what needs you), **Work** (start and follow work), **Agents** (connect and inspect agents) and, for administrators only, **Admin** (people, teams, agent access, policies and the audit trail). **New chat**, above them, opens the agent picker from anywhere. At the bottom are **Notifications**, **Settings** (your own defaults), your identity menu, a **Light** / **System** / **Dark** theme switch, and one line with the tenant of the first agent that reports one and the version of Agent Taskbay that is running (the package version, for example `v1.0.0`).
+The sidebar has four destinations, one per job: **Home** (what needs you), **Work** (start and follow work), **Agents** (connect and inspect agents) and, for administrators only, **Admin** (people, teams, agent access, policies and the audit trail). **New chat**, above them, opens the agent picker from anywhere. At the bottom are **Notifications**, **Settings** (your own defaults), your identity menu, a **Light** / **System** / **Dark** theme switch, and one line with the tenant of the first agent that reports one and the version of Agent Taskbay that is running (the package version, for example `v1.1.0`).
 
 On a medium screen the sidebar shrinks to an icon rail; from a large screen it shows labels. On a phone the bottom bar shows **Home**, **Work** and **Agents**, plus a **You** tab that opens a sheet with **Admin** (administrators), **Notifications**, **Settings**, your identity menu and the theme switch.
 
