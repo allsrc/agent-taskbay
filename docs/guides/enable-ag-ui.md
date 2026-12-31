@@ -76,6 +76,7 @@ What the fields do:
 
 - `threadId` is your conversation. It is sent to the agent as the A2A `contextId`, unchanged ([#8](https://github.com/allsrc/agent-taskbay/issues/8)). Use the same `threadId` for every run of one conversation.
 - `runId` identifies this run. Use a new one for every run. Sending the same `runId` again does not send a second message to the agent; it streams the same task again.
+- Give each message an `id` of its own, such as a UUID. It becomes the A2A message ID.
 - `messages` must hold at least one message. Only the last one is used, it must have `role: "user"`, and its content must be text: a string, or an array of `{"type":"text","text":"..."}` parts.
 
 In `oidc` mode a non-browser client cannot do this without copying a session cookie from a browser. A page served by the console can send the run with `fetch`, which adds the cookie and the `Origin` header itself:

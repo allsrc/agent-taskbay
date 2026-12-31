@@ -44,7 +44,7 @@ Rules the server enforces, shown in the UI as a notice instead of buttons:
 
 - **Nobody approves work they caused.** You cannot approve, edit, send back or delegate a request if you opened it, wrote the version under review, started the task, or sent a message that led to the request. Administrators are no exception. The notice says which it is, for example "You started this work, so someone else must decide it." You can always **reject** such a request. If you opened it yourself, that withdraws it.
 - **The conversation waits.** While an approval is open, nobody can send messages to its conversation. Decide it, reject it, cancel the task, or start a new conversation. A message that was still queued when the approval opened is not sent.
-- **No approval is not a yes.** If the request ran out, was rejected or sent back, or could not be delivered, the people who caused the work cannot answer the agent themselves. Someone else can, or they can propose a reply with **Request approval**.
+- **No approval is not a yes.** If the request ran out, was rejected or sent back, or could not be delivered, the people who caused the work cannot answer the agent themselves. Someone else can, or they can propose a reply with **Request approval**. If the request was sent back, submit a revised proposal on the approval's page instead.
 - **Assignment.** If an approval is assigned to someone, only that person or an administrator can decide it. Anyone who may operate the agent can still reject it. It cannot be assigned or delegated to someone who had a part in the work.
 - **Expiry.** Past its deadline an approval can no longer authorize anything. Open a new request from the task if it is still needed. Approvals opened by the console from a task offer expiry choices of 1 hour, 8 hours, 24 hours or 7 days (the server accepts up to 30 days). Approvals the agent opens are clamped to between 5 minutes and 7 days (default 24 hours).
 - **Finished tasks.** If the task finishes first, the approval becomes "Superseded".
@@ -105,11 +105,12 @@ The embedded worker does these sweeps in the same process as the console. With a
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
 | "This conversation is waiting for an approval." | An approval in the conversation is open | Decide or reject it, cancel the task, or start a new conversation |
-| "The agent asked for an approval and did not get one." | You had a part in the work, so your message would stand in for the approval | Ask someone else to answer, or propose the reply with **Request approval** |
+| "The agent asked for an approval and did not get one." | You had a part in the work, so your message would stand in for the approval | Ask someone else to answer, or propose the reply with **Request approval**. If the request was sent back, submit a revised proposal on the approval's page |
 | "Not sent: an approval opened in this conversation first." | Your message was still queued when the approval opened | Decide the approval, then send again if it is still needed |
 | "Not sent: the sender no longer has access to this agent." | The sender was deactivated or lost their grant before the message left | Restore the access, or have someone else send it |
 | "You started this work, so someone else must decide it.", or a similar reason | You had a part in the work | Ask another reviewer, reject it, or see [If you work alone](#if-you-work-alone) |
 | "The agent is waiting for a decision on its own request." | You opened a request on a task whose agent already asked | Decide the agent's request first |
+| "The agent's own request was sent back for changes." | A reviewer asked for changes to the agent's request, and it can still be revised | Open that approval and submit a revised proposal |
 | "This person had a part in the work, so someone else must review it." | You assigned or delegated to someone who is not allowed to decide | Pick someone else |
 | "This request is assigned to someone else." | Assigned to another member | Ask the assignee or an administrator, or have them delegate |
 | "A newer revision exists; review it before deciding." | The proposal changed while you looked | Reload and review the new revision |
