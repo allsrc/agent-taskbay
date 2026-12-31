@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState, type RefObject } from "react";
 import { ArrowLeft, Link2, Loader2, ShieldCheck, Zap } from "lucide-react";
 import { toast } from "sonner";
 import { viewAgentCard, type AgentView } from "@/shared/agent-card";
@@ -33,7 +33,7 @@ export function ConnectAgentDialog({
   /** Called with the new agent after it is saved, so the caller can take the person to it. */
   onConnected: (agentId: string) => void;
 }) {
-  // The flow mounts only while open, so every open starts from the first step.
+  const cardUrl = useRef<HTMLInputElement>(null);
   return (
     <ResponsiveDialog
       open={open}
@@ -41,14 +41,15 @@ export function ConnectAgentDialog({
       title="Connect an agent"
       description="Add an A2A agent to the catalog by its Agent Card URL."
       className="sm:max-w-lg"
+      initialFocus={cardUrl}
     >
-      {open && <ConnectFlow onDone={(agentId) => { onOpenChange(false); onConnected(agentId); }} />}
+      {open && <ConnectFlow cardUrl={cardUrl} onDone={(agentId) => { onOpenChange(false); onConnected(agentId); }} />}
     </ResponsiveDialog>
   );
 }
 
 /** Mounted only while the dialog is open, so every open starts from step 0. */
-function ConnectFlow({ onDone }: { onDone: (agentId: string) => void }) {
+function ConnectFlow({ cardUrl, onDone }: { cardUrl: RefObject<HTMLInputElement | null>; onDone: (agentId: string) => void }) {
   const refresh = useAgentStore((state) => state.refresh);
   const session = useServerResource<{ taskDiscoveryCap?: string }>("/api/auth/session");
   const [step, setStep] = useState(0);
@@ -119,7 +120,7 @@ function ConnectFlow({ onDone }: { onDone: (agentId: string) => void }) {
               <InputGroupInput
                 id="card-url"
                 type="url"
-                autoFocus
+                ref={cardUrl}
                 value={url}
                 onChange={(event) => setUrl(event.target.value)}
                 placeholder="https://agents.company.com/.well-known/agent-card.json"
@@ -170,6 +171,7 @@ function ConnectFlow({ onDone }: { onDone: (agentId: string) => void }) {
           {unusable && <Callout tone="warning" title="Taskbay cannot talk to this agent">{unusable} You can still connect it and come back when its card offers JSON-RPC or HTTP+JSON.</Callout>}
           <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-between">
             {back}
+            {/* A later step takes the focus over from a button that is gone; the dialog already knows where to return it. */}
             <Button autoFocus onClick={() => setStep(2)}>Continue</Button>
           </div>
         </div>
