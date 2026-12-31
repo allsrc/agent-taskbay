@@ -94,43 +94,43 @@ An agent that cannot list tasks shows "This agent does not support listing tasks
 
 ### Start or continue a conversation
 
-**New chat** (in the sidebar, and at the top of **Work**) opens the chat page, which shows **Start a chat** with one button per reachable agent, and **Recent conversations** below it. If you have no agents, it offers **Add an agent first**. Chats belong to **Work**: the sidebar keeps **Work** selected while a chat is open, and on a phone the back button returns to it.
+**New chat** (in the sidebar, and at the top of **Work**) opens the chat page. **Start a chat** lists the agents you may send to. One that Taskbay cannot use now says why, for example **Not supported**, and opens its agent page. **Recent conversations** is below. If you have no agents, an administrator sees **Add an agent**. Chats belong to **Work**: the sidebar keeps **Work** selected while a chat is open, and on a phone the back button returns to it.
 
 A conversation is the set of tasks and messages that share one agent, tenant and A2A `contextId`. One conversation can hold many tasks. It is not stored as its own record. The console groups the tasks you can read when it loads them. Each recent conversation shows its title (the start of the first message you sent), the agent, the task count, how long ago it changed and the state of its latest task.
 
 To continue a conversation, open it from **Recent conversations**, from **Open in chat** on a task, or from **Open chat** on [How tasks connect](#how-tasks-connect). Its URL starts with `/chat/c-`, and you can bookmark it.
 
-The chat header shows the agent, the first 18 characters of the `contextId` ("new conversation" before the first reply) and the latest task state. It has three buttons:
+The chat header shows the title of the conversation, the agent, the `contextId` (once the agent has replied) and the latest task state. The browser tab carries the same title. It has three buttons:
 
 - **Options** opens per-request settings (below).
-- **{ } Wire** opens the **Sequence** panel. It lists the A2A requests and events of this browser session, step by step. Select a row to see its JSON. The panel is a diagnostic view of what this tab saw. It is not the stored record and is empty after a reload.
-- **Reset** starts a new, empty chat with the same agent.
+- **{ } Wire** opens the **Sequence** panel, which is closed until you ask for it. It lists the A2A requests and events of this browser session, step by step, and says for each whether it came from you, the agent or Taskbay itself. A request is shown as composed: Taskbay adds the settings and credentials of the connection before it sends. Select a row to see its JSON. The panel is a diagnostic view of what this tab saw. It is not the stored record and is empty after a reload.
+- **New conversation** (the pencil) starts a new, empty chat with the same agent.
 
 ### Send a message
 
-Type in the box and press Enter, or choose **Send**. Shift+Enter adds a new line. **Text as** switches between **Text** (`text/plain`) and **Markdown** (`text/markdown`). A star marks the type the agent prefers. If the agent's card has a suggested example, the empty chat shows it as a button that fills the box.
+Type in the box and press Enter, or choose **Send**. Shift+Enter adds a new line. **Text as** switches between **Text** (`text/plain`) and **Markdown** (`text/markdown`). A star marks the type the agent prefers. If the agent's card has an example for a skill, the empty chat shows it as a button that fills the box.
 
 Choose **+** (**Add a part**) to add more parts to the same message:
 
 | Menu item | What it sends |
 | --- | --- |
 | **Upload file** | The file's bytes, base64-encoded, with its name and media type. You can pick several files. |
-| **Add file URL** | A URL reference. The console does not fetch it. The agent may. |
+| **Add file URL** | A URL reference. The console does not fetch it. The agent may. **Media type** follows the ending of the address, and you can correct it. |
 | **Add structured data** | A JSON value. It must parse, or you see "Invalid JSON: …". |
 
-Each added part shows as a chip you can remove before sending. The line under **Text as** shows which media types the agent's card accepts. A part outside that list turns amber and says "not in card". The console still sends it, and the agent may reject it.
+Escape closes the menu. Each added part shows as a chip you can remove before sending. The line under **Text as** shows which media types the agent's card accepts. A part outside that list turns amber and says "not in card". The console still sends it, and the agent may reject it.
 
 The whole request, including base64 files, must stay under 16 MB. Larger requests fail with "Request body exceeds the 16 MB limit."
 
 ### Pick which task a message goes to
 
-When the conversation has unfinished tasks, a **Send to** row appears above the box. Each chip shows the start of a task ID and its state. The default is the newest task waiting for input or authorization, otherwise the newest unfinished task. **new task** sends inside the same conversation without a task ID, so the agent can open a new task or just reply.
+When the conversation has unfinished tasks, a **Send to** row appears above the box. Each chip shows the start of a task ID and its state. The default is the newest task waiting for input or authorization, otherwise the newest unfinished task. **New task** sends inside the same conversation without a task ID, so the agent can open a new task or just reply.
 
 If your access to an agent is limited to one skill, a **Skill** picker appears for new tasks, and each new task starts a new conversation context. See [skill routing](../reference/extensions/skill-routing.md).
 
 ### Sending more input to a running task
 
-You can send a message to a task that is still working (state `SUBMITTED` or `WORKING`). The placeholder reads "Send more input to the running task. The agent decides whether to use it." Taskbay delivers the message. A2A has no live steering, so what the agent does with it is the agent's choice.
+You can send a message to a task that is still working (state `SUBMITTED` or `WORKING`). The hint in the box reads "Send more input to the running task. The agent decides whether to use it." Taskbay delivers the message. A2A has no live steering, so what the agent does with it is the agent's choice.
 
 Under your message a small label says what Taskbay can tell:
 
@@ -139,10 +139,11 @@ Under your message a small label says what Taskbay can tell:
 | **Delivered** | The agent accepted the message and has shown nothing new since (no new message, artifact or state change). | That the agent read it or will use it. |
 | **Agent responded** | The agent accepted the message and later sent a message, an artifact or a status update. | That the response is about your message. |
 | **Agent refused: …** | The agent answered with an error. The reason is one of a few fixed phrases (for example "input not accepted"), never the agent's own text. | That the task stopped or changed. The agent did nothing with the message, so sending again is safe. |
+| **Not sent: an approval opened first** / **Not sent: the sender lost access to this agent** | Taskbay held the message back before it left. | That the agent saw it. It did not. |
 | **Waiting for a response** | The request is still on its way to the agent. After 60 seconds in your browser it reads **No response yet**. | That anything failed. |
 | **Not sure it arrived** | The connection failed after the request left Taskbay. Taskbay never resends on its own. | That the agent did not get it. Check the task before sending again. |
 
-A message the agent refused, or one Taskbay cannot confirm, never reached the task, so it is shown here with its text but is not part of the task's messages. Only text is shown for those. Answering a task that is waiting for input is an ordinary reply and gets no label. The label is worked out when the page loads from the command and what the agent has sent since, so it is the same after a restart. It is not shown in the Tasks list.
+A message the agent refused, one Taskbay held back or one it cannot confirm never reached the task, so it is shown here with its text but is not part of the task's messages. Only text is shown for those. Answering a task that is waiting for input is an ordinary reply and gets no label. The label is worked out when the page loads from the command and what the agent has sent since, so it is the same after a restart. It is not shown in the Tasks list.
 
 ### Stop and restart with this instruction
 
@@ -159,6 +160,7 @@ Step 2 runs only after the old task reads back as canceled. If the agent says th
 | The cancel worked but the agent refused the new task, or dispatch failed before sending | "The old task was canceled, but the new task was not started." and **Try step 2 again**, which sends a new attempt for step 2 only. |
 | Taskbay cannot confirm whether the new task started | **Check step 2 again** checks the same durable command. It does not create a new send. |
 | An attached file cannot be read or the restored input is too large | An error before cancellation; the old task keeps running. |
+| Another task in the conversation waits for an approval | The button is disabled and says so. The conversation would refuse the new task after this one was canceled. An approval of the task itself does not matter, because canceling the task ends it. |
 | You click again while a step is running | The same attempt is used; a second click cannot create a second cancel or new task. |
 
 Both steps are ordinary commands and show on the **Wire** panel. Text, structured data, external file URLs and stored inline attachments are carried to the new task. Taskbay reads stored files through your current artifact permissions and restores their original bytes before canceling; private console URLs are never sent as file references. The message to restart can be one that the agent refused, since its text is still shown.
@@ -167,10 +169,12 @@ Both steps are ordinary commands and show on the **Wire** panel. Text, structure
 
 When a task is waiting, the agent's message has a coloured border and a label:
 
-- **INPUT_REQUIRED**: the agent asked a question. Reply in the box. The placeholder reads "Reply to the agent, or pick an option above…". If the agent attached a list of `options` or `choices`, they show as buttons that send the chosen text.
+- **INPUT_REQUIRED**: the agent asked a question. Reply in the box. If the agent attached a list of `options` or `choices`, they show as buttons that send the chosen text. The hint in the box says what there is to answer with: options, a form, the agent's controls, or a plain reply.
 - **AUTH_REQUIRED**: the agent needs an authorization the console cannot supply. The bubble says "Complete the authorization the agent asked for, then reply here to resume. In-app credential exchange is not built yet."
 
-If the agent advertises the structured-form extension and sends a form, the bubble shows the form. Fill in the fields (required fields have a star) and choose the agent's submit button. The console checks the values first and shows an error under each invalid field. The values go to the agent as one JSON data part. A form that was already answered, or no longer applies, shows as plain data. If the agent's card defines a start form, a **Start with a form:** section appears above the box while **new task** is selected.
+If the agent advertises the structured-form extension and sends a form, the bubble shows the form. Fill in the fields (required fields have a star) and choose the agent's submit button. The console checks the values first and shows an error under each invalid field. The values go to the agent as one JSON data part. A form that was already answered, or no longer applies, shows in words, and your answer shows as a list of the fields and what you entered. **Show the request as sent** and **Show the answer as sent** open the exact payload. If the agent's card defines a start form, a **Start with a form:** section appears above the box while **New task** is selected.
+
+A button, a form or a control always answers the task that asked, whatever is chosen under **Send to**.
 
 ![A chat waiting on the sample agent's deploy form](../images/chat.png)
 
@@ -178,9 +182,23 @@ Agents that advertise A2UI can draw a small interface under their messages. Pres
 
 When the agent asks for an approval, its message says "Asked for approval:" with the title and risk; **Show the request as sent** expands the exact payload. Under the task, a **Needs your approval** card shows the title, risk, summary and expiry while the approval is open. **Approve…** opens a confirmation that shows exactly what will be sent; **Approve and send** sends it once. **Review or reject** opens the full approval page for every other outcome. The approval is also on **Home**. See [Approvals and ownership](approvals-and-ownership.md).
 
+### When you cannot send
+
+A notice takes the place of the message box when the server would refuse a message from you. What you had typed is kept and comes back with the box. Buttons, forms and the agent's controls above are shown but cannot be used.
+
+| Notice | Why | Ways on |
+| --- | --- | --- |
+| This conversation is waiting for an approval | An approval is open for a task in it, and that holds the whole conversation, for everyone. | **Review approval** if you may decide it. Otherwise the notice says why someone else must, and **Open approval** leads to it. **New conversation** is always possible. |
+| Someone else must answer the agent | The agent asked for an approval and did not get one: it was rejected, expired, replaced or sent back, or the approved answer has not reached the agent yet. You had a part in this work. | **Propose a reply** opens a request that someone else approves. **Open approval** shows what happened, and is where to submit a new version of a request that was sent back. **Cancel task**, or **New conversation**. |
+| You can read this conversation | You have no **operate** access to the agent. | Ask an administrator for a grant. |
+| Taskbay cannot talk to this agent | Its card offers nothing Taskbay can use. | See the agent page. |
+| This agent is no longer available | It was removed, or you lost access to it. | You can still read the conversation. |
+
+The rules behind the first two are in [Approvals and ownership](approvals-and-ownership.md).
+
 ### What you see while a task runs
 
-Your messages sit on the right in a soft blue bubble under a **You** label. The agent's messages, progress, activity and results sit on the left under the agent's name and avatar. The label appears when the speaker changes, so a run of messages from one side shares one label.
+Messages from people sit on the right in a soft blue bubble under the name of the person who sent them. **You** is only ever you. A text that was sent by an approval carries the name of the approver and **by approval**, which opens the approval. **Unknown sender** marks a message Taskbay cannot link to anyone, for example one that another system sent. The agent's messages, progress, activity and results sit on the left under the agent's name and avatar. The label appears when the speaker changes, so a run of messages from one sender shares one label.
 
 Each task has a task card with its title, state, the start of its task ID and context ID, and a step list (for example submitted, working, input required, completed). A new chat becomes its conversation as soon as Taskbay receives the first saved task snapshot, so progress and activity stay visible while a streaming agent works.
 
@@ -240,12 +258,15 @@ answered, not on the agent's own wording:
 | The agent needs an extension Taskbay does not support. See the agent page. / The agent does not support this protocol version. See the agent page. | The agent requires something Taskbay cannot do. | Read the [required extensions](connect-an-agent.md#required-extensions) section. |
 | The agent rejected the request as malformed. | The agent could not parse what was sent. | Try again with simpler content; report it if it repeats. |
 | This task is finished. Start a new task in the same conversation. | You sent to, or canceled, a task that already ended. | Choose **Start new task**: the same message is sent as a new task in this conversation. |
+| Not sent. This conversation is waiting for an approval. | An approval is open, or opened while the message waited to be sent. | Choose **Open approval** where it is offered. When the approval is closed, choose **Try again**. |
+| Not sent. The agent asked for an approval and did not get one. You had a part in this work, so someone else must answer. | See [When you cannot send](#when-you-cannot-send). | Propose a reply, or let someone else answer. |
+| Not sent. The sender no longer has access to this agent. | The grant or the account of the sender was removed while the message waited. | Ask an administrator. |
 | The request could not be sent to the agent. Check the connection and try again. | Discovery or another pre-dispatch check failed; no send reached the agent. | Check the agent connection, then choose **Try again** under the message. |
 | Taskbay can't tell whether the agent received this. It will not resend automatically. Check the task before trying again. | The request left Taskbay and then the connection failed or the agent answered in a way that does not say it refused. | Open the task, check its state, and send again only if the agent did nothing. |
 
 A refusal by the agent means it did nothing, so sending again is safe. Anything else shows the message Taskbay has, as plain text.
 
-A message whose send failed stays in the conversation, dashed and marked **Not sent**, so you never lose what you typed. **Try again** sends it once more to the same task, and appears only when the agent certainly never received it (the request could not be sent, or the agent could not be reached). It never appears when Taskbay can't tell whether the agent received the message.
+A message whose send failed stays in the conversation, dashed and marked **Not sent**, so you never lose what you typed. **Try again** sends it once more to the same task, and appears only when the agent certainly never received it (the request could not be sent, the agent could not be reached, or an approval was in the way and no longer is). It never appears when Taskbay can't tell whether the agent received the message.
 
 ## Identifiers
 
