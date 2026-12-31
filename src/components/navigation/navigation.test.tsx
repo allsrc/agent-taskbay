@@ -107,6 +107,13 @@ describe("an ended session", () => {
 });
 
 describe("the shell", () => {
+  it("lets the keyboard skip the navigation", async () => {
+    await render(<button>First control</button>);
+    const first = container.querySelector<HTMLButtonElement>("a, button")!;
+    expect(first.textContent).toBe("Skip to the content");
+    await act(async () => first.click());
+    expect(document.activeElement).toBe(container.querySelector("main"));
+  });
   it("counts only what waits for this person", async () => {
     inbox = [{ needsYou: true }, { needsYou: true }, { needsYou: false }];
     await render(null);

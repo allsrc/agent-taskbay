@@ -88,6 +88,13 @@ describe("the Home list", () => {
     await render(<HomeLayout>overview</HomeLayout>);
     expect(show.value, "another link sets them again").toBe("task");
   });
+  it("brings the row of an item that was opened from a link into view", async () => {
+    const scrolled: Array<string | null> = [];
+    Element.prototype.scrollIntoView = function () { scrolled.push(this.getAttribute("href")); };
+    inbox = [item({}), item({ id: "ap2" })]; params = { decisionId: "ap2" };
+    await render(<HomeLayout>detail</HomeLayout>);
+    expect(scrolled).toEqual(["/approvals/ap2"]);
+  });
   it("lets the keyboard follow into the item it opens and come back, and leaves the pointer alone", async () => {
     inbox = [item({}), item({ id: "ap2" })];
     await render(<HomeLayout>overview</HomeLayout>);
