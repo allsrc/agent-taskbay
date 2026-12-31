@@ -9,6 +9,7 @@ import ScreenError from "@/app/error";
 import { SESSION_ENDED } from "@/lib/api-fetch";
 import { useTaskStore } from "@/store/task-store";
 import { SessionEnded, signInAgainHref, useSessionEnded } from "./session-ended";
+import { EmptyState } from "@/components/a2a/primitives";
 import { ScreenTitle } from "./screen-title";
 
 let path = "/inbox";
@@ -35,6 +36,16 @@ describe("the browser title", () => {
     expect(document.title).toBe("Home · Agent Taskbay");
     path = "/chat/c-1"; await render(null);
     expect(document.title).toBe("Work · Agent Taskbay");
+  });
+});
+
+describe("a screen that is only a message", () => {
+  it("has a main heading and names the browser tab", async () => {
+    await render(home(<EmptyState icon={() => null} heading="h1" title="This page isn't here" screenTitle="Page not found" />));
+    expect(document.title).toBe("Page not found · Agent Taskbay");
+    expect(container.querySelector("section[aria-label=Detail] h1")!.textContent).toBe("This page isn't here");
+    await render(home(<EmptyState icon={() => null} title="Pick a task" />));
+    expect(document.title).toBe("Home · Agent Taskbay");
   });
 });
 

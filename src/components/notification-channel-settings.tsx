@@ -44,6 +44,7 @@ export function NotificationChannelSettings() {
               { label: "Gave up (30 days)", value: <span className={failed ? "text-danger" : undefined}>{failed}</span> },
             ] : []),
           ]} />
+          {!status.configured && <p className="mt-3 text-sm text-muted-foreground">To send a copy of each notification to a chat or another system, set <code className="font-mono text-xs">A2A_NOTIFY_WEBHOOK_URL</code> and its secret on the server. Until then a test reaches only your own notifications.</p>}
           {status.lastFailure && <p className="text-danger mt-3 text-sm">Last failure: {status.lastFailure.message ?? "Delivery failed."}</p>}
           <div className="mt-4 flex flex-wrap items-center gap-3 border-t pt-4">
             <Button variant="outline" disabled={busy} onClick={test}>Send test notification</Button>

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { LogOutIcon } from "lucide-react";
+import { PersonAvatar } from "@/components/patterns/person-avatar";
 import { Button } from "@/components/ui/button";
 import { apiFetch } from "@/lib/api-fetch";
 import { failureFromError } from "@/lib/command-failure";
@@ -21,9 +22,7 @@ export function IdentityMenu({ identity, compact = false }: { identity: { displa
   if (compact) {
     return (
       <div className="flex flex-col items-center gap-1.5">
-        <span className="bg-brand-soft text-brand-text flex size-8 items-center justify-center rounded-full font-mono text-xs font-semibold uppercase" title={`${identity.displayName} · ${identity.development ? "Development identity" : identity.role}`}>
-          {identity.displayName.slice(0, 2)}
-        </span>
+        <PersonAvatar name={identity.displayName} title={`${identity.displayName} · ${identity.development ? "Development identity" : identity.role}`} />
         {!identity.development && (
           <Button variant="ghost" size="icon-sm" disabled={busy} onClick={() => void signOut()} aria-label="Sign out" title="Sign out"><LogOutIcon /></Button>
         )}
@@ -33,9 +32,7 @@ export function IdentityMenu({ identity, compact = false }: { identity: { displa
   }
   return (
     <div className="bg-card flex items-center gap-2 rounded-lg border p-2.5 text-sm">
-      <span className="bg-brand-soft text-brand-text flex size-8 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold uppercase" aria-hidden>
-        {identity.displayName.slice(0, 2)}
-      </span>
+      <PersonAvatar name={identity.displayName} />
       <div className="min-w-0 flex-1">
         <p className="truncate font-medium">{identity.displayName}</p>
         <p className="text-muted-foreground truncate text-xs">{identity.development ? "Development identity" : identity.role}</p>

@@ -12,8 +12,8 @@ import { cn } from "@/lib/utils";
 /**
  * A read-only, newest-first trail. It stays live and loads older pages on request; nothing here can change a record.
  */
-export function AuditTrail({ taskId, group = "all", since, until, pageSize = 25, compact = false }: {
-  taskId?: string; group?: AuditGroup; since?: string; until?: string; pageSize?: number; compact?: boolean }) {
+export function AuditTrail({ taskId, group = "all", since, until, pageSize = 25 }: {
+  taskId?: string; group?: AuditGroup; since?: string; until?: string; pageSize?: number }) {
   const { pages, hasMore, loadMore, loading, loadingMore, error } = usePagedResource<AuditPageView>(`/api/audit?${auditParams({ taskId, group, since, until, limit: pageSize })}`);
   if (loading) return <p role="status" className="text-muted-foreground p-2 text-sm">Loading the audit trail…</p>;
   const names = {
@@ -34,12 +34,13 @@ export function AuditTrail({ taskId, group = "all", since, until, pageSize = 25,
           const description = describeEntry(entry, names);
           const task = entry.taskId ? context[entry.taskId] : undefined;
           return (
-            <li key={entry.key} className="border-border border-t py-2 first:border-t-0" data-kind={entry.kind}>
+            <li key={entry.key} className="border-border border-t py-2 first:border-t-0 first:pt-0 last:pb-0" data-kind={entry.kind}>
               <div className="flex flex-wrap items-baseline justify-between gap-x-3">
                 <span className="min-w-0 flex-1 basis-56 text-[13px] break-words">{description.summary}</span>
                 <time dateTime={entry.at} title={entry.at} className="text-muted-foreground shrink-0 font-mono text-[11px]">{formatDateTime(entry.at)}</time>
               </div>
-              {!compact && entry.taskId && (
+              {/* The trail of one task does not repeat which one. */}
+              {!taskId && entry.taskId && (
                 <p className="text-muted-foreground text-xs break-words">
                   <Link href={`/tasks/${entry.taskId}`} className="text-brand-text underline underline-offset-2">{task?.title || "Open the task"}</Link>{task ? ` · ${task.agentName}` : ""}
                 </p>

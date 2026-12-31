@@ -37,8 +37,12 @@ it("offers the messages of a task to everyone who can read it, and changes of ac
   await show();
   expect(chips()).toContain("Access & identity");
 });
-it("names the people and agents of every page that is open, and links the task visibly", async () => {
+it("does not repeat the task on every line of its own trail", async () => {
   await show();
+  expect(container.querySelector('li a[href="/tasks/t"]')).toBeNull();
+});
+it("names the people and agents of every page that is open, and links the task visibly", async () => {
+  await act(async () => root.render(<AuditView embedded />));
   await press("Show older entries");
   expect([...container.querySelectorAll("li")].map((item) => item.querySelector("span")!.textContent)).toEqual(["You sent a message to Deployer", "Bob sent a message to Deployer"]);
   const link = container.querySelector('li a[href="/tasks/t"]')!;

@@ -1,62 +1,9 @@
-import { ArrowDownRightIcon, ArrowUpRightIcon, CheckIcon, MinusIcon } from "lucide-react"
+import { CheckIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 
 import type { Tone } from "@/shared/tone"
 
 import { toneText } from "./status"
-
-/* ------------------------------------------------------------------ */
-/* StatTile                                                            */
-/* ------------------------------------------------------------------ */
-
-/** A single metric with an optional delta. */
-export function StatTile({
-  label,
-  value,
-  unit,
-  delta,
-  deltaIntent = "up-good",
-  icon: Icon,
-  className,
-}: {
-  label: string
-  value: React.ReactNode
-  unit?: string
-  /** Percentage change, e.g. 12.4 or -3 */
-  delta?: number
-  /** Whether a rising number is good (requests) or bad (latency, errors). */
-  deltaIntent?: "up-good" | "up-bad"
-  icon?: React.ComponentType<{ className?: string }>
-  className?: string
-}) {
-  const good = delta === undefined ? null : deltaIntent === "up-good" ? delta >= 0 : delta <= 0
-  const DeltaIcon = delta === undefined || delta === 0 ? MinusIcon : delta > 0 ? ArrowUpRightIcon : ArrowDownRightIcon
-  return (
-    <div className={cn("flex flex-col gap-3 rounded-xl border bg-card p-4", className)}>
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        {Icon && <Icon className="size-3.5" />}
-        {label}
-      </div>
-      <div className="flex items-end justify-between gap-3">
-        <div className="flex items-baseline gap-1">
-          <span className="font-heading text-2xl font-semibold tracking-tight tabular-nums">{value}</span>
-          {unit && <span className="text-sm text-muted-foreground">{unit}</span>}
-        </div>
-        {delta !== undefined && (
-          <span
-            className={cn(
-              "inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 font-mono text-[11px] tabular-nums",
-              good ? "bg-success/10 text-success" : "bg-danger/10 text-danger"
-            )}
-          >
-            <DeltaIcon className="size-3" />
-            {Math.abs(delta)}%
-          </span>
-        )}
-      </div>
-    </div>
-  )
-}
 
 /* ------------------------------------------------------------------ */
 /* Callout                                                             */

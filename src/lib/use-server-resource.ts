@@ -14,8 +14,13 @@ export function useServerResource<T>(url: string | null) {
     const controller = new AbortController();
     const load = queuedRead(async () => {
       try {
-        const { ok, body, unchanged } = await fetchJson<T & { error?: { message?: string } }>(url, controller.signal);
-        if (!ok) throw new Error(body.error?.message ?? "Could not load server state.");
+        const { ok, body, unchanged, signedOut } = await fetchJson<T & { error?: { message?: string } }>(url, controller.signal);
+        if (!ok) {
+          const error = body.error?.message ?? "Could not load server state.";
+          if (!signedOut) throw new Error(error);
+          if (!controller.signal.aborted) setState((previous) => (previous.url === url && previous.data !== undefined ? previous : { url, error, loading: false }));
+          return;
+        }
         // A 304 leaves a settled, error-free state as is, so nothing re-renders.
         if (!controller.signal.aborted) setState((previous) => unchanged && previous.url === url && !previous.error && !previous.loading ? previous
           : { url, data: body as T, loading: false });

@@ -53,6 +53,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
     return (
       <EmptyState
         icon={ListChecks}
+        heading="h1"
         title="Task not found"
         action={<Link href="/tasks" className={buttonVariants({ variant: "outline" })}>Back to Work</Link>}
       >

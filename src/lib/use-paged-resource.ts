@@ -8,6 +8,8 @@ import { subscribeTaskFreshness } from "./task-freshness";
 interface Paged<P> { url: string; pages: P[]; loading: boolean; loadingMore: boolean; error?: string }
 const start = <P>(url: string): Paged<P> => ({ url, pages: [], loading: true, loadingMore: false });
 const FAILED = "Could not load server state.";
+/** The session ended. */
+class SignedOut extends Error {}
 
 /**
  * A list that grows by "load more" and stays live. `url` answers `{ …, next }`, and `next` goes back as `cursor`. A new `url`
@@ -30,8 +32,8 @@ export function usePagedResource<P extends { next: string | null }>(url: string)
     };
     async function page(cursor: string | null): Promise<P> {
       const address = cursor === null ? url : `${url}${url.includes("?") ? "&" : "?"}cursor=${encodeURIComponent(cursor)}`;
-      const { ok, body } = await fetchJson<P & { error?: { message?: string } }>(address, signal);
-      if (!ok) throw new Error(body.error?.message ?? FAILED);
+      const { ok, body, signedOut } = await fetchJson<P & { error?: { message?: string } }>(address, signal);
+      if (!ok) throw new (signedOut ? SignedOut : Error)(body.error?.message ?? FAILED);
       return body;
     }
     const load = queuedRead(async () => {
@@ -46,7 +48,7 @@ export function usePagedResource<P extends { next: string | null }>(url: string)
         wanted = pages.length;
       } catch (error) {
         wanted = Math.max(1, shown.length);
-        update({ loading: false, loadingMore: false, error: error instanceof Error ? error.message : FAILED });
+        update({ loading: false, loadingMore: false, error: error instanceof SignedOut && shown.length ? undefined : error instanceof Error ? error.message : FAILED });
       }
     }, signal);
     const reload = () => { void load(); };

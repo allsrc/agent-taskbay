@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { RotateCw, TriangleAlert } from "lucide-react";
 import { EmptyState } from "@/components/a2a/primitives";
-import { ScreenTitle } from "@/components/navigation/screen-title";
 import { Button, buttonVariants } from "@/components/ui/button";
 
 /** Shown inside the console when a screen fails to render. The sidebar keeps working. */
@@ -16,10 +15,10 @@ export default function ScreenError({ error, retry }: { error: unknown; retry: (
   const digest = error instanceof Error && "digest" in error ? String(error.digest) : undefined;
   return (
     <div role="alert" className="flex flex-1 flex-col">
-      <ScreenTitle title="Something went wrong" />
       <EmptyState
         icon={TriangleAlert}
         title="This screen stopped working"
+        screenTitle="Something went wrong"
         heading="h1"
         className="min-h-[60vh]"
         action={

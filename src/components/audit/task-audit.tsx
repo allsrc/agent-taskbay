@@ -9,7 +9,7 @@ import { buttonVariants } from "@/components/ui/button";
 export function TaskAudit({ taskId }: { taskId: string }) {
   return (
     <InfoCard label="Audit trail">
-      <AuditTrail taskId={taskId} pageSize={8} compact />
+      <AuditTrail taskId={taskId} pageSize={8} />
       <Link href={`/audit?taskId=${taskId}`} className={buttonVariants({ variant: "outline", size: "sm", className: "mt-3" })}>View the full trail</Link>
     </InfoCard>
   );

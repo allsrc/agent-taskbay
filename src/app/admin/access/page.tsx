@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Page } from "@/components/console/page";
 import { useAdminData } from "@/components/admin/admin-data";
 import { ErrorLine, WhenLoaded } from "@/components/admin/admin-status";
+import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { Panel } from "@/components/patterns/layout";
 import { Pill } from "@/components/patterns/status";
 import { Button } from "@/components/ui/button";
@@ -20,9 +21,12 @@ function Field({ id, label, help, children }: { id: string; label: string; help?
 /** One line per grant: the agent and what it covers, who holds it, and a way to take it back. */
 function GrantList({ view, grants, label, note }: { view: SecurityView; grants: Grant[]; label: string; note?: (grant: Grant) => string }) {
   const { change, busy } = useAdminData();
+  const { confirm, dialog } = useConfirm();
   const agents = useKnownAgents();
   const sorted = [...grants].sort((a, b) => agents.name(a.agentId).localeCompare(agents.name(b.agentId)) || recipientName(view, a).localeCompare(recipientName(view, b)));
   return (
+    <>
+    {dialog}
     <ul className="divide-y" aria-label={label}>
       {sorted.map((grant) => (
         <li key={grant.id} className="flex items-center gap-3 px-4 py-2.5 text-sm sm:px-5">
@@ -34,10 +38,15 @@ function GrantList({ view, grants, label, note }: { view: SecurityView; grants: 
             <Pill tone="neutral" className="mt-1.5 sm:mt-0">{grant.permission === "operate" ? "Read and operate" : "Read"}</Pill>
           </div>
           <Button variant="outline" size="sm" disabled={busy} aria-label={`Revoke ${agents.name(grant.agentId)} from ${recipientName(view, grant)}`}
-            onClick={() => void change({ action: "revokeGrant", grantId: grant.id })}>Revoke</Button>
+            onClick={async () => {
+              const who = recipientName(view, grant);
+              if (await confirm({ title: `Revoke access to ${agents.name(grant.agentId)}?`, description: `“${who}” loses ${grant.permission === "operate" ? "read and operate" : "read"} access now, unless another grant gives it.`, confirmLabel: "Revoke", destructive: true }))
+                void change({ action: "revokeGrant", grantId: grant.id });
+            }}>Revoke</Button>
         </li>
       ))}
     </ul>
+    </>
   );
 }
 
@@ -67,7 +76,8 @@ export default function AgentAccessPage() {
                     void change({ action: "grant", subjectType, subjectId, agentId: form.get("agentId"), skillId: form.get("skillId") || null, permission: form.get("permission") });
                   }}>
                     <Field id="grant-subject" label="Who">
-                      <NativeSelect id="grant-subject" name="subject">
+                      <NativeSelect id="grant-subject" name="subject" defaultValue="" required>
+                        <option value="">Choose who gets access</option>
                         <option value={`organization:${view.organizationId}`}>Everyone in the organization</option>
                         <optgroup label="Teams">{view.teams.filter((team) => team.enabled).map((team) => <option key={team.id} value={`team:${team.id}`}>{team.name}</option>)}</optgroup>
                         <optgroup label="People">{view.memberships.map((member) => <option key={member.id} value={`membership:${member.id}`}>{member.name} ({member.role})</option>)}</optgroup>

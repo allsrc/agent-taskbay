@@ -1,3 +1,4 @@
+import { ScreenTitle } from "@/components/navigation/screen-title";
 import { agentBadge } from "@/shared/agent-card";
 import { STATE_TONE, stateLabel, stateName } from "@/shared/task-view";
 import { cn } from "@/lib/utils";
@@ -43,15 +44,18 @@ export function InfoCard({ label, children, className, action }: { label: string
 }
 
 /** Empty or missing state, centred in the pane it fills. */
-export function EmptyState({ icon: Icon, illustration, title, heading: Heading = "h2", children, action, className }: {
+export function EmptyState({ icon: Icon, illustration, title, screenTitle = title, heading: Heading = "h2", children, action, className }: {
   icon: React.ComponentType<{ className?: string }>;
   /** A fine-line illustration from `@/components/illustrations`; shown instead of the icon. */
   illustration?: React.ReactNode;
   title: string;
-  /** `h1` when the empty state is the whole screen, so the screen still has a main heading. */
+  /** What the browser tab says, where it is not the heading. */
+  screenTitle?: string;
+  /** `h1` when the empty state is the whole screen, so the screen still has a main heading and a name. */
   heading?: "h1" | "h2"; children?: React.ReactNode; action?: React.ReactNode; className?: string }) {
   return (
     <div className={cn("flex flex-1 items-center justify-center p-6 md:p-10", className)}>
+      {Heading === "h1" && <ScreenTitle title={screenTitle} />}
       <div className="flex max-w-sm flex-col items-center text-center">
         {illustration ?? (
           <span className="flex size-11 items-center justify-center rounded-xl border bg-sunken text-muted-foreground">

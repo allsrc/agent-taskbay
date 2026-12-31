@@ -36,10 +36,12 @@ export function AuditView({ taskId, embedded = false }: { taskId?: string; embed
 
   if (probe.loading) return <PageMessage>Loading audit trail…</PageMessage>;
   if (!probe.data) {
+    const title = taskId ? "Task not found" : "Administrators only";
     return (
       <EmptyState
         icon={ScrollText}
-        title={taskId ? "Task not found" : "Administrators only"}
+        heading="h1"
+        title={title}
         action={<Link href="/tasks" className={buttonVariants({ variant: "outline" })}>Back to Work</Link>}
       >
         {taskId ? "This task is not available to you." : "The organization-wide audit trail is limited to administrators. Open a task to see its own trail."}

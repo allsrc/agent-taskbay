@@ -16,9 +16,9 @@ export default function AgentDetailPage({ params }: { params: Promise<{ agentId:
 
   if (agent) return <AgentDetail key={agent.id} agent={agent} />;
   if (status === "loading" || status === "idle") return <PageMessage>Loading agent…</PageMessage>;
-  if (status === "error") return <EmptyState icon={CloudOff} title="The agent could not be loaded" action={<Button variant="outline" onClick={() => void refresh()}>Retry</Button>}>{error}</EmptyState>;
+  if (status === "error") return <EmptyState icon={CloudOff} heading="h1" title="The agent could not be loaded" action={<Button variant="outline" onClick={() => void refresh()}>Retry</Button>}>{error}</EmptyState>;
   return (
-    <EmptyState icon={Trash2} title="Agent not found" action={<Link href="/agents" className={buttonVariants({ variant: "outline" })}>Back to agents</Link>}>
+    <EmptyState icon={Trash2} heading="h1" title="Agent not found" action={<Link href="/agents" className={buttonVariants({ variant: "outline" })}>Back to agents</Link>}>
       It was removed, or you have no access to it.
     </EmptyState>
   );

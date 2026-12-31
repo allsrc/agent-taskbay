@@ -219,7 +219,10 @@ The console uses the http2xx design system: Tailwind 4 with Base UI primitives, 
 | The name of a task | `taskTitle(task)`, or `untitledTask(taskId)` where there are no messages. |
 | Filters | `FilterChips`. Without `multiple` exactly one stays chosen. |
 | A name for the screen | `Page`, `PageHeader` or `ListPane` with a `title`. They set the browser tab, the phone's top bar and what a screen reader announces, also when the title comes later with the data. Elsewhere render `ScreenTitle`. Do not export `metadata.title` or render `<title>`. |
-| Nothing to show, or a message | `EmptyState` from `src/components/a2a/primitives.tsx` (`heading="h1"` when it is the whole screen), `Callout`, or `ListStatus` in a list. |
+| To change the address without a navigation | `window.history.replaceState`, but never while `isNavigating()` from `src/lib/pending-navigation.ts`: Next.js would drop the navigation under way. |
+| Nothing to show, or a message | `EmptyState` from `src/components/a2a/primitives.tsx`, `Callout`, or `ListStatus` in a list. When it is the whole screen, `heading="h1"` gives the screen its main heading and its name. |
+| A person | `PersonAvatar` beside the name. For an agent `AgentAvatar`. |
+| What became of an approval | `useLastApproval` from `src/components/approvals/use-last-approval.ts`: not given, or given and on its way to the agent. |
 | A different layout by width | CSS first. In code `useIsDesktop()` (768 px and up) or `useIsWide()` (1024 px and up). |
 
 - A screen that throws is replaced by `src/app/error.tsx`, and by `src/app/global-error.tsx` when the shell itself throws. `src/app/loading.tsx` shows while a screen is on its way. Because it starts the response early, `redirect()` in a page answers 200 and moves on in the browser: put a fixed redirect in `redirects()` in `next.config.mjs`.
