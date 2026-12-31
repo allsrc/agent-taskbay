@@ -153,7 +153,8 @@ How it works, who may do this and how to switch it off: [Find and steer tasks st
 | `The embedded database in <dir> is already open in another process` when starting a second `npm run dev` or running a script against the same `.data` | PGlite has a single owner process, and Taskbay refuses a second one instead of sharing the folder. | Stop the other process. CLIs that touch the database need `--offline-pglite` while it is stopped. See [Development setup](contributing/development.md#where-the-database-is). |
 | **Browse tasks** is missing, or says task discovery is off | Your role cannot browse (viewers and skill-only grants cannot), or `A2A_TASK_DISCOVERY=off` | Local mode signs you in as an administrator, so check that variable. |
 | The approval never appears | The message did not contain "approve", so the showcase agent sent a form instead. | Use the exact message above, or open the task and choose **Request approval** to record one yourself. |
-| Approve is disabled or refused: "The requester cannot decide their own request." | Separation of duties is on by default. | Agent-opened requests have no requester, so this only hits approvals you created yourself. Ask another reviewer. |
+| Approve is refused: "You started this work, so someone else must decide it." | `A2A_APPROVAL_SELF_REVIEW=deny` is set, or you use real sign-in. | In local mode one person may approve their own work, so unset the variable. With real sign-in see [If you work alone](guides/approvals-and-ownership.md#if-you-work-alone). |
+| A chat message is refused: "This conversation is waiting for an approval." | The approval is still open. | Approve or reject it first. |
 
 ## Limits
 

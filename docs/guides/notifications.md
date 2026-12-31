@@ -18,11 +18,12 @@ Open **Notifications**, at the bottom of the sidebar (or under **You** on a phon
 
 | Event | Title | Who is told |
 | --- | --- | --- |
-| Approval opened | Approval needed | The assignee if there is one, otherwise every operator or administrator who can operate that agent, except the opener (and the requester, when separation of duties applies) |
+| Approval opened | Approval needed | The assignee if there is one, otherwise every operator or administrator who can operate that agent. Not the person who opened or revised it, and nobody who may not decide it because they [had a part in the work](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused) |
 | Approval revised | Revised proposal to review | Same as above |
+| Nobody is left who may decide it | Approval needs another reviewer | The administrators who can operate that agent, instead of the notices for opened, revised and expiring |
 | Approval assigned or delegated to you | Approval assigned to you | The new assignee |
 | Approval decided | Your request was approved, rejected, edited and approved, or sent back for changes | The requester |
-| Approval about to lapse | Approval expiring soon (once, within 15 minutes of the deadline, only if it was open long enough to warn) | The assignee, or eligible reviewers |
+| Approval about to lapse | Approval expiring soon (once, within 15 minutes of the deadline, only if it was open long enough to warn) | The assignee, or the people who may decide it |
 | Approval expired | Approval expired | The requester and the assignee |
 | Approval superseded | Approval superseded | The requester and the assignee |
 | Task assigned to you | Task assigned to you | The new assignee |

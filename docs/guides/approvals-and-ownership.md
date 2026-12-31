@@ -42,20 +42,26 @@ Choose one outcome under **Your decision**:
 
 Rules the server enforces, shown in the UI as a notice instead of buttons:
 
-- **Separation of duties.** By default the person who requested an approval cannot decide it: "The requester cannot decide their own request." Approvals the agent opens have no requester, so anyone eligible can decide them.
-- **Assignment.** If an approval is assigned to someone, only that person or an administrator can decide it.
+- **Nobody approves work they caused.** You cannot approve, edit, send back or delegate a request if you opened it, wrote the version under review, started the task, or sent a message that led to the request. Administrators are no exception. The notice says which it is, for example "You started this work, so someone else must decide it." You can always **reject** such a request. If you opened it yourself, that withdraws it.
+- **The conversation waits.** While an approval is open, nobody can send messages to its conversation. Decide it, reject it, cancel the task, or start a new conversation. A message that was still queued when the approval opened is not sent.
+- **No approval is not a yes.** If the request ran out, was rejected or sent back, or could not be delivered, the people who caused the work cannot answer the agent themselves. Someone else can, or they can propose a reply with **Request approval**.
+- **Assignment.** If an approval is assigned to someone, only that person or an administrator can decide it. Anyone who may operate the agent can still reject it. It cannot be assigned or delegated to someone who had a part in the work.
 - **Expiry.** Past its deadline an approval can no longer authorize anything. Open a new request from the task if it is still needed. Approvals opened by the console from a task offer expiry choices of 1 hour, 8 hours, 24 hours or 7 days (the server accepts up to 30 days). Approvals the agent opens are clamped to between 5 minutes and 7 days (default 24 hours).
 - **Finished tasks.** If the task finishes first, the approval becomes "Superseded".
-- **One live approval per task.** A newer request for the same task replaces the open one.
+- **One live approval per task.** A newer request for the same task replaces the open one. A person's request cannot replace one the agent opened: decide that one first.
 - **Idempotent decisions.** Clicking twice, or retrying after a network error, does not decide twice or send twice.
 
 After you approve, the **Result** card shows the delivery state: "Queued to send to the agent", "Sending to the agent", "Delivered to the agent", "Could not be delivered", or "Delivery outcome unknown — not resent automatically". The last one means the console could not tell whether the agent received the message. It does not retry, because a retry might repeat the action. Check the task before sending anything again.
 
 The page also shows the **Decision record** (who, which revision, when, and the rationale) and every revision. The **Audit** card links to the task's audit trail. Records are append-only.
 
+### If you work alone
+
+With real sign-in and only one person, nobody is left to approve. Set `A2A_APPROVAL_SELF_REVIEW=allow` for the web process and the worker, and restart ([Configuration](../reference/configuration.md#authentication-people)). Local mode (`npx agent-taskbay`) already works this way. A decision by someone who had a part in the work is marked in its record. If more people should review, leave the setting alone and [give a second person access](teams-and-grants.md).
+
 ### Ask for an approval yourself
 
-A person can record an action that needs sign-off even if the agent did not ask. Open a task and choose **Request approval** under **Approvals**. Fill in what needs approval, context for the reviewer, the message (or the agent's form values, when the agent advertises a form), risk, expiry, and optionally an assignee. You cannot decide your own request by default. See [Build an agent for Taskbay](build-an-agent-for-taskbay.md#ask-for-approval) for how agents open them.
+A person can record an action that needs sign-off even if the agent did not ask. Open a task and choose **Request approval** under **Approvals**. Fill in what needs approval, context for the reviewer, the message (or the agent's form values, when the agent advertises a form), risk, expiry, and optionally an assignee. You cannot decide your own request, except where people [work alone](#if-you-work-alone), but you can withdraw it. While the agent waits for a decision on a request of its own, yours is refused. See [Build an agent for Taskbay](build-an-agent-for-taskbay.md#ask-for-approval) for how agents open them.
 
 ## Own a task
 
@@ -98,7 +104,13 @@ The embedded worker does these sweeps in the same process as the console. With a
 
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
-| "The requester cannot decide their own request." | Separation of duties | Ask another reviewer |
+| "This conversation is waiting for an approval." | An approval in the conversation is open | Decide or reject it, cancel the task, or start a new conversation |
+| "The agent asked for an approval and did not get one." | You had a part in the work, so your message would stand in for the approval | Ask someone else to answer, or propose the reply with **Request approval** |
+| "Not sent: an approval opened in this conversation first." | Your message was still queued when the approval opened | Decide the approval, then send again if it is still needed |
+| "Not sent: the sender no longer has access to this agent." | The sender was deactivated or lost their grant before the message left | Restore the access, or have someone else send it |
+| "You started this work, so someone else must decide it.", or a similar reason | You had a part in the work | Ask another reviewer, reject it, or see [If you work alone](#if-you-work-alone) |
+| "The agent is waiting for a decision on its own request." | You opened a request on a task whose agent already asked | Decide the agent's request first |
+| "This person had a part in the work, so someone else must review it." | You assigned or delegated to someone who is not allowed to decide | Pick someone else |
 | "This request is assigned to someone else." | Assigned to another member | Ask the assignee or an administrator, or have them delegate |
 | "A newer revision exists; review it before deciding." | The proposal changed while you looked | Reload and review the new revision |
 | "A rationale is required for this decision." | Reject, edit, request changes and delegate need a reason | Fill in the rationale |
@@ -115,8 +127,9 @@ The embedded worker does these sweeps in the same process as the console. With a
 
 - Approval is a decision on content, not a security boundary around the agent. The console sends exactly what was approved; it cannot stop an agent from doing something else.
 - Only a "send message" or "send values for a form" action exists. Agents cannot ask for other kinds of action.
-- Reviewer policy (allowed outcomes, separation of duties) is set per request. The UI always uses the defaults (all outcomes, separation of duties on); the request API (`POST /api/decisions`) accepts a `policy` object. There is no organization-wide setting.
-- An approval does not stop someone from replying to the agent another way. A reply that skips an open request, and an "approval required" policy, are tracked in [#16](https://github.com/allsrc/agent-taskbay/issues/16). The agent-side contract for echoing the approved digest is [#17](https://github.com/allsrc/agent-taskbay/issues/17).
+- The allowed outcomes are set per request. The UI always allows all of them; the request API (`POST /api/decisions`) accepts a `policy` object. Whether people may review their own work is one setting for the whole installation.
+- An agent that uses one conversation ID for all its work is held everywhere by one open approval.
+- Nothing requires an approval by itself: the agent or a person has to ask. An "approval required" policy is tracked in [#16](https://github.com/allsrc/agent-taskbay/issues/16). The agent-side contract for echoing the approved digest is [#17](https://github.com/allsrc/agent-taskbay/issues/17).
 - Escalation moves one level to one target. There are no chains, schedules or working hours.
 - Ownership and due time are local to the console. The agent's task state is independent.
 

@@ -23,7 +23,7 @@ In the console, open **Agents**, choose **Add agent**, and paste the card URL. F
 
 - **Approve** sends that statement back once. The task completes, and the agent's reply includes the revision digest.
 - **Reject** sends nothing. The task stays `input-required`.
-- A chat reply that is not the approved message does not run the migration. The task stays `input-required`.
+- A chat reply is refused while the approval is open. After a rejection you can reply, but only the approved message runs the migration, so the agent asks again.
 
 `TASK_STATE_AUTH_REQUIRED` is not used here. That state means the agent needs credentials. An approval is `TASK_STATE_INPUT_REQUIRED` plus the approval-request data part.
 

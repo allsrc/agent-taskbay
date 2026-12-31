@@ -150,7 +150,7 @@ A2A defines no way to steer a task that is already working: a `SendMessage` with
 | AG-UI runs end after 50 seconds | Long tasks continue but the stream stops with `run_timeout` | [#12](https://github.com/allsrc/agent-taskbay/issues/12) |
 | AG-UI not verified against a real client or schema | Compatibility with real AG-UI clients is unknown | [#13](https://github.com/allsrc/agent-taskbay/issues/13) |
 | No automated browser tests for structured forms | Regressions rely on unit tests and manual checks | [#14](https://github.com/allsrc/agent-taskbay/issues/14) |
-| Replies can bypass an open approval request | An approval is a record and trigger, not a lock; there is no "approval required" policy | [#16](https://github.com/allsrc/agent-taskbay/issues/16) |
+| Nothing requires an approval by itself | The agent or a person has to ask for one; there is no "approval required" policy | [#16](https://github.com/allsrc/agent-taskbay/issues/16) |
 | No agent-side verification contract for the approval digest | "Executed as approved" cannot be proven | [#17](https://github.com/allsrc/agent-taskbay/issues/17) |
 | No adapter for framework-specific approval pauses (ADK) | Agents must use the approval-request extension | [#18](https://github.com/allsrc/agent-taskbay/issues/18) |
 | The project's extensions are not proposed to the A2A project | They are specific to Agent Taskbay | [#19](https://github.com/allsrc/agent-taskbay/issues/19) |

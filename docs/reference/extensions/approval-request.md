@@ -14,8 +14,10 @@
 | The request in its `INPUT_REQUIRED` status message | Reviewer authorization, expiry, an exact-revision decision and an audit trail |
 | **Honoring the outcome**: acting only on the approved action, and ideally verifying the digest it receives | Sending the approved action to the agent once |
 
-Agent Taskbay cannot stop an agent from acting without approval, and a person can still reply to the task in the chat composer while a request is open
-([#16](https://github.com/allsrc/agent-taskbay/issues/16) tracks an optional "approval required" policy). An approval is a record and a trigger, not a lock.
+While your request is open, Agent Taskbay sends nothing else to its conversation: ordinary messages are refused, and only an approved message can arrive. Agent Taskbay cannot stop an agent from
+acting without approval, though, and nothing forces an agent to ask ([#16](https://github.com/allsrc/agent-taskbay/issues/16) tracks an optional "approval required" policy).
+
+**Use a context ID of its own for each conversation.** An open request holds every task with the same `contextId`. An agent that uses one fixed context ID for all its work is held everywhere by one request.
 
 ## Request
 
@@ -54,10 +56,10 @@ The whole part may be at most 128 KB of JSON. Scope (agent, tenant, skill, task)
 1. After the observation is stored, Agent Taskbay looks at the task's **latest agent message that carries the input request** (a status message of an `INPUT_REQUIRED` task). If it contains a valid approval part, a **pending** request is opened. The first valid part in the message wins.
 2. The agent must advertise the URI in its stored card. The check reads the latest stored card snapshot, so load the catalog (`GET /api/agents`) after registering the agent ([negotiation rules](README.md#negotiation-rules)).
 3. Validation happens before anything is written. A malformed, over-limit or non-advertised request is ignored and the message stays ordinary content; it never fails the observation.
-4. The request key is `agent:<local task id>:<message id>:<first 16 hex characters of the action digest>`. A replay of the same message opens nothing new. A **changed** request (different message or different action) creates a new request, and the older open request on that task is marked `superseded`: only one approval is live per task. An existing request is never edited by the agent.
-5. The request has no requester (`requesterUserId` is `null`) and its audit entries record actor type `agent`. It uses the default policy: all outcomes allowed, separation of duties on, no assignee.
-6. A reviewer decides it. Only authenticated people with the `operate` permission for that agent (and skill) can: they may **approve**, **edit then approve**, **reject**, **request changes** or **delegate**. A decision binds to one revision and its digest. See [Approvals and ownership](../../guides/approvals-and-ownership.md).
-7. On approval (or edit-then-approve) Agent Taskbay sends the action **once** to the agent, as a message on the same task and context, via the normal command path. Rejecting or requesting changes sends nothing.
+4. The request key is `agent:<local task id>:<message id>:<first 16 hex characters of the action digest>`. A message ID longer than 195 characters is replaced by its SHA-256. A replay of the same message opens nothing new. A **changed** request (different message or different action) creates a new request, and the older open request on that task is marked `superseded`: only one approval is live per task. An existing request is never edited by the agent.
+5. The request has no requester (`requesterUserId` is `null`) and its audit entries record actor type `agent`. All outcomes are allowed and nobody is assigned. A person who opens a request on the task meanwhile is refused, so your request cannot be replaced by theirs.
+6. A reviewer decides it. Only authenticated people with the `operate` permission for that agent (and skill) can: they may **approve**, **edit then approve**, **reject**, **request changes** or **delegate**. People who caused the work can only reject it, unless the installation allows self-review ([who may decide](../../concepts/human-in-the-loop.md#nobody-approves-work-they-caused)). A decision binds to one revision and its digest. See [Approvals and ownership](../../guides/approvals-and-ownership.md).
+7. On approval (or edit-then-approve) Agent Taskbay sends the action **once** to the agent, as a message on the same task and context, via the normal command path. Rejecting or requesting changes sends nothing. After that, or when the request ran out, someone who had no part in the work may send you an ordinary message. **It is not an approval**: only a message with `metadata.approval` is.
 
 ## What the approved message carries
 
@@ -79,6 +81,8 @@ evidence are not done ([#17](https://github.com/allsrc/agent-taskbay/issues/17))
 
 Agent Taskbay records an execution for each approval and shows the task state it later observed. This is correlation, not proof that the agent did exactly what was approved.
 
+`metadata.approval` cannot be forged through Agent Taskbay: it refuses messages from people and API clients whose metadata has a key `approval` or `decision`.
+
 ## Limits and failure modes
 
 | Situation | Result |
@@ -88,7 +92,7 @@ Agent Taskbay records an execution for each approval and shows the task state it
 | Task not `INPUT_REQUIRED`, or the part is in an older message | No request |
 | Task finished before a decision | The request becomes `superseded`; a decision attempt answers `409` and authorizes nothing |
 | Not decided before `expiresAt` | The request becomes `expired`; deciding answers `409` |
-| Agent sends a new request | The old one is `superseded` |
+| Agent sends a new request | The old one is `superseded`. An approved text that was still queued is not sent (`A newer approval request opened first.`) |
 | Reviewer sets a different action | The approved revision is the edited one; its digest differs from what the agent proposed |
 
 - One live approval per task; there is no queue of requests per task.
