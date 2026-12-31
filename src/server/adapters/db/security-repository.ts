@@ -21,6 +21,7 @@ export class DatabaseAccessPolicyRepository implements AccessPolicyRepository {
   }
 }
 
+/** Only for the agent settings and card code, until it is told who is acting. */
 export async function requestAccessPolicy(em: EntityManager): Promise<AccessPolicy | undefined> {
   const principal = currentPrincipal();
   return principal ? new AccessPolicy(principal, await new DatabaseAccessPolicyRepository(em).grantsFor(principal)) : undefined;
@@ -32,13 +33,4 @@ export function taskFilter({ actor, scope }: Access): FilterQuery<TaskEntity> {
   if (scope === "all") return organization;
   if (!scope.length) return { ...organization, id: { $in: [] } };
   return { ...organization, $or: scope.map(({ agentId, skillId }) => ({ agentId, ...(skillId !== null ? { skillId } : {}) })) };
-}
-
-/** Indexed typed task predicates apply before pagination/content loading. Workers have no human context. */
-export async function taskAccessFilter(em: EntityManager): Promise<FilterQuery<TaskEntity>> {
-  const policy = await requestAccessPolicy(em);
-  if (!policy || policy.principal.role === "admin") return {};
-  const conditions = policy.grants.map((grant) => ({ agentId: grant.agentId,
-    ...(grant.skillId !== null ? { skillId: grant.skillId } : {}) }));
-  return conditions.length ? { $or: conditions } : { id: { $in: [] } };
 }

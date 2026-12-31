@@ -7,6 +7,11 @@ import type { AgentRecord, TaskRecord } from "../../domain/persistence-model";
 import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
+import { systemActor } from "../../application/ports/actor";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const now = new Date("2026-10-01T00:00:00.000Z");
 const agent = (organizationId: string, overrides: Partial<AgentRecord> = {}): AgentRecord => ({
@@ -30,9 +35,9 @@ async function contract(config: DatabaseConfig) {
     await connection.execute(`insert into agents (id, organization_id, card_url, source, enabled, created_at, updated_at) values ('${oldAgent}', '${orgId}', 'https://old.example.test/card', 'managed', true, now(), now())`);
     await connection.execute(`insert into tasks (id, organization_id, agent_id, tenant, remote_task_id, kind, state, created_at, updated_at) values ('${oldTask}', '${orgId}', '${oldAgent}', '', 'old', 'task', 'TASK_STATE_WORKING', now(), now())`);
     await orm.migrator.up();
-    const ports = createPersistenceRepositories(orm.em.fork());
+    const ports = createPersistenceRepositories(orm.em.fork(), everything);
     // Reads after a native update use a fresh entity manager, as separate requests do.
-    const fresh = () => createPersistenceRepositories(orm.em.fork());
+    const fresh = () => createPersistenceRepositories(orm.em.fork(), everything);
     expect(await ports.agents.findById(orgId, oldAgent)).toMatchObject({ taskDiscovery: "browse", taskDiscoveryHistoryDays: 7, taskDiscoveryPausedReason: null, extensionOverride: false });
     expect(await ports.tasks.findById(orgId, oldTask)).toMatchObject({ origin: "created", discoveredAt: null, trackedByUserId: null });
 

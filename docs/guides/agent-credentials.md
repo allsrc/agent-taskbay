@@ -90,7 +90,7 @@ Check the result in **Administration → Agent access**, card **Agent credential
 the catalog and run a discovery; a working binding shows the agent's card instead of an error.
 
 Storing again replaces the binding and enables it, which is how you rotate the credential itself. The previous value is not kept. Each store and revoke writes a `credential.rotated` or
-`credential.revoked` row to the audit log.
+`credential.revoked` row to the audit log, with the agent, as Taskbay's own act with the reason `provisioning`: the command line does not know which person ran it.
 
 ## Revoke a binding
 

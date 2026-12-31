@@ -19,6 +19,10 @@ import { SafeDispatchRetry } from "../../application/ports/command-dispatch";
 import { RemoteRejection } from "../../application/ports/remote-errors";
 import type { A2ACommandGateway } from "../../application/ports/command-dispatch";
 import { OutboxMessageEntity, TaskCommandEntity, TaskEventEntity, TaskEntity } from "./entities";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 async function contract(config: DatabaseConfig, directory: string) {
   let orm = await createDatabaseOrm(config);
@@ -136,8 +140,8 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(otherResult.status).toBe("succeeded");
     expect(await createPersistenceRepositories(orm.em.fork()).commands.findById(org.id, otherCommand.id)).toBeUndefined();
     const otherLocalId = (otherResult.resultJson as { localId: string }).localId;
-    expect(await createPersistenceRepositories(orm.em.fork()).tasks.findById(org.id, otherLocalId)).toBeUndefined();
-    expect(await createPersistenceRepositories(orm.em.fork()).tasks.findById(other.id, otherLocalId)).toMatchObject({ kind: "message", remoteTaskId: null });
+    expect(await createPersistenceRepositories(orm.em.fork(), everything).tasks.findById(org.id, otherLocalId)).toBeUndefined();
+    expect(await createPersistenceRepositories(orm.em.fork(), everything).tasks.findById(other.id, otherLocalId)).toMatchObject({ kind: "message", remoteTaskId: null });
     // Before the first card snapshot, the SDK's effective tenant still becomes the new task's durable identity.
     const defaultSend = await acceptCommand(admin, agent.id, { text: "Use the interface default" }, "tenant-default", { orm, store });
     await createCommandDispatcher({ orm, store, gateway: { dispatch: async () => ({ tenant: "acme", task: {
@@ -145,7 +149,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     } }) } }).runOne();
     const defaultResult = (await createPersistenceRepositories(orm.em.fork()).commands.findById(org.id, defaultSend.id))!;
     expect(defaultResult.status).toBe("succeeded");
-    expect(await createPersistenceRepositories(orm.em.fork()).tasks.findById(org.id, (defaultResult.resultJson as { localId: string }).localId)).toMatchObject({ tenant: "acme" });
+    expect(await createPersistenceRepositories(orm.em.fork(), everything).tasks.findById(org.id, (defaultResult.resultJson as { localId: string }).localId)).toMatchObject({ tenant: "acme" });
     expect(await orm.migrator.checkSchema()).toBe(false);
   } finally { await orm.close(true); }
 }

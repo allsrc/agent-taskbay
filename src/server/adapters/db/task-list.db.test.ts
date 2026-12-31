@@ -15,6 +15,10 @@ import { withTaskQueries } from "../../runtime/task-persistence";
 import { decodeTaskCursor } from "../../domain/task-cursor";
 import type { TaskListQuery } from "../../application/ports/persistence";
 import type { TaskRecord } from "../../domain/persistence-model";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 // Filters, cursor paging with tied update times, context siblings, and visibility for a skill-scoped member and a second organization.
 const base = Date.parse("2026-10-01T00:00:00.000Z");
@@ -27,7 +31,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agentA = await registry.add("https://agent-a.test/card");
     const agentB = await registry.add("https://agent-b.test/card");
-    const ports = createPersistenceRepositories(orm.em.fork());
+    const ports = createPersistenceRepositories(orm.em.fork(), everything);
     const org = (await ports.organizations.findBySlug("local"))!;
     const otherOrg = await ports.organizations.getOrCreate({ id: randomUUID(), slug: "other", name: "Other", createdAt: new Date(base), updatedAt: new Date(base) });
     const foreignAgent = await ports.agents.insert({ id: randomUUID(), organizationId: otherOrg.id, cardUrl: "https://foreign.test/card", source: "managed", enabled: true,

@@ -65,11 +65,11 @@ An extended Agent Card is fetched only by an administrator using the agent’s s
 Every read and every change is made as an **actor**, and the code that does it is told which one. There are two kinds:
 
 - **A person.** The server makes this actor from the session, never from anything in the request. It records how the person came in: `web` for the console and the HTTP API, `ag-ui` for the AG-UI adapter. The two are told apart by address, not by program: a script that uses a session cookie is also `web`.
-- **Taskbay itself**, always with a reason from a fixed list, such as storing what an agent reported or closing an expired approval. It can read everything it needs for its own jobs, and it can never send to an agent or decide an approval.
+- **Taskbay itself**, always with a reason from a fixed list, such as storing what an agent reported, closing an expired approval or escalating an overdue task. It can read everything it needs for its own jobs, and it can never send to an agent or decide an approval.
 
-If nobody is known, nothing is allowed. A person's membership, role and grants are read again inside each unit of work, so someone who was demoted a moment ago has only what they hold now, even if their request started earlier. Each accepted message, cancellation and approval decision is stored with the person, the way they came in, the agent and the task.
+If nobody is known, nothing is allowed. A person's membership, role and grants are read again inside each unit of work, so someone who was demoted a moment ago has only what they hold now, even if their request started earlier. Browsing and tracking an agent's tasks checks again when the agent has answered. Each accepted message, cancellation, approval decision, assignment, note and tracked task is stored with the person, the way they came in, the agent and the task.
 
-Some parts still take the signed-in person from the request instead of being told: assigning work, notes and escalation policies, browsing and tracking an agent's tasks, downloading files, and extended cards. They check the same roles and grants.
+Some parts still take the signed-in person from the request instead of being told: agent cards and an agent's discovery status, and **Administration**. They check the same roles and grants.
 
 ### What access checks do not cover
 

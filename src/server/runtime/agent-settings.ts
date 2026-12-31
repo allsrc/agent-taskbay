@@ -4,10 +4,12 @@ import { withRequestEntityManager } from "../adapters/db/orm";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { DatabaseIdentityRepository } from "../adapters/db/identity-repository";
 import { requestAccessPolicy } from "../adapters/db/security-repository";
+import { personActor } from "../application/ports/actor";
 import type { Principal } from "../application/ports/identity";
 import { DEFAULT_TASK_DISCOVERY_HISTORY_DAYS, DEFAULT_TASK_DISCOVERY_MODE, MAX_TASK_DISCOVERY_HISTORY_DAYS, TASK_DISCOVERY_MODES, effectiveTaskDiscovery,
   type TaskDiscoveryMode } from "../domain/discovery-mode";
 import { assertNicknameFree, NicknameTakenError, normalizeNickname } from "../domain/agent-label";
+import { accessFor } from "./access";
 import { taskDiscoveryCap } from "./runtime-config";
 import { startAutomaticDiscovery } from "./discovery-cursors";
 
@@ -95,7 +97,7 @@ export interface DiscoveryStatus {
 /** What an agent's task discovery is doing, for the agent page. Contains no agent-supplied text. */
 export async function readDiscoveryStatus(principal: Principal, agentId: string, orm?: MikroORM): Promise<DiscoveryStatus | undefined> {
   return withRequestEntityManager(async (em) => {
-    const ports = createPersistenceRepositories(em);
+    const ports = createPersistenceRepositories(em, await accessFor(em, personActor(principal, "web")));
     const agent = await ports.agents.findById(principal.organizationId, agentId);
     if (!agent?.enabled) return undefined;
     const policy = await requestAccessPolicy(em);

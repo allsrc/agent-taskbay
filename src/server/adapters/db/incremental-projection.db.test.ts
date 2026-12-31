@@ -15,6 +15,10 @@ import type { DatabaseConfig } from "./config";
 import { ProjectionMarkEntity, TaskProjectionEntity } from "./entities";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories, MikroOrmTaskEventRepository } from "./repositories";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const said = (id: string, text = id, role = "ROLE_AGENT"): JsonValue =>
   ({ statusUpdate: { taskId: "remote", contextId: "context", status: { state: "TASK_STATE_WORKING", message: { messageId: id, role, parts: [{ text }] } } } });
@@ -31,7 +35,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
     const agent = await new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning")).add("https://incremental.example.test/card");
-    const ports = () => createPersistenceRepositories(orm.em.fork());
+    const ports = () => createPersistenceRepositories(orm.em.fork(), everything);
     const org = (await ports().organizations.findBySlug("local"))!;
     const observe = createTaskObserver({ organizationId: org.id, agentId: agent.id, tenant: "", sessionId: randomUUID(), requestId: randomUUID(), source: "stream" }, { orm, store });
     const { localId } = await observe(said("m1"));

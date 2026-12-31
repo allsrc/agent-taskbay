@@ -18,6 +18,10 @@ import { createTaskObserver } from "../../runtime/task-persistence";
 import { createPushWorker, receivePush } from "../../runtime/push";
 import { loadPushCredentials } from "../../runtime/push-config";
 import { readJsonRequest } from "../../http/request-guard";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const snapshot = (id: string, state = "TASK_STATE_WORKING"): JsonValue => ({ task: { id, contextId: "context", status: { state } } });
 const credentials = loadPushCredentials({ A2A_PUSH_CALLBACK_ORIGIN: "https://console.example.test", A2A_PUSH_SIGNING_KEY: "ab".repeat(32) })!;
@@ -29,8 +33,8 @@ async function contract(config: DatabaseConfig, directory: string) {
     await orm.migrator.up();
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://push.example.test/card");
-    const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
-    const ports = () => createPersistenceRepositories(orm.em.fork());
+    const org = (await createPersistenceRepositories(orm.em.fork(), everything).organizations.findBySlug("local"))!;
+    const ports = () => createPersistenceRepositories(orm.em.fork(), everything);
     const observe = (event: JsonValue, tenant = "", enabled = true, agentId = agent.id, organizationId = org.id) =>
       createTaskObserver({ organizationId, agentId, tenant, sessionId: randomUUID(), requestId: randomUUID() }, { orm, store, managePush: enabled })(event);
     const firstTask = await observe(snapshot("shared"));
@@ -139,11 +143,11 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await ports().push.findByTaskId(org.id, existing.localId)).toBeUndefined();
     await worker().adopt(); await worker().adopt();
     const adopted = (await ports().push.findByTaskId(org.id, existing.localId))!;
-    const crash = await orm.em.fork().transactional((em) => createPersistenceRepositories(em).push.claim("crashed", new Date(), new Date(Date.now() + 15_000)));
+    const crash = await orm.em.fork().transactional((em) => createPersistenceRepositories(em, everything).push.claim("crashed", new Date(), new Date(Date.now() + 15_000)));
     expect(crash!.id).toBe(adopted.id);
     await orm.em.fork().nativeUpdate(PushRegistrationEntity, { id: adopted.id }, { leaseUntil: new Date(0) });
     await orm.close(true); orm = await createDatabaseOrm(config);
-    expect(await orm.em.fork().transactional((em) => createPersistenceRepositories(em).push.finish(crash!, new Date(),
+    expect(await orm.em.fork().transactional((em) => createPersistenceRepositories(em, everything).push.finish(crash!, new Date(),
       { status: "active", availableAt: new Date(), lastError: null }))).toBe(false);
     let recoveredId: string | undefined;
     await createPushWorker({ orm, store, credentials, gateway: {

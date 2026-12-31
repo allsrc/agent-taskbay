@@ -1,7 +1,8 @@
 import type { EntityManager, QueryResult } from "@mikro-orm/core";
 import type { EntityManager as SqlEntityManager } from "@mikro-orm/sql";
 import type { Access } from "../../application/ports/access";
-import type { AgentRepository, OrganizationRepository, TaskEventRepository } from "../../application/ports/persistence";
+import type { AgentRepository, OrganizationRepository, TaskEventRepository, TaskRepository } from "../../application/ports/persistence";
+import type { TaskLinkRepository } from "../../application/ports/task-links";
 import { DEFAULT_TASK_DISCOVERY_HISTORY_DAYS, DEFAULT_TASK_DISCOVERY_MODE, MAX_TASK_DISCOVERY_HISTORY_DAYS, isTaskDiscoveryMode, type TaskDiscoveryMode } from "../../domain/discovery-mode";
 import type { AgentCardSnapshotRecord, AgentRecord, OrganizationRecord, TaskEventRecord } from "../../domain/persistence-model";
 import { MikroOrmTaskCommandRepository } from "./command-repository";
@@ -260,13 +261,11 @@ export class MikroOrmTaskEventRepository implements TaskEventRepository {
   }
 }
 
-/** `access` decides which tasks are visible. Leaving it out keeps the older behavior, where a hidden sign-in decides; that form will go away. */
-export function createPersistenceRepositories(entityManager: EntityManager, access?: Access) {
+/** Everything that is kept per organization without regard to who asks. The caller checks access first. */
+function plainRepositories(entityManager: EntityManager) {
   return {
     organizations: new MikroOrmOrganizationRepository(entityManager),
     agents: new MikroOrmAgentRepository(entityManager),
-    tasks: new MikroOrmTaskRepository(entityManager, access),
-    taskLinks: new MikroOrmTaskLinkRepository(entityManager, access),
     taskEvents: new MikroOrmTaskEventRepository(entityManager),
     outbox: new MikroOrmOutboxRepository(entityManager),
     commands: new MikroOrmTaskCommandRepository(entityManager),
@@ -275,4 +274,13 @@ export function createPersistenceRepositories(entityManager: EntityManager, acce
     push: new MikroOrmPushRepository(entityManager),
     syncCursors: new MikroOrmSyncCursorRepository(entityManager),
   };
+}
+type PlainRepositories = ReturnType<typeof plainRepositories>;
+
+/** `access` decides which tasks are visible. Without one there are no task repositories at all, so forgetting it does not compile. */
+export function createPersistenceRepositories(entityManager: EntityManager): PlainRepositories;
+export function createPersistenceRepositories(entityManager: EntityManager, access: Access): PlainRepositories & { tasks: TaskRepository; taskLinks: TaskLinkRepository };
+export function createPersistenceRepositories(entityManager: EntityManager, access?: Access) {
+  const repositories = plainRepositories(entityManager);
+  return access ? { ...repositories, tasks: new MikroOrmTaskRepository(entityManager, access), taskLinks: new MikroOrmTaskLinkRepository(entityManager, access) } : repositories;
 }

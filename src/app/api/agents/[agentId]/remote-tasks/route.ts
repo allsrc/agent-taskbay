@@ -15,7 +15,7 @@ async function handleGET(request: Request, context: { params: Promise<{ agentId:
     if (!agent) return Response.json({ error: { message: "Unknown agent.", kind: "unknown_agent" } }, { status: 404 });
     const params = new URL(request.url).searchParams;
     const size = params.get("pageSize");
-    const result = await browseRemoteTasks(agent.id, {
+    const result = await browseRemoteTasks(actor, agent.id, {
       tenant: params.get("tenant") ?? "", contextId: params.get("contextId") ?? undefined, status: params.get("status") ?? undefined,
       pageToken: params.get("pageToken") ?? undefined, pageSize: size === null ? undefined : Number(size),
     });
