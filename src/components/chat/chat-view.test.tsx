@@ -7,6 +7,7 @@ import { ChatLanding } from "@/components/chat/chat-landing";
 import type { ConversationApprovals } from "@/components/chat/composer-state";
 import { SessionProvider } from "@/components/session-context";
 import { conversationKey } from "@/lib/conversations";
+import { navigationStarted } from "@/lib/pending-navigation";
 import type { CatalogEntry } from "@/shared/agent-types";
 import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE } from "@/shared/structured-form";
 import type { DurableTaskView, ThreadMessage } from "@/shared/task-types";
@@ -255,6 +256,17 @@ describe("a new chat", () => {
     expect(container.querySelector("h1")!.textContent).toBe("New chat with Deployer");
     path = address; await again();
     expect(container.querySelector("h1")!.textContent).toBe("Start one");
+    replace.mockRestore();
+  });
+  it("leaves the address alone while the screen that the person opened is still loading", async () => {
+    await start();
+    const replace = vi.spyOn(window.history, "replaceState").mockImplementation(() => undefined);
+    answer = () => { navigationStarted("/tasks"); return new Response(`event: snapshot\ndata: ${JSON.stringify(task("one", 1, data({})))}\n\nevent: end\ndata: {}\n\n`); };
+    await write("Start one");
+    await press("Send");
+    await act(async () => { await vi.waitFor(() => expect(useTaskStore.getState().tasks["local-one"]).toBeDefined()); });
+    expect(replace).not.toHaveBeenCalled();
+    navigationStarted(window.location.href);
     replace.mockRestore();
   });
   it("leaves the address alone once the person has gone to another screen", async () => {

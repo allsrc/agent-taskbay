@@ -38,6 +38,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { conversationKey, findConversation, groupConversations, isOpenTask, shouldAdoptConversationKey } from "@/lib/conversations";
 import type { OutgoingPart } from "@/lib/message-parts";
 import { apiFetch } from "@/lib/api-fetch";
+import { isNavigating } from "@/lib/pending-navigation";
 import { wireEvent, type WireEntry } from "@/lib/wire-sequence";
 import { agentStatus } from "@/shared/agent-status";
 import { defaultReturnImmediately } from "@/shared/agent-card";
@@ -262,8 +263,8 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
             if (adoptConversation) {
               setKey(nextKey);
               // Names the conversation in the address without remounting, which keeps the wire log and the options. Not after the
-              // person has moved on: it would rewrite the address of another screen.
-              if (shownNow.current) {
+              // person has moved on: it would rewrite the address of another screen, or stop the one they opened from coming.
+              if (shownNow.current && !isNavigating()) {
                 onAdopt?.(nextKey);
                 window.history.replaceState(null, "", `/chat/${nextKey}`);
               }
