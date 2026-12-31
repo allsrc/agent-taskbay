@@ -309,11 +309,11 @@ Taskbay sends one cancel request at a time, with a separate idempotency key for 
 
 Keep the dialog open until the run finishes. Closing or reloading the browser stops submitting further selections; already accepted commands continue. Reopening reads current permissions and states, so finished tasks cannot be selected again. After an uncertain result, check the task before requesting another cancel. The completed dialog saves a counts-only summary in the audit trail. If saving fails, **Save summary again** retries only the summary, using the same run ID.
 
-Open a task to see its detail page. The header shows the title, state, full task ID, context ID and agent. If the task waits for something, a notice under the header says so: **Waiting for your approval** or **Waiting for your input** when it is your turn, else who or what it waits for. Its button opens the approval or the chat. The buttons are:
+Open a task to see its detail page. The header shows the title, state, full task ID, context ID and agent. If the task waits for something, a notice under the header says so: **Waiting for your approval** or **Waiting for your input** when it is your turn, else who or what it waits for. **Approved** means that an approved answer is on its way to the agent. Its button opens the approval or the chat. The buttons are:
 
 - **Refresh** reloads the task.
 - **Open in chat** opens the conversation the task belongs to.
-- **Subscribe** asks the server for the task's latest state from the agent's stream (A2A `SubscribeToTask`). It is shown only while the task is active, and works when the agent supports it.
+- **Subscribe** asks the server for the task's latest state from the agent's stream (A2A `SubscribeToTask`). It is shown only while the task is active, to people who may send to the agent, and works when the agent supports it.
 - **Cancel task** opens **Cancel this task and related tasks**, with only the current task selected. It is shown only while the task is active, to people who may send to the agent.
 
 The cards are:

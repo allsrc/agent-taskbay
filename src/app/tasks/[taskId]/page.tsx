@@ -9,7 +9,7 @@ import { CancelTasksDialog } from "@/components/tasks/cancel-tasks-dialog";
 import { ContextSiblings } from "@/components/tasks/context-siblings";
 import { RelatedTasks } from "@/components/tasks/related-tasks";
 import { DiscoveredTaskNotice } from "@/components/tasks/discovered-task-notice";
-import { attentionOf, TaskAttention } from "@/components/tasks/task-attention";
+import { attentionOf, TaskAttention, useDelivery } from "@/components/tasks/task-attention";
 import { answeredForm, BubblePart } from "@/components/chat/part-content";
 import { personOf } from "@/components/chat/timeline";
 import { useConversationApprovals } from "@/components/chat/use-conversation-approvals";
@@ -39,6 +39,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
   const stored = task && task.kind !== "message" ? task.localId : undefined;
   const conversation = useConversationApprovals(stored);
   const requests = useServerResource<{ decisions: DecisionRequestView[] }>(stored ? `/api/decisions?taskId=${encodeURIComponent(stored)}` : null);
+  const delivery = useDelivery(task, requests);
   const viewer = useSession();
   const upsertTask = useTaskStore((state) => state.upsertTask);
   const [busy, setBusy] = useState<"subscribe" | null>(null);
@@ -59,7 +60,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
 
   const active = task.kind !== "message" && isActiveState(task.state);
   const references = referencesOf(task);
-  const attention = attentionOf(task, conversation.approvals);
+  const attention = attentionOf(task, conversation.approvals, delivery);
 
   async function subscribe() {
     if (!task) return;
@@ -92,7 +93,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
         <>
           <Button variant="outline" onClick={resource.refresh}><RefreshCw /> Refresh</Button>
           {/* Only a running task can be followed live or canceled, so finished tasks don't show dead buttons. */}
-          {active && (
+          {active && task.canOperate && (
             <Button variant="outline" onClick={subscribe} disabled={busy !== null} title="Reconnect to the agent's live updates for this task">
               {busy === "subscribe" ? <Loader2 className="animate-spin" /> : <Radio />} Subscribe
             </Button>

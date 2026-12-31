@@ -22,13 +22,14 @@ const task: DurableTaskView = { localId: "own", taskId: "remote-1", agentId: "a"
     said("m3", "user", { kind: "data", value: { env: "staging" }, mediaType: "application/json" }, { sender: { userId: "bob", name: "Bob", approvalId: "ap" } }),
     said("m4", "user", { value: "From elsewhere" }),
   ] };
-let container: HTMLDivElement, root: Root, shown: DurableTaskView, decisions: unknown[];
+let container: HTMLDivElement, root: Root, shown: DurableTaskView, decisions: unknown[], execution: string;
 beforeEach(() => {
   container = document.createElement("div"); document.body.append(container); root = createRoot(container); shown = task; decisions = [];
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("fetch", vi.fn(async (url: string) => {
     if (url.includes("conversationOf=")) return Response.json({ decisions: [], block: null });
+    if (url === "/api/decisions/ap") return Response.json({ executions: [{ status: execution }] });
     if (url.startsWith("/api/decisions")) return Response.json({ decisions });
     if (url.includes("/workflow")) return Response.json({ assignment: null, events: [], notes: [], people: {}, viewer: { userId: "ada", membershipId: "m", role: "operator" } });
     if (url.startsWith("/api/audit")) return Response.json({ entries: [], people: {}, agents: {}, context: {}, next: null, viewer: { userId: "ada", membershipId: "m", role: "operator" } });
@@ -56,11 +57,21 @@ it("names who wrote each message and words forms and answers", async () => {
 });
 it("shows only what the server says this person may do", async () => {
   await show();
-  for (const label of ["Cancel task", "Request approval", "Claim", "Add note"]) expect(button(label), label).toBeDefined();
+  for (const label of ["Subscribe", "Cancel task", "Request approval", "Claim", "Add note"]) expect(button(label), label).toBeDefined();
   await act(async () => root.unmount()); root = createRoot(container);
   shown = { ...task, canOperate: false };
   await show();
-  for (const label of ["Cancel task", "Request approval", "Claim", "Add note"]) expect(button(label), label).toBeUndefined();
+  for (const label of ["Subscribe", "Cancel task", "Request approval", "Claim", "Add note"]) expect(button(label), label).toBeUndefined();
+});
+it("does not ask for an answer while an approved one is on its way", async () => {
+  decisions = [{ id: "ap", title: "Delete it", status: "approved", requesterUserId: null, expiresAt: "2026-01-02T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" }, { id: "old", title: "Before", status: "rejected", requesterUserId: null, expiresAt: "2026-01-02T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z" }];
+  execution = "dispatching";
+  await show();
+  expect(container.textContent).toContain("The approved answer is on its way to the agent.");
+  expect(container.textContent).not.toContain("Waiting for your input");
+  execution = "succeeded";
+  await act(async () => { window.dispatchEvent(new Event("focus")); });
+  expect(container.textContent).toContain("Waiting for your input");
 });
 it("does not offer a request of your own while the agent waits for a decision on its request", async () => {
   decisions = [{ id: "ap", title: "Delete it", status: "pending", requesterUserId: null, expiresAt: new Date(Date.now() + 60_000).toISOString(), updatedAt: "2026-01-01T00:00:00Z" }];
