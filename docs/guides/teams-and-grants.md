@@ -99,13 +99,13 @@ A member with a skill grant cannot send to the agent without a skill, cannot pic
 
 ## Revoke access
 
-To revoke a grant, select **Revoke** on its row in **Agent access**, or send:
+To revoke a grant, select **Revoke** on its row in **Agent access** and confirm, or send:
 
 ```json
 { "action": "revokeGrant", "grantId": "GRANT_UUID" }
 ```
 
-To take one person out of a team, select the cross beside their name (**Remove**), or send `removeTeamMember` with the `teamId` and `membershipId`. They lose the team's grants but keep any grants made to them directly or to the whole organization.
+To take one person out of a team, select the cross beside their name (**Remove**) and confirm, or send `removeTeamMember` with the `teamId` and `membershipId`. They lose the team's grants but keep any grants made to them directly or to the whole organization.
 
 To switch off a whole team, send:
 

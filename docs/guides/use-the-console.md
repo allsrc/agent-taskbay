@@ -32,6 +32,8 @@ Screens that serve one of these jobs sit inside it: chats, **Find** (tasks start
 
 The browser tab carries the name of the open screen, such as the title of a task or an approval, so you can tell several tabs apart.
 
+You can work with the keyboard alone. The first press of Tab offers **Skip to the content**. An item you open from a list takes the focus, so the next Tab is inside it; **Back to the list**, the first thing there, returns to its row.
+
 A step that cannot be undone, such as **Approve and send**, or that removes something asks first, and starts on **Cancel**: pressing Enter twice does not confirm it.
 
 ## Home
@@ -55,18 +57,18 @@ With nothing selected, the right side shows where you left off: "You're all caug
 
 Opening the console, or coming back to its window, renews checks that are more than a minute old, in the background. See [When Taskbay asks an agent for its card](connect-an-agent.md#when-taskbay-asks-an-agent-for-its-card).
 
-Each row shows the agent's nickname (or card name) and the host and port of its card, so agents with the same name can be told apart. Use **Search agents or skills…** to filter by nickname, name, description, skill name or card URL.
+Each row shows the agent's nickname (or card name), its card name if it has a nickname, and the host and port of its card, so agents with the same name can be told apart. Use **Search agents or skills…** to filter by nickname, name, description, skill name or card URL.
 
 ![The sample agents, with the showcase card open](../images/agents.png)
 
-Select an agent to see its card. The settings (**Nickname**, **Stream replay** and the mode of **Task discovery**) are shown to administrators only.
+Select an agent to see its card: what it can do first, then how Taskbay reaches it. The settings (the mode of **Task discovery**, **Nickname** and **Stream replay**) come last and are shown to administrators only.
 
-- **Nickname**: your own name for the agent, which replaces the card name across the console. It must be unique. See [Nickname](connect-an-agent.md#2-register-it).
+- **Skills**: name and description of each public skill. Extra skills from a fetched extended card follow with an **Authenticated** pill; they cannot be selected for routing or grants.
 - **Capabilities**: streaming, push notifications, extended card, and the advertised extension URIs.
+- **Security**: the card signature result, advertised security schemes, and default input and output modes.
 - **Connection**: the binding, interface URL, protocol version, tenant or tenants, and how each advertised extension is used (negotiated, ignored, or required but not supported). See [Reading the Connection card](connect-an-agent.md#reading-the-connection-card).
 - **Task discovery**: how Taskbay finds tasks other systems started on this agent (**Browse only**, **Off**), with **Browse tasks** for people who may use it. Administrators choose the mode; the choices a deployment forbids are disabled and say so. Everyone else reads what applies. See [Task discovery](connect-an-agent.md#task-discovery).
-- **Skills**: name and description of each public skill. Extra skills from a fetched extended card follow with an **Authenticated** pill; they cannot be selected for routing or grants.
-- **Security**: the card signature result, advertised security schemes, and default input and output modes.
+- **Nickname**: your own name for the agent, which replaces the card name across the console. It must be unique. See [Nickname](connect-an-agent.md#2-register-it).
 
 **Start chat** opens a new chat with that agent. It appears when the agent is reachable, Taskbay can talk to it and you may send to it. If you may only look, the page says **Read only for you**. **Refresh Agent Card** asks the agent for its card now, for example after its owner changed it. When something is wrong with the agent, a notice says what and offers **Check now**, which does the same. **Remove** appears for administrators, for agents added in the console, not for agents configured through environment variables, and asks "Remove this agent from the catalog?" first.
 
@@ -94,16 +96,16 @@ An agent that cannot list tasks shows "This agent does not support listing tasks
 
 ### Start or continue a conversation
 
-**New chat** (in the sidebar, and at the top of **Work**) opens the chat page. **Start a chat** lists the agents you may send to. One that Taskbay cannot use now says why, for example **Not supported**, and opens its agent page. **Recent conversations** is below. If you have no agents, an administrator sees **Add an agent**. Chats belong to **Work**: the sidebar keeps **Work** selected while a chat is open, and on a phone the back button returns to it.
+**New chat** (in the sidebar, and at the top of **Work**) opens the chat page. **Start a chat** lists the agents you may send to, each with what its card says about it. One that Taskbay cannot use now says why, for example **Not supported**, and opens its agent page. **Recent conversations** is below. If you have no agents, an administrator sees **Add an agent**. Chats belong to **Work**: the sidebar keeps **Work** selected while a chat is open, and on a phone the back button returns to it.
 
 A conversation is the set of tasks and messages that share one agent, tenant and A2A `contextId`. One conversation can hold many tasks. It is not stored as its own record. The console groups the tasks you can read when it loads them. Each recent conversation shows its title (the start of the first message you sent), the agent, the task count, how long ago it changed and the state of its latest task.
 
 To continue a conversation, open it from **Recent conversations**, from **Open in chat** on a task, or from **Open chat** on [How tasks connect](#how-tasks-connect). Its URL starts with `/chat/c-`, and you can bookmark it.
 
-The chat header shows the title of the conversation, the agent, the `contextId` (once the agent has replied) and the latest task state. The browser tab carries the same title. It has three buttons:
+The chat header shows the title of the conversation, the agent and the latest task state, and on a computer the `contextId` (once the agent has replied). The browser tab carries the same title. It has three buttons:
 
 - **Options** opens per-request settings (below).
-- **{ } Wire** opens the **Sequence** panel, which is closed until you ask for it. It lists the A2A requests and events of this browser session, step by step, and says for each whether it came from you, the agent or Taskbay itself. A request is shown as composed: Taskbay adds the settings and credentials of the connection before it sends. Select a row to see its JSON. The panel is a diagnostic view of what this tab saw. It is not the stored record and is empty after a reload.
+- **{ } Wire** opens the **Wire** panel, which is closed until you ask for it. It lists the A2A requests and events of this browser session, step by step, and says for each whether it came from you, the agent or Taskbay itself. A request is shown as composed: Taskbay adds the settings and credentials of the connection before it sends. Select a row to see its JSON. The panel is a diagnostic view of what this tab saw. It is not the stored record and is empty after a reload.
 - **New conversation** (the pencil) starts a new, empty chat with the same agent.
 
 ### Send a message
@@ -118,13 +120,13 @@ Choose **+** (**Add a part**) to add more parts to the same message:
 | **Add file URL** | A URL reference. The console does not fetch it. The agent may. **Media type** follows the ending of the address, and you can correct it. |
 | **Add structured data** | A JSON value. It must parse, or you see "Invalid JSON: …". |
 
-Escape closes the menu. Each added part shows as a chip you can remove before sending. The line under **Text as** shows which media types the agent's card accepts. A part outside that list turns amber and says "not in card". The console still sends it, and the agent may reject it.
+Escape closes the menu. Each added part shows as a chip you can remove before sending. On a computer the line beside **Text as** says which media types the agent's card accepts. A part outside that list turns amber and says "not in card". The console still sends it, and the agent may reject it.
 
 The whole request, including base64 files, must stay under 16 MB. Larger requests fail with "Request body exceeds the 16 MB limit."
 
 ### Pick which task a message goes to
 
-When the conversation has unfinished tasks, a **Send to** row appears above the box. Each chip shows the start of a task ID and its state. The default is the newest task waiting for input or authorization, otherwise the newest unfinished task. **New task** sends inside the same conversation without a task ID, so the agent can open a new task or just reply. Tasks of a skill you may not send to are left out, and so is **New task** when the conversation has one, because that needs access to the whole agent.
+When the conversation has unfinished tasks, a **Send to** row appears above the box. It names each task by its title and state, the newest first. The default is the newest task waiting for input or authorization, otherwise the newest unfinished task. **New task** sends inside the same conversation without a task ID, so the agent can open a new task or just reply. Tasks of a skill you may not send to are left out, and so is **New task** when the conversation has one, because that needs access to the whole agent.
 
 If your access to an agent is limited to one skill, a **Skill** picker appears for new tasks, and each new task starts a new conversation context. See [skill routing](../reference/extensions/skill-routing.md).
 
@@ -170,7 +172,7 @@ Both steps are ordinary commands and show on the **Wire** panel. Text, structure
 When a task is waiting, the agent's message has a coloured border and a label:
 
 - **INPUT_REQUIRED**: the agent asked a question. Reply in the box. If the agent attached a list of `options` or `choices`, they show as buttons that send the chosen text. The hint in the box says what there is to answer with: options, a form, the agent's controls, or a plain reply.
-- **AUTH_REQUIRED**: the agent needs an authorization the console cannot supply. The bubble says "Complete the authorization the agent asked for, then reply here to resume. In-app credential exchange is not built yet."
+- **AUTH_REQUIRED**: the agent needs an authorization the console cannot supply. The bubble says so: give the agent the access it asks for, then reply here so it can go on. Taskbay cannot sign in for it or pass on a password. In lists this state reads **Auth required**.
 
 If the agent advertises the structured-form extension and sends a form, the bubble shows the form. Fill in the fields (required fields have a star) and choose the agent's submit button. The console checks the values first and shows an error under each invalid field. The values go to the agent as one JSON data part. A form that was already answered, or no longer applies, shows in words, and your answer shows as a list of the fields and what you entered. **Show the request as sent** and **Show the answer as sent** open the exact payload. If the agent's card defines a start form, a **Start with a form:** section appears above the box while **New task** is selected.
 
@@ -182,6 +184,11 @@ Agents that advertise A2UI can draw a small interface under their messages. Pres
 
 When the agent asks for an approval, its message says "Asked for approval:" with the title and risk; **Show the request as sent** expands the exact payload. Under the task, a **Needs your approval** card shows the title, risk, summary and expiry while the approval is open. **Approve…** opens a confirmation that shows exactly what will be sent; **Approve and send** sends it once. **Review or reject** opens the full approval page for every other outcome. The approval is also on **Home**. See [Approvals and ownership](approvals-and-ownership.md).
 
+Once it is decided, a line above the box says what became of it, with **Open approval**:
+
+- "The approved answer is on its way to the agent." You can write as well, but only if you have something to add: the agent gets the approved text by itself, usually within a second or two.
+- The approval was rejected, expired or sent back, or the approved text could not be delivered. The agent still waits, and your reply answers it.
+
 ### When you cannot send
 
 A notice takes the place of the message box when the server would refuse a message from you. What you had typed is kept and comes back with the box. Buttons, forms and the agent's controls above are shown but cannot be used.
@@ -190,7 +197,7 @@ A notice takes the place of the message box when the server would refuse a messa
 | --- | --- | --- |
 | This conversation is waiting for an approval | An approval is open for a task in it, and that holds the whole conversation, for everyone. | **Review approval** if you may decide it. Otherwise the notice says why someone else must, and **Open approval** leads to it. **New conversation** is always possible. |
 | Someone else must answer the agent | The agent asked for an approval and did not get one: it was rejected, expired, replaced or sent back, or the approved answer has not reached the agent yet. You had a part in this work. | **Propose a reply** opens a request that someone else approves. **Open approval** shows what happened, and is where to submit a new version of a request that was sent back. **Cancel task**, or **New conversation**. When several tasks wait like this, the notice is about one of them and says how many others there are. |
-| You can read this conversation | You have no **operate** access to the agent, or to the skill of the tasks here. | Ask an administrator for a grant. |
+| You can read here, but not send | You have no **operate** access to the agent, or to the skill of the tasks here. | Ask an administrator for a grant. |
 | Taskbay cannot talk to this agent | Its card offers nothing Taskbay can use. | See the agent page. |
 | This agent is no longer available | It was removed, or you lost access to it. | You can still read the conversation. |
 
@@ -236,11 +243,11 @@ Text can be viewed another way without changing it. Ordinary sentences carry no 
 
 | Option | Effect |
 | --- | --- |
-| **returnImmediately** | Ask the agent to return the task as soon as it exists instead of waiting. On by default. Agents whose card advertises streaming always start with it on; otherwise it starts from your **Settings** value. Taskbay then follows active tasks over the agent's stream, or by polling about every 15 seconds if the agent does not stream. |
-| **historyLength** | How many history messages the agent returns. Empty means no limit. Starts from your **Settings** value. |
-| **acceptedOutputModes** | Media types you accept. Starts from the agent card's output modes, or your **Settings** defaults if the card declares none. A star marks modes the card declares. |
-| **tenant** | Shown only when the agent card declares more than one tenant. Picks the tenant for a **new** conversation (it starts on the card's default). An existing conversation shows its own tenant and cannot change it. |
-| **referenceTaskIds** | Earlier tasks in this conversation that the next message builds on. Cleared after each send. |
+| **Return immediately** (`returnImmediately`) | Ask the agent to return the task as soon as it exists instead of waiting. On by default. Agents whose card advertises streaming always start with it on; otherwise it starts from your **Settings** value. Taskbay then follows active tasks over the agent's stream, or by polling about every 15 seconds if the agent does not stream. |
+| **History length** (`historyLength`) | How many history messages the agent returns. Empty means no limit. Starts from your **Settings** value. |
+| **Accepted answers** (`acceptedOutputModes`) | Media types you accept. Starts from the agent card's output modes, or your **Settings** defaults if the card declares none. A star marks modes the card declares. |
+| **Tenant** (`tenant`) | Shown only when the agent card declares more than one tenant. Picks the tenant for a **new** conversation (it starts on the card's default). An existing conversation shows its own tenant and cannot change it. |
+| **Build on earlier tasks** (`referenceTaskIds`) | Earlier tasks in this conversation that the next message builds on, by title. Cleared after each send. |
 
 These options stay for the chat you have open. They are not saved.
 
@@ -283,11 +290,11 @@ Chat, task pages, approvals and the task browser show IDs. Each one is labeled w
 | **Taskbay ID** | `localId` | Taskbay's own ID for a stored task, used in console links. Not an A2A ID; the agent never sees it. |
 | **Approval ID**, **Command ID**, **Digest** | | Taskbay's own records: an approval request, one request Taskbay sent to an agent, and a SHA-256 fingerprint of exact content. |
 
-On a task page the **Identifiers** panel lists every ID in full with this explanation. Values longer than 100 characters fold to three lines with **Show all**, so an unusually long ID cannot take over the panel; the copy icon always copies all of it. On a phone the copy icons are larger touch targets, and the explanation opens on tap. In the chat's **Send to** row the copy icon sits beside each task; in list rows (Tasks, Inbox) IDs are labeled but not copyable, because the whole row is a link. Open the task to copy.
+On a task page the **Identifiers** panel lists every ID in full with this explanation. Values longer than 100 characters fold to three lines with **Show all**, so an unusually long ID cannot take over the panel; the copy icon always copies all of it. On a phone the copy icons are larger touch targets, and the explanation opens on tap. In the rows of **Work** the ID is shortened and not copyable, because the whole row is a link. Open the task to copy.
 
 ## Work
 
-**Work** (URL `/tasks`) lists the tasks you can read, most recently updated first, 50 per page, with **Previous**, **Refresh** and **Next**. Filters: **All**, **Active**, **Needs you**, **Done**, **Mine**, **Overdue** **Unassigned** and **Discovered** (tasks another system started that someone tracked, or that were found automatically). Each row shows the title, state, short task ID, agent and last change. The header has **New chat** and **Find** (find tasks another system started; see [Browse an agent's tasks](#browse-an-agents-tasks)), and under the filters, **See how tasks connect across conversations** opens [How tasks connect](#how-tasks-connect). It also shows the assignee, the due time and "escalated" when they apply.
+**Work** (URL `/tasks`) lists the tasks you can read, most recently updated first, 50 per page, with **Previous**, **Refresh** and **Next**. Filters: **All**, **Active**, **Needs you**, **Done**, **Mine**, **Overdue**, **Unassigned** and **Discovered** (tasks another system started that someone tracked, or that were found automatically). Each row shows the title, state, agent, last change and shortened task ID, and the assignee, the due time and "escalated" when they apply. The header has **Find** (find tasks another system started; see [Browse an agent's tasks](#browse-an-agents-tasks)) and, on a phone, **New chat**. Under the filters, **See how tasks connect across conversations** opens [How tasks connect](#how-tasks-connect).
 
 A task another system started carries a **Discovered** tag in the list. Its page opens with a note, "Started outside Taskbay", saying who tracked it and when; **Dismiss** hides the note on this browser. In chat the conversation shows the same tag, and, since no person wrote the first message, is named after the task. You answer, steer and cancel it exactly like a task you started.
 
@@ -309,10 +316,10 @@ Taskbay sends one cancel request at a time, with a separate idempotency key for 
 
 Keep the dialog open until the run finishes. Closing or reloading the browser stops submitting further selections; already accepted commands continue. Reopening reads current permissions and states, so finished tasks cannot be selected again. After an uncertain result, check the task before requesting another cancel. The completed dialog saves a counts-only summary in the audit trail. If saving fails, **Save summary again** retries only the summary, using the same run ID.
 
-Open a task to see its detail page. The header shows the title, state, full task ID, context ID and agent. If the task waits for something, a notice under the header says so: **Waiting for your approval** or **Waiting for your input** when it is your turn, else who or what it waits for. **Approved** means that an approved answer is on its way to the agent. Its button opens the approval or the chat. The buttons are:
+Open a task to see its detail page. The header shows the title, state, full task ID, context ID and agent. If the task waits for something, a notice under the header says so: **Waiting for your approval** or **Waiting for your input** when it is your turn, else who or what it waits for. After an approval that was not given, it says what became of it. **Approved** means that an approved answer is on its way to the agent. Its buttons open the approval or the chat; where someone else must answer because you had a part in the work, **Propose a reply** opens a request that someone else approves. The buttons above it are:
 
-- **Refresh** reloads the task.
 - **Open in chat** opens the conversation the task belongs to.
+- **Refresh** reloads the task.
 - **Subscribe** asks the server for the task's latest state from the agent's stream (A2A `SubscribeToTask`). It is shown only while the task is active, to people who may send to the agent, and works when the agent supports it.
 - **Cancel task** opens **Cancel this task and related tasks**, with only the current task selected. It is shown only while the task is active, to people who may send to the agent.
 
@@ -338,7 +345,7 @@ The remote IDs come from the agent and are for diagnosis. The console uses `loca
 
 **How tasks connect** (URL `/flows`, opened from **Work**) is a read-only picture of one conversation. It does not define, run or schedule workflows.
 
-It shows conversations that contain at least one task. With several, a row of tabs lets you pick one. The default is the conversation with the most tasks. For the chosen conversation it shows:
+It shows conversations that contain at least one task. With several, **Conversation** lets you pick one: those with several tasks come first in the list. The default is the conversation with the most tasks. For the chosen conversation it shows:
 
 - the context ID and **Open chat**,
 - a **Conversation agent** box naming the agent,
@@ -354,13 +361,13 @@ The **Home** list (the inbox) gathers tasks waiting for a person and open approv
 
 ![Home open on a pending high-risk approval](../images/approval.png)
 
-**Notifications** lists your own notifications, newest first, 30 at a time, with **All** and **Unread** tabs, **Mark all read** and **Show older notifications**. Unread items have a dot. Items that ask you to do something, such as a new approval or a task waiting for input, carry an **Action** tag until it is done, by you or by someone else; then they say "done". Opening one marks it read and goes to the task or approval. Read marks are stored on the server, so they follow you across browsers. What triggers a notification, and the optional webhook, are in [Notifications](notifications.md).
+**Notifications** lists your own notifications, newest first, 30 at a time, with **All** and **Unread** tabs, **Mark all read** and **Show older notifications**. Unread items have a dot. Items that ask you to do something, such as a new approval or a task waiting for input, carry a **To do** tag, and **Done** once it is done, by you or by someone else. Opening one marks it read and goes to the task or approval. Read marks are stored on the server, so they follow you across browsers. What triggers a notification, and the optional webhook, are in [Notifications](notifications.md).
 
 ## Audit
 
 **Audit trail** is the organization-wide audit trail. It is a page of **Administration** (`/admin/audit`), so the Administration pages stay in view. An administrator who opens `/audit` is sent there; a non-admin who opens it sees "Administrators only". `/audit?taskId=…` is a single task's trail, reached from **View the full trail** on a task page.
 
-The trail is read-only and newest first, 25 entries at a time with **Show older entries**. Each entry is one sentence that names the people, agent, team or permission it is about ("You approved …", "Alice gave the team “Ops” read access to Deployer"), a time, and a link to the task. "Taskbay" is Taskbay itself, for example when an approval expires or a message is held back. A text that Taskbay sent because someone approved it reads "Text sent to … by Alice's approval". Entries of older releases may say less, for example "changed the role of someone". **Details** expands the exact facts: revision and digest, proposed or sent content, rationale, risk, expiry, delivery, message and command ID, and whether the person came through the console or AG-UI (**Via**). Note text is never shown, only that a note was added.
+The trail is read-only and newest first, 25 entries at a time with **Show older entries**. Each entry is one sentence that names the people, agent, team or permission it is about ("You approved …", "Alice gave the team “Ops” read access to Deployer"), a time, and in the organization-wide trail a link to the task. "Taskbay" is Taskbay itself, for example when an approval expires or a message is held back. A text that Taskbay sent because someone approved it reads "Text sent to … by Alice's approval". Entries of older releases may say less, for example "changed the role of someone". **Details** expands the exact facts: revision and digest, proposed or sent content, rationale, risk, expiry, delivery, message and command ID, and whether the person came through the console or AG-UI (**Via**). Note text is never shown, only that a note was added.
 
 ![The audit trail after an approval was requested and approved](../images/audit.png)
 
@@ -394,10 +401,10 @@ Administrators also see a link to **Administration** at the bottom of the page.
 
 | Page | What an administrator can do |
 | --- | --- |
-| **Overview** | See the number of people, enabled teams, grants in effect and agents, and what each role means. |
-| **People** | See everyone with their role, their teams and the agents they can reach, and why (through everyone, a team or a direct grant). With OIDC sign-in you can also **Add person** (name, their ID at the sign-in provider, role), change a role (the page asks first), **Deactivate** (they are signed out now; history stays) and **Reactivate**. You cannot add, change or deactivate yourself, and nobody can take away the last administrator who can sign in. In local development mode there is only the built-in administrator, so the page says so and offers no controls. See [Sign in and roles](sign-in-and-roles.md). |
-| **Teams** | **Create team**, **Add** or remove a member, **Disable** a team, and **Enable** it again from the list of disabled teams. See [Give people access to agents and skills](teams-and-grants.md). |
-| **Agent access** | **Grant access** (to everyone, a person or a team, for a whole agent or one skill, with Read or Read and operate), **Revoke** a grant, see which grants are paused and why, and see whether each agent has a credential and its kind ("configured", "revoked" or "none"). Secrets are set with a CLI on the server and never shown. See [Agent credentials](agent-credentials.md). |
+| **Overview** | See the number of people, enabled teams, grants in effect and agents, each leading to its page, and what each role means. |
+| **People** | See everyone with their role, their teams and the agents they can reach, and why (through everyone, a team or a direct grant; more than four fold behind **Show all**). With OIDC sign-in you can also **Add person** (name, their ID at the sign-in provider, role), change a role (the page asks first), **Deactivate** (they are signed out now; history stays) and **Reactivate**. You cannot add, change or deactivate yourself, and nobody can take away the last administrator who can sign in. In local development mode there is only the built-in administrator, so the page says so and offers no controls. See [Sign in and roles](sign-in-and-roles.md). |
+| **Teams** | **Create team**, **Add** or remove a member (the page asks first), **Disable** a team, and **Enable** it again from the list of disabled teams. See [Give people access to agents and skills](teams-and-grants.md). |
+| **Agent access** | **Grant access** (to everyone, a person or a team, for a whole agent or one skill, with Read or Read and operate), **Revoke** a grant (the page asks first), see which grants are paused and why, and see whether each agent has a credential and its kind ("configured", "revoked" or "none"). Secrets are set with a CLI on the server and never shown. See [Agent credentials](agent-credentials.md). |
 | **Policies** | **Escalation**: add a rule (**Applies to**, **Escalate to**, **Save rule**) and **Turn off** or **Turn on** a rule; see [Approvals and ownership](approvals-and-ownership.md#escalation). |
 | **Audit trail** | The organization-wide [audit trail](#audit). |
 | **Channel** | Whether the notification webhook is configured, how many deliveries succeeded, are waiting or gave up, the last failure, and **Send test notification**; see [Notifications](notifications.md). |
@@ -416,6 +423,7 @@ Administrators also see a link to **Administration** at the bottom of the page.
 | "Conversation not found" / "This conversation is unavailable in the current organization." | The link is from another organization, or you lost read access | Open the chat from **Recent conversations**, or ask for a grant |
 | "Task not found" | The task does not exist or you cannot read it. The server answers 404 rather than 403. | Ask an administrator for a grant |
 | "Your session ended." at the top of the screen | You were signed out: the session ran out, or an administrator changed your access | Copy anything you typed and have not sent, then choose **Sign in again**. You come back to the same screen. If you sign in again in another tab, the message goes away by itself. |
+| "This screen could not be loaded" | The connection was interrupted, or the console was updated while this tab was open. | Choose **Try again**, which loads the page again. |
 | "This screen stopped working" | The screen could not be drawn. Nothing on the server changed. | Choose **Try again**. If it keeps happening, tell your administrator, with the reference if one is shown. |
 | Banner ending "Retrying server sync…" | The browser could not load tasks from the server | Check the server is running. The console retries on the next live-update signal (about every 15 seconds), or about every 5–7 seconds while the live-update stream is down. |
 | "Administrators only" on **Audit trail** | You are not an administrator | Open a task and use **View the full trail** |
