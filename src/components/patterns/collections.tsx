@@ -86,56 +86,6 @@ export function ListItem({
 }
 
 /* ------------------------------------------------------------------ */
-/* LogStream — monospaced, levelled event output                       */
-/* ------------------------------------------------------------------ */
-
-export type LogLine = {
-  time: string
-  level: "debug" | "info" | "success" | "warn" | "error"
-  source?: string
-  message: string
-}
-
-const levelClass: Record<LogLine["level"], string> = {
-  debug: "text-subtle-foreground",
-  info: "text-info",
-  success: "text-success",
-  warn: "text-warning",
-  error: "text-danger",
-}
-
-export function LogStream({
-  lines,
-  title = "Output",
-  className,
-  maxHeight = 280,
-}: {
-  lines: LogLine[]
-  title?: string
-  className?: string
-  maxHeight?: number
-}) {
-  return (
-    <div className={cn("overflow-hidden rounded-lg border bg-code text-code-foreground", className)}>
-      <div className="flex h-9 items-center gap-2 border-b bg-sunken/60 px-3 font-mono text-[11px] tracking-wide text-muted-foreground uppercase">
-        <span className="size-1.5 rounded-full bg-success" aria-hidden="true" />
-        {title}
-      </div>
-      <ol className="overflow-auto p-3 font-mono text-xs leading-6" style={{ maxHeight }} role="log" aria-live="polite">
-        {lines.map((line, i) => (
-          <li key={i} className="flex gap-3 whitespace-nowrap">
-            <span className="text-subtle-foreground tabular-nums">{line.time}</span>
-            <span className={cn("w-12 shrink-0 uppercase", levelClass[line.level])}>{line.level}</span>
-            {line.source && <span className="w-20 shrink-0 truncate text-muted-foreground">{line.source}</span>}
-            <span className="whitespace-pre-wrap">{line.message}</span>
-          </li>
-        ))}
-      </ol>
-    </div>
-  )
-}
-
-/* ------------------------------------------------------------------ */
 /* DataTable — table on desktop, stacked cards on phones               */
 /* ------------------------------------------------------------------ */
 
@@ -209,59 +159,6 @@ export function DataTable<T>({
           </li>
         ))}
       </ul>
-    </div>
-  )
-}
-
-/* ------------------------------------------------------------------ */
-/* Toolbar                                                             */
-/* ------------------------------------------------------------------ */
-
-/** Horizontal action bar; scrolls sideways on small screens instead of wrapping. */
-export function Toolbar({ children, className }: { children: React.ReactNode; className?: string }) {
-  return (
-    <div
-      role="toolbar"
-      data-chrome
-      className={cn("flex items-center gap-1 overflow-x-auto rounded-xl border bg-card p-1 scrollbar-none", className)}
-    >
-      {children}
-    </div>
-  )
-}
-
-export function ToolbarSeparator() {
-  return <span className="mx-1 h-5 w-px shrink-0 bg-border" aria-hidden="true" />
-}
-
-/* ------------------------------------------------------------------ */
-/* AvatarStack                                                         */
-/* ------------------------------------------------------------------ */
-
-export function AvatarStack({
-  people,
-  max = 4,
-  size = "md",
-}: {
-  people: { name: string; initials: string }[]
-  max?: number
-  size?: "sm" | "md"
-}) {
-  const shown = people.slice(0, max)
-  const rest = people.length - shown.length
-  const dim = size === "sm" ? "size-6 text-[10px]" : "size-8 text-xs"
-  return (
-    <div className="flex -space-x-2" aria-label={people.map((p) => p.name).join(", ")}>
-      {shown.map((p) => (
-        <span key={p.name} title={p.name} className={cn("flex items-center justify-center rounded-full border-2 border-background bg-muted font-medium", dim)}>
-          {p.initials}
-        </span>
-      ))}
-      {rest > 0 && (
-        <span className={cn("flex items-center justify-center rounded-full border-2 border-background bg-sunken font-mono text-muted-foreground", dim)}>
-          +{rest}
-        </span>
-      )}
     </div>
   )
 }
