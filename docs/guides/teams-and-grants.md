@@ -45,23 +45,25 @@ In this example the agent is named "Billing agent" and has a skill named "Refund
 2. Select **Add**.
 3. Repeat for `Alan Turing (operator)`. **People** then lists both with the team.
 
-Each member appears as a row such as `Payments · Ada Lovelace`. Adding the same person twice has no effect.
+The card lists each member with their role. Someone who was deactivated later stays listed as `deactivated`; their membership in the team counts again when you reactivate them.
+
+Two enabled teams cannot have the same name, whatever the capitals.
 
 ### Grant the skill
 
-1. In the grant form, set the recipient to `Team: Payments`. The other choices are `Everyone in organization` and each person by name.
-2. In **Choose agent**, select `Billing agent`.
-3. In the scope list, select `Refunds`. Leave it on **Whole agent** to grant every skill.
-4. In the permission list, select **Read and operate**. Select **Read** instead for look-only access.
+1. Open **Agent access**. In **Who**, select `Payments` under **Teams**. The other choices are `Everyone in the organization` and each person by name.
+2. In **Agent**, select `Billing agent`.
+3. In **Covers**, select `Refunds`. Leave it on **Whole agent** to grant every skill.
+4. In **Permission**, select **Read and operate**. Select **Read** instead for look-only access.
 5. Select **Grant access**.
 
-The grant appears as a row: `Payments · Billing agent · refunds · operate`. The third field is the skill id, or `whole agent`.
+The grant appears under **Active grants**: `Billing agent · Refunds`, then `Team: Payments` and **Read and operate**. Granting the same access again changes nothing.
 
 ### Do the same through the API
 
 The **Administration** forms call `POST /api/admin/security`. You can send the same bodies from a browser session. A script must send the session cookie and, in OIDC mode, an `Origin` header equal to `A2A_AUTH_ORIGIN` (see [HTTP API](../reference/http-api.md#origin-check-csrf)).
 
-Read the IDs of teams, memberships and grants with `GET /api/admin/security`. It returns `{ organizationId, teams, memberships, teamMembers, grants, credentials }`.
+Read the IDs of teams, memberships and grants with `GET /api/admin/security`. It returns `{ organizationId, identity, inactiveMemberships, teams, memberships, teamMembers, grants, credentials }`.
 
 Create the team:
 
@@ -85,11 +87,11 @@ Use `"skillId": null` for the whole agent. For everyone, use `"subjectType": "or
 
 ## Check the result
 
-1. In **Administration**, **Agent access** lists each grant with the recipient, agent, skill and permission. Only enabled grants are listed.
+1. In **Administration**, **Agent access** lists each grant with the recipient, agent, skill and permission. **Active grants** apply now. **Paused grants** were not revoked but do not apply, and each says why: the team is disabled, the person is deactivated, or the agent was removed. They apply again when that reason is gone, so revoke the ones you no longer want.
 2. Ask a team member to sign in and open **Agents**. They see `Billing agent` with the description `Restricted skill access` and only the `Refunds` skill. The other skills, and the agent's own description, are hidden.
 3. When they start a task with that agent, the chat shows a **Skill** picker with only the granted skills. Taskbay sends the skill id to the agent in the skill-routing metadata.
 4. Their task lists show only tasks recorded for that skill.
-5. **Administration → Audit trail** records each change: `team.created`, `team.addTeamMember`, `access.granted`.
+5. **Administration → Audit trail** records each change: `team.created`, `team.member_added`, `access.granted`. Each entry stores the person, team, agent, skill and permission it is about.
 
 Browsing an agent's tasks and tracking them need an `operate` grant on the **whole** agent (or the administrator role). A skill grant never allows it, and a person with only skill grants never sees tracked or discovered tasks ([Task discovery](connect-an-agent.md#task-discovery)).
 
@@ -103,7 +105,7 @@ To revoke a grant, select **Revoke** on its row in **Agent access**, or send:
 { "action": "revokeGrant", "grantId": "GRANT_UUID" }
 ```
 
-To take one person out of a team, select **Remove** on their `Payments · Name` row, or send `removeTeamMember` with the `teamId` and `membershipId`. They lose the team's grants but keep any grants made to them directly or to the whole organization.
+To take one person out of a team, select the cross beside their name (**Remove**), or send `removeTeamMember` with the `teamId` and `membershipId`. They lose the team's grants but keep any grants made to them directly or to the whole organization.
 
 To switch off a whole team, send:
 
@@ -112,6 +114,8 @@ To switch off a whole team, send:
 ```
 
 All of the team's grants stop applying. On **Teams**, select **Disable** on the team and confirm.
+
+A disabled team keeps its people and grants and is listed under **Disabled teams**. Select **Enable** there, or send `enableTeam` with the `teamId`, and they apply again as they were. You cannot enable a team while another enabled team has its name; disable that one first.
 
 Revocation applies to the person's next request. A revoked grant is disabled, not deleted, and the change is audited as `access.revoked`. Work Taskbay has already accepted into the worker continues.
 
@@ -126,9 +130,12 @@ Errors from **Administration** appear as a red message above the forms.
 | Only **Whole agent** is offered as a scope | The agent's card has not been discovered, or it lists no skills. | Open the agent on the **Agents** page so its card loads, then reload **Agent access**. |
 | `400 Invalid access management request.` | The API body has a missing or extra field, an ID that is not a UUID, an unknown `permission` or `subjectType`, or a `name` longer than 200 characters. | Match the bodies above exactly. |
 | `Unknown agent.` | The agent ID is not an enabled agent in your organization. | Use an `id` from `GET /api/agents`. |
+| `This team is disabled. Enable it first.` | You added a person to a disabled team through the API. | Enable the team. |
+| `There is already an enabled team with this name.` | You created or enabled a team whose name another enabled team has. Capitals do not count. | Choose another name, or disable the other team. |
 | `Unknown grant subject.` | The person or team is unknown or disabled, or an `organization` grant names another organization's ID. | Use IDs from `GET /api/admin/security`. |
-| `Unknown team.` | The team ID is unknown or the team is disabled. | Use an enabled team. |
-| `Unknown membership.` | The membership ID is unknown or disabled. | Use an ID from `memberships` in `GET /api/admin/security`. |
+| `Unknown team.` | The team ID does not exist in your organization. | Use an ID from `teams` in `GET /api/admin/security`. |
+| `Unknown person.` | The membership ID does not exist in your organization. | Use an ID from `memberships` in `GET /api/admin/security`. |
+| `This person is deactivated. Reactivate them first.` | You added someone to a team who is deactivated. | Reactivate them under **People**. |
 | `Unknown grant.` | The grant ID does not exist in your organization. | Use an ID from `grants` in `GET /api/admin/security`. |
 | `403 This action is not permitted.` | A non-admin called the access API, or a mutating request had the wrong `Origin`. For a member: their role is `viewer`, or their grant does not cover the action or the skill they named. | Check the role and the grant. A viewer needs a role change to operate. |
 | A member sees an empty catalog, or `404` on a task link | They have no enabled grant for that agent or skill. Taskbay answers `404`, not `403`, so it does not reveal that the task exists. | Grant the agent or skill to the person, a team they belong to, or the organization. |
@@ -141,8 +148,8 @@ Errors from **Administration** appear as a red message above the forms.
 
 - A skill grant relies on the agent. Taskbay picks the skill and sends it, but cannot check that the agent enforces it. Use skill grants only for agents whose enforcement you have reviewed. See the [skill routing reference](../reference/extensions/skill-routing.md).
 - When a card snapshot is available, a skill grant must name a skill on the public Agent Card; an extended-only or unknown skill is refused with `Only skills on the public Agent Card can be granted.` Without any stored card snapshot, grant creation can accept the ID, but sending still checks the public skill and skill-routing support.
-- The same grant can be created twice. Each copy is a separate row, and revoking one leaves the other in force. Check the list before granting again.
-- Teams cannot be renamed, deleted or re-enabled. Disabling is the only change. A disabled team is hidden from **Teams** and **People**, and its grants do not apply.
+- Older versions could store the same grant twice. Each copy is a separate row, and revoking one leaves the other in force, so revoke both.
+- Teams cannot be renamed or deleted, only disabled and enabled.
 - A grant on an `admin` is accepted and has no effect.
 - There is no CLI for teams or grants, and no sync from identity-provider groups. Provider group and role claims grant nothing.
 - Teams cannot be escalation targets.

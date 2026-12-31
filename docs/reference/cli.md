@@ -215,7 +215,9 @@ npm run auth:provision -- --issuer https://idp.example.com --subject 00u1abcd --
 | `--role <role>` | yes | `admin`, `operator` or `viewer`. See [HTTP API](http-api.md#authentication-and-roles) for what each can do. |
 | `--offline-pglite` | with PGlite | Acknowledges that the web server is stopped. Without it the script refuses on PGlite. |
 
-On success it prints `Identity membership provisioned.` On bad or missing flags it throws the usage line and exits non-zero. The script reads
+On success it prints `Identity membership provisioned.` On bad or missing flags it throws the usage line and exits non-zero. It also exits non-zero, and changes
+nobody, when the change would take away the last administrator who can sign in (`This is the last administrator who can sign in. Make someone else an
+administrator first.`) or when the person's account is disabled on the server. The first person of a new organization can have any role. The script reads
 `A2A_DATABASE_*` from the shell and does not check for pending migrations, so apply migrations first.
 
 ## `npm run security:credentials`

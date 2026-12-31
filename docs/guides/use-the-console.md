@@ -323,7 +323,7 @@ The **Home** list (the inbox) gathers tasks waiting for a person and open approv
 
 ## Audit
 
-**Audit trail** is the organization-wide audit trail. It is the last tab of **Administration** (`/admin/audit`), so the Administration tabs stay in view. An administrator who opens `/audit` is sent there; a non-admin who opens it sees "Administrators only". `/audit?taskId=…` is a single task's trail, reached from **View the full trail** on a task page.
+**Audit trail** is the organization-wide audit trail. It is a page of **Administration** (`/admin/audit`), so the Administration pages stay in view. An administrator who opens `/audit` is sent there; a non-admin who opens it sees "Administrators only". `/audit?taskId=…` is a single task's trail, reached from **View the full trail** on a task page.
 
 The trail is read-only and newest first, 25 entries at a time with **Show older entries**. Each entry is one sentence ("You approved …", "The agent requested approval: …"), a time, and a link to the task. **Details** expands the exact facts: revision and digest, proposed or sent content, rationale, risk, expiry and delivery result. Note text is never shown, only that a note was added.
 
@@ -355,16 +355,17 @@ Administrators also see a link to **Administration** at the bottom of the page.
 
 ## Administration (administrators only)
 
-**Administration** is its own area, with a tab for each job. Everything here loads from the server and applies to the whole organization. If you are not an administrator the page says "Administrators only" and the server answers 403.
+**Administration** is its own area, with a page for each job. On a computer the pages are listed in groups on the left; on a phone a menu at the top switches between them. Everything here loads from the server and applies to the whole organization. If you are not an administrator the page says "Administrators only" and the server answers 403.
 
-| Tab | What an administrator can do |
+| Page | What an administrator can do |
 | --- | --- |
-| **Overview** | See the number of people, teams, active grants and agents, and what each role means. |
-| **People** | See everyone with their role, their teams and the agents they can reach, and why (through everyone, a team or a direct grant). With OIDC sign-in you can also **Add person** (name, identity-provider subject, role), change a role, **Deactivate** (they are signed out now; history stays) and **Reactivate**. You cannot change or deactivate yourself. In local development mode there is only the built-in administrator, so the page says so and offers no controls. See [Sign in and roles](sign-in-and-roles.md). |
-| **Teams** | **Create team**, **Add** or remove a member, and **Disable** a team. See [Give people access to agents and skills](teams-and-grants.md). |
-| **Agent access** | **Grant access** (to everyone, a person or a team, for a whole agent or one skill, with Read or Read and operate), **Revoke** a grant, and see whether each agent has a credential and its kind ("configured", "revoked" or "none"). Secrets are set with a CLI on the server and never shown. See [Agent credentials](agent-credentials.md). |
-| **Policies & alerts** | **Escalation**: add a rule (**Applies to**, **Escalate to**, **Save rule**) and **Turn off** or **Turn on** a rule; see [Approvals and ownership](approvals-and-ownership.md#escalation). **Notification channel**: whether the webhook is configured, how many deliveries succeeded, are waiting or gave up, the last failure, and **Send test notification**; see [Notifications](notifications.md). |
+| **Overview** | See the number of people, enabled teams, grants in effect and agents, and what each role means. |
+| **People** | See everyone with their role, their teams and the agents they can reach, and why (through everyone, a team or a direct grant). With OIDC sign-in you can also **Add person** (name, their ID at the sign-in provider, role), change a role (the page asks first), **Deactivate** (they are signed out now; history stays) and **Reactivate**. You cannot add, change or deactivate yourself, and nobody can take away the last administrator who can sign in. In local development mode there is only the built-in administrator, so the page says so and offers no controls. See [Sign in and roles](sign-in-and-roles.md). |
+| **Teams** | **Create team**, **Add** or remove a member, **Disable** a team, and **Enable** it again from the list of disabled teams. See [Give people access to agents and skills](teams-and-grants.md). |
+| **Agent access** | **Grant access** (to everyone, a person or a team, for a whole agent or one skill, with Read or Read and operate), **Revoke** a grant, see which grants are paused and why, and see whether each agent has a credential and its kind ("configured", "revoked" or "none"). Secrets are set with a CLI on the server and never shown. See [Agent credentials](agent-credentials.md). |
+| **Policies** | **Escalation**: add a rule (**Applies to**, **Escalate to**, **Save rule**) and **Turn off** or **Turn on** a rule; see [Approvals and ownership](approvals-and-ownership.md#escalation). |
 | **Audit trail** | The organization-wide [audit trail](#audit). |
+| **Channel** | Whether the notification webhook is configured, how many deliveries succeeded, are waiting or gave up, the last failure, and **Send test notification**; see [Notifications](notifications.md). |
 
 ## When it fails
 
