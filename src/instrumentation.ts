@@ -7,6 +7,8 @@ export async function register() {
   loadArtifactStoreConfig();
   const { loadArtifactCleanup } = await import("./server/runtime/maintenance");
   loadArtifactCleanup();
+  const { selfReviewAllowed } = await import("./server/runtime/approval-policy");
+  selfReviewAllowed();
   if (process.env.A2A_COMMAND_WORKER_MODE === "external") {
     if ((process.env.A2A_DATABASE_PROFILE ?? "pglite") === "pglite") throw new Error("External command workers require PostgreSQL.");
     return;

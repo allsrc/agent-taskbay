@@ -1,11 +1,16 @@
 import type { AgentRecord, JsonValue, OutboxMessageRecord, TaskCommandRecord } from "../../domain/persistence-model";
+import type { ApprovalGate } from "./approval-gate";
+import type { AuditLog } from "./audit-log";
 import type { AgentRepository, TaskCommandRepository, OutboxRepository } from "./persistence";
 
 export interface CommandUnitOfWork {
-  run<T>(work: (ports: { agents: AgentRepository; commands: TaskCommandRepository; outbox: OutboxRepository }) => Promise<T>): Promise<T>;
+  run<T>(work: (ports: { agents: AgentRepository; commands: TaskCommandRepository; outbox: OutboxRepository; gate: ApprovalGate; audit: AuditLog;
+    /** Whether this person may operate the agent (or skill) now. */
+    mayOperate(organizationId: string, userId: string, target: { agentId: string; skillId: string | null }): Promise<boolean> }) => Promise<T>): Promise<T>;
 }
 export interface A2ACommandGateway {
-  dispatch(agent: AgentRecord, command: TaskCommandRecord, params: Record<string, JsonValue>): Promise<JsonValue>;
+  /** Runs `beforeSend` when everything else is ready and lets its `HeldMessage` through, in which case nothing was sent. */
+  dispatch(agent: AgentRecord, command: TaskCommandRecord, params: Record<string, JsonValue>, beforeSend?: () => Promise<void>): Promise<JsonValue>;
 }
 export interface CommandResponseSink {
   /** Response ingestion and fenced command/outbox success share one transaction. */
@@ -13,3 +18,10 @@ export interface CommandResponseSink {
 }
 export class SafeDispatchRetry extends Error {}
 export class PermanentDispatchFailure extends Error {}
+/** Why Taskbay kept back a message it had accepted. */
+export const HELD_KINDS = ["approval_open", "sender_not_permitted"] as const;
+export type HeldKind = (typeof HELD_KINDS)[number];
+/** The message must not go out any more. The text is shown to its sender. */
+export class HeldMessage extends Error {
+  constructor(readonly kind: HeldKind, message: string) { super(message); }
+}

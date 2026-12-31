@@ -1,7 +1,8 @@
 import type { EntityManager } from "@mikro-orm/core";
 import type { DurableTaskView } from "../../shared/task-types";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
-import { DecisionError, DecisionService, actionDigest } from "../application/services/decisions";
+import { AGENT_KEY, DecisionError, DecisionService, actionDigest } from "../application/services/decisions";
+import { eventDigest } from "../application/services/event-identity";
 import { findAgentApprovalRequest } from "../application/services/agent-approval";
 import { APPROVAL_REQUEST_EXTENSION_URI } from "../../shared/extensions/uris";
 import type { Access } from "../application/ports/access";
@@ -20,9 +21,11 @@ export async function openAgentApprovalIfRequested(transaction: EntityManager, a
   const card = snapshot?.normalizedCardJson as { capabilities?: { extensions?: Array<{ uri?: unknown }> } } | undefined;
   if (!card?.capabilities?.extensions?.some((extension) => extension.uri === APPROVAL_REQUEST_EXTENSION_URI)) return;
   const ports = decisionPorts(transaction, access, store);
+  // A key has at most 255 characters. A message ID that does not fit is replaced by its digest, or the request would never open.
+  const messageId = found.messageId.length > 195 ? eventDigest(found.messageId) : found.messageId;
   try {
     await new DecisionService({ run: (_actor, work) => work(ports) }).openFromAgent(ports, { organizationId, taskId: view.localId, // The key names the message and the exact content, so an agent that changes what it asks gets a new request (which supersedes the old one), never a mutation of an existing one.
-      requestKey: `agent:${view.localId}:${found.messageId}:${actionDigest(found.request.action).slice(0, 16)}`,
+      requestKey: `${AGENT_KEY}${view.localId}:${messageId}:${actionDigest(found.request.action).slice(0, 16)}`,
       title: found.request.title, summary: found.request.summary, risk: found.request.risk, action: found.request.action, lifetimeMs: found.request.lifetimeMs });
   } catch (error) {
     // An invalid or conflicting request stays ordinary message content; it must not abort the observation.

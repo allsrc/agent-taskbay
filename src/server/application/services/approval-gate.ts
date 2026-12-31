@@ -1,0 +1,75 @@
+import type { DecisionRequestRecord } from "../../domain/decision-model";
+import type { JsonValue } from "../../domain/persistence-model";
+import { barReason, involvement, type BarReason, type Contributor } from "../../domain/review-rule";
+import type { ApprovalBlock } from "../../../shared/approval-block";
+import type { ReviewerStanding } from "../../../shared/decision-types";
+import type { PersonAccess } from "../ports/access";
+import type { ApprovalGate, SendTarget, WaitingApproval } from "../ports/approval-gate";
+import type { PersonActor } from "../ports/actor";
+import type { DecisionRepository } from "../ports/decisions";
+
+const id = (value: JsonValue | undefined) => (typeof value === "string" && value ? value : null);
+
+/** What a message can reach, read from the parameters that are stored and later sent. The only place that reads a target from a message. */
+export function sendTarget(params: Record<string, JsonValue>): SendTarget {
+  return { taskId: id(params.taskId), contextId: id(params.contextId),
+    referenceTaskIds: Array.isArray(params.referenceTaskIds) ? params.referenceTaskIds.filter((value): value is string => typeof value === "string") : [] };
+}
+
+export const BLOCK_TEXT: Record<ApprovalBlock["kind"], string> = {
+  approval_open: "This conversation is waiting for an approval. Decide or reject it, cancel the task, or start a new conversation.",
+  approval_unanswered: "The agent asked for an approval and did not get one. You had a part in this work, so someone else must answer.",
+};
+
+/**
+ * Why this person may not send to the target now, or null. While an approval is open nobody may (D7). When the agent asked for one and
+ * did not get it, the people who caused the work may not answer in its place (D13), unless the installation lets people review their own work.
+ */
+export async function sendBlock({ gate, access }: { gate: ApprovalGate; access: PersonAccess }, selfReview: boolean, agentId: string, target: SendTarget, now: Date): Promise<ApprovalBlock | null> {
+  const { organizationId, userId } = access.actor;
+  const block = (kind: ApprovalBlock["kind"], found: WaitingApproval[]): ApprovalBlock => {
+    // Someone may send here without being allowed to read every task in the conversation. Then they learn only that there is a request.
+    const readable = found.filter((request) => access.allows(request.agentId, "read", request.skillId));
+    return { kind, hidden: found.length - readable.length, requests: readable.map(({ id, taskId, title, status, expiresAt }) => ({ id, taskId, title, status, expiresAt: expiresAt.toISOString() })) };
+  };
+  const open = await gate.blocking(organizationId, agentId, target, now);
+  if (open.length) return block("approval_open", open);
+  if (selfReview) return null;
+  const unanswered = await gate.unanswered(organizationId, agentId, target);
+  if (!unanswered.length) return null;
+  const contributors = await gate.contributors(organizationId, unanswered.map((request) => request.taskId));
+  const own = unanswered.filter((request) => contributors.get(request.taskId)?.some((contributor) => contributor.userId === userId));
+  return own.length ? block("approval_unanswered", own) : null;
+}
+
+export interface Involvement {
+  /** The part a person had in the work a request is about. */
+  part(request: DecisionRequestRecord, userId: string): BarReason | null;
+  contributors(taskId: string): readonly Contributor[];
+}
+
+/** Who had which part in the work under review, for one request or a page of them: two queries either way. */
+export async function loadInvolvement(ports: { gate: Pick<ApprovalGate, "contributors">; requests: Pick<DecisionRepository, "currentAuthors"> },
+  organizationId: string, requests: readonly DecisionRequestRecord[]): Promise<Involvement> {
+  const authors = await ports.requests.currentAuthors(organizationId, requests.map((request) => request.id));
+  const contributors = await ports.gate.contributors(organizationId, [...new Set(requests.map((request) => request.taskId))]);
+  const of = (taskId: string) => contributors.get(taskId) ?? [];
+  return { contributors: of, part: (request, userId) => involvement(userId, { requesterUserId: request.requesterUserId, authorUserId: authors.get(request.id) ?? null }, of(request.taskId)) };
+}
+
+/** Why someone else must decide this request, under the rule of this installation. */
+export const barFor = (request: DecisionRequestRecord, part: BarReason | null, selfReview: boolean) =>
+  barReason(part, { selfReview, separationOfDuties: request.policy.separationOfDuties });
+
+/** What a person may do with a request now. `decide` enforces the same rules. */
+export function reviewerStanding(request: DecisionRequestRecord, reader: { actor: PersonActor; mayOperate: boolean; part: BarReason | null; selfReview: boolean; now: Date }): ReviewerStanding {
+  const { actor } = reader;
+  const withdraws = request.requesterUserId === actor.userId;
+  const running = request.expiresAt > reader.now;
+  const pending = running && request.status === "pending";
+  if (!pending && !(running && request.status === "changes_requested")) return { mayDecide: false, mayReject: false, barred: null };
+  const barred = barFor(request, reader.part, reader.selfReview);
+  const assignedToOther = request.assignedMembershipId !== null && request.assignedMembershipId !== actor.membershipId;
+  return { barred, mayDecide: reader.mayOperate && pending && !barred && (!assignedToOther || actor.role === "admin"),
+    mayReject: reader.mayOperate && (withdraws || (pending && request.policy.allowedOutcomes.includes("reject"))) };
+}

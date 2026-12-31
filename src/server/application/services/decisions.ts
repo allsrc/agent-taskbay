@@ -8,9 +8,12 @@ import type { AuditAuthor } from "../ports/audit-log";
 import type { DecisionPorts, DecisionUnitOfWork } from "../ports/decisions";
 import type { Clock } from "../ports/clock";
 import type { AuditAction } from "../../../shared/audit-actions";
+import { BAR_TEXT } from "../../../shared/bar-text";
+import { barFor, loadInvolvement } from "./approval-gate";
 import { authorize, isAdministrator } from "./authorization";
 import { eventDigest } from "./event-identity";
 import type { JsonValue } from "../../domain/persistence-model";
+import { barReason, involvement } from "../../domain/review-rule";
 import { finishedTask } from "../../domain/task-state";
 import type { NotificationEvent } from "../../domain/notification-model";
 import { parseFormDefinition, validateForm } from "../../../shared/structured-form";
@@ -22,6 +25,7 @@ export class DecisionError extends Error {
 export const MAX_DECISION_LIFETIME_MS = 30 * 24 * 60 * 60 * 1000;
 export const ALL_OUTCOMES: DecisionOutcome[] = ["approve", "reject", "edit", "request_changes", "delegate"];
 export const DEFAULT_POLICY: DecisionPolicy = { allowedOutcomes: ALL_OUTCOMES, separationOfDuties: true };
+const BARRED_REVIEWER = "This person had a part in the work, so someone else must review it.";
 const MAX_ACTION_DATA_BYTES = 64 * 1024;
 /** Closing a request that ran out or whose task is finished is Taskbay's own act, whoever happened to notice. */
 const SWEEP = systemActor("decision-sweep");
@@ -63,6 +67,8 @@ export function validateAction(action: ProposedAction): ProposedAction {
 }
 
 const ACTIVE = ["pending", "changes_requested"];
+/** The start of every request key that Taskbay makes for a request an agent opened. Callers cannot use it. */
+export const AGENT_KEY = "agent:";
 
 export interface OpenDecisionInput {
   principal: PersonActor;
@@ -95,7 +101,8 @@ export type DecideResult =
   | { kind: "refused"; reason: "expired" | "superseded"; request: DecisionRequestRecord };
 
 export class DecisionService {
-  constructor(private readonly work: DecisionUnitOfWork, private readonly clock: Clock = { now: () => new Date() }) {}
+  /** `selfReview`: people may decide work they had a part in. Left out, they may not. */
+  constructor(private readonly work: DecisionUnitOfWork, private readonly clock: Clock = { now: () => new Date() }, private readonly selfReview = false) {}
 
   /** Every state change is audited and announces itself to live views in the same transaction. */
   private async record(ports: DecisionPorts, author: AuditAuthor, request: Pick<DecisionRequestRecord, "organizationId" | "taskId" | "agentId">, fact: { action: AuditAction; targetId: string; eventKey: string }, event: NotificationEvent) {
@@ -114,6 +121,7 @@ export class DecisionService {
   async open(input: OpenDecisionInput) {
     authorize(input.principal, "operate");
     if (!input.requestKey || input.requestKey.length > 255) throw new DecisionError("A request key of 1–255 characters is required.", 400);
+    if (input.requestKey.startsWith(AGENT_KEY)) throw new DecisionError(`Request keys that start with "${AGENT_KEY}" belong to requests that agents open.`, 400);
     if (!input.title.trim() || input.title.length > 300 || input.summary.length > 4000) throw new DecisionError("Invalid decision title or summary.", 400);
     if (!["low", "medium", "high"].includes(input.risk)) throw new DecisionError("Invalid risk.", 400);
     const action = validateAction(input.action);
@@ -122,15 +130,21 @@ export class DecisionService {
       throw new DecisionError("Expiry must be in the future and within 30 days.", 400);
     const allowed = (input.policy?.allowedOutcomes ?? ALL_OUTCOMES).filter((outcome) => ALL_OUTCOMES.includes(outcome));
     if (!allowed.includes("approve") && !allowed.includes("edit")) throw new DecisionError("A policy must allow an approving outcome.", 400);
-    const policy: DecisionPolicy = { allowedOutcomes: [...new Set(allowed)], separationOfDuties: input.policy?.separationOfDuties ?? true };
+    if (input.policy?.separationOfDuties === false && !this.selfReview) throw new DecisionError("On this installation nobody may decide their own request.", 403);
+    const policy: DecisionPolicy = { allowedOutcomes: [...new Set(allowed)], separationOfDuties: input.policy?.separationOfDuties ?? !this.selfReview };
     return this.work.run(input.principal, async (ports) => {
       const task = await ports.tasks.findById(input.principal.organizationId, input.taskId);
       if (!task) throw new DecisionError("Task not found.", 404);
       if (task.kind !== "task" || !task.remoteTaskId) throw new DecisionError("Decisions apply only to A2A tasks.", 409);
       ports.requireOperate(task.agentId, task.skillId ?? null);
       if (finishedTask(task)) throw new DecisionError("The task is already finished.", 409);
-      if (input.assignedMembershipId && !await ports.canOperate(task.organizationId, input.assignedMembershipId, task.agentId, task.skillId ?? null))
-        throw new DecisionError("The assignee cannot operate this agent.", 422);
+      if (input.assignedMembershipId) {
+        const [assignee] = await ports.operators(task.organizationId, { agentId: task.agentId, skillId: task.skillId ?? null }, [input.assignedMembershipId]);
+        if (!assignee) throw new DecisionError("The assignee cannot operate this agent.", 422);
+        const { userId } = input.principal;
+        const part = involvement(assignee.userId, { requesterUserId: userId, authorUserId: userId }, (await ports.gate.contributors(task.organizationId, [task.id])).get(task.id) ?? []);
+        if (barReason(part, { selfReview: this.selfReview, separationOfDuties: policy.separationOfDuties })) throw new DecisionError(BARRED_REVIEWER, 422);
+      }
       return this.persist(ports, task, { author: input.principal, requestKey: input.requestKey, title: input.title.trim(), summary: input.summary, risk: input.risk,
         action, policy, assignedMembershipId: input.assignedMembershipId ?? null, expiresAt: input.expiresAt, now });
     });
@@ -179,7 +193,14 @@ export class DecisionService {
     }
     // Only one approval may be live per task: older open requests can no longer authorize anything.
     for (const older of await ports.decisions.lockActiveForTask(task.organizationId, task.id)) {
-      if (older.id !== id) await this.close(ports, older, "superseded", now, author);
+      if (older.id === id) continue;
+      if (author.kind === "person" && older.requesterUserId === null) {
+        // A person's request must not end the agent's own question without an answer to it. The refusal undoes the insert above.
+        if (older.expiresAt > now) throw new DecisionError("The agent is waiting for a decision on its own request. Decide that one first.", 409);
+        await this.close(ports, older, "expired", now);
+        continue;
+      }
+      await this.close(ports, older, "superseded", now, author);
     }
     await this.record(ports, author, request, { action: "decision.requested", targetId: id, eventKey: `decision-requested:${id}` },
       { kind: "approval.requested", taskId: task.id, subjectId: id, ...(authorUserId ? { actorUserId: authorUserId } : {}) });
@@ -249,19 +270,28 @@ export class DecisionService {
       // Not `tasks`: a task this reviewer cannot see is still there, and must not close the request for everyone.
       const task = await ports.facts.task(org, request.taskId);
       if (!task || finishedTask(task) || !task.remoteTaskId) return { kind: "refused", reason: "superseded", request: await this.close(ports, request, "superseded", now) };
-      if (request.status !== "pending") throw new DecisionError("Awaiting a revised proposal before it can be decided.", 409);
-      if (!request.policy.allowedOutcomes.includes(input.outcome)) throw new DecisionError("Policy does not allow this outcome.", 403);
-      if (request.policy.separationOfDuties && request.requesterUserId === input.principal.userId) throw new DecisionError("The requester cannot decide their own request.", 403);
-      if (request.assignedMembershipId && request.assignedMembershipId !== input.principal.membershipId && !isAdministrator(ports.actor))
+      const rejects = input.outcome === "reject";
+      // The person who opened a request may always take it back, whatever it is waiting for and whatever its policy allows.
+      const withdraws = rejects && request.requesterUserId === input.principal.userId;
+      if (request.status !== "pending" && !withdraws) throw new DecisionError("Awaiting a revised proposal before it can be decided.", 409);
+      if (!request.policy.allowedOutcomes.includes(input.outcome) && !withdraws) throw new DecisionError("Policy does not allow this outcome.", 403);
+      const involved = await loadInvolvement({ gate: ports.gate, requests: ports.decisions }, org, [request]);
+      const part = involved.part(request, input.principal.userId);
+      // A rejection authorizes nothing, so neither a part in the work nor an assignment stands in its way. No request can lock a conversation.
+      const barred = barFor(request, part, this.selfReview);
+      if (barred && !rejects) throw new DecisionError(BAR_TEXT[barred], 403);
+      if (request.assignedMembershipId && request.assignedMembershipId !== input.principal.membershipId && !isAdministrator(ports.actor) && !rejects)
         throw new DecisionError("This request is assigned to someone else.", 403);
       if (input.expectedRevision !== request.currentRevision) throw new DecisionError("A newer revision exists; review it before deciding.", 409);
 
       const revisions = await ports.decisions.revisions(org, request.id);
       let revision = revisions.find((candidate) => candidate.number === request.currentRevision);
       if (!revision) throw new DecisionError("Decision revision is missing.", 500);
-      if (input.outcome === "delegate" && (input.delegateMembershipId === input.principal.membershipId ||
-        !await ports.canOperate(org, input.delegateMembershipId!, request.agentId, request.skillId)))
-        throw new DecisionError("The delegate cannot operate this agent.", 422);
+      if (input.outcome === "delegate") {
+        const [delegate] = input.delegateMembershipId === input.principal.membershipId ? [] : await ports.operators(org, request, [input.delegateMembershipId!]);
+        if (!delegate) throw new DecisionError("The delegate cannot operate this agent.", 422);
+        if (barFor(request, involved.part(request, delegate.userId), this.selfReview)) throw new DecisionError(BARRED_REVIEWER, 422);
+      }
       if (edit && edit.kind !== revision.action.kind) throw new DecisionError("An edit cannot change the kind of action.", 422);
       if (edit && edit.kind === "send_data" && revision.action.kind === "send_data" && formDigest(edit) !== formDigest(revision.action))
         throw new DecisionError("An edit can change the values but not the form they answer.", 422);
@@ -285,7 +315,9 @@ export class DecisionService {
         id: randomUUID(), organizationId: org, requestId: request.id, revisionId: revision.id, revisionDigest: revision.digest,
         outcome: input.outcome, rationale: input.rationale, reviewerUserId: input.principal.userId,
         reviewerMembershipId: input.principal.membershipId, delegateMembershipId: input.delegateMembershipId ?? null,
-        idempotencyKey: input.idempotencyKey, inputDigest, policy: request.policy, createdAt: now,
+        idempotencyKey: input.idempotencyKey, inputDigest, createdAt: now,
+        // Stored whether or not it was allowed to matter, so the record shows it.
+        policy: { ...request.policy, selfReview: part !== null },
       });
       const updated = await ports.decisions.updateRequest({ ...request, status: nextStatus, currentRevision: nextRevision, assignedMembershipId: assigned, updatedAt: now });
 

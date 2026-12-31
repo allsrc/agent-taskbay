@@ -7,6 +7,8 @@ const { loadArtifactStoreConfig } = await import("../src/server/runtime/artifact
 loadArtifactStoreConfig();
 const { loadArtifactCleanup } = await import("../src/server/runtime/maintenance");
 loadArtifactCleanup();
+const { selfReviewAllowed } = await import("../src/server/runtime/approval-policy");
+selfReviewAllowed();
 const { startWorkerHealthServer } = await import("../src/server/workers/health-server");
 const stopHealth = await startWorkerHealthServer();
 const { closeDatabaseOrm } = await import("../src/server/adapters/db/orm");
