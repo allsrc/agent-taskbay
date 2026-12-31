@@ -9,28 +9,24 @@ import type { ArtifactStore } from "../application/ports/artifact-store";
 import { ObserveTaskService, eventDigest } from "../application/services/observe-task";
 import { TaskQueryService } from "../application/services/task-query";
 import { eventSubject } from "../application/services/task-projection";
-import { bootstrapDefaultLocalOrganization } from "../adapters/db/default-organization";
 import { artifactStore } from "./artifact-store";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { withRequestEntityManager } from "../adapters/db/orm";
 import type { JsonValue, TaskEventSource } from "../domain/persistence-model";
 import type { StreamMetadata } from "../application/ports/subscriptions";
 import type { TaskOrigin } from "../domain/discovery-mode";
-import { requestAccessPolicy } from "../adapters/db/security-repository";
-import { currentPrincipal } from "../adapters/auth/principal-context";
+import { systemActor, type PersonActor } from "../application/ports/actor";
+import { accessFor } from "./access";
 
 export { artifactStore };
 
-export async function withTaskQueries<T>(work: (queries: TaskQueryService, organizationId: string) => Promise<T>, orm?: MikroORM, store: ArtifactStore = artifactStore) {
+/** Task reads as this person sees them, in their organization. Access is loaded once for everything `work` does. */
+export async function withTaskQueries<T>(actor: PersonActor, work: (queries: TaskQueryService, organizationId: string) => Promise<T>, orm?: MikroORM, store: ArtifactStore = artifactStore) {
   return withRequestEntityManager(async (em) => {
-    const repositories = createPersistenceRepositories(em);
-    const principal = currentPrincipal();
-    const organization = principal ? await repositories.organizations.findById(principal.organizationId) :
-      await bootstrapDefaultLocalOrganization(repositories.organizations);
-    if (!organization) throw new Error("Unknown query organization.");
+    const access = await accessFor(em, actor);
+    const repositories = createPersistenceRepositories(em, access);
     const names = async (userIds: string[]) => Object.fromEntries((userIds.length ? await em.find(UserEntity, { id: { $in: userIds } }) : []).map((user) => [user.id, user.displayName]));
-    const policy = await requestAccessPolicy(em);
-    return work(new TaskQueryService(repositories.tasks, repositories.agents, names, { events: repositories.taskEvents, commands: repositories.commands, store }, repositories.taskLinks, (task) => policy?.allows(task.agentId, "operate", task.skillId ?? null) ?? false), organization.id);
+    return work(new TaskQueryService(repositories.tasks, repositories.agents, names, { events: repositories.taskEvents, commands: repositories.commands, store }, repositories.taskLinks, (task) => access.allows(task.agentId, "operate", task.skillId ?? null)), actor.organizationId);
   }, orm);
 }
 
@@ -42,7 +38,7 @@ export interface ObservationSession {
   historyRefresh?: boolean;
   /** The event is the one-time read of a finished task: its artifacts supersede what was assembled from chunks. */
   finalRead?: boolean;
-  organizationId?: string;
+  organizationId: string;
   agentId: string;
   tenant?: string;
   sessionId: string;
@@ -54,7 +50,8 @@ export interface ObservationSession {
 
 /**
  * Shared command/worker ingestion adapter; callers never persist browser events. It answers with the task's header: reading the
- * content back would make every event cost as much as the task is long.
+ * content back would make every event cost as much as the task is long. It always acts as Taskbay itself: what an agent reports is
+ * stored whole, no matter whose request brought it in.
  */
 export function createTaskObserver(session: ObservationSession, options: {
   orm?: MikroORM; store?: ArtifactStore;
@@ -73,9 +70,8 @@ export function createTaskObserver(session: ObservationSession, options: {
   const occurrences = new Map<string, number>();
   const directThreadId = randomUUID();
   return async (event: JsonValue): Promise<TaskHead> => withRequestEntityManager(async (em) => {
-    const repositories = createPersistenceRepositories(em);
-    const organization = session.organizationId ? await repositories.organizations.findById(session.organizationId) :
-      await bootstrapDefaultLocalOrganization(repositories.organizations);
+    const access = await accessFor(em, systemActor("ingestion"));
+    const organization = await createPersistenceRepositories(em, access).organizations.findById(session.organizationId);
     if (!organization) throw new Error("Unknown observation organization.");
     const store = options.store ?? artifactStore;
     const archived = await externalizeBinary(event, organization.id, store);
@@ -87,7 +83,7 @@ export function createTaskObserver(session: ObservationSession, options: {
     const connection = subject.append === true && options.connectionId ? `:connection:${options.connectionId}` : "";
     return em.transactional(async (transaction) => {
       await options.beforeObserve?.(transaction);
-      const ports = createPersistenceRepositories(transaction);
+      const ports = createPersistenceRepositories(transaction, access);
       const service = new ObserveTaskService(ports.agents, ports.tasks, ports.taskEvents, ports.outbox, undefined, ports.taskLinks);
       const view = await service.observe({
         ...session, organizationId: organization.id, tenant: session.tenant ?? "",
@@ -115,7 +111,7 @@ export function createTaskObserver(session: ObservationSession, options: {
         // Only the newest prompt can ask for an approval, so the rest of the content stays unread.
         const waiting = await ports.tasks.findById(organization.id, view.localId, false);
         const prompt = waiting && await ports.tasks.latestPrompt(waiting);
-        await openAgentApprovalIfRequested(transaction, organization.id, { ...view, messages: prompt ? [prompt] : [], artifacts: [] }, store);
+        await openAgentApprovalIfRequested(transaction, access, organization.id, { ...view, messages: prompt ? [prompt] : [], artifacts: [] }, store);
       }
       if (options.manageSubscription !== false) {
         const task = await ports.tasks.findById(organization.id, view.localId, false);

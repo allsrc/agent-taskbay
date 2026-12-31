@@ -1,0 +1,310 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { MikroORM } from "@mikro-orm/core";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
+import { personActor, systemActor, type PersonActor } from "../../application/ports/actor";
+import type { OrganizationRole } from "../../application/ports/identity";
+import { DecisionService } from "../../application/services/decisions";
+import type { JsonValue } from "../../domain/persistence-model";
+import * as agentExtensions from "../../runtime/agent-extensions";
+import * as agUi from "../../runtime/ag-ui";
+import { authorizedArtifact } from "../../runtime/artifacts";
+import * as audit from "../../runtime/audit";
+import * as commands from "../../runtime/commands";
+import * as decisions from "../../runtime/decisions";
+import { browseRemoteTasks } from "../../runtime/discovery";
+import * as inbox from "../../runtime/inbox";
+import * as notifications from "../../runtime/notifications";
+import * as subscriptions from "../../runtime/subscriptions";
+import * as taskHistory from "../../runtime/task-history";
+import * as taskPersistence from "../../runtime/task-persistence";
+import { createWorkflowService, listPolicies } from "../../runtime/workflow";
+import { accessFor } from "../../runtime/access";
+import { withPrincipal } from "../auth/principal-context";
+import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
+import { DatabaseAgentRegistry } from "./agent-registry";
+import type { DatabaseConfig } from "./config";
+import { ArtifactAccessEntity, DecisionRequestEntity, MembershipEntity, SecurityAuditEntity, TaskCommandEntity, TaskEntity } from "./entities";
+import { createGrant } from "./grant-repository";
+import { provisionIdentity } from "./identity-repository";
+import { createDatabaseOrm } from "./orm";
+import { createPersistenceRepositories } from "./repositories";
+
+const HOUR = 3_600_000;
+const working = (id: string, state = "TASK_STATE_WORKING"): JsonValue => ({ task: { id, contextId: `ctx-${id}`, status: { state, timestamp: "2026-10-03T00:00:00Z" } } });
+
+/** What somebody got: the status of a refusal, "nothing" for an answer that shows nothing, or "answered". */
+async function outcome(work: () => unknown): Promise<unknown> {
+  try {
+    const value = await work() as { items?: unknown[]; tasks?: unknown[] } | unknown[] | undefined | number | boolean;
+    const list = Array.isArray(value) ? value : value && typeof value === "object" ? value.items ?? value.tasks : undefined;
+    return !value || list?.length === 0 ? "nothing" : "answered";
+  } catch (error) { return (error as { status?: number }).status ?? error; }
+}
+
+function suite(open: (directory: string) => DatabaseConfig) {
+  let directory: string, orm: MikroORM, store: FilesystemArtifactStore, org: string, agentId: string;
+  let admin: PersonActor, operator: PersonActor, reader: PersonActor, nobody: PersonActor, foreignAdmin: PersonActor, task: { localId: string }, sent: string;
+  const options = () => ({ orm, store });
+  const person = async (subject: string, role: OrganizationRole, organizationId = org) =>
+    personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, displayName: subject, organizationId, role }), "web");
+  const grant = (to: PersonActor, permission: "read" | "operate", skillId: string | null = null) => orm.em.fork().transactional((tx) =>
+    createGrant(tx, admin, { subjectType: "membership", subjectId: to.membershipId, agentId, skillId, permission }));
+  const membership = (who: PersonActor, change: Partial<{ role: string; enabled: boolean }>) => orm.em.fork().nativeUpdate(MembershipEntity, { id: who.membershipId }, change);
+  const observe = (event: JsonValue, skillId: string | null = null) => taskPersistence.createTaskObserver({ organizationId: org, agentId, skillId, sessionId: randomUUID(), requestId: randomUUID() }, options())(event);
+  const dispatch = (answer: JsonValue) => commands.createCommandDispatcher({ ...options(), gateway: { dispatch: async () => answer } }).runOne();
+  const command = (id: string) => orm.em.fork().findOneOrFail(TaskCommandEntity, { id });
+  const service = () => decisions.createDecisionService(options());
+  const request = async (by: PersonActor, taskId: string, extra: object = {}) => (await service().open({ principal: by, taskId, requestKey: randomUUID(), title: "Approve", summary: "", risk: "low",
+    action: { kind: "send_message", text: "Go ahead" }, expiresAt: new Date(Date.now() + HOUR), policy: { separationOfDuties: false }, ...extra })).request;
+  const decide = (by: PersonActor, requestId: string, answer: "approve" | "reject" = "reject") => service().decide({ principal: by, requestId, outcome: answer, rationale: "Because", expectedRevision: 1, idempotencyKey: randomUUID() });
+
+  beforeAll(async () => {
+    directory = await mkdtemp(join(tmpdir(), "agent-taskbay-actor-"));
+    orm = await createDatabaseOrm(open(directory));
+    store = new FilesystemArtifactStore(join(directory, "objects"));
+    if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
+    await orm.migrator.up();
+    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
+    const agent = await registry.add("https://agent.test/card"); agentId = agent.id;
+    await registry.recordDiscovery(agentId, { resolvedCardUrl: agent.cardUrl, rawCardJson: {}, complianceJson: {}, digest: "d".repeat(64), displayName: "Agent", description: null, protocolSnapshotVersion: "1",
+      normalizedCardJson: { skills: [{ id: "public" }, { id: "other" }], capabilities: { extensions: [{ uri: SKILL_ROUTING_EXTENSION }] } } });
+    const { organizations } = createPersistenceRepositories(orm.em.fork());
+    org = (await organizations.findBySlug("local"))!.id;
+    const foreign = await organizations.getOrCreate({ id: randomUUID(), slug: "foreign", name: "Foreign", createdAt: new Date(), updatedAt: new Date() });
+    [admin, operator, reader, nobody] = [await person("admin", "admin"), await person("operator", "operator"), await person("reader", "operator"), await person("nobody", "operator")];
+    foreignAdmin = await person("foreign", "admin", foreign.id);
+    await grant(operator, "operate"); await grant(reader, "read");
+    task = await observe(working("shared"));
+    sent = (await commands.acceptCommand(admin, agentId, { text: "Start" }, "started", options())).id;
+    await dispatch(working("answer"));
+    await request(admin, task.localId);
+  }, 60_000);
+  afterAll(async () => { await orm?.close(true); await rm(directory, { recursive: true, force: true }); });
+
+  describe("every runtime function", () => {
+    const remote = { get: async () => working("shared") };
+    const body = (key: string) => ({ threadId: "thread", runId: key, messages: [{ id: "m", role: "user", content: "Hi" }] });
+    const send = (input: object) => (who: PersonActor) => commands.acceptCommand(who, agentId, input, randomUUID(), options());
+    /** What a person gets with no grant, with a read grant, with an operate grant, and as administrator of another organization. */
+    const CALLS: Array<[string, (who: PersonActor) => unknown, [none: unknown, read: unknown, operate: unknown, foreign: unknown]]> = [
+      ["acceptCommand", send({ text: "Hi" }), [403, 403, "answered", 404]],
+      ["acceptCommand: reply", send({ text: "Hi", taskId: "shared" }), [404, 403, "answered", 404]],
+      ["acceptCommand: cancel", send({ action: "cancelTask", taskId: "shared" }), [404, 403, "answered", 404]],
+      ["readCommand", (who) => commands.readCommand(who, sent, orm), ["nothing", "answered", "answered", "nothing"]],
+      ["waitForCommand", (who) => commands.waitForCommand(who, sent, undefined, orm), [404, "answered", "answered", 404]],
+      ["withTaskQueries", (who) => taskPersistence.withTaskQueries(who, (queries, id) => queries.detail(id, task.localId), orm, store), ["nothing", "answered", "answered", "nothing"]],
+      ["withTaskQueries: list", (who) => taskPersistence.withTaskQueries(who, (queries, id) => queries.contentPage(id), orm, store), ["nothing", "answered", "answered", "nothing"]],
+      ["readTaskFeed", (who) => subscriptions.readTaskFeed(who, task.localId, 0, orm), [404, "answered", "answered", 404]],
+      ["ensureTaskSubscription", (who) => subscriptions.ensureTaskSubscription(who, agentId, "", "shared", orm), [404, 403, "answered", 404]],
+      ["advertisedExtensionUris", (who) => agentExtensions.advertisedExtensionUris(who, agentId, orm), [403, "answered", "answered", 403]],
+      ["startAgUiRun", async (who) => { const run = await agUi.startAgUiRun(who, agentId, body(who.userId), new AbortController().signal, options()); await run.cancel(); return true; }, [403, 403, "answered", 404]],
+      ["refreshTaskHistory", (who) => taskHistory.refreshTaskHistory(who, task.localId, {}, { ...options(), gateway: remote }), [404, 403, "answered", 404]],
+      ["listDecisions", (who) => decisions.listDecisions(who, {}, { orm }), ["nothing", "answered", "answered", "nothing"]],
+      ["readDecision", async (who) => decisions.readDecision(who, (await request(admin, task.localId)).id, options()), ["nothing", "answered", "answered", "nothing"]],
+      ["listEligibleReviewers", (who) => decisions.listEligibleReviewers(who, task.localId, { orm }), ["nothing", "answered", "answered", "nothing"]],
+      ["createDecisionService: open", (who) => request(who, task.localId), [404, 403, "answered", 404]],
+      ["createDecisionService: decide", async (who) => decide(who, (await request(admin, task.localId)).id), [404, 403, "answered", 404]],
+      ["createDecisionService: revise", async (who) => service().revise({ principal: who, requestId: (await request(admin, task.localId)).id, expectedRevision: 1, action: { kind: "send_message", text: "Other" } }), [404, 403, "answered", 404]],
+      ["createAuditService: one task", (who) => audit.createAuditService({ orm }).page(who, { taskId: task.localId, limit: 5 }), [404, "answered", "answered", 404]],
+      ["createAuditService: everything", (who) => audit.createAuditService({ orm }).page(who, { limit: 5 }), [403, 403, 403, "answered"]], // Their own organization's.
+      ["recordCancelRelatedAudit", (who) => audit.recordCancelRelatedAudit(who, task.localId, { runId: randomUUID(), requested: 1, canceled: 1, refused: 0, failed: 0 }, { orm }).then(() => true), [404, "answered", "answered", 404]],
+      ["readInbox", (who) => inbox.readInbox(who, {}, { orm }), ["nothing", "answered", "answered", "nothing"]],
+      ["listInbox", (who) => notifications.listInbox(who, { unreadOnly: false, limit: 5 }, { orm }), ["nothing", "nothing", "nothing", "nothing"]],
+      ["markRead", (who) => notifications.markRead(who, { all: true }, { orm }), ["nothing", "nothing", "nothing", "nothing"]],
+      ["channelStatus", (who) => notifications.channelStatus(who, { orm }), [403, 403, 403, "answered"]], // Their own organization's.
+      ["sendTestNotification", (who) => notifications.sendTestNotification(who, { orm }).then(() => true), [403, 403, 403, "answered"]],
+    ];
+
+    it.each(CALLS)("%s answers people by their grants, and nobody who was deactivated", async (_name, call, [none, read, operate, foreign]) => {
+      // Someone else is signed in behind the scenes each time: only the argument counts.
+      expect(await outcome(() => withPrincipal(admin, () => call(nobody)))).toBe(none);
+      expect(await outcome(() => withPrincipal(admin, () => call(reader)))).toBe(read);
+      expect(await outcome(() => withPrincipal(nobody, () => call(operator)))).toBe(operate);
+      expect(await outcome(() => withPrincipal(admin, () => call(foreignAdmin)))).toBe(foreign);
+      const former = await person("former", "admin"); await membership(former, { enabled: false });
+      expect(await outcome(() => withPrincipal(admin, () => call(former)))).toBe(401);
+      await membership(former, { enabled: true });
+    });
+
+    it("is in the table above, or acts for Taskbay itself, or touches no data", () => {
+      const ITSELF = ["createCommandDispatcher", "createSubscriptionWorker", "createTaskObserver"];
+      // Units of work and ports are covered through the services built on them; the rest are pure.
+      const PARTS = ["decisionPorts", "decisionUnitOfWork", "auditUnitOfWork", "compatibilityCommandKey", "agUiEnabled", "understoodExtensions", "sidebandExtensionUris", "requirePrincipal",
+        "parseBody", "toAction", "requestView", "revisionView", "decisionView", "executionView", "detailView", "parseAuditQuery", "auditView", "auditCsv", "csvCell", "inboxView", "TaskHistoryError"];
+      const exported = [agentExtensions, agUi, audit, commands, decisions, inbox, notifications, subscriptions, taskHistory, taskPersistence]
+        .flatMap((module) => Object.entries(module).filter(([, value]) => typeof value === "function").map(([name]) => name));
+      const known = new Set([...CALLS.map(([name]) => name.split(":")[0]), ...ITSELF, ...PARTS]);
+      expect([...new Set(exported)].filter((name) => !known.has(name))).toEqual([]);
+    });
+  });
+
+  it("lets Taskbay itself neither send, decide nor read an inbox", async () => {
+    const system = systemActor("command-dispatch");
+    const before = await orm.em.fork().count(TaskCommandEntity, {});
+    // @ts-expect-error A system actor is not a person.
+    expect(await outcome(() => commands.acceptCommand(system, agentId, { text: "Hi" }, randomUUID(), options()))).toBe(403);
+    const pending = await request(admin, task.localId);
+    await expect(decisions.decisionUnitOfWork(options()).run(system, async (ports) => ports.requireOperate(agentId, null))).rejects.toMatchObject({ status: 403 });
+    await expect(decisions.decisionUnitOfWork(options()).run(system, (ports) => ports.acceptCommand({ organizationId: org, agentId, tenant: "", skillId: null, idempotencyKey: randomUUID(), messageId: "m",
+      taskRemoteId: "shared", contextId: null, text: "Yes", approval: { requestId: pending.id, decisionId: randomUUID(), revision: 1, revisionDigest: "d" } }))).rejects.toMatchObject({ status: 403 });
+    expect(await orm.em.fork().count(TaskCommandEntity, {})).toBe(before);
+  });
+
+  it("records who sent a message, how they came in and which task it is about", async () => {
+    const throughAgUi = personActor(operator, "ag-ui");
+    const reply = await withPrincipal(admin, () => commands.acceptCommand(throughAgUi, agentId, { text: "Hi", taskId: "shared" }, randomUUID(), options()));
+    expect(await command(reply.id)).toMatchObject({ actorUserId: operator.userId, taskId: task.localId });
+    const fact = (key: string) => orm.em.fork().findOneOrFail(SecurityAuditEntity, { eventKey: key });
+    expect(await fact(`command:${reply.id}`)).toMatchObject({ action: "task.send.accepted", actorUserId: operator.userId, surface: "ag-ui", agentId, taskId: task.localId });
+
+    const pending = await request(admin, task.localId);
+    const decided = await withPrincipal(admin, () => decide(operator, pending.id, "approve"));
+    if (decided.kind !== "decided") throw new Error("Not decided.");
+    expect(await fact(`decision-requested:${pending.id}`)).toMatchObject({ actorUserId: admin.userId, surface: "web", agentId, taskId: task.localId });
+    expect(await fact(`decision:${decided.decision.id}`)).toMatchObject({ action: "decision.approve", actorUserId: operator.userId, surface: "web", agentId, taskId: task.localId });
+    // The approved text is a message like any other, sent by the person who approved it.
+    expect(await fact(`command:${decided.execution!.commandId}`)).toMatchObject({ actorUserId: operator.userId, taskId: task.localId, dataJson: { approvalRequestId: pending.id } });
+    expect(await command(decided.execution!.commandId)).toMatchObject({ actorUserId: operator.userId, taskId: task.localId });
+    // What nobody in particular did is Taskbay's own act, with its reason.
+    const late = await request(admin, task.localId);
+    const tomorrow = new DecisionService(decisions.decisionUnitOfWork(options()), { now: () => new Date(Date.now() + 24 * HOUR) });
+    expect(await tomorrow.decide({ principal: operator, requestId: late.id, outcome: "approve", rationale: "", expectedRevision: 1, idempotencyKey: randomUUID() })).toMatchObject({ kind: "refused", reason: "expired" });
+    expect(await fact(`decision-expired:${late.id}`)).toMatchObject({ actorType: "system", actorUserId: null, dataJson: { reason: "decision-sweep" }, taskId: task.localId });
+  });
+
+  it("links a message to the task it named, else to the one that answered", async () => {
+    while (await dispatch({ message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text: "Noted" }] } })) { /* Empty the queue. */ }
+    const named = await commands.acceptCommand(operator, agentId, { text: "Hi", taskId: "shared" }, randomUUID(), options());
+    await dispatch({ message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text: "A plain answer" }] } });
+    expect(await command(named.id)).toMatchObject({ status: "succeeded", taskId: task.localId });
+    const other = await commands.acceptCommand(operator, agentId, { text: "Hi", taskId: "shared" }, randomUUID(), options());
+    await dispatch(working("another-task"));
+    expect(await command(other.id)).toMatchObject({ status: "succeeded", taskId: task.localId });
+    // The previous release stored no link. What it accepted still belongs to the named task when it is sent after the upgrade.
+    for (const answer of [{ message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text: "Another plain answer" }] } }, working("yet-another-task")]) {
+      const older = await commands.acceptCommand(operator, agentId, { text: "Hi", taskId: "shared" }, randomUUID(), options());
+      await orm.em.fork().nativeUpdate(TaskCommandEntity, { id: older.id }, { taskId: null });
+      await dispatch(answer);
+      expect(await command(older.id)).toMatchObject({ status: "succeeded", taskId: task.localId });
+    }
+    const first = await commands.acceptCommand(operator, agentId, { text: "Hi" }, randomUUID(), options());
+    expect((await command(first.id)).taskId).toBeNull();
+    await dispatch(working("new-task"));
+    expect((await command(first.id)).taskId).toBe((await orm.em.fork().findOneOrFail(TaskEntity, { remoteTaskId: "new-task" })).id);
+  });
+
+  it("keeps an accepted key accepted", async () => {
+    const scoped = await person("scoped", "operator"); await grant(scoped, "operate", "public");
+    const send = (who: PersonActor, input: object, key: string) => commands.acceptCommand(who, agentId, input, key, options());
+    const bounded = await send(scoped, { text: "Hi", skillId: "public" }, "bounded");
+    expect(bounded.skillId).toBe("public");
+    expect((await send(scoped, { text: "Hi", skillId: "public" }, "bounded")).id).toBe(bounded.id);
+    // The skill is part of the content.
+    for (const input of [{ text: "Hi" }, { text: "Hi", skillId: "other" }, { text: "Bye", skillId: "public" }]) await expect(send(admin, input, "bounded")).rejects.toMatchObject({ status: 409 });
+
+    const target = await observe(working("ending"), "public");
+    const reply = await send(scoped, { text: "Hi", taskId: "ending" }, "reply");
+    const stop = await send(scoped, { action: "cancelTask", taskId: "ending" }, "stop");
+    await observe(working("ending", "TASK_STATE_COMPLETED"), "public");
+    expect((await send(scoped, { text: "Hi", taskId: "ending" }, "reply"))).toMatchObject({ id: reply.id, taskId: target.localId });
+    expect((await send(scoped, { action: "cancelTask", taskId: "ending" }, "stop")).id).toBe(stop.id);
+    await expect(send(scoped, { text: "Hi", taskId: "ending" }, "too-late")).rejects.toMatchObject({ status: 409, kind: "task_terminal" });
+    await expect(send(scoped, { text: "Something else", taskId: "ending" }, "reply")).rejects.toMatchObject({ status: 409 });
+    expect(await orm.em.fork().count(SecurityAuditEntity, { eventKey: `command:${reply.id}` })).toBe(1);
+    // It answers only people who may still operate what it addressed, and says no more than that.
+    for (const who of [nobody, reader]) await expect(send(who, { text: "Hi", taskId: "ending" }, "reply")).rejects.toMatchObject({ status: 403 });
+    // A key that cannot be stored is refused before anything is looked up.
+    for (const key of ["", "k".repeat(256)]) await expect(send(scoped, { text: "Hi", taskId: "no-such-task" }, key)).rejects.toMatchObject({ status: 400 });
+  });
+
+  it("ends an open stream when the person reading it is deactivated", async () => {
+    const watcher = await person("watcher", "admin");
+    while (await dispatch(working("queued"))) { /* Empty the queue. */ }
+    const run = (await agUi.startAgUiRun(watcher, agentId, { threadId: "ctx-watched", runId: "watched", messages: [{ id: "m", role: "user", content: "Go" }] }, new AbortController().signal, options())).getReader();
+    const next = async () => { const { done, value } = await run.read(); return done ? undefined : JSON.parse(new TextDecoder().decode(value).slice(6)) as { type: string; message?: string }; };
+    expect(await next()).toMatchObject({ type: "RUN_STARTED" });
+    await dispatch(working("watched"));
+    expect(await next()).toMatchObject({ type: "STATE_SNAPSHOT" });
+    await membership(watcher, { enabled: false });
+    expect(await next()).toMatchObject({ type: "RUN_ERROR", message: "Sign in to continue." });
+    expect(await next()).toBeUndefined();
+  });
+
+  it("gives a demoted person only the role they hold now", async () => {
+    const demoted = await person("demoted", "admin");
+    const assigned = await request(admin, task.localId, { assignedMembershipId: operator.membershipId });
+    await membership(demoted, { role: "operator" }); await grant(demoted, "operate");
+    // Only an administrator may decide what is assigned to someone else.
+    await expect(decide(demoted, assigned.id)).rejects.toMatchObject({ status: 403 });
+    await expect(audit.createAuditService({ orm }).page(demoted, { limit: 5 })).rejects.toMatchObject({ status: 403 });
+    await expect(notifications.channelStatus(demoted, { orm })).rejects.toMatchObject({ status: 403 });
+    await membership(demoted, { role: "viewer" });
+    for (const work of [() => commands.acceptCommand(demoted, agentId, { text: "Hi" }, randomUUID(), options()), () => decide(demoted, assigned.id),
+      () => audit.recordCancelRelatedAudit(demoted, task.localId, { runId: randomUUID(), requested: 1, canceled: 1, refused: 0, failed: 0 }, { orm })]) await expect(work()).rejects.toMatchObject({ status: 403 });
+    expect((await orm.em.fork().findOneOrFail(DecisionRequestEntity, { id: assigned.id })).status).toBe("pending");
+  });
+
+  it("does not close a request because its reviewer cannot see the task", async () => {
+    const scoped = await person("reviewer", "operator"); await grant(scoped, "operate", "public");
+    const moved = await observe(working("moved"), "public");
+    const pending = await request(admin, moved.localId);
+    await orm.em.fork().nativeUpdate(TaskEntity, { id: moved.localId }, { skillId: "other" });
+    await expect(decide(scoped, pending.id, "approve")).rejects.toMatchObject({ status: 404 });
+    expect((await orm.em.fork().findOneOrFail(DecisionRequestEntity, { id: pending.id })).status).toBe("pending");
+    expect(await decide(scoped, pending.id)).toMatchObject({ kind: "decided", request: { status: "rejected" } });
+  });
+
+  it("stores what an agent reports in full, whoever is signed in", async () => {
+    const view = await withPrincipal(nobody, () => observe(working("reported")));
+    expect(await orm.em.getConnection().execute("select (select count(*)::int from task_subscriptions where task_id = ?) as followed, (select count(*)::int from sync_cursors where task_id = ?) as checked",
+      [view.localId, view.localId])).toEqual([{ followed: 1, checked: 1 }]);
+  });
+
+  it("loads a person's grants once for one task", async () => {
+    const queries: string[] = [];
+    const spy = vi.spyOn(orm.config.getLogger(), "logQuery").mockImplementation(({ query }) => { if (query) queries.push(query); });
+    try { await taskPersistence.withTaskQueries(operator, (tasks, id) => tasks.detail(id, task.localId), orm, store); } finally { spy.mockRestore(); }
+    expect(queries.filter((query) => query.includes("tasks")).length).toBeGreaterThan(1);
+    for (const table of ["access_grants", "team_memberships", "memberships"]) expect(queries.filter((query) => query.includes(`from "${table}"`)), table).toHaveLength(1);
+  });
+
+  it("keeps an administrator to their organization, in every repository read", async () => {
+    const bound = async (who: PersonActor) => createPersistenceRepositories(orm.em.fork(), await accessFor(orm.em.fork(), who));
+    const theirs = await bound(foreignAdmin); const own = await bound(admin);
+    const identity = { organizationId: org, agentId, tenant: "", remoteTaskId: "shared" };
+    expect(await theirs.tasks.findById(org, task.localId)).toBeUndefined(); expect(await own.tasks.findById(org, task.localId)).toBeDefined();
+    expect(await theirs.tasks.findByRemoteIdentity(identity)).toBeUndefined(); expect(await own.tasks.findByRemoteIdentity(identity)).toBeDefined();
+    expect(await theirs.tasks.listByOrganization(org, { limit: 5 })).toEqual([]);
+  });
+
+  // Known holes, closed by the second half of this work. Each fails as soon as it is closed; turn it into `it` then.
+  describe("still decided by the hidden sign-in", () => {
+    it.fails("workflow notes are hidden from a person without access", async () => {
+      expect(await createWorkflowService({ orm }).detail(nobody, task.localId)).toBeUndefined();
+    });
+    it.fails("a task is claimed with the access of the person who claims it", async () => {
+      await expect(withPrincipal(operator, () => createWorkflowService({ orm }).claim(nobody, task.localId))).rejects.toMatchObject({ status: 404 });
+    });
+    it.fails("only administrators list escalation policies", async () => {
+      await expect(withPrincipal(reader, () => listPolicies({ orm }))).rejects.toMatchObject({ status: 403 });
+    });
+    it.fails("nobody signed in cannot list an agent's tasks", async () => {
+      const gateway = { list: async () => ({ tasks: [], nextPageToken: "" }), get: async () => working("remote") };
+      await expect(browseRemoteTasks(agentId, {}, { ...options(), gateway: gateway as never })).rejects.toMatchObject({ status: 401 });
+    });
+    it.fails("nobody signed in cannot fetch a file", async () => {
+      const digest = "a".repeat(64);
+      await orm.em.fork().upsert(ArtifactAccessEntity, { id: randomUUID(), organizationId: org, taskId: task.localId, digest }, { onConflictFields: ["taskId", "digest"], onConflictAction: "ignore" });
+      expect(await authorizedArtifact(org, digest, orm)).toBe(false);
+    });
+  });
+}
+
+describe("who is acting decides, on PGlite", () => suite((directory) => ({ profile: "pglite", dataDir: join(directory, "db") })));
+const url = process.env.A2A_TEST_POSTGRES_URL;
+if (url && !decodeURIComponent(new URL(url).pathname).includes("test")) throw new Error("A2A_TEST_POSTGRES_URL must target a test database");
+describe.skipIf(!url)("who is acting decides, on PostgreSQL", () => suite(() => ({ profile: "postgresql", url: url! })));

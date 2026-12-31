@@ -1,0 +1,150 @@
+import { randomUUID } from "node:crypto";
+import { z } from "zod";
+import type { JsonValue, TaskCommandRecord, TaskRecord } from "../../domain/persistence-model";
+import { terminalTask } from "../../domain/task-state";
+import { unsupportedRequiredExtensionUris } from "../../../shared/extensions/negotiation";
+import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
+import type { PersonAccess } from "../ports/access";
+import type { ArtifactStore } from "../ports/artifact-store";
+import type { AuditLog } from "../ports/audit-log";
+import type { Clock } from "../ports/clock";
+import type { ObjectCatalog } from "../ports/object-catalog";
+import type { AgentRepository, OutboxRepository, TaskCommandRepository, TaskRepository } from "../ports/persistence";
+import { authorize } from "./authorization";
+import { eventDigest } from "./event-identity";
+import { COMMAND_TOPIC, CommandError } from "./task-command";
+
+const configSchema = z.object({ returnImmediately: z.boolean().optional(), historyLength: z.number().int().nonnegative().optional(),
+  acceptedOutputModes: z.array(z.string()).optional(), referenceTaskIds: z.array(z.string()).optional(), extensions: z.array(z.string()).optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(), requestMetadata: z.record(z.string(), z.unknown()).optional() }).strict();
+export const commandInputSchema = z.object({ action: z.enum(["send", "cancelTask"]).default("send"),
+  skillId: z.string().min(1).max(255).optional(),
+  tenant: z.string().max(255).default(""), messageId: z.string().min(1).max(255).optional(),
+  text: z.string().optional(), parts: z.array(z.record(z.string(), z.unknown())).optional(),
+  taskId: z.string().min(1).optional(), contextId: z.string().optional(), config: configSchema.optional(),
+}).strict().superRefine((input, ctx) => {
+  if (input.action === "send" && !input.text?.trim() && !input.parts?.length) ctx.addIssue({ code: "custom", message: "A message needs at least one content part." });
+  if (input.action === "cancelTask" && !input.taskId) ctx.addIssue({ code: "custom", message: "taskId is required for cancellation." });
+});
+
+/** What a person asked an agent to do. `taskId` and `contextId` are the agent's own IDs. */
+export type CommandRequest = z.output<typeof commandInputSchema> & { agentId: string };
+
+export function parseCommandRequest(agentId: string, body: unknown): CommandRequest {
+  const parsed = commandInputSchema.safeParse(body);
+  if (!parsed.success) throw new CommandError(parsed.error.issues.map((issue) => issue.message).join("; "), 400);
+  return { ...parsed.data, agentId };
+}
+
+/** The person is `access.actor`; there is no second argument that could disagree. */
+export interface AcceptCommandPorts {
+  access: PersonAccess;
+  agents: AgentRepository;
+  tasks: Pick<TaskRepository, "findByRemoteIdentity">;
+  commands: TaskCommandRepository;
+  outbox: OutboxRepository;
+  objects: ObjectCatalog;
+  audit: AuditLog;
+}
+
+/** The parameters stored for the agent. The same request and skill always give the same ones, so a repeated key can be compared. */
+function commandParams(request: CommandRequest, skillId: string | null): Record<string, JsonValue> {
+  const { text, parts, taskId, contextId, messageId, config } = request;
+  // Initial sends return a snapshot; the worker observes open tasks independently.
+  const params = JSON.parse(JSON.stringify({ text, parts, taskId, contextId, messageId, returnImmediately: true, ...config })) as Record<string, JsonValue>;
+  const metadata = params.metadata as Record<string, JsonValue> | undefined;
+  const requestMetadata = params.requestMetadata as Record<string, JsonValue> | undefined;
+  // Scope-bearing routing metadata is constructed by the server, never accepted from callers.
+  if (metadata) delete metadata[SKILL_ROUTING_EXTENSION];
+  if (requestMetadata) delete requestMetadata[SKILL_ROUTING_EXTENSION];
+  if (skillId === null) return params;
+  return { ...params, skillId, extensions: [...new Set([...(params.extensions as string[] | undefined ?? []), SKILL_ROUTING_EXTENSION])],
+    requestMetadata: { ...requestMetadata, [SKILL_ROUTING_EXTENSION]: { skillId } } };
+}
+
+const payloadDigest = ({ agentId, tenant, action }: CommandRequest, params: Record<string, JsonValue>) => eventDigest({ agentId, tenant, action, params });
+
+/**
+ * Sends within one conversation (or to one task without a context) are delivered in order. A send that starts a new
+ * conversation depends on nothing, and a cancel must never wait behind a send that may be blocked on the agent.
+ */
+function orderingKey({ agentId, action, contextId }: CommandRequest, task: TaskRecord | undefined) {
+  if (action !== "send") return null;
+  const scope = task?.remoteContextId || contextId || task?.remoteTaskId;
+  return scope ? `${agentId}:${eventDigest({ scope })}` : null;
+}
+
+/** The one way in for work a person sends to an agent: from the console, over HTTP, through AG-UI, or as an approved text. */
+export class AcceptCommandService {
+  constructor(private readonly options: { store: ArtifactStore; understoodExtensions: readonly string[]; clock?: Clock }) {}
+
+  /**
+   * Checks the request and records the command, its outbox row and its audit fact. Runs in the caller's transaction.
+   * `delivery` is set only by `DecisionService`, for an approved text.
+   */
+  async acceptWithin(ports: AcceptCommandPorts, request: CommandRequest, idempotencyKey: string, delivery?: { requestId: string }): Promise<TaskCommandRecord> {
+    if (!idempotencyKey || idempotencyKey.length > 255) throw new CommandError("An idempotency key of 1–255 characters is required.", 400);
+    const { access } = ports;
+    const { organizationId, userId } = access.actor;
+    const { agentId, tenant, action } = request;
+    authorize(access.actor, "operate");
+    // An accepted key stays accepted, whatever became of the task or the agent since.
+    const accepted = await ports.commands.findByIdempotencyKey(organizationId, idempotencyKey);
+    if (accepted) return this.repeated(access, request, accepted);
+
+    const agent = await ports.agents.findById(organizationId, agentId);
+    if (!agent?.enabled) throw new CommandError("Unknown agent.", 404);
+    const task = request.taskId ? await ports.tasks.findByRemoteIdentity({ organizationId, agentId, tenant, remoteTaskId: request.taskId }) : undefined;
+    if (request.taskId && !task) throw new CommandError("Task not found.", 404);
+    const skillId = (task ? task.skillId : request.skillId) ?? null;
+    access.require(agentId, "operate", skillId);
+    if (task) {
+      if (request.skillId && request.skillId !== task.skillId) throw new CommandError("Task skill cannot be changed.", 403);
+      if (request.contextId && request.contextId !== task.remoteContextId) throw new CommandError("Task context mismatch.", 403);
+      // A2A terminal states are final, so the stored state cannot be stale in a way that matters: a finished task is never continued or canceled.
+      if (terminalTask(task.state)) throw new CommandError("This task is finished. Start a new task in the same conversation.", 409, "task_terminal");
+    } else if (request.contextId && !access.allows(agentId, "operate")) throw new CommandError("A skill-scoped send must start a new context.", 403);
+    for (const remoteTaskId of request.config?.referenceTaskIds ?? []) {
+      if (!await ports.tasks.findByRemoteIdentity({ organizationId, agentId, tenant, remoteTaskId })) throw new CommandError("Referenced task not found.", 404);
+    }
+    const card = (await ports.agents.findLatestCardSnapshot(agentId))?.normalizedCardJson as
+      { skills?: Array<{ id?: string }>; capabilities?: { extensions?: Array<{ uri?: string }> } } | undefined;
+    // A card can require an extension Taskbay cannot honor. Sending is blocked unless an administrator allowed it (audited).
+    if (action === "send" && !agent.extensionOverride) {
+      const missing = unsupportedRequiredExtensionUris(card, this.options.understoodExtensions);
+      if (missing.length) throw new CommandError("This agent requires an extension Agent Taskbay does not support, so sending is blocked.", 409, "extension_required", { extensions: missing });
+    }
+    if (skillId !== null && (!card?.skills?.some((skill) => skill.id === skillId) ||
+      !card.capabilities?.extensions?.some((extension) => extension.uri === SKILL_ROUTING_EXTENSION)))
+      throw new CommandError("This agent does not support bounded skill routing.", 403);
+
+    const now = this.options.clock?.now() ?? new Date();
+    const params = commandParams(request, skillId);
+    const messageId = request.messageId ?? randomUUID();
+    const bytes = Buffer.from(JSON.stringify({ ...params, tenant, messageId }));
+    const stored = await this.options.store.put(organizationId, bytes);
+    const { command, created } = await ports.commands.getOrCreate({ id: randomUUID(), organizationId, agentId, tenant, skillId, action, idempotencyKey, messageId,
+      payloadDigest: payloadDigest(request, params), payloadObjectKey: stored.objectKey, status: "pending", resultJson: null, lastError: null,
+      actorUserId: userId, taskId: task?.id ?? null, createdAt: now, updatedAt: now });
+    // The same key was accepted at the same moment by another request.
+    if (!created) return this.repeated(access, request, command);
+    await ports.objects.claim(organizationId, [{ use: "command_payload", ownerId: command.id, digest: stored.digest, bytes }], this.options.store);
+    await ports.outbox.enqueue({ id: randomUUID(), organizationId, topic: COMMAND_TOPIC, aggregateType: "TaskCommand", aggregateId: command.id,
+      orderingKey: orderingKey(request, task), payloadJson: { commandId: command.id }, availableAt: now, attempts: 0, status: "pending", leaseOwner: null,
+      leaseUntil: null, lastError: null, createdAt: now, processedAt: null });
+    await ports.audit.append(organizationId, access.actor, { action: action === "send" ? "task.send.accepted" : "task.cancel.accepted", targetId: command.id,
+      eventKey: `command:${command.id}`, agentId, taskId: command.taskId, ...(delivery ? { data: { approvalRequestId: delivery.requestId } } : {}) });
+    return command;
+  }
+
+  /** A repeated key answers with the first command, for someone who may still operate what it addressed and asks for the same thing. */
+  private repeated(access: PersonAccess, request: CommandRequest, command: TaskCommandRecord) {
+    const stored = command.skillId ?? null;
+    access.require(command.agentId, "operate", stored);
+    // A message to a task takes the task's skill; any other message has only the skill it names.
+    const skillId = request.skillId ?? (request.taskId ? stored : null);
+    if (skillId !== stored || payloadDigest(request, commandParams(request, stored)) !== command.payloadDigest)
+      throw new CommandError("This idempotency key already belongs to different command content.", 409);
+    return command;
+  }
+}

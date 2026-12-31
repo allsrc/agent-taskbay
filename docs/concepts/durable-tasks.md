@@ -46,7 +46,7 @@ sequenceDiagram
 
 ### Idempotency
 
-Commands carry an `Idempotency-Key` header (1 to 255 characters), scoped to the organization. Repeating a key with the same content returns the same command. Reusing a key for different content returns `409`. The A2A `messageId` is fixed once and reused on every attempt.
+Commands carry an `Idempotency-Key` header (1 to 255 characters), scoped to the organization. Repeating a key with the same content returns the same command, also when the task has finished since. Reusing a key for different content returns `409`. The A2A `messageId` is fixed once and reused on every attempt.
 
 A stable `messageId` is a hint to the agent, not a guarantee. Taskbay cannot know whether a particular agent de-duplicates on it.
 
@@ -109,7 +109,7 @@ Known gaps: identical append chunks pushed without `X-A2A-Delivery-ID` are still
 
 | Mechanism | Behavior |
 | --- | --- |
-| Subscription (stream) | One per active task. Workers hold up to 8 concurrent streams each. Reconnect uses `SubscribeToTask`, so it observes and never resends. Backoff is exponential, capped at 30 s. Stops at a terminal, input-required or auth-required state, and is re-armed when a new command makes the task active again. Needs the agent to advertise streaming. |
+| Subscription (stream) | One per active task. Each worker holds up to `A2A_STREAM_CONCURRENCY` streams (default 8). Reconnect uses `SubscribeToTask`, so it observes and never resends. Backoff is exponential, capped at 30 s. Stops at a terminal, input-required or auth-required state, and is re-armed when a new command makes the task active again. Needs the agent to advertise streaming. |
 | Push webhook | Opt-in. Needs `A2A_PUSH_CALLBACK_ORIGIN` and `A2A_PUSH_SIGNING_KEY`. Each task gets a registration ID and a derived bearer credential. Callbacks are authenticated, rate-limited per registration, and checked against the expected task. Without these settings, push is simply not used. How to turn it on: [Receive push callbacks from agents](../guides/agent-push-callbacks.md). |
 | Reconciliation | `GetTask` for each open known task every 15 s, including tasks waiting for input, plus the one [final read](#chunked-artifacts) of a finished task. `ListTasks` sweeps per agent and tenant, repeating 60 s after a sweep finishes. It updates known tasks; in automatic discovery mode it also stores unknown tasks within the history, sweep and lifetime limits. Browse only and Off do not add unknown tasks automatically. Agents without `ListTasks` fall back to `GetTask`. |
 

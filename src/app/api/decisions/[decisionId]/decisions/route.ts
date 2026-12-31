@@ -1,14 +1,15 @@
 import { authenticatedRoute } from "@/server/http/authenticated-route";
 import { apiError } from "@/server/http/api-response";
 import { readJsonRequest } from "@/server/http/request-guard";
-import { decideSchema, decisionView, executionView, createDecisionService, parseBody, toAction, requestView, requirePrincipal } from "@/server/runtime/decisions";
+import type { PersonActor } from "@/server/application/ports/actor";
+import { decideSchema, decisionView, executionView, createDecisionService, parseBody, toAction, requestView } from "@/server/runtime/decisions";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-async function handlePOST(request: Request, context: { params: Promise<{ decisionId: string }> }) {
+async function handlePOST(request: Request, context: { params: Promise<{ decisionId: string }> }, actor: PersonActor) {
   try {
     const body = parseBody(decideSchema, await readJsonRequest(request));
-    const result = await createDecisionService().decide({ principal: requirePrincipal(), requestId: (await context.params).decisionId,
+    const result = await createDecisionService().decide({ principal: actor, requestId: (await context.params).decisionId,
       idempotencyKey: request.headers.get("Idempotency-Key") ?? "", outcome: body.outcome, rationale: body.rationale,
       expectedRevision: body.expectedRevision, delegateMembershipId: body.delegateMembershipId,
       edit: body.edit ? toAction(body.edit) : undefined });

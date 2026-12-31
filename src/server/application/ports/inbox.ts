@@ -17,7 +17,7 @@ export interface InboxQuery {
   after?: { updatedAt: Date; id: string };
   limit: number;
   /** Agent/skill read grants; `undefined` means the caller may read everything in the organization. */
-  scope?: Array<{ agentId: string; skillId: string | null }>;
+  scope?: ReadonlyArray<{ agentId: string; skillId: string | null }>;
 }
 
 export interface InboxRow {

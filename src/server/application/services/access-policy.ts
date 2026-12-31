@@ -1,4 +1,4 @@
-import type { Access } from "../ports/access";
+import type { Access, PersonAccess } from "../ports/access";
 import type { SystemActor } from "../ports/actor";
 import type { Principal } from "../ports/identity";
 import type { AccessGrant, AgentPermission } from "../ports/security";
@@ -39,6 +39,12 @@ export class SystemAccess implements Access {
   allows(_agentId: string, permission: AgentPermission) { return permission === "read"; }
   discovers() { return true; }
   require(agentId: string, permission: AgentPermission) { if (!this.allows(agentId, permission)) throw new AuthorizationError(); }
+}
+
+/** For work that only a person may do, such as sending to an agent. */
+export function personAccess(access: Access): PersonAccess {
+  if (access.actor.kind !== "person") throw new AuthorizationError();
+  return access as PersonAccess;
 }
 
 /** The card as this actor may see it. */

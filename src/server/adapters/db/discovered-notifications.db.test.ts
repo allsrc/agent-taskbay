@@ -7,7 +7,7 @@ import { createDatabaseOrm } from "./orm";
 import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
-import { systemActor } from "../../application/ports/actor";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
 import { OutboxMessageEntity } from "./entities";
@@ -31,7 +31,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://agent.test/card");
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
-    const person = (subject: string, role: "admin" | "operator") => provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, organizationId: org.id, displayName: subject, role });
+    const person = async (subject: string, role: "admin" | "operator") => personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, organizationId: org.id, displayName: subject, role }), "web");
     const admin = await person("admin", "admin");
     const whole = await person("whole", "operator");
     const skillScoped = await person("skill", "operator");
@@ -74,16 +74,16 @@ async function contract(config: DatabaseConfig, directory: string) {
     // The people told are those who can operate the agent, and the wording says where the task came from.
     const fanout = createNotificationFanout({ orm })!;
     for (let ran = 0; await fanout.runOne() && ran < 40; ran++);
-    const asWhole = await withPrincipal(whole, () => listInbox({ unreadOnly: false, limit: 50 }, { orm }));
+    const asWhole = await listInbox(whole, { unreadOnly: false, limit: 50 }, { orm });
     const titles = asWhole.items.map((item) => item.title);
     expect(titles).toContain("A task started outside Taskbay needs input");
     expect(titles).toContain("A task started outside Taskbay needs authorization");
     expect(titles).toContain("Input needed");
     // Skill-scoped people are told about nothing they cannot open.
-    expect((await withPrincipal(skillScoped, () => listInbox({ unreadOnly: false, limit: 50 }, { orm }))).items).toEqual([]);
+    expect((await listInbox(skillScoped, { unreadOnly: false, limit: 50 }, { orm })).items).toEqual([]);
 
     // Waiting discovered tasks appear under "needs input" for whole-agent grants and administrators, never for skill grants.
-    const needing = async (who: typeof admin) => (await withPrincipal(who, () => readInbox({ view: "needs-input", limit: 100 }, { orm }))).items.map((item) => item.taskId);
+    const needing = async (who: typeof admin) => (await readInbox(who, { view: "needs-input", limit: 100 }, { orm })).items.map((item) => item.taskId);
     expect(await needing(whole)).toContain(waiting.localId);
     expect(await needing(admin)).toContain(waiting.localId);
     expect(await needing(skillScoped)).toEqual([]);

@@ -6,7 +6,7 @@ import { createDatabaseOrm } from "./orm";
 import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
-import { systemActor } from "../../application/ports/actor";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
 import { withPrincipal } from "../auth/principal-context";
@@ -56,7 +56,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://agent.test/card");
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
-    const person = (subject: string, role: "admin" | "operator" | "viewer") => provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, organizationId: org.id, displayName: subject, role });
+    const person = async (subject: string, role: "admin" | "operator" | "viewer") => personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, organizationId: org.id, displayName: subject, role }), "web");
     const admin = await person("admin", "admin");
     const whole = await person("whole", "operator");
     const skillScoped = await person("skill", "operator");
@@ -105,11 +105,11 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await orm.em.fork().count(SecurityAuditEntity, { action: "task.discovery.tracked", targetId: tracked.localId })).toBe(1);
     expect((await browse(whole)).rows.find((row) => row.taskId === "ask")).toMatchObject({ tracked: true, localId: tracked.localId });
     // The task list can show only discovered tasks, and the detail says who tracked it (a person's name, never a free-form field).
-    const listedBy = (who: typeof admin, origin?: "created" | "discovered") => withPrincipal(who, () => withTaskQueries((q, id) => q.list(id, 50, 0, "all", undefined, origin), orm));
+    const listedBy = (who: typeof admin, origin?: "created" | "discovered") => withTaskQueries(who, (q, id) => q.list(id, 50, 0, "all", undefined, origin), orm);
     expect((await listedBy(whole, "discovered")).map((row) => row.localId)).toEqual([tracked.localId]);
     expect((await listedBy(whole, "created")).map((row) => row.localId)).toEqual([]);
     expect((await listedBy(whole))[0]).toMatchObject({ origin: "discovered" });
-    expect(await withPrincipal(whole, () => withTaskQueries((q, id) => q.detail(id, tracked.localId), orm))).toMatchObject({ origin: "discovered", trackedBy: { userId: whole.userId, name: "whole" } });
+    expect(await withTaskQueries(whole, (q, id) => q.detail(id, tracked.localId), orm)).toMatchObject({ origin: "discovered", trackedBy: { userId: whole.userId, name: "whole" } });
     expect(await listedBy(skillScoped, "discovered")).toEqual([]);
     // A finished task can be tracked as read-only history, and is not followed.
     const finished = await track(whole, "done");
@@ -125,8 +125,8 @@ async function contract(config: DatabaseConfig, directory: string) {
     }
     expect(await browse(admin)).toMatchObject({ rows: expect.any(Array) });
     // Tracked tasks are invisible to a skill-scoped person.
-    expect(await withPrincipal(skillScoped, () => withTaskQueries((q, id) => q.detail(id, tracked.localId), orm))).toBeUndefined();
-    expect(await withPrincipal(whole, () => withTaskQueries((q, id) => q.detail(id, tracked.localId), orm))).toBeDefined();
+    expect(await withTaskQueries(skillScoped, (q, id) => q.detail(id, tracked.localId), orm)).toBeUndefined();
+    expect(await withTaskQueries(whole, (q, id) => q.detail(id, tracked.localId), orm)).toBeDefined();
 
     // What the agent says is checked before anything is stored.
     const before = await counts();

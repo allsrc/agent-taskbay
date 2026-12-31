@@ -28,7 +28,7 @@ There are two modes.
 
 This means signing in to your identity provider is not enough. Someone must provision the membership first: the first administrator with `npm run auth:provision`, and later people there or under **Administration → People** (see [Sign in and roles](../guides/sign-in-and-roles.md)). There is no just-in-time account creation.
 
-The session is an opaque random cookie named `__Host-a2a-session` (Secure, HttpOnly, SameSite=Lax, no Domain). Only its SHA-256 hash is stored, with an absolute expiry. The default lifetime is 8 hours (`A2A_AUTH_SESSION_SECONDS`, allowed range 60 to 86400). Every request re-resolves the session and the current membership, so disabling a user takes effect on their next request. Requests already running may finish. Browser mutations must carry an `Origin` that exactly matches the configured external origin (`A2A_AUTH_ORIGIN`).
+The session is an opaque random cookie named `__Host-a2a-session` (Secure, HttpOnly, SameSite=Lax, no Domain). Only its SHA-256 hash is stored, with an absolute expiry. The default lifetime is 8 hours (`A2A_AUTH_SESSION_SECONDS`, allowed range 60 to 86400). Every request re-resolves the session and the current membership, so disabling a user takes effect on their next request. An open task or AG-UI stream checks again on every poll and ends. Browser mutations must carry an `Origin` that exactly matches the configured external origin (`A2A_AUTH_ORIGIN`).
 
 There are no API tokens or service accounts. External programs would need the same session cookie and matching `Origin` as the browser; there is no supported service-token integration.
 
@@ -59,6 +59,17 @@ A new non-admin membership starts with no agent access at all. An administrator 
 An advertised A2A skill is a description. It does not limit what an agent will do if you send it a message. So a skill-only grant works only for agents that advertise the skill-routing extension. The console then sets the skill in request metadata, and the agent must enforce it and keep new contexts inside it. Without that extension, a person needs a grant on the whole agent. The console does not guess skill routing from prompts or tags. See [skill routing](../reference/extensions/skill-routing.md).
 
 An extended Agent Card is fetched only by an administrator using the agent’s stored credential. Its extra skill descriptions are visible only to whole-agent readers. Public-card skills remain the basis for grants and routing; an extended-only skill cannot be granted or selected for a bounded send.
+
+### Who is acting
+
+Every read and every change is made as an **actor**, and the code that does it is told which one. There are two kinds:
+
+- **A person.** The server makes this actor from the session, never from anything in the request. It records how the person came in: `web` for the console and the HTTP API, `ag-ui` for the AG-UI adapter. The two are told apart by address, not by program: a script that uses a session cookie is also `web`.
+- **Taskbay itself**, always with a reason from a fixed list, such as storing what an agent reported or closing an expired approval. It can read everything it needs for its own jobs, and it can never send to an agent or decide an approval.
+
+If nobody is known, nothing is allowed. A person's membership, role and grants are read again inside each unit of work, so someone who was demoted a moment ago has only what they hold now, even if their request started earlier. Each accepted message, cancellation and approval decision is stored with the person, the way they came in, the agent and the task.
+
+Some parts still take the signed-in person from the request instead of being told: assigning work, notes and escalation policies, browsing and tracking an agent's tasks, downloading files, and extended cards. They check the same roles and grants.
 
 ### What access checks do not cover
 
