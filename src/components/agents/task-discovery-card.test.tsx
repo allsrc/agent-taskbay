@@ -39,11 +39,14 @@ describe("TaskDiscoveryView", () => {
     expect(render({ onBrowse: undefined })).not.toContain("Browse tasks");
   });
 
-  it("is read-only for people who are not administrators", () => {
-    const html = render({ admin: false });
-    expect(html).toContain("Only administrators can change this.");
-    expect(html).toMatch(/aria-disabled="true"/);
-    expect(render()).not.toContain("Only administrators can change this.");
+  it("tells people who are not administrators only what applies", () => {
+    const html = render({ admin: false, status: status({ mode: "auto", effectiveMode: "browse" }) });
+    expect(html).not.toContain('role="radio"');
+    expect(html).not.toContain("<input");
+    expect(html).toContain("Browse only.");
+    expect(html).not.toContain("Automatic");
+    expect(html).toContain("Browse tasks");
+    expect(render()).toContain('role="radio"');
   });
 
   it("explains a mode the deployment limits", () => {

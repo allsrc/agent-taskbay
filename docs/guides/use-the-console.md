@@ -40,20 +40,31 @@ With nothing selected, the right side shows where you left off: "You're all caug
 
 ## Agents
 
-**Agents** lists the agents you can see. A success-coloured dot means the Agent Card was fetched ("Reachable" on hover). A different dot means it failed ("Discovery failed" on hover), and the row shows the error. Each row shows the agent's nickname (or card name) and the host and port of its card, so agents with the same name can be told apart. Use **Search agents or skills…** to filter by nickname, name, description, skill name or card URL.
+**Agents** lists the agents you can see, from their last known cards. A dot says how each one is, and any other status than **Reachable** also stands in the row:
+
+| Status | Meaning |
+| --- | --- |
+| **Reachable** | The last check brought an Agent Card that Taskbay can use. |
+| **Not supported** | The agent answers, but its card offers nothing Taskbay can use, for example only gRPC. |
+| **Unreachable** | The last check failed. Its last card stays visible. |
+| **Checking** | The first check has not finished yet. |
+
+Opening the console, or coming back to its window, renews checks that are more than a minute old, in the background. See [When Taskbay asks an agent for its card](connect-an-agent.md#when-taskbay-asks-an-agent-for-its-card).
+
+Each row shows the agent's nickname (or card name) and the host and port of its card, so agents with the same name can be told apart. Use **Search agents or skills…** to filter by nickname, name, description, skill name or card URL.
 
 ![The sample agents, with the showcase card open](../images/agents.png)
 
-Select an agent to see its card:
+Select an agent to see its card. The settings (**Nickname**, **Stream replay** and the mode of **Task discovery**) are shown to administrators only.
 
-- **Nickname**: your own name for the agent, which replaces the card name across the console. Administrators can set or clear it; it must be unique. See [Nickname](connect-an-agent.md#2-register-it).
+- **Nickname**: your own name for the agent, which replaces the card name across the console. It must be unique. See [Nickname](connect-an-agent.md#2-register-it).
 - **Capabilities**: streaming, push notifications, extended card, and the advertised extension URIs.
 - **Connection**: the binding, interface URL, protocol version, tenant or tenants, and how each advertised extension is used (negotiated, ignored, or required but not supported). See [Reading the Connection card](connect-an-agent.md#reading-the-connection-card).
-- **Task discovery**: how Taskbay finds tasks other systems started on this agent (**Browse only**, **Off**), with **Browse tasks** for people who may use it. Only administrators can change the mode; the choices a deployment forbids are disabled and say so. See [Task discovery](connect-an-agent.md#task-discovery).
+- **Task discovery**: how Taskbay finds tasks other systems started on this agent (**Browse only**, **Off**), with **Browse tasks** for people who may use it. Administrators choose the mode; the choices a deployment forbids are disabled and say so. Everyone else reads what applies. See [Task discovery](connect-an-agent.md#task-discovery).
 - **Skills**: name and description of each public skill. Extra skills from a fetched extended card follow with an **Authenticated** pill; they cannot be selected for routing or grants.
 - **Security**: the card signature result, advertised security schemes, and default input and output modes.
 
-**Start chat** opens a new chat with that agent. It only appears when the card was fetched. **Connection setup** reopens the connect dialog with this card URL. **Remove** appears for agents added in the console, not for agents configured through environment variables, and asks "Remove this agent from the catalog?" first.
+**Start chat** opens a new chat with that agent. It appears when the agent is reachable, Taskbay can talk to it and you may send to it. If you may only look, the page says **Read only for you**. **Refresh Agent Card** asks the agent for its card now, for example after its owner changed it. When something is wrong with the agent, a notice says what and offers **Check now**, which does the same. **Remove** appears for administrators, for agents added in the console, not for agents configured through environment variables, and asks "Remove this agent from the catalog?" first.
 
 ### Fetch the extended card
 
@@ -69,10 +80,10 @@ Filter by **State** or **Context ID**, page with **Previous** and **Next**, or p
 Each row shows the task's title or ID, its state, how long ago it changed and, in quotes, the first line of what the agent last said. That text comes from the agent and is shown as plain text.
 **Track** stores that one task and starts following it; the row then says **Tracked** and **Open** takes you to the task. Browsing alone stores nothing: a task you never track does not appear in **Work** or on **Home**.
 
-You need access to the whole agent to browse or track (an administrator, or an `operate` grant that is not limited to one skill). If you do not have it, or task discovery is off for the agent, the dialog says so.
+You need access to the whole agent to browse or track (an administrator, or an `operate` grant that is not limited to one skill). If you do not have it, or task discovery is off for the agent, the page says so. A **Context ID** is looked up when you stop typing.
 An agent that cannot list tasks shows "This agent does not support listing tasks"; you can still track a task by its ID.
 
-**Add agent** opens the "Connect agent" dialog (so does `/agents?connect=1`, which Home's first step links to). Every role sees the button, but only administrators can save an agent. After **Connect agent**, the console opens a new chat with that agent. The full procedure is in [Connect an agent](connect-an-agent.md).
+**Add agent** opens the "Connect an agent" dialog (so does `/agents?connect=1`, which Home's first step links to). Only administrators see it. After **Connect agent**, the console opens a new chat with that agent, or its page when it cannot be used yet. The full procedure is in [Connect an agent](connect-an-agent.md).
 
 ## Chat
 

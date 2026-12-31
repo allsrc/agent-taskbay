@@ -28,7 +28,7 @@ export function ConnectionCard({ connection, bindings }: { connection: Connectio
         items={[
           { label: "Binding", value: connection.binding ?? "—" },
           { label: "Interface", value: <span className="font-mono text-xs" title={connection.interfaceUrl ?? undefined}>{connection.interfaceUrl ?? "—"}</span> },
-          { label: "Protocol", value: connection.protocolVersion ?? "—" },
+          { label: "Protocol", value: connection.protocolVersion || "—" },
           { label: "Tenant", value: <span className="font-mono text-xs" title={tenant}>{tenant}</span> },
           { label: "Required", value: unsupportedRequired.length ? <Pill tone="danger">{count(unsupportedRequired.length, "not supported")}</Pill>
             : <Pill tone="success">{connection.required.length ? "All supported" : "None"}</Pill> },

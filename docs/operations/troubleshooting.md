@@ -59,6 +59,7 @@ Fixing identities and roles: [Sign in and roles](../guides/sign-in-and-roles.md)
 | `Agent target is not in the configured origin allowlist.` | In a production build the card origin, an advertised interface origin, an OAuth token endpoint or the notification webhook is missing from `A2A_ALLOWED_AGENT_ORIGINS`. | Add each exact origin and restart web and worker. |
 | `Production agent targets require HTTPS.` | A production build reaching an `http:` agent. | Use HTTPS, or run the local launcher in demo mode. |
 | `Agent network address is blocked.` | The name resolves to a loopback, private, link-local or reserved address. Link-local and metadata addresses are never allowed. | For internal agents set `A2A_ALLOW_PRIVATE_NETWORKS=true`. |
+| `The agent did not answer within 10 seconds.` | The agent, or the token server of its OAuth credential, accepts connections and does not answer. Its last card stays visible. | Look at the agent's log; choose **Check now** on its page when it is back. |
 | `Agent Card discovery failed. Tried: ...` | None of the card locations answered with a card. The attempts are listed. | Open each URL from the server host; check DNS, TLS and credentials. |
 | `Agent Card exceeds the N MB safety limit.` / `Agent response exceeds the safety limit.` | Cards are capped at 2 MB; responses and streams at 25 MiB. | Reduce the card; split large responses. |
 | `The card could not be normalized by the official A2A SDK: ...` | The card is not valid for the SDK. | Fix the card; the message carries the SDK's detail. |

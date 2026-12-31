@@ -11,7 +11,6 @@ import { personActor, systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
 import { AgentCardSnapshotEntity } from "./entities";
-import { withPrincipal } from "../auth/principal-context";
 import { FetchExtendedCardService } from "../../application/services/fetch-extended-card";
 import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
 import { readExtendedCard } from "../../runtime/extended-card";

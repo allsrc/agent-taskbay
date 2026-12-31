@@ -1,9 +1,9 @@
 "use client";
 
-import { useState } from "react";
 import { ShieldAlert } from "lucide-react";
 import { Callout } from "@/components/patterns/data-display";
 import { Switch } from "@/components/ui/switch";
+import { useAgentSetting } from "./use-agent-setting";
 
 /**
  * An Agent Card can require an extension Taskbay does not support. Sending is then blocked; an administrator can allow it, and that is audited.
@@ -16,23 +16,8 @@ export function RequiredExtensionsNotice({ agentId, unsupported, override, admin
   admin: boolean;
   onChanged: () => void | Promise<void>;
 }) {
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const { saving, error, save } = useAgentSetting(agentId, onChanged);
   if (!unsupported.length) return null;
-
-  async function change(next: boolean) {
-    setSaving(true);
-    setError(null);
-    try {
-      const response = await fetch(`/api/agents/${agentId}/settings`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ extensionOverride: next }) });
-      if (!response.ok) throw new Error(((await response.json().catch(() => ({}))) as { error?: { message?: string } }).error?.message ?? "Could not change the setting.");
-      await onChanged();
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Could not change the setting.");
-    } finally {
-      setSaving(false);
-    }
-  }
 
   return (
     <Callout
@@ -41,7 +26,7 @@ export function RequiredExtensionsNotice({ agentId, unsupported, override, admin
       title="This agent requires an extension Taskbay does not support"
       action={admin ? (
         <label className="flex items-center gap-2 text-sm">
-          <Switch checked={override} disabled={saving} onCheckedChange={(next) => void change(next)} aria-label="Allow sending without the required extension" />
+          <Switch checked={override} disabled={saving} onCheckedChange={(next) => void save({ extensionOverride: next })} aria-label="Allow sending without the required extension" />
           <span>Allow sending without it (audited)</span>
         </label>
       ) : undefined}

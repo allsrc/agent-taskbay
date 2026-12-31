@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/patterns/status";
+import { apiFetch } from "@/lib/api-fetch";
 import type { ExtendedCardView } from "@/shared/extended-card";
 
 export function ExtendedCardStatus({ advertised, admin, card, busy, unavailable, failed, onFetch }: {
@@ -30,9 +31,7 @@ export function ExtendedCardRow({ agentId, advertised, admin, card, onChanged }:
     if (busy) return;
     setBusy(true);
     try {
-      const response = await fetch(`/api/agents/${agentId}/extended-card/refresh`, { method: "POST" });
-      const body = await response.json();
-      if (!response.ok) throw new Error("Fetch failed");
+      const body = await apiFetch<{ available?: boolean }>(`/api/agents/${encodeURIComponent(agentId)}/extended-card/refresh`, { method: "POST" });
       setOutcome(body.available === false ? "unavailable" : "ready");
       if (body.available !== false) await onChanged();
     } catch { setOutcome("failed"); }
