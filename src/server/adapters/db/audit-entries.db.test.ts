@@ -37,7 +37,7 @@ onEachDatabase("what an audit entry says", (open) => {
     expect(entries[0].data).not.toHaveProperty("errorKind");
     expect(agents).toEqual({ [w.agentId]: { name: "Agent" } });
     expect(people[w.alice.userId]).toBe("alice");
-    expect(context[task.id].title).toBe("start");
+    expect(context[task.id]).toMatchObject({ title: "start", taskId: "first" });
   });
 
   it("tells an approval's delivery from a message that someone typed", async () => {
