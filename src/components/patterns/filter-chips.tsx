@@ -5,7 +5,8 @@ import { cn } from "@/lib/utils"
 
 /**
  * Horizontally scrolling chip row for filters and tags.
- * Single or multi-select; never wraps on mobile, so it reads like a native filter bar.
+ * With `multiple` a click adds or removes a chip. Without it exactly one stays chosen, so a click on the active chip does nothing.
+ * Never wraps on mobile, so it reads like a native filter bar.
  */
 export function FilterChips({
   options,
@@ -25,7 +26,7 @@ export function FilterChips({
   const toggle = (option: string) => {
     const selected = value.includes(option)
     if (multiple) onValueChange(selected ? value.filter((v) => v !== option) : [...value, option])
-    else onValueChange(selected ? [] : [option])
+    else if (!selected) onValueChange([option])
   }
 
   return (

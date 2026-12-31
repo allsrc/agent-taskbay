@@ -59,22 +59,6 @@ export function AgentsIllustration({ className }: Props) {
   )
 }
 
-/** A checklist sheet with a speech bubble: start work. */
-export function TasksIllustration({ className }: Props) {
-  return (
-    <Frame className={className}>
-      <ellipse cx="80" cy="98" rx="50" ry="6" className={tint} />
-      <rect x="42" y="16" width="62" height="76" rx="6" />
-      <path d="M52 34 l3 3 l6 -6 M68 34 h26" />
-      <path d="M52 52 l3 3 l6 -6 M68 52 h22" />
-      <rect x="52" y="66" width="9" height="9" rx="2" />
-      <path d="M68 71 h18" />
-      <path d="M100 58 h30 a6 6 0 0 1 6 6 v14 a6 6 0 0 1 -6 6 h-18 l-8 7 v-7 h-4 a6 6 0 0 1 -6 -6 v-14 a6 6 0 0 1 6 -6 z" className="fill-background" />
-      <path d="M108 69 h20 M108 75 h12" />
-    </Frame>
-  )
-}
-
 /** A signpost with a question mark: a page or item that is not here. */
 export function NotFoundIllustration({ className }: Props) {
   return (

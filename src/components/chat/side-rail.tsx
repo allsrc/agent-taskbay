@@ -1,24 +1,13 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
 import { PanelRightClose } from "lucide-react";
 import { OptionsPanel, type OptionsPanelProps } from "@/components/chat/options-panel";
 import { SequencePanel, type WireEntry } from "@/components/chat/wire-panel";
+import { useIsWide } from "@/hooks/use-media-query";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { cn } from "@/lib/utils";
 
 export type RailTab = "sequence" | "options";
-
-const query = "(min-width: 1024px)";
-const subscribe = (notify: () => void) => {
-  const media = window.matchMedia(query);
-  media.addEventListener("change", notify);
-  return () => media.removeEventListener("change", notify);
-};
-/** True from the `lg` breakpoint up, where the rail sits beside the chat instead of in a sheet. */
-export function useIsDesktop() {
-  return useSyncExternalStore(subscribe, () => window.matchMedia(query).matches, () => false);
-}
 
 function RailBody({
   tab,
@@ -87,8 +76,8 @@ export function SideRail({
   agentName: string;
   options: OptionsPanelProps;
 }) {
-  const desktop = useIsDesktop();
-  if (desktop) {
+  const wide = useIsWide();
+  if (wide) {
     if (!open) return null;
     return (
       <aside className="bg-card border-border hidden min-h-0 w-[400px] shrink-0 flex-col border-l lg:flex xl:w-[440px]" aria-label="Request details">

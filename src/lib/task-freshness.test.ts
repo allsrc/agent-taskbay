@@ -73,4 +73,32 @@ describe("REL-002 browser freshness", () => {
     expect(listener).toHaveBeenCalledTimes(after);
     leave();
   });
+
+  it("opens a new stream after the browser gave up on one, and then stops polling", async () => {
+    vi.useFakeTimers();
+    const streams: Array<EventTarget & { readyState: number; close: () => void }> = [];
+    vi.stubGlobal("EventSource", vi.fn(function () {
+      const stream = Object.assign(new EventTarget(), { readyState: 0, close: vi.fn() });
+      streams.push(stream);
+      return stream;
+    }));
+    const listener = vi.fn();
+    const leave = subscribeTaskFreshness(listener);
+    const refuse = () => { const stream = streams.at(-1)!; stream.readyState = 2; stream.dispatchEvent(new Event("error")); };
+    refuse(); // 401: signed out.
+    await vi.advanceTimersByTimeAsync(5_000 + 7_500);
+    expect(streams).toHaveLength(2);
+    refuse(); // Still signed out.
+    await vi.advanceTimersByTimeAsync(7_500);
+    expect(streams).toHaveLength(3);
+    streams[2]!.readyState = 1;
+    streams[2]!.dispatchEvent(new Event("ready")); // Signed in again.
+    await vi.advanceTimersByTimeAsync(25);
+    const after = listener.mock.calls.length;
+    await vi.advanceTimersByTimeAsync(19_000);
+    expect(listener).toHaveBeenCalledTimes(after);
+    expect(streams).toHaveLength(3);
+    leave();
+    expect(streams[2]!.close).toHaveBeenCalledOnce();
+  });
 });
