@@ -35,7 +35,7 @@ function Browse({ agent }: { agent: CatalogAgent }) {
 function BrowseWhenAllowed({ agent }: { agent: CatalogAgent }) {
   const discovery = useServerResource<DiscoveryStatusView>(`/api/agents/${agent.id}/discovery`);
   if (discovery.loading) return <PageMessage>Checking what this agent allows…</PageMessage>;
-  if (!discovery.data) return <Callout tone="danger" title="Could not check what this agent allows" action={<Button size="sm" variant="outline" onClick={discovery.refresh}>Retry</Button>}>{discovery.error}</Callout>;
+  if (!discovery.data) return <Callout tone="danger" title="Could not check what this agent allows" action={<Button size="sm" variant="outline" onClick={discovery.refresh}>Try again</Button>}>{discovery.error}</Callout>;
   if (!discovery.data.canBrowse) {
     return (
       <Callout tone="warning" title="You can't browse this agent's tasks"
@@ -71,7 +71,7 @@ function Find() {
       description="Read the task list straight from an agent to find work another system started. Nothing is stored until you track a task, and then it joins Work, and Home when it needs you."
     >
       {loading ? <PageMessage>Loading agents…</PageMessage> : status === "error" ? (
-        <Callout tone="danger" title="The agents could not be loaded" action={<Button size="sm" variant="outline" onClick={() => void refresh()}>Retry</Button>}>{error}</Callout>
+        <Callout tone="danger" title="The agents could not be loaded" action={<Button size="sm" variant="outline" onClick={() => void refresh()}>Try again</Button>}>{error}</Callout>
       ) : !selected ? (
         <EmptyState icon={SearchCheck} title="No agent can be read now" action={<Link href={"/agents" as Route} className={buttonVariants()}>Go to agents</Link>}>
           {agents.length ? "Agents shows what is wrong with each one." : "Connect an agent first, then come back to find the tasks it already has."}

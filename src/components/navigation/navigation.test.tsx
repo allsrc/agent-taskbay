@@ -120,7 +120,7 @@ describe("the shell", () => {
   it("offers to sign in again on the same screen when the session ended", async () => {
     useTaskStore.setState({ error: "Could not read tasks." });
     await render("My unsent text");
-    expect(container.querySelector("main [role=alert]")?.textContent).toContain("Could not read tasks.");
+    expect(container.querySelector("main [role=alert]")?.textContent).toContain("Your tasks may be out of date.");
     await act(async () => { window.dispatchEvent(new Event(SESSION_ENDED)); });
     const alerts = [...container.querySelectorAll("main [role=alert]")].map((element) => element.textContent);
     expect(alerts).toHaveLength(1);

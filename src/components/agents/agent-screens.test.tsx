@@ -91,7 +91,7 @@ describe("the agent list", () => {
     await act(async () => { await useAgentStore.getState().refresh(); });
     expect(text()).toContain("This list may be out of date. The database is down.");
     expect(text()).toContain("fine");
-    expect(actions()).toContain("Retry");
+    expect(actions()).toContain("Try again");
   });
 });
 

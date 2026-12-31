@@ -55,7 +55,7 @@ export default function NotificationsPage() {
       }
     >
       {error && (
-        <Callout tone="danger" className="mb-4" action={<Button size="sm" variant="outline" onClick={() => { setProblem(null); list.refresh(); }}>Retry</Button>}>{error}</Callout>
+        <Callout tone="danger" className="mb-4" action={<Button size="sm" variant="outline" onClick={() => { setProblem(null); list.refresh(); }}>Try again</Button>}>{error}</Callout>
       )}
       {list.loading ? <div role="status" aria-label="Loading notifications"><ListSkeleton rows={5} /></div> : items.length === 0 ? (
         <div className="flex"><EmptyState icon={Bell} title={unreadOnly ? "Nothing unread" : "All quiet"}>

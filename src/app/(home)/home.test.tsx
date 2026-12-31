@@ -106,6 +106,9 @@ describe("the Home list", () => {
     await render(<HomeLayout>overview</HomeLayout>);
     const texts = [...container.querySelectorAll("a")].map((link) => link.textContent!);
     expect(texts.map((text) => Object.values(notes).find((note) => text.includes(note)))).toEqual([undefined, ...Object.values(notes)]);
+    inbox = [item({ needsYou: false, blocked: "barred", barred: "starter", status: "changes_requested" })];
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(container.querySelector("a")!.textContent, "whoever started the work may write it").toContain("Waiting for a new version");
   });
   it("does not count an item that waits for someone else as needing you", async () => {
     inbox = [item({ needsYou: false, blocked: "barred", barred: "starter" })];

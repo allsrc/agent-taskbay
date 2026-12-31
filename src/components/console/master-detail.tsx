@@ -127,7 +127,7 @@ export function ListStatus({
       )}
       {error && (
         <div className="p-4">
-          <Callout tone="danger" action={onRetry && <Button size="sm" variant="outline" onClick={onRetry}>Retry</Button>}>
+          <Callout tone="danger" action={onRetry && <Button size="sm" variant="outline" onClick={onRetry}>Try again</Button>}>
             {error}
           </Callout>
         </div>

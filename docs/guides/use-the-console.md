@@ -40,7 +40,7 @@ A step that cannot be undone, such as **Approve and send**, or that removes some
 
 **Home** is where the console opens (URL `/inbox`). The list on the left is the inbox: approvals and tasks waiting on you, with the views and filters described in [Approvals and ownership](approvals-and-ownership.md#find-work-the-inbox). A task waiting on an open approval is listed once, as that approval. The list stays beside the item you open, with your filters.
 
-With nothing selected, the right side shows where you left off: "You're all caught up" when nothing needs you, **Recent conversations** (up to five, with **All work**), and **Agents** (each starts a chat, or opens the agent if you cannot send to it; **Manage** opens Agents). With no agent connected yet, it shows three steps instead, and for an administrator **Connect agent** opens the connect dialog directly.
+With nothing selected, the right side shows where you left off: how many items need you, or "You're all caught up", **Recent conversations** (up to five, with **All work**), and **Agents** (each starts a chat, or opens the agent if you cannot send to it; **Manage** opens Agents). With no agent connected yet, it shows three steps instead, and for an administrator **Connect agent** opens the connect dialog directly.
 
 ![Home with a pending approval, recent conversations and the connected sample agents](../images/home.png)
 
@@ -70,7 +70,7 @@ Select an agent to see its card: what it can do first, then how Taskbay reaches 
 - **Task discovery**: how Taskbay finds tasks other systems started on this agent (**Browse only**, **Off**), with **Browse tasks** for people who may use it. Administrators choose the mode; the choices a deployment forbids are disabled and say so. Everyone else reads what applies. See [Task discovery](connect-an-agent.md#task-discovery).
 - **Nickname**: your own name for the agent, which replaces the card name across the console. It must be unique. See [Nickname](connect-an-agent.md#2-register-it).
 
-**Start chat** opens a new chat with that agent. It appears when the agent is reachable, Taskbay can talk to it and you may send to it. If you may only look, the page says **Read only for you**. **Refresh Agent Card** asks the agent for its card now, for example after its owner changed it. When something is wrong with the agent, a notice says what and offers **Check now**, which does the same. **Remove** appears for administrators, for agents added in the console, not for agents configured through environment variables, and asks "Remove this agent from the catalog?" first.
+**Start chat** opens a new chat with that agent. It appears when the agent is reachable, Taskbay can talk to it and you may send to it. If you may not, the page says **You cannot send to this agent** and which access is missing. **Refresh Agent Card** asks the agent for its card now, for example after its owner changed it. When something is wrong with the agent, a notice says what and offers **Check now**, which does the same. **Remove** appears for administrators, for agents added in the console, not for agents configured through environment variables, and asks "Remove this agent from the catalog?" first.
 
 ### Fetch the extended card
 
@@ -422,6 +422,7 @@ Administrators also see a link to **Administration** at the bottom of the page.
 | A form shows as raw data | The agent does not advertise the extension, the form is outside the supported subset, or it was already answered | See [Rich content](../concepts/rich-content.md#when-it-fails) |
 | "Conversation not found" / "This conversation is unavailable in the current organization." | The link is from another organization, or you lost read access | Open the chat from **Recent conversations**, or ask for a grant |
 | "Task not found" | The task does not exist or you cannot read it. The server answers 404 rather than 403. | Ask an administrator for a grant |
+| "The task could not be loaded", or the same about an approval, an agent or the audit trail | The server did not answer, or something went wrong there. It does not mean that the item is gone. | Choose **Try again**. If it keeps happening, tell your administrator: the cause is in the server log. |
 | "Your session ended." at the top of the screen | You were signed out: the session ran out, or an administrator changed your access | Copy anything you typed and have not sent, then choose **Sign in again**. You come back to the same screen. If you sign in again in another tab, the message goes away by itself. |
 | "This screen could not be loaded" | The connection was interrupted, or the console was updated while this tab was open. | Choose **Try again**, which loads the page again. |
 | "This screen stopped working" | The screen could not be drawn. Nothing on the server changed. | Choose **Try again**. If it keeps happening, tell your administrator, with the reference if one is shown. |

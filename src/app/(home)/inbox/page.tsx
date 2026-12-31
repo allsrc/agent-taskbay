@@ -80,9 +80,9 @@ export default function HomeOverview() {
         <h2 className={cn("font-heading font-semibold", clear ? "mt-5 text-lg" : "text-base")}>
           {needs.loading ? "Loading…" : !needs.data ? "What needs you could not be loaded" : clear ? "You're all caught up" : waiting === 1 ? "1 item needs you" : `${unreadLabel(waiting)} items need you`}
         </h2>
-        <p className="mt-1 max-w-sm text-sm text-muted-foreground">
+        <p className="mt-1 max-w-sm text-sm text-balance text-muted-foreground">
           {!needs.data ? null : clear ? others > 0 ? `${others === 1 ? "The item in the list waits" : `The ${others} items in the list wait`} for someone else. New questions from agents appear there too.`
-            : "Nothing is waiting for you. New approvals and questions from agents appear in the list." : "Pick one from the list to approve it, answer it or take ownership."}
+            : "Nothing is waiting for you. New approvals and questions from agents appear in the list." : "Pick one from the list to decide it or to answer the agent."}
         </p>
       </div>
 
