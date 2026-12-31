@@ -1,4 +1,4 @@
-import type { MikroORM } from "@mikro-orm/core";
+import type { EntityManager, MikroORM } from "@mikro-orm/core";
 import type { ArtifactStore } from "../application/ports/artifact-store";
 import type { A2AReconciliationGateway, ReconciliationUnitOfWork } from "../application/ports/reconciliation";
 import { SYNC_LEASE_MS } from "../application/ports/reconciliation";
@@ -8,9 +8,11 @@ import { SdkReconciliationGateway } from "../adapters/a2a/reconciliation-gateway
 import { agentCredentials } from "./agent-credentials";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { withJobEntityManager } from "../adapters/db/orm";
+import { systemActor } from "../application/ports/actor";
+import { accessFor } from "./access";
 import { createTaskObserver } from "./task-persistence";
 import { eventDigest } from "../application/services/event-identity";
-import { DatabaseIdentityRepository } from "../adapters/db/identity-repository";
+import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { effectiveTaskDiscovery, DEFAULT_TASK_DISCOVERY_MODE } from "../domain/discovery-mode";
 import { taskDiscoveryCap } from "./runtime-config";
 import { cardDefaultTenant } from "../../shared/connection-interface";
@@ -21,9 +23,12 @@ export const discoveryPolicy = () => ({ mode: (agent: { taskDiscovery?: "off" | 
 
 class ConcurrentTaskUpdate extends Error {}
 class ExistingLegacyTask extends Error {}
+const ACTOR = systemActor("reconciliation");
+const portsFor = async (transaction: EntityManager) => createPersistenceRepositories(transaction, await accessFor(transaction, ACTOR));
+
 export function createReconciliationWorker(options: { orm?: MikroORM; store?: ArtifactStore; gateway?: A2AReconciliationGateway } = {}) {
   const work: ReconciliationUnitOfWork = { run: (callback) => withJobEntityManager((em) =>
-    em.transactional((transaction) => callback(createPersistenceRepositories(transaction))), options.orm) };
+    em.transactional(async (transaction) => callback(await portsFor(transaction))), options.orm) };
   return new ReconciliationWorker(work, options.gateway ?? new SdkReconciliationGateway(agentCredentials()), {
     ingest: async (cursor, task, event) => {
       const finalRead = terminalTask(task.state);
@@ -34,7 +39,7 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
           // A final read is its own ledger entry even when an earlier poll returned the same bytes before more chunks arrived.
           ...(finalRead ? { sourceKey: `final:${eventDigest(event)}` } : {}),
           beforeObserve: async (transaction) => {
-            const ports = createPersistenceRepositories(transaction);
+            const ports = await portsFor(transaction);
             const locked = await ports.tasks.getOrCreate(task, false);
             if (locked.version !== task.version || !finalRead && terminalTask(locked.state)) throw new ConcurrentTaskUpdate();
             validateReconciledTask(event, locked);
@@ -45,7 +50,7 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
             if (!await ports.syncCursors.renew(cursor, now, new Date(now.getTime() + SYNC_LEASE_MS))) throw new Error("Read lease lost.");
           },
           onObserved: async (view, _event, transaction) => {
-            const ports = createPersistenceRepositories(transaction);
+            const ports = await portsFor(transaction);
             if (view.state !== task.state) {
               const current = await ports.tasks.findById(task.organizationId, task.id, false);
               if (current) await ports.subscriptions.sync(current, new Date());
@@ -67,7 +72,7 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
           sessionId: cursor.leaseOwner!, requestId: cursor.id, source: "reconcile", origin: "discovered", trackedByUserId: null }, {
           orm: options.orm, store: options.store,
           beforeObserve: async (transaction) => {
-            const ports = createPersistenceRepositories(transaction);
+            const ports = await portsFor(transaction);
             const agent = await ports.agents.findById(cursor.organizationId, cursor.agentId);
             if (!agent?.enabled) throw new Error("Agent disabled.");
             const snapshot = cursor.tenant ? await ports.agents.findLatestCardSnapshot(cursor.agentId) : undefined;
@@ -83,12 +88,12 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
       } catch (error) { if (error instanceof ExistingLegacyTask) return false; throw error; }
     },
     report: async (cursor) => {
-      await withJobEntityManager((em) => new DatabaseIdentityRepository(em).appendSystemAudit(cursor.organizationId, "task.discovery.found", cursor.agentId), options.orm);
+      await withJobEntityManager((em) => new DatabaseAuditLog(em).append(cursor.organizationId, ACTOR, { action: "task.discovery.found", targetId: cursor.agentId, agentId: cursor.agentId }), options.orm);
     },
     pause: async (cursor, reason) => {
       await withJobEntityManager((em) => em.transactional(async (transaction) => {
         await createPersistenceRepositories(transaction).agents.setTaskDiscovery(cursor.organizationId, cursor.agentId, { taskDiscoveryPausedReason: reason }, new Date());
-        await new DatabaseIdentityRepository(transaction).appendSystemAudit(cursor.organizationId, "task.discovery.paused", cursor.agentId);
+        await new DatabaseAuditLog(transaction).append(cursor.organizationId, ACTOR, { action: "task.discovery.paused", targetId: cursor.agentId, agentId: cursor.agentId });
       }), options.orm);
     },
   }, undefined, discoveryPolicy());

@@ -19,13 +19,17 @@ import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { recordCancelRelatedAudit, createAuditService } from "../../runtime/audit";
 import { acceptCommand } from "../../runtime/commands";
 import type { JsonValue, TaskRecord } from "../../domain/persistence-model";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 async function contract(config: DatabaseConfig, directory: string) {
   let orm = await createDatabaseOrm(config);
   try {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up({ to: "Migration0007_ExtendedCardKind" });
-    const repos = () => createPersistenceRepositories(orm.em.fork());
+    const repos = () => createPersistenceRepositories(orm.em.fork(), everything);
     const registry = () => new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     // Written as SQL: this schema predates the entity's newest columns.
     const org = await bootstrapDefaultLocalOrganization(repos().organizations);

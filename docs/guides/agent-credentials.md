@@ -90,7 +90,7 @@ Check the result in **Administration → Agent access**, card **Agent credential
 **Agents** and choose **Check now** or **Refresh Agent Card**; with a working binding the agent becomes **Reachable**, else the page shows why not.
 
 Storing again replaces the binding and enables it, which is how you rotate the credential itself. The previous value is not kept. Each store and revoke writes a `credential.rotated` or
-`credential.revoked` row to the audit log.
+`credential.revoked` row to the audit log, with the agent, as Taskbay's own act with the reason `provisioning`: the command line does not know which person ran it.
 
 ## Revoke a binding
 

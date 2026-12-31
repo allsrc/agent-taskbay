@@ -1,7 +1,6 @@
 import type { EntityManager } from "@mikro-orm/core";
 import { AgentEntity, MembershipEntity, TaskEntity, UserEntity } from "../adapters/db/entities";
-import { DatabaseIdentityRepository } from "../adapters/db/identity-repository";
-import { DatabaseAccessPolicyRepository, requestAccessPolicy } from "../adapters/db/security-repository";
+import { DatabaseAccessPolicyRepository } from "../adapters/db/security-repository";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { AccessPolicy } from "../application/services/access-policy";
 import { enqueueTaskFreshness } from "../application/services/task-freshness";
@@ -10,13 +9,9 @@ import type { NotificationEvent } from "../domain/notification-model";
 import type { Access } from "../application/ports/access";
 import type { Principal } from "../application/ports/identity";
 
-/**
- * Lookups, freshness and notices shared by the approval, audit, workflow and notification units of work. `access` decides which tasks
- * are visible; without it the older hidden sign-in does.
- */
-export function sharedPorts(em: EntityManager, access?: Access) {
+/** Lookups, freshness and notices shared by the approval, audit, workflow and notification units of work. `access` decides which tasks are visible. */
+export function sharedPorts(em: EntityManager, access: Access) {
   const base = createPersistenceRepositories(em, access);
-  const identity = new DatabaseIdentityRepository(em);
   /** Whether a member (not necessarily the caller) currently holds a permission, using their own grants. */
   async function membershipCan(organizationId: string, membershipId: string, agentId: string, skillId: string | null, permission: "read" | "operate") {
     const membership = await em.findOne(MembershipEntity, { id: membershipId, organizationId, enabled: true }, { refresh: true });
@@ -27,11 +22,6 @@ export function sharedPorts(em: EntityManager, access?: Access) {
   }
   return {
     tasks: base.tasks, commands: base.commands, outbox: base.outbox,
-    /** The older form, with the person as an argument. Only the task workflow still uses it and `audit` below. */
-    requireOperate: async (principal: Principal, agentId: string, skillId: string | null) => {
-      const policy = access ?? await requestAccessPolicy(em);
-      (policy ?? new AccessPolicy(principal, [])).require(agentId, "operate", skillId);
-    },
     canOperate: (organizationId: string, membershipId: string, agentId: string, skillId: string | null) => membershipCan(organizationId, membershipId, agentId, skillId, "operate"),
     membershipCan,
     reviewers: async (organizationId: string) => (await em.find(MembershipEntity, { organizationId, enabled: true, role: { $in: ["admin", "operator"] } }, { refresh: true, orderBy: { id: "asc" } })).map((membership) => membership.id),
@@ -68,9 +58,5 @@ export function sharedPorts(em: EntityManager, access?: Access) {
         agentName: (() => { const agent = agents.find((candidate) => candidate.id === task.agentId); return agent?.nickname || agent?.displayName || agent?.cardUrl || "Agent"; })() }]));
     },
     freshen: async (organizationId: string, taskId: string) => { await enqueueTaskFreshness(base.outbox, organizationId, taskId, new Date()); },
-    audit: async (principal: Principal | null, organizationId: string, action: string, targetId: string, eventKey: string) => {
-      if (principal) await identity.appendAudit(principal, action, targetId, eventKey);
-      else await identity.appendSystemAudit(organizationId, action, targetId);
-    },
   };
 }

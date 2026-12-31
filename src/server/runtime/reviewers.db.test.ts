@@ -11,6 +11,7 @@ import { provisionIdentity } from "../adapters/db/identity-repository";
 import { createDatabaseOrm } from "../adapters/db/orm";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { systemActor } from "../application/ports/actor";
+import { SystemAccess } from "../application/services/access-policy";
 import type { OrganizationRole } from "../application/ports/identity";
 import { eligibleMembers } from "./reviewers";
 import { sharedPorts } from "./shared-ports";
@@ -90,7 +91,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     // The same answer as asking for each person alone, which is how every single check in the server is made.
     const everyone = await orm.em.fork().find(MembershipEntity, {});
     for (const agentId of [agent.id, open.id, other.id]) for (const skillId of [null, "deploy", "other"]) for (const permission of ["read", "operate"] as const) {
-      const one = sharedPorts(orm.em.fork());
+      const one = sharedPorts(orm.em.fork(), new SystemAccess(systemActor("notification-fanout")));
       const expected: string[] = [];
       for (const { id } of everyone) if (await one.membershipCan(org.id, id, agentId, skillId, permission)) expected.push(id);
       const all = (await eligibleMembers(orm.em.fork(), org.id, { agentId, skillId }, permission)).map((member) => member.membershipId);

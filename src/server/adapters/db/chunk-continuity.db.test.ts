@@ -18,6 +18,10 @@ import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { createReconciliationWorker } from "../../runtime/reconciliation";
 import { createSubscriptionWorker } from "../../runtime/subscriptions";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const chunk = (id: string, text: string): JsonValue =>
   ({ artifactUpdate: { taskId: id, contextId: "context", append: true, artifact: { artifactId: "a", parts: [{ text }] } } });
@@ -34,7 +38,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await orm.migrator.up();
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://chunks.example.test/card");
-    const ports = () => createPersistenceRepositories(orm.em.fork());
+    const ports = () => createPersistenceRepositories(orm.em.fork(), everything);
     const org = (await ports().organizations.findBySlug("local"))!;
     const stream = (connectionId = randomUUID()) => createTaskObserver({ organizationId: org.id, agentId: agent.id, tenant: "",
       sessionId: randomUUID(), requestId: randomUUID(), source: "stream" }, { orm, store, connectionId });

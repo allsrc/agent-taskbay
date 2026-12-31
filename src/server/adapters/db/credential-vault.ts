@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { CompactEncrypt, compactDecrypt } from "jose";
 import type { EntityManager } from "@mikro-orm/core";
+import type { SystemActor } from "../../application/ports/actor";
 import type { CredentialBinding, CredentialVault } from "../../application/ports/security";
+import { DatabaseAuditLog } from "./audit-log";
 import { credentialBindingSchema } from "./credential-schema";
 import { AgentCredentialEntity, AgentEntity } from "./entities";
-import { DatabaseIdentityRepository } from "./identity-repository";
 
 function keyRing() {
   const raw = JSON.parse(process.env.A2A_VAULT_KEYS ?? "{}") as Record<string, string>;
@@ -32,7 +33,7 @@ export class EncryptedDatabaseCredentialVault implements CredentialVault {
       return credentialBindingSchema.parse(payload.binding);
     } catch { throw new Error("Credential vault unavailable."); }
   }
-  async store(organizationId: string, agentId: string, binding: CredentialBinding) {
+  async store(actor: SystemActor, organizationId: string, agentId: string, binding: CredentialBinding) {
     const validated = credentialBindingSchema.parse(binding);
     if (!await this.em.findOne(AgentEntity, {id: agentId, organizationId, enabled: true})) throw new Error("Unknown agent.");
     const ring = keyRing();
@@ -43,13 +44,13 @@ export class EncryptedDatabaseCredentialVault implements CredentialVault {
       await tx.upsert(AgentCredentialEntity, {id: randomUUID(), organizationId, agentId, kind: validated.credential.type,
         ciphertext, keyId: ring.active, enabled: true, updatedAt: new Date() },
         {onConflictFields: ["organizationId", "agentId"], onConflictMergeFields: ["kind", "ciphertext", "keyId", "enabled", "updatedAt"]});
-      await new DatabaseIdentityRepository(tx).appendSystemAudit(organizationId, "credential.rotated", agentId);
+      await new DatabaseAuditLog(tx).append(organizationId, actor, { action: "credential.rotated", targetId: agentId, agentId });
     });
   }
-  async revoke(organizationId: string, agentId: string) {
+  async revoke(actor: SystemActor, organizationId: string, agentId: string) {
     await this.em.transactional(async (tx) => {
       await tx.nativeUpdate(AgentCredentialEntity, {organizationId, agentId}, {enabled: false, updatedAt: new Date()});
-      await new DatabaseIdentityRepository(tx).appendSystemAudit(organizationId, "credential.revoked", agentId);
+      await new DatabaseAuditLog(tx).append(organizationId, actor, { action: "credential.revoked", targetId: agentId, agentId });
     });
   }
 }

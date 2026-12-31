@@ -35,6 +35,23 @@ describe("REL-002 application freshness stream", () => {
     expect((await ending).done).toBe(true);
   });
 
+  it("asks before every frame after the first, and ends without the frame when refused", async () => {
+    vi.useFakeTimers();
+    const bus = new InProcessFreshness();
+    const allowed = vi.fn().mockResolvedValue(true);
+    const reader = freshnessStream(bus, "one", new AbortController().signal, { pollMs: 10, resyncMs: 100, allowed }).getReader();
+    const next = async (ms: number) => { const read = reader.read(); await vi.advanceTimersByTimeAsync(ms); return read; };
+    expect(frame((await next(0)).value)).toContain("event: ready");
+    expect(allowed).not.toHaveBeenCalled(); // Whoever opened it was just checked.
+    await bus.publish("one");
+    expect(frame((await next(10)).value)).toContain("event: freshness");
+    expect(frame((await next(100)).value)).toContain("event: resync");
+    expect(allowed).toHaveBeenCalledTimes(2); // Not on every poll.
+    allowed.mockResolvedValue(false);
+    await bus.publish("one");
+    expect((await next(10)).done).toBe(true);
+  });
+
   it("closes on request abort, redacts read failures and stops polling a slow consumer", async () => {
     vi.useFakeTimers();
     const readToken = vi.fn().mockResolvedValue("");

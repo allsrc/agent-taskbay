@@ -9,7 +9,6 @@ import { DatabaseAgentRegistry } from "./agent-registry";
 import { personActor, systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
-import { withPrincipal } from "../auth/principal-context";
 import { withTaskQueries } from "../../runtime/task-persistence";
 import { browseRemoteTasks, trackRemoteTask } from "../../runtime/discovery";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
@@ -19,6 +18,10 @@ import { ListTasksUnsupported } from "../../application/ports/reconciliation";
 import { RemoteRejection } from "../../application/ports/remote-errors";
 import type { RemoteTaskGateway } from "../../application/ports/remote-tasks";
 import type { JsonValue } from "../../domain/persistence-model";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 // Browsing lists an agent's tasks without storing anything; tracking stores one, re-read from the agent, and starts following it.
 const remote = (id: string, state: string, extra: Record<string, unknown> = {}) => ({ id, contextId: `ctx-${id}`, status: { state, timestamp: new Date().toISOString(),
@@ -55,7 +58,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await orm.migrator.up();
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://agent.test/card");
-    const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
+    const org = (await createPersistenceRepositories(orm.em.fork(), everything).organizations.findBySlug("local"))!;
     const person = async (subject: string, role: "admin" | "operator" | "viewer") => personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, organizationId: org.id, displayName: subject, role }), "web");
     const admin = await person("admin", "admin");
     const whole = await person("whole", "operator");
@@ -71,8 +74,8 @@ async function contract(config: DatabaseConfig, directory: string) {
     const tasks = new Map<string, Record<string, unknown>>([["ask", remote("ask", "TASK_STATE_INPUT_REQUIRED")], ["busy", remote("busy", "TASK_STATE_WORKING")], ["done", remote("done", "TASK_STATE_COMPLETED")]]);
     const gateway = fakeGateway(tasks);
     const options = { orm, gateway, store };
-    const browse = (who: typeof admin, query = {}) => withPrincipal(who, () => browseRemoteTasks(agent.id, query, options));
-    const track = (who: typeof admin, taskId: string, tenant?: string) => withPrincipal(who, () => trackRemoteTask(agent.id, { taskId, tenant }, options));
+    const browse = (who: typeof admin, query = {}) => browseRemoteTasks(who, agent.id, query, options);
+    const track = (who: typeof admin, taskId: string, tenant?: string) => trackRemoteTask(who, agent.id, { taskId, tenant }, options);
     const counts = async () => { const em = orm.em.fork(); return { tasks: await em.count(TaskEntity, {}), events: await em.count(TaskEventEntity, {}), commands: await em.count(TaskCommandEntity, {}),
       subscriptions: await em.count(SubscriptionEntity, {}), cursors: await em.count(SyncCursorEntity, {}), outbox: await em.count(OutboxMessageEntity, {}) }; };
 
@@ -91,7 +94,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     // Tracking stores the task as discovered, by this person, and follows it; the browser's content plays no part.
     const tracked = await track(whole, "ask");
     expect(tracked).toMatchObject({ created: true });
-    const stored = (await createPersistenceRepositories(orm.em.fork()).tasks.findById(org.id, tracked.localId))!;
+    const stored = (await createPersistenceRepositories(orm.em.fork(), everything).tasks.findById(org.id, tracked.localId))!;
     expect(stored).toMatchObject({ origin: "discovered", trackedByUserId: whole.userId, remoteTaskId: "ask", state: "TASK_STATE_INPUT_REQUIRED", skillId: null, ownerUserId: null, tenant: "" });
     expect(stored.discoveredAt).toBeInstanceOf(Date);
     expect(await orm.em.fork().count(SubscriptionEntity, { taskId: stored.id })).toBe(1);
@@ -114,14 +117,14 @@ async function contract(config: DatabaseConfig, directory: string) {
     // A finished task can be tracked as read-only history, and is not followed.
     const finished = await track(whole, "done");
     expect((await orm.em.fork().findOneOrFail(SubscriptionEntity, { taskId: finished.localId })).status).toBe("stopped");
-    expect((await createPersistenceRepositories(orm.em.fork()).tasks.findById(org.id, finished.localId))!.state).toBe("TASK_STATE_COMPLETED");
+    expect((await createPersistenceRepositories(orm.em.fork(), everything).tasks.findById(org.id, finished.localId))!.state).toBe("TASK_STATE_COMPLETED");
     await track(admin, "busy");
     expect(await orm.em.fork().count(TaskEntity, { origin: "discovered" })).toBe(3);
 
     // Who may browse and track: the whole agent, not a skill, not a viewer, not someone without a grant.
-    for (const who of [skillScoped, viewer, nobody]) {
-      await expect(browse(who)).rejects.toMatchObject({ status: 403 });
-      await expect(track(who, "busy")).rejects.toMatchObject({ status: 403 });
+    for (const [who, status] of [[skillScoped, 403], [viewer, 403], [nobody, 404]] as const) {
+      await expect(browse(who)).rejects.toMatchObject({ status });
+      await expect(track(who, "busy")).rejects.toMatchObject({ status });
     }
     expect(await browse(admin)).toMatchObject({ rows: expect.any(Array) });
     // Tracked tasks are invisible to a skill-scoped person.
@@ -150,7 +153,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     gateway.unsupported = false;
 
     // Modes: off refuses, browse allows, and the deployment cap can lower an agent's mode but never raise it.
-    const setMode = (taskDiscovery: "off" | "browse" | "auto") => orm.em.fork().transactional((em) => createPersistenceRepositories(em).agents.setTaskDiscovery(org.id, agent.id, { taskDiscovery }, new Date()));
+    const setMode = (taskDiscovery: "off" | "browse" | "auto") => orm.em.fork().transactional((em) => createPersistenceRepositories(em, everything).agents.setTaskDiscovery(org.id, agent.id, { taskDiscovery }, new Date()));
     await setMode("off");
     await expect(browse(whole)).rejects.toMatchObject({ status: 409, kind: "discovery_disabled" });
     await expect(track(whole, "ask")).rejects.toMatchObject({ status: 409, kind: "discovery_disabled" });

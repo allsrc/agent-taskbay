@@ -1,4 +1,4 @@
-import type { MikroORM } from "@mikro-orm/core";
+import type { EntityManager, MikroORM } from "@mikro-orm/core";
 import { createHash } from "node:crypto";
 import type { ArtifactStore } from "../application/ports/artifact-store";
 import type { A2APushGateway, PushCredentials, PushUnitOfWork } from "../application/ports/push";
@@ -11,13 +11,16 @@ import { SdkPushGateway } from "../adapters/a2a/push-gateway";
 import { agentCredentials } from "./agent-credentials";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { withJobEntityManager } from "../adapters/db/orm";
+import { systemActor } from "../application/ports/actor";
+import { accessFor } from "./access";
 import { createTaskObserver } from "./task-persistence";
 import { loadPushCredentials } from "./push-config";
 import { redactSecrets } from "../adapters/outbound-http/safe-fetch";
 
 interface PushOptions { orm?: MikroORM; store?: ArtifactStore; credentials?: PushCredentials }
+const portsFor = async (tx: EntityManager) => createPersistenceRepositories(tx, await accessFor(tx, systemActor("push")));
 function pushWork(orm?: MikroORM): PushUnitOfWork {
-  return { run: (callback) => withJobEntityManager((em) => em.transactional((tx) => callback(createPersistenceRepositories(tx))), orm) };
+  return { run: (callback) => withJobEntityManager((em) => em.transactional(async (tx) => callback(await portsFor(tx))), orm) };
 }
 export function createPushWorker(options: PushOptions & { gateway?: A2APushGateway } = {}) {
   const credentials = options.credentials ?? loadPushCredentials();
@@ -47,7 +50,7 @@ export async function receivePush(id: string, delivery: { headers: Headers; read
       sessionId: id, requestId: id, source: "webhook" }, {
       ...options, managePush: true, sourceKey, stableSourceIdentity: Boolean(deliveryId),
       beforeObserve: async (tx) => {
-        const ports = createPersistenceRepositories(tx);
+        const ports = await portsFor(tx);
         const lockedTask = await ports.tasks.getOrCreate(task, false);
         const locked = await ports.push.findById(id, true);
         const agent = await ports.agents.findById(task.organizationId, task.agentId);

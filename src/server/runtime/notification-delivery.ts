@@ -6,8 +6,10 @@ import { MikroOrmWorkflowRepository } from "../adapters/db/workflow-repository";
 import { MikroOrmOutboxRepository } from "../adapters/db/outbox-repository";
 import { OrganizationEntity } from "../adapters/db/entities";
 import { loadNotifyConfig, WebhookChannel } from "../adapters/notify/webhook-channel";
+import { systemActor } from "../application/ports/actor";
 import type { DeliveryUnitOfWork, FanoutPorts, FanoutUnitOfWork } from "../application/ports/notifications";
 import { NotificationDelivery, NotificationFanout } from "../application/services/notification-fanout";
+import { accessFor } from "./access";
 import { eligibleMembers } from "./reviewers";
 import { sharedPorts } from "./shared-ports";
 
@@ -25,8 +27,8 @@ export function notificationChannel() {
 }
 export function resetNotificationChannelForTests() { channel = undefined; }
 
-function fanoutPorts(em: Em): FanoutPorts {
-  const shared = sharedPorts(em);
+async function fanoutPorts(em: Em): Promise<FanoutPorts> {
+  const shared = sharedPorts(em, await accessFor(em, systemActor("notification-fanout")));
   return { notifications: new MikroOrmNotificationRepository(em), outbox: shared.outbox, requests: new MikroOrmDecisionRepository(em), tasks: shared.tasks,
     assignments: new MikroOrmWorkflowRepository(em), agentName: shared.agentName, membershipOfUser: shared.membershipOfUser,
     eligibleMembers: async (organizationId, target, permission, only) => (await eligibleMembers(em, organizationId, target, permission, only)).map((member) => member.membershipId),
@@ -34,7 +36,7 @@ function fanoutPorts(em: Em): FanoutPorts {
     organizationSlug: async (organizationId) => (await em.findOne(OrganizationEntity, { id: organizationId }))?.slug };
 }
 export function createNotificationFanout(options: { orm?: MikroORM; channel?: WebhookChannel } = {}) {
-  const work: FanoutUnitOfWork = { run: (callback) => withJobEntityManager((em) => em.transactional((transaction) => callback(fanoutPorts(transaction))), options.orm) };
+  const work: FanoutUnitOfWork = { run: (callback) => withJobEntityManager((em) => em.transactional(async (transaction) => callback(await fanoutPorts(transaction))), options.orm) };
   return new NotificationFanout(work, options.channel ?? notificationChannel());
 }
 export function createNotificationDelivery(options: { orm?: MikroORM; channel?: WebhookChannel } = {}) {

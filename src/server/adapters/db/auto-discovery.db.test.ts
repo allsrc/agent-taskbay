@@ -66,7 +66,7 @@ async function contract(config: DatabaseConfig, directory: string) {
       }
     };
     const discovered = () => orm.em.fork().count(TaskEntity, { origin: "discovered" });
-    const audits = async (action: string) => orm.em.fork().count(SecurityAuditEntity, { action, targetId: agent.id });
+    const audits = async (action: string) => orm.em.fork().count(SecurityAuditEntity, { action, targetId: agent.id, agentId: agent.id });
     const notifications = async () => (await orm.em.fork().find(OutboxMessageEntity, { topic: NOTIFICATION_TOPIC })).length;
 
     // Browse only (the default): the sweep never stores anything it did not already know.
@@ -191,7 +191,7 @@ async function limits(config: DatabaseConfig, directory: string) {
     const paused = await createPersistenceRepositories(orm.em.fork()).agents.findById(org.id, agent.id);
     expect(paused!.taskDiscoveryPausedReason).toBe("Reached the limit of 5,000 discovered tasks.");
     expect(await orm.em.fork().count(TaskEntity, { remoteTaskId: "one-more" })).toBe(0);
-    expect(await orm.em.fork().count(SecurityAuditEntity, { action: "task.discovery.paused", targetId: agent.id })).toBe(1);
+    expect(await orm.em.fork().find(SecurityAuditEntity, { action: "task.discovery.paused", targetId: agent.id })).toMatchObject([{ agentId: agent.id, actorType: "system", dataJson: { reason: "reconciliation" } }]);
     remote.asked.length = 0;
     await sweep();
     expect(remote.asked.at(-1)?.options).toBeUndefined();

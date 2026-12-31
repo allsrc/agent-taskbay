@@ -2,8 +2,6 @@ import type { EntityManager, FilterQuery } from "@mikro-orm/core";
 import type { Access } from "../../application/ports/access";
 import type { Principal } from "../../application/ports/identity";
 import type { AccessGrant, AccessPolicyRepository } from "../../application/ports/security";
-import { AccessPolicy } from "../../application/services/access-policy";
-import { currentPrincipal } from "../auth/principal-context";
 import { AccessGrantEntity, TaskEntity, TeamEntity, TeamMembershipEntity } from "./entities";
 
 export class DatabaseAccessPolicyRepository implements AccessPolicyRepository {
@@ -21,24 +19,10 @@ export class DatabaseAccessPolicyRepository implements AccessPolicyRepository {
   }
 }
 
-export async function requestAccessPolicy(em: EntityManager): Promise<AccessPolicy | undefined> {
-  const principal = currentPrincipal();
-  return principal ? new AccessPolicy(principal, await new DatabaseAccessPolicyRepository(em).grantsFor(principal)) : undefined;
-}
-
 /** The tasks an actor may read. A person is always kept to their organization; Taskbay itself is not. */
 export function taskFilter({ actor, scope }: Access): FilterQuery<TaskEntity> {
   const organization = actor.kind === "person" ? { organizationId: actor.organizationId } : {};
   if (scope === "all") return organization;
   if (!scope.length) return { ...organization, id: { $in: [] } };
   return { ...organization, $or: scope.map(({ agentId, skillId }) => ({ agentId, ...(skillId !== null ? { skillId } : {}) })) };
-}
-
-/** Indexed typed task predicates apply before pagination/content loading. Workers have no human context. */
-export async function taskAccessFilter(em: EntityManager): Promise<FilterQuery<TaskEntity>> {
-  const policy = await requestAccessPolicy(em);
-  if (!policy || policy.principal.role === "admin") return {};
-  const conditions = policy.grants.map((grant) => ({ agentId: grant.agentId,
-    ...(grant.skillId !== null ? { skillId: grant.skillId } : {}) }));
-  return conditions.length ? { $or: conditions } : { id: { $in: [] } };
 }

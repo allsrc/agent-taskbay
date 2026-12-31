@@ -124,7 +124,7 @@ Besides these checks, both processes export [Prometheus metrics](#metrics). What
 | A send is being processed | `GET /api/commands/<id>` using the ID returned by the send (`202`) | `status` moves from `pending` to `dispatching` to `succeeded`. `failed`, `uncertain` and `rejected` carry a `lastError` text; `rejected` also carries `errorKind`. |
 | Tasks keep updating | Open a working task and watch it; or leave a task open and stop the agent | Updates arrive; if the agent goes quiet, reconciliation polls it. |
 
-When a push cleanup pass deletes configurations the push worker prints one status line, for example `Push cleanup removed 2 leftover configurations.`, and the security audit gets a `push.cleanup.<count>` entry.
+When a push cleanup pass deletes configurations the push worker prints one status line, for example `Push cleanup removed 2 leftover configurations.`, and the security audit gets a `push.cleanup` entry with the count.
 
 ## Metrics
 

@@ -8,6 +8,11 @@ import { createPersistenceRepositories } from "./repositories";
 import { PushRegistrationEntity, RateBucketEntity, SecurityAuditEntity } from "./entities";
 import { createPushWorker } from "../../runtime/push";
 import { loadPushCredentials } from "../../runtime/push-config";
+import { systemActor } from "../../application/ports/actor";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const credentials = loadPushCredentials({ A2A_PUSH_CALLBACK_ORIGIN: "https://console.example.test", A2A_PUSH_SIGNING_KEY: "cd".repeat(32) })!;
 const old = new Date(Date.now() - 3 * 24 * 60 * 60_000);
@@ -24,7 +29,7 @@ async function contract(config: DatabaseConfig) {
   try {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
-    const ports = () => createPersistenceRepositories(orm.em.fork());
+    const ports = () => createPersistenceRepositories(orm.em.fork(), everything);
     const orgA = await bootstrapRuntimeDatabase(orm);
     const orgB = await ports().organizations.getOrCreate({ id: randomUUID(), slug: "other", name: "Other", createdAt: old, updatedAt: old });
     const agentA = await ports().agents.insert(agent(orgA.id, "https://a.example.test/card"));
@@ -66,9 +71,9 @@ async function contract(config: DatabaseConfig) {
     expect(await drain()).toBe(3);
     expect(calls.remove.sort()).toEqual(["t-other-org:legacy", "t-own-id:" + own.id, "t-own-url:legacy"].sort());
     expect(held.get("t-foreign")).toEqual([{ id: "mine", url: "https://elsewhere.example.test/hook" }]);
-    const audits = await orm.em.fork().find(SecurityAuditEntity, { action: { $like: "push.cleanup.%" } });
-    expect(audits.map((row) => [row.organizationId, row.action, row.targetId]).sort()).toEqual([
-      [orgA.id, "push.cleanup.2", agentA.id], [orgB.id, "push.cleanup.1", agentB.id]].sort());
+    const audits = await orm.em.fork().find(SecurityAuditEntity, { action: "push.cleanup" });
+    expect(audits.map((row) => [row.organizationId, row.agentId, row.dataJson]).sort()).toEqual([
+      [orgA.id, agentA.id, { removed: 2, reason: "push" }], [orgB.id, agentB.id, { removed: 1, reason: "push" }]].sort());
 
     // A second run is a no-op: nothing is due until the recheck period passes, and no agent is asked again.
     const listed = calls.list;
