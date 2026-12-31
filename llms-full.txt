@@ -95,7 +95,7 @@ Approvals use `TASK_STATE_INPUT_REQUIRED` and a data part on the status message:
 
 | Field | Rule |
 | --- | --- |
-| `title` | Required. 1 to 300 characters. |
+| `title` | Required. Cut to 300 characters. |
 | `summary` | Optional. At most 4000 characters. |
 | `risk` | `low`, `medium` (default), or `high`. |
 | `expiresInSeconds` | Optional. Clamped to 5 minutes through 7 days. Default 24 hours. |
