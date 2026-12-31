@@ -7,10 +7,9 @@ import { createDatabaseOrm } from "./orm";
 import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
-import { systemActor } from "../../application/ports/actor";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
-import { withPrincipal } from "../auth/principal-context";
 import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
 import { acceptCommand } from "../../runtime/commands";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
@@ -28,8 +27,8 @@ async function contract(config: DatabaseConfig, directory: string) {
     await registry.recordDiscovery(agent.id, { resolvedCardUrl: agent.cardUrl, rawCardJson: {}, normalizedCardJson: { skills: [{ id: "public" }],
       capabilities: { extensions: [{ uri: SKILL_ROUTING_EXTENSION }] } }, complianceJson: {}, signatureStatus: "unsigned", digest: "a".repeat(64) } as never);
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
-    const person = (subject: string, role: "admin" | "operator") =>
-      provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, organizationId: org.id, displayName: subject, role });
+    const person = async (subject: string, role: "admin" | "operator") =>
+      personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, organizationId: org.id, displayName: subject, role }), "web");
     const admin = await person("admin", "admin");
     const wholeAgent = await person("whole", "operator");
     const skillScoped = await person("skill", "operator");
@@ -45,8 +44,8 @@ async function contract(config: DatabaseConfig, directory: string) {
     const noSkill = await observe()({ task: { id: "no-skill", contextId: "ctx", status: { state: "TASK_STATE_INPUT_REQUIRED" } } });
     const withSkill = await observe("public")({ task: { id: "with-skill", contextId: "ctx-public", status: { state: "TASK_STATE_WORKING" } } });
 
-    const sees = async (who: typeof admin, localId: string) => Boolean(await withPrincipal(who, () => withTaskQueries((q, id) => q.detail(id, localId), orm)));
-    const listed = async (who: typeof admin) => (await withPrincipal(who, () => withTaskQueries((q, id) => q.contentPage(id, 50), orm))).tasks.map((task) => task.localId).sort();
+    const sees = async (who: typeof admin, localId: string) => Boolean(await withTaskQueries(who, (q, id) => q.detail(id, localId), orm));
+    const listed = async (who: typeof admin) => (await withTaskQueries(who, (q, id) => q.contentPage(id, 50), orm)).tasks.map((task) => task.localId).sort();
 
     // Q3: who can see a task whose skill is null.
     expect(await sees(admin, noSkill.localId)).toBe(true);
@@ -58,7 +57,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await listed(nobody)).toEqual([]);
 
     // Q4: sending to an existing skill-less task.
-    const send = (who: typeof admin, body: Record<string, unknown>, key: string) => withPrincipal(who, () => acceptCommand(agent.id, { text: "more", taskId: "no-skill", ...body }, key, { orm, store }));
+    const send = (who: typeof admin, body: Record<string, unknown>, key: string) => acceptCommand(who, agent.id, { text: "more", taskId: "no-skill", ...body }, key, { orm, store });
     await expect(send(wholeAgent, {}, "whole-ok")).resolves.toMatchObject({ skillId: null, status: "pending" });
     // A client that names a skill for a skill-less task is refused, which is why the chat must not pass a picker skill for one.
     await expect(send(wholeAgent, { skillId: "public" }, "whole-skill")).rejects.toMatchObject({ status: 403 });

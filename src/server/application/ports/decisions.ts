@@ -2,7 +2,8 @@ import type {
   DecisionExecutionRecord, DecisionRecord, DecisionRequestRecord, DecisionRequestStatus, DecisionRevisionRecord,
 } from "../../domain/decision-model";
 import type { TaskCommandRecord, TaskRecord } from "../../domain/persistence-model";
-import type { Principal } from "./identity";
+import type { Actor } from "./actor";
+import type { AuditLog } from "./audit-log";
 import type { NotificationEvent } from "../../domain/notification-model";
 
 export interface DecisionRequestFilter {
@@ -10,7 +11,7 @@ export interface DecisionRequestFilter {
   taskId?: string;
   assignedMembershipId?: string;
   /** Agent/skill visibility applied in the query before the page limit; omitted means unrestricted. */
-  scope?: Array<{ agentId: string; skillId: string | null }>;
+  scope?: ReadonlyArray<{ agentId: string; skillId: string | null }>;
 }
 
 /** Repository methods run inside the unit-of-work transaction supplied by the caller. */
@@ -61,25 +62,31 @@ export interface DecisionCommandInput {
   approval: { requestId: string; decisionId: string; revision: number; revisionDigest: string };
 }
 
+/** Bound to one actor. Nothing here takes a person as an argument, so no two of them can disagree. */
 export interface DecisionPorts {
+  /** Who is acting, with the role they hold now rather than the one they came in with. */
+  actor: Actor;
   decisions: DecisionRepository;
+  /** Only the tasks the actor may read. */
   tasks: { findById(organizationId: string, id: string): Promise<TaskRecord | undefined> };
+  /** The task of a request the actor was already allowed to act on, whether or not they may read the task itself. */
+  facts: { task(organizationId: string, id: string): Promise<TaskRecord | undefined> };
   commands: { findById(organizationId: string, id: string): Promise<TaskCommandRecord | undefined> };
-  /** Throws an authorization error unless the principal may operate the agent/skill. */
-  requireOperate(principal: Principal, agentId: string, skillId: string | null): Promise<void>;
-  canRead(principal: Principal, agentId: string, skillId: string | null): Promise<boolean>;
+  /** Throws an authorization error unless the actor may operate the agent/skill. */
+  requireOperate(agentId: string, skillId: string | null): void;
+  canRead(agentId: string, skillId: string | null): boolean;
   /** True when the membership is currently enabled, operator-capable and granted the agent/skill. */
   canOperate(organizationId: string, membershipId: string, agentId: string, skillId: string | null): Promise<boolean>;
-  /** Command intent and outbox row commit with the surrounding transaction. */
+  /** Command intent and outbox row commit with the surrounding transaction. Refused when Taskbay itself is acting. */
   acceptCommand(input: DecisionCommandInput): Promise<TaskCommandRecord>;
   /** Queues a content-free freshness signal in the surrounding transaction so open views re-query. */
   freshen(organizationId: string, taskId: string): Promise<void>;
   /** Queues a notification event in the surrounding transaction; people and wording are decided by the fan-out worker. */
   notify(organizationId: string, event: NotificationEvent): Promise<void>;
-  /** Without a principal the fact is a system fact, or an agent fact when `actorType` says the agent caused it. */
-  audit(principal: Principal | null, organizationId: string, action: string, targetId: string, eventKey: string, actorType?: "agent"): Promise<void>;
+  audit: AuditLog;
 }
 
 export interface DecisionUnitOfWork {
-  run<T>(work: (ports: DecisionPorts) => Promise<T>): Promise<T>;
+  /** One transaction. What the actor may do is read inside it. */
+  run<T>(actor: Actor, work: (ports: DecisionPorts) => Promise<T>): Promise<T>;
 }

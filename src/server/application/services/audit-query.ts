@@ -1,6 +1,7 @@
-import type { Principal } from "../ports/identity";
+import type { PersonActor } from "../ports/actor";
 import type { AuditPorts, AuditQuery, AuditRow, AuditUnitOfWork } from "../ports/audit";
 import { AuthorizationError } from "../ports/identity";
+import { isAdministrator } from "./authorization";
 
 export const MAX_AUDIT_PAGE = 200;
 export class AuditError extends Error {
@@ -16,11 +17,11 @@ const MEMBERSHIP_FIELDS = ["fromMembershipId", "toMembershipId", "delegateMember
 export class AuditQueryService {
   constructor(private readonly work: AuditUnitOfWork, private readonly encode: (row: AuditRow) => string) {}
 
-  async page(principal: Principal, query: AuditQuery) {
+  async page(principal: PersonActor, query: AuditQuery) {
     if (!Number.isInteger(query.limit) || query.limit < 1 || query.limit > MAX_AUDIT_PAGE) throw new AuditError(`limit must be 1–${MAX_AUDIT_PAGE}.`, 400);
     if (query.since && query.until && query.since > query.until) throw new AuditError("The start of the range is after its end.", 400);
-    return this.work.run(async (ports) => {
-      await this.authorizeScope(ports, principal, query.taskId);
+    return this.work.run(principal, async (ports) => {
+      await this.authorizeScope(ports, principal.organizationId, query.taskId);
       const rows = await ports.audit.page(principal.organizationId, query);
       const visible = rows.slice(0, query.limit);
       const memberships = [...new Set(visible.flatMap((row) => MEMBERSHIP_FIELDS.map((field) => row.data[field]).filter((id): id is string => typeof id === "string")))];
@@ -31,13 +32,13 @@ export class AuditQueryService {
     });
   }
 
-  private async authorizeScope(ports: AuditPorts, principal: Principal, taskId?: string) {
+  private async authorizeScope(ports: AuditPorts, organizationId: string, taskId?: string) {
     if (!taskId) {
-      if (principal.role !== "admin") throw new AuthorizationError();
+      if (!isAdministrator(ports.actor)) throw new AuthorizationError();
       return;
     }
     // Same visibility as the task itself: no read grant means it does not exist for this member.
-    const task = await ports.tasks.findById(principal.organizationId, taskId);
-    if (!task || !await ports.canRead(principal, task.agentId, task.skillId ?? null)) throw new AuditError("Task not found.", 404);
+    const task = await ports.tasks.findById(organizationId, taskId);
+    if (!task || !ports.canRead(task.agentId, task.skillId ?? null)) throw new AuditError("Task not found.", 404);
   }
 }

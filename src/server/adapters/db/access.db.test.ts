@@ -51,12 +51,12 @@ async function verifyAccess(config: DatabaseConfig) {
     expect(await seen(systemActor("reconciliation"))).toEqual([open, skilled, secret, outside].sort());
 
     // Repositories bound to an access apply it, whoever else may be signed in.
-    const bound = async (actor: Actor) => { const em = orm.em.fork(); const access = await accessFor(em, actor); return { tasks: createPersistenceRepositories(em, access).tasks, shared: sharedPorts(em, access) }; };
+    const bound = async (actor: Actor) => { const em = orm.em.fork(); const access = await accessFor(em, actor); return { access, tasks: createPersistenceRepositories(em, access).tasks, shared: sharedPorts(em, access) }; };
     const theirs = await bound(personActor(operator, "web"));
     await withPrincipal(admin, async () => {
       expect((await theirs.tasks.listByOrganization(org, { limit: 10 })).map((row) => row.id)).toEqual([skilled]);
       expect(await theirs.tasks.findById(org, secret)).toBeUndefined();
-      expect(await theirs.shared.canRead(operator, hidden, null)).toBe(false); expect(await theirs.shared.canRead(operator, granted, "skill")).toBe(true);
+      expect(await theirs.access.allows(hidden, "read")).toBe(false); expect(await theirs.access.allows(granted, "read", "skill")).toBe(true);
       await theirs.shared.requireOperate(operator, granted, "skill"); await expect(theirs.shared.requireOperate(operator, granted, null)).rejects.toThrow(AuthorizationError);
     });
     // Without one, the person signed in behind the scenes still decides.

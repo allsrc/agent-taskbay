@@ -7,7 +7,7 @@ import { createDatabaseOrm } from "./orm";
 import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
-import { systemActor } from "../../application/ports/actor";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { acceptCommand } from "../../runtime/commands";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
@@ -30,13 +30,14 @@ async function contract(config: DatabaseConfig, directory: string) {
       normalizedCardJson: { capabilities: { extensions } }, complianceJson: {}, signatureStatus: "unsigned", digest: randomUUID().replaceAll("-", "").padEnd(64, "0"),
       displayName: null, description: null, protocolSnapshotVersion: null });
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     const store = new FilesystemArtifactStore(join(directory, "artifacts"));
     await createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID() }, { orm, store, manageSubscription: false, managePush: false })(
       { task: { id: "open", contextId: "c", status: { state: "TASK_STATE_WORKING" } } });
     const commands = () => orm.em.fork().count(TaskCommandEntity, {});
     const override = (value: boolean) => orm.em.fork().transactional((em) => createPersistenceRepositories(em).agents.setExtensionOverride(org.id, agent.id, value, new Date()));
     let key = 0;
-    const send = (body: Record<string, unknown> = { text: "hello" }) => acceptCommand(agent.id, body, `key-${key++}`, { orm, store });
+    const send = (body: Record<string, unknown> = { text: "hello" }) => acceptCommand(admin, agent.id, body, `key-${key++}`, { orm, store });
 
     // No requirement, an optional one, and a required one Taskbay understands: all allowed.
     await record([]); await expect(send()).resolves.toMatchObject({ action: "send" });
@@ -62,7 +63,6 @@ async function contract(config: DatabaseConfig, directory: string) {
     await expect(send()).resolves.toMatchObject({ action: "send" });
     expect(await override(true) && (await createPersistenceRepositories(orm.em.fork()).agents.findById(org.id, agent.id))!.extensionOverride).toBe(true);
     // Changing the setting through the runtime records who did it, and refuses an agent of another organization.
-    const admin = await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" });
     await changeAgentSettings(admin, agent.id, { extensionOverride: false }, orm);
     await changeAgentSettings(admin, agent.id, { extensionOverride: true }, orm);
     expect((await orm.em.fork().find(SecurityAuditEntity, { actorUserId: admin.userId })).map((row) => row.action).filter((action) => action.startsWith("agent.extension")).sort())

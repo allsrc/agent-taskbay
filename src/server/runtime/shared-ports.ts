@@ -11,8 +11,8 @@ import type { Access } from "../application/ports/access";
 import type { Principal } from "../application/ports/identity";
 
 /**
- * Access, audit and freshness behavior shared by the approval and workflow units of work. `access` decides what is visible and allowed;
- * without it the older hidden sign-in does.
+ * Lookups, freshness and notices shared by the approval, audit, workflow and notification units of work. `access` decides which tasks
+ * are visible; without it the older hidden sign-in does.
  */
 export function sharedPorts(em: EntityManager, access?: Access) {
   const base = createPersistenceRepositories(em, access);
@@ -27,13 +27,10 @@ export function sharedPorts(em: EntityManager, access?: Access) {
   }
   return {
     tasks: base.tasks, commands: base.commands, outbox: base.outbox,
+    /** The older form, with the person as an argument. Only the task workflow still uses it and `audit` below. */
     requireOperate: async (principal: Principal, agentId: string, skillId: string | null) => {
       const policy = access ?? await requestAccessPolicy(em);
       (policy ?? new AccessPolicy(principal, [])).require(agentId, "operate", skillId);
-    },
-    canRead: async (principal: Principal, agentId: string, skillId: string | null) => {
-      const policy = access ?? await requestAccessPolicy(em);
-      return (policy ?? new AccessPolicy(principal, [])).allows(agentId, "read", skillId);
     },
     canOperate: (organizationId: string, membershipId: string, agentId: string, skillId: string | null) => membershipCan(organizationId, membershipId, agentId, skillId, "operate"),
     membershipCan,
@@ -71,9 +68,8 @@ export function sharedPorts(em: EntityManager, access?: Access) {
         agentName: (() => { const agent = agents.find((candidate) => candidate.id === task.agentId); return agent?.nickname || agent?.displayName || agent?.cardUrl || "Agent"; })() }]));
     },
     freshen: async (organizationId: string, taskId: string) => { await enqueueTaskFreshness(base.outbox, organizationId, taskId, new Date()); },
-    audit: async (principal: Principal | null, organizationId: string, action: string, targetId: string, eventKey: string, actorType?: "agent") => {
+    audit: async (principal: Principal | null, organizationId: string, action: string, targetId: string, eventKey: string) => {
       if (principal) await identity.appendAudit(principal, action, targetId, eventKey);
-      else if (actorType === "agent") await identity.appendAgentAudit(organizationId, action, targetId, eventKey);
       else await identity.appendSystemAudit(organizationId, action, targetId);
     },
   };

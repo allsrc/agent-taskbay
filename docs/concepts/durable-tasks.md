@@ -46,7 +46,7 @@ sequenceDiagram
 
 ### Idempotency
 
-Commands carry an `Idempotency-Key` header (1 to 255 characters), scoped to the organization. Repeating a key with the same content returns the same command. Reusing a key for different content returns `409`. The A2A `messageId` is fixed once and reused on every attempt.
+Commands carry an `Idempotency-Key` header (1 to 255 characters), scoped to the organization. Repeating a key with the same content returns the same command, also when the task has finished since. Reusing a key for different content returns `409`. The A2A `messageId` is fixed once and reused on every attempt.
 
 A stable `messageId` is a hint to the agent, not a guarantee. Taskbay cannot know whether a particular agent de-duplicates on it.
 

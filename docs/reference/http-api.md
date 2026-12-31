@@ -370,7 +370,8 @@ Observed: `202 Accepted`, header `Location: /api/commands/<id>`, body:
   "createdAt": "2026-10-06T20:04:40.363Z", "updatedAt": "2026-10-06T20:04:40.363Z" } }
 ```
 
-Repeating the request with the same key and body returns `202` with the same command and its current state. Same key with different content:
+Repeating the request with the same key and body returns `202` with the same command and its current state, also when the task has finished or the agent's card has changed
+since. It still needs operate access to the agent and skill the command addressed. Same key with different content:
 `409 This idempotency key already belongs to different command content.` Unknown agent: `404 Unknown agent.` Unknown keys or an empty send: `400` with the validation message.
 
 Command `status` values: `pending`, `dispatching`, `succeeded`, `failed`, `uncertain`, `rejected`. `uncertain` means the request may have reached the agent and
