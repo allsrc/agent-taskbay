@@ -2,6 +2,7 @@
 
 import { usePathname, useSearchParams } from "next/navigation";
 import { Logo } from "@/components/brand/logo";
+import { ScreenTitle } from "@/components/navigation/screen-title";
 import { Callout } from "@/components/patterns/data-display";
 import { buttonVariants } from "@/components/ui/button";
 import type { SignInReason } from "@/shared/sign-in";
@@ -52,6 +53,7 @@ export function SignInCard() {
   ];
   if (problem?.needsOtherAccount) actions.reverse();
   return <SignInFrame>
+    <ScreenTitle title="Sign in" />
     <div className="space-y-1.5">
       <h1 className="font-heading text-xl font-semibold tracking-tight">Sign in to Agent Taskbay</h1>
       <p className="text-muted-foreground text-sm">Use your organization account to access agents and tasks.</p>

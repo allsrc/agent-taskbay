@@ -22,7 +22,7 @@ import { A2uiSurfaces } from "@/components/a2ui/surface";
 import { A2UI_EXTENSION_URI, a2uiClientMetadata, surfacesFromParts } from "@/shared/a2ui";
 import { isActivityArtifact, planMessages, settleArtifacts } from "@/lib/chat-activity";
 import { ActivityLog, AgentBubble, ArtifactCard, ProgressLog, SenderLabel, TaskCard, UserBubble } from "@/components/chat/timeline";
-import { SideRail, useIsDesktop, type RailTab } from "@/components/chat/side-rail";
+import { SideRail, type RailTab } from "@/components/chat/side-rail";
 import { useStickToBottom } from "@/components/chat/use-stick-to-bottom";
 import { Button } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -38,6 +38,7 @@ import { advertisedName, useAgentStore } from "@/store/agent-store";
 import { useSettingsStore } from "@/store/settings-store";
 import { useTaskStore } from "@/store/task-store";
 import { CopyIdButton, Identifier } from "@/components/patterns/identifier";
+import { useIsWide } from "@/hooks/use-media-query";
 import { ID_KINDS } from "@/lib/identifiers";
 import { cn } from "@/lib/utils";
 
@@ -73,7 +74,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId 
   const discovering = !agent?.view && agentsStatus !== "ready" && agentsStatus !== "error";
   const settings = useSettingsStore();
 
-  const desktop = useIsDesktop();
+  const wide = useIsWide();
   const [railOpen, setRailOpen] = useState(true);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [railTab, setRailTab] = useState<RailTab>("sequence");
@@ -147,7 +148,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId 
 
   /** Opens the side rail (or the sheet on small screens) on `tab`; a second press on the open tab closes it. */
   const showRail = (tab: RailTab) => {
-    if (desktop) {
+    if (wide) {
       setRailOpen(railOpen && railTab === tab ? false : true);
       setRailTab(tab);
     } else {
@@ -155,7 +156,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId 
       setSheetOpen(true);
     }
   };
-  const railVisible = desktop ? railOpen : sheetOpen;
+  const railVisible = wide ? railOpen : sheetOpen;
 
   function cancelTask(task: TrackedTask) {
     if (task.localId) setCancelTarget(task.localId);
@@ -524,7 +525,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId 
 
       <SideRail
         open={railVisible}
-        onOpenChange={desktop ? setRailOpen : setSheetOpen}
+        onOpenChange={wide ? setRailOpen : setSheetOpen}
         tab={railTab}
         onTab={setRailTab}
         entries={wire}

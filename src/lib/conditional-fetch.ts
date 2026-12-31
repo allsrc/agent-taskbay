@@ -1,3 +1,5 @@
+import { SESSION_ENDED } from "./api-fetch";
+
 const MAX_ENTRIES = 50;
 const held = new Map<string, { etag: string; body: unknown }>();
 
@@ -10,7 +12,10 @@ export async function fetchJson<T>(url: string, signal?: AbortSignal) {
   const response = await fetch(url, { cache: "no-store", signal,
     ...(previous ? { headers: { "If-None-Match": previous.etag } } : {}) });
   if (response.status === 304 && previous) return { ok: true as const, body: previous.body as T, unchanged: true };
-  const body = await response.json();
+  // Live reads are usually the first to find out, since they run without a click.
+  if (response.status === 401) window.dispatchEvent(new Event(SESSION_ENDED));
+  // A proxy in between can answer an error with a page instead of JSON; the caller then shows its own message.
+  const body = await (response.ok ? response.json() : response.json().catch(() => ({})));
   const etag = response.headers.get("etag");
   if (response.ok && etag) {
     held.delete(url);

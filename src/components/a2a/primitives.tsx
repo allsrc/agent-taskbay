@@ -43,11 +43,13 @@ export function InfoCard({ label, children, className, action }: { label: string
 }
 
 /** Empty or missing state, centred in the pane it fills. */
-export function EmptyState({ icon: Icon, illustration, title, children, action, className }: {
+export function EmptyState({ icon: Icon, illustration, title, heading: Heading = "h2", children, action, className }: {
   icon: React.ComponentType<{ className?: string }>;
   /** A fine-line illustration from `@/components/illustrations`; shown instead of the icon. */
   illustration?: React.ReactNode;
-  title: string; children?: React.ReactNode; action?: React.ReactNode; className?: string }) {
+  title: string;
+  /** `h1` when the empty state is the whole screen, so the screen still has a main heading. */
+  heading?: "h1" | "h2"; children?: React.ReactNode; action?: React.ReactNode; className?: string }) {
   return (
     <div className={cn("flex flex-1 items-center justify-center p-6 md:p-10", className)}>
       <div className="flex max-w-sm flex-col items-center text-center">
@@ -56,7 +58,7 @@ export function EmptyState({ icon: Icon, illustration, title, children, action, 
             <Icon className="size-5" />
           </span>
         )}
-        <h2 className={cn("font-heading font-semibold", illustration ? "mt-5 text-base" : "mt-4 text-sm")}>{title}</h2>
+        <Heading className={cn("font-heading font-semibold", illustration ? "mt-5 text-base" : "mt-4 text-sm")}>{title}</Heading>
         {children && <div className="mt-1 text-sm text-muted-foreground">{children}</div>}
         {action && <div className="mt-5">{action}</div>}
       </div>
