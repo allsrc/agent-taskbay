@@ -55,6 +55,15 @@ describe("teams", () => {
     expect(await facts(first)).toEqual(["team.created", "team.disabled", "team.enabled"].map((action) => ({ action, agentId: null, surface: "web", data: { teamName: "Release Managers" } })));
   });
 
+  it("renames a team, also to other capitals of its own name, but not to the name of another", async () => {
+    const { teams } = services();
+    const team = await teams.create(admin, org, "Legal"); await teams.create(admin, org, "Audit");
+    await teams.rename(admin, org, team, "LEGAL");
+    await teams.rename(admin, org, team, "LEGAL");
+    await expect(teams.rename(admin, org, team, "audit")).rejects.toMatchObject(refusal("team_name_taken"));
+    expect((await facts(team)).slice(1)).toEqual([{ action: "team.renamed", agentId: null, surface: "web", data: { previousName: "Legal", teamName: "LEGAL" } }]);
+  });
+
   it("adds and removes people once, and records whom", async () => {
     const { teams, people } = services();
     const team = await teams.create(admin, org, "Payments"), member = await person("viewer");

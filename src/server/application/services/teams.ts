@@ -18,6 +18,17 @@ export class TeamService {
     });
   }
 
+  async rename(actor: Actor, organizationId: string, teamId: string, name: string): Promise<void> {
+    const text = requireText(name, 200, "a team name");
+    await administer(this.work, actor, organizationId, async (ports) => {
+      const team = await this.team(ports, organizationId, teamId);
+      if (team.name === text) return;
+      if (team.enabled) await this.requireFreeName(ports, organizationId, text, team.id);
+      await ports.teams.save({ ...team, name: text });
+      await ports.audit.append(organizationId, ports.actor, { action: "team.renamed", targetId: team.id, data: { previousName: team.name, teamName: text } });
+    });
+  }
+
   /** A disabled team keeps its people and grants, but its grants do not apply until it is enabled again. */
   async setEnabled(actor: Actor, organizationId: string, teamId: string, enabled: boolean): Promise<void> {
     await administer(this.work, actor, organizationId, async (ports) => {
@@ -63,8 +74,8 @@ export class TeamService {
   }
 
   /** Checked here and not by an index: older installations may already have two teams with one name. */
-  private async requireFreeName(ports: AccessAdministrationPorts, organizationId: string, name: string) {
-    if ((await ports.teams.enabled(organizationId)).some((team) => sameName(team.name, name)))
+  private async requireFreeName(ports: AccessAdministrationPorts, organizationId: string, name: string, exceptId?: string) {
+    if ((await ports.teams.enabled(organizationId)).some((team) => team.id !== exceptId && sameName(team.name, name)))
       throw new AccessAdminError("There is already an enabled team with this name.", 409, "team_name_taken");
   }
 }
