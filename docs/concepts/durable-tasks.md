@@ -58,6 +58,7 @@ The one dangerous moment is a failure after the request has left the console. Th
 | --- | --- |
 | Agent discovery, or a step before it such as reading the database or the saved input, fails before anything is sent | Retries with backoff, up to three attempts, then marks the command `failed`. Safe, because nothing was sent. |
 | Agent disabled, or the input archive is missing | Marks the command `failed`. |
+| While the message waited, an approval in its conversation opened or changed, or its sender lost access | Does not send it. Marks the command `rejected` with `approval_open` or `sender_not_permitted`, and records it in the audit trail. |
 | The agent answers with a definite A2A error (task not found, not cancelable, unsupported operation, unsupported content type, required extension, unsupported version, malformed request) | Marks the command `rejected` with the kind of error. The agent said it did not act, so sending again with a new idempotency key is safe. Nothing is resent automatically. |
 | Anything else after the request was dispatched (timeout, connection drop, an error that does not say the agent refused, such as an internal error or an invalid response) | Marks the command `uncertain`. Does not resend. |
 | The worker dies mid-dispatch and its lease expires | Marks the command `uncertain`. |

@@ -10,7 +10,7 @@ This page explains the model. To do the work in the console (find items in the i
 
 | Situation | What it is | How a person resolves it |
 | --- | --- | --- |
-| Input required | The agent's task is in `INPUT_REQUIRED` and asks a question. | Reply in the task chat, or fill in a structured form if the agent offers one. Anyone with `operate` access can answer. |
+| Input required | The agent's task is in `INPUT_REQUIRED` and asks a question. | Reply in the task chat, or fill in a structured form if the agent offers one. Anyone with `operate` access can answer, unless [an approval](#an-open-approval-holds-the-conversation) stands in the way. |
 | Auth required | The task is in `AUTH_REQUIRED`. | Authorize outside Taskbay, then reply to resume. There is no dedicated authorization handoff or completion action; credentials never travel in messages. |
 | Approval | A reviewer must authorize a specific proposed action. | A decision on an exact revision of that action, with a recorded rationale. |
 

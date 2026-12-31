@@ -1,4 +1,5 @@
 # A throwaway PostgreSQL for the chart's CI install. Not for real use: no volume, a fixed password.
+# The workflow tags the official image as agent-taskbay-postgres:ci and loads it into the cluster.
 apiVersion: v1
 kind: Pod
 metadata:
@@ -7,7 +8,8 @@ metadata:
 spec:
   containers:
     - name: postgres
-      image: public.ecr.aws/docker/library/postgres:18-alpine
+      image: agent-taskbay-postgres:ci
+      imagePullPolicy: Never
       env:
         - { name: POSTGRES_DB, value: taskbay }
         - { name: POSTGRES_USER, value: taskbay }

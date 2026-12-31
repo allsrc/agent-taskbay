@@ -24,7 +24,7 @@ There are two modes.
 
 **Development identity.** The default outside production. One local administrator exists and is selected automatically. The client cannot choose another identity or organization. It is for a laptop, not a network. The `npx agent-taskbay` launcher binds to `127.0.0.1` and refuses to use this mode on any other address. A production build only accepts it with both `A2A_AUTH_MODE=development` and `A2A_ALLOW_DEVELOPMENT_AUTH=true`.
 
-**OIDC.** The production mode (the default when `NODE_ENV=production`). The console uses authorization-code login with PKCE, state and nonce, through the `openid-client` library, over HTTPS only. After login it checks that the exact `(issuer, subject)` pair belongs to a user with an enabled membership in the configured organization. Then it discards the provider's tokens. The provider's email, role, organization and tenant claims are never used to create or promote a user.
+**OIDC.** The production mode (the default when `NODE_ENV=production`). The console uses authorization-code login with PKCE, state and nonce, through the `openid-client` library, over HTTPS only. After login it checks that the exact `(issuer, subject)` pair belongs to a user with an enabled membership in the configured organization. The subject is the `sub` claim, or for Microsoft Entra ID the Object ID (`oid`), and an Entra token must also come from the tenant in the configured address. Then it discards the provider's tokens. The provider's email, role, organization and tenant claims never create or promote a user.
 
 This means signing in to your identity provider is not enough. Someone must provision the membership first: the first administrator with `npm run auth:provision`, and later people there or under **Administration → People** (see [Sign in and roles](../guides/sign-in-and-roles.md)). There is no just-in-time account creation.
 
@@ -41,7 +41,7 @@ Each membership has one role:
 | Role | Can do |
 | --- | --- |
 | `admin` | Everything in the organization: registers and removes agents, manages credentials, teams and grants, escalation policies, reads the organization audit trail. Has access to all agents without grants. |
-| `operator` | Starts and replies to tasks, claims and assigns work, decides approvals, but only on agents and skills granted to them. |
+| `operator` | Starts and replies to tasks, claims and assigns work, decides approvals, but only on agents and skills granted to them. Nobody, administrators included, [approves work they caused](human-in-the-loop.md#nobody-approves-work-they-caused). |
 | `viewer` | Read only, on granted agents and skills. Never writes. |
 
 Roles are only the baseline. Access to a particular agent comes from grants:
@@ -71,7 +71,7 @@ If nobody is known, nothing is allowed. A person's membership, role and grants a
 
 ### What access checks do not cover
 
-- Work already accepted into the queue continues after the person logs out or loses access. It is system work.
+- Work that has reached an agent continues after the person logs out or loses access. Taskbay follows it as its own work. A message that is still queued continues after a sign-out, but is not sent once its sender was deactivated or lost access to the agent. An approved text is sent in any case.
 - Grants control the console's own users. They do not change what the agent itself allows. The console decides independently of what an Agent Card claims.
 
 ## Plane B: the console to an agent
@@ -89,7 +89,7 @@ Outbound requests to agents go through a network policy: HTTPS and an exact orig
 These are task states set by the agent. They put the task in a person's queue. They are not a login and not an approval.
 
 - `AUTH_REQUIRED` means the agent needs some authorization. Today the console asks the person to complete it elsewhere and reply to resume; it has no guided authorization link or dedicated completion action, and rechecks on the normal polling schedule. Credentials never enter the message stream. The proposed handoff is described in [Status and roadmap](../project/status-and-roadmap.md#planned).
-- `INPUT_REQUIRED` means the agent is asking a question. Anyone with operate access can answer it with a normal reply.
+- `INPUT_REQUIRED` means the agent is asking a question. Anyone with operate access can answer it with a normal reply, unless an approval is open in the conversation.
 - An approval is a different object with its own record. See [Human in the loop](human-in-the-loop.md).
 
 ## Webhooks

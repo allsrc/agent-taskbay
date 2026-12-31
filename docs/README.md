@@ -23,7 +23,7 @@ Agent Taskbay 1.0 is stable. If a word is unfamiliar, the [glossary](reference/g
 
 How do I...
 
-- **...use each screen** (Agents, Find tasks, Chat, Tasks, Flows, Administration, Settings)? [Use the console](guides/use-the-console.md)
+- **...use each screen** (Home, Work, Chat, Find tasks, How tasks connect, Agents, Admin, Settings)? [Use the console](guides/use-the-console.md)
 - **...connect an A2A agent** from its Agent Card? [Connect an agent](guides/connect-an-agent.md)
 - **...connect an agent that needs authentication** (bearer token, API key, OAuth client credentials, mTLS), pin card signing keys, or restrict outbound origins? [Agent credentials and outbound policy](guides/agent-credentials.md)
 - **...let agents push task updates** to Taskbay instead of waiting for polling? [Receive push callbacks from agents](guides/agent-push-callbacks.md)

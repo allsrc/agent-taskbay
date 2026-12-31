@@ -103,6 +103,10 @@ Approvals use `TASK_STATE_INPUT_REQUIRED` and a data part on the status message:
 
 The part is ignored when the extension is not on the stored card, the task is not input-required, the part is malformed, or it is not the latest input request. One live approval per task. The agent cannot name the reviewer or the policy.
 
+While an approval is open, every other message to its conversation is refused, for administrators too: `409` with `error.kind` `approval_open`. It makes no difference whether the message names the task, another task in the conversation, only the conversation, or the task as a reference. A message that was still queued is not sent. The ways on are to decide, reject, cancel the task, or start a new conversation. When the agent's request ran out, was rejected or was sent back, the people who caused the work cannot answer in its place (`409`, `approval_unanswered`); someone else can. Message metadata named `approval` or `decision` is refused from callers (`400`).
+
+Nobody approves work they caused: not the person who opened the request, wrote its current version, started the task, or sent messages that led to it. Administrators are no exception. All of them can reject. `A2A_APPROVAL_SELF_REVIEW` is `allow` with development sign-in and `deny` otherwise. An installation with OIDC and one person must set `allow` for the web process and the worker, or that person can only reject and cancel.
+
 On approval the console sends the approved content once. `metadata.approval` on that message is:
 
 ```json
@@ -126,9 +130,9 @@ The digest is SHA-256 of the canonical JSON of `{ "kind", "text", "data" }` for 
 | Hosting | You run it. Local mode has no account. A team deployment is from source or web and worker container images you build, with PostgreSQL and OIDC. A Helm chart is in the repository; nothing is published to a registry. |
 | Telemetry | The application does not send telemetry. |
 | Content | Text, Markdown, JSON, CSV, and archived images, audio, video, and PDF, drawn by fixed code. Remote URLs are not loaded. |
-| Audit | Append-only rows, enforced by database triggers. No built-in retention, export, or cryptographic tamper evidence. |
+| Audit | Append-only rows, enforced by database triggers. Entries name the person, the agent, the task and the way in. Administrators can export pages of it as CSV. No built-in retention or cryptographic tamper evidence. |
 | Webhook | One optional notification webhook per deployment. The webhook body is HMAC-signed. That signature is not the approval. |
-| Approvals | Bound to one revision and its digest. Separation of duties is on by default. An approval is a record and a trigger, not a lock: a plain reply can still be sent while one is open. |
+| Approvals | Bound to one revision and its digest. An open approval holds its conversation. With OIDC sign-in, nobody approves work they caused unless the installation allows it. Nothing requires an approval by itself: the agent or a person has to ask (issue 16). |
 
 ## Python helper and examples
 
