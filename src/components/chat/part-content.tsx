@@ -4,20 +4,23 @@ import type { ReactNode } from "react";
 import { ContentViewer } from "@/components/content-viewer";
 import { PartRenderer } from "@/components/PartRenderer";
 import { APPROVAL_REQUEST_MEDIA_TYPE } from "@/lib/chat-activity";
-import { isA2uiPart } from "@/shared/a2ui";
+import { A2UI_MEDIA_TYPES, isA2uiPart } from "@/shared/a2ui";
 import type { NormalizedPart } from "@/shared/parts";
 import { FORM_LIMITS, STRUCTURED_FORM_MEDIA_TYPE, parseFormDefinition, type FormDefinition } from "@/shared/structured-form";
 import type { ThreadMessage } from "@/shared/task-types";
 
-type Values = Record<string, string | number | boolean>;
+type Value = string | number | boolean;
+type Values = Record<string, Value | Value[]>;
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
+const isPlain = (value: unknown): value is Value => ["string", "number", "boolean"].includes(typeof value);
+const inWords = (value: Value) => (typeof value === "boolean" ? (value ? "Yes" : "No") : String(value));
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : undefined);
 
-/** A flat object of plain values, such as the answer to a form. Anything deeper keeps the full JSON view. */
+/** An object of plain values or lists of them, such as the answer to a form. Anything deeper keeps the full JSON view. */
 function flatValues(value: unknown): Values | undefined {
   if (!isObject(value)) return undefined;
   const entries = Object.values(value);
-  return entries.length > 0 && entries.length <= FORM_LIMITS.fields && entries.every((item) => ["string", "number", "boolean"].includes(typeof item)) ? value as Values : undefined;
+  return entries.length > 0 && entries.length <= FORM_LIMITS.fields && entries.every((item) => isPlain(item) || (Array.isArray(item) && item.every(isPlain))) ? value as Values : undefined;
 }
 
 /** The form that a person's message answers: the last one the agent sent before it, else the form a new task starts with. Undefined when the values do not fit it. */
@@ -41,7 +44,7 @@ function ValueList({ values, form }: { values: Values; form?: FormDefinition }) 
         return (
           <div key={key} className="contents">
             <dt className="text-muted-foreground">{field?.label ?? key}</dt>
-            <dd className="font-medium break-words whitespace-pre-wrap">{label ?? (typeof value === "boolean" ? (value ? "Yes" : "No") : String(value))}</dd>
+            <dd className="font-medium break-words whitespace-pre-wrap">{label ?? (Array.isArray(value) ? value.map(inWords).join(", ") : inWords(value))}</dd>
           </div>
         );
       })}
@@ -75,7 +78,7 @@ function askedInWords(part: NormalizedPart): ReactNode {
 
 /** What a person answered with a structured part, or null when it is not a plain answer. */
 function answeredInWords(part: NormalizedPart, form?: FormDefinition): ReactNode {
-  if (isA2uiPart(part)) {
+  if (A2UI_MEDIA_TYPES.includes(part.mediaType)) {
     const action = isObject(part.value) && isObject(part.value.action) ? part.value.action : undefined;
     if (!text(action?.name)) return null;
     const context = flatValues(action?.context);

@@ -85,11 +85,11 @@ export function SequencePanel({ entries, agentName }: { entries: WireEntry[]; ag
     <div className="flex flex-col gap-5">
       {turns.map((turn) => (
         <section key={turn.turn}>
-          <h3 className="label-mono mb-2 flex items-center gap-2">
+          <h2 className="label-mono mb-2 flex items-center gap-2">
             <span className="bg-secondary rounded px-1.5 py-0.5 normal-case">#{turn.turn}</span>
             {turn.title}
             <span className="ml-auto normal-case">{formatDateTime(new Date(turn.startedAt).toISOString())}</span>
-          </h3>
+          </h2>
           <ol className="before:bg-border relative flex flex-col before:absolute before:top-3 before:bottom-3 before:left-[4px] before:w-px">
             {turn.rows.map((row) => (
               <Row key={row.id} row={row} agentName={agentName} />

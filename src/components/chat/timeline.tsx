@@ -320,7 +320,7 @@ export function TaskCard({ task, approvals, onDecided, onCancel }: {
       className="bg-card border-border flex w-full max-w-[560px] scroll-mt-16 flex-col gap-2.5 rounded-xl border p-3.5"
     >
       <div className="flex flex-wrap items-center gap-2.5">
-        <h3 className="min-w-0 flex-1 truncate font-heading text-[15px] font-semibold">{taskTitle(task, 48)}</h3>
+        <h2 className="min-w-0 flex-1 truncate font-heading text-[15px] font-semibold">{taskTitle(task, 48)}</h2>
         <StateChip state={task.state} />
       </div>
       <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
@@ -371,7 +371,7 @@ export function ArtifactCard({ artifact }: { artifact: AssembledArtifact }) {
     <motion.section {...enter} className="flex w-full flex-col gap-3 rounded-2xl border border-brand/30 bg-card p-4 shadow-elevated">
       <div className="flex flex-wrap items-center gap-2">
         <Pill tone="brand">Result</Pill>
-        {title ? <h3 className="min-w-0 flex-1 truncate font-heading text-[15px] font-semibold">{title}</h3> : <span className="flex-1" />}
+        {title ? <h2 className="min-w-0 flex-1 truncate font-heading text-[15px] font-semibold">{title}</h2> : <span className="flex-1" />}
         <StateChip state={artifact.complete ? "COMPLETED" : "WORKING"} />
       </div>
       {artifact.description && <p className="text-muted-foreground -mt-1 text-xs">{artifact.description}</p>}

@@ -5,14 +5,16 @@ import { MessageSquare } from "lucide-react";
 import { EmptyState } from "@/components/a2a/primitives";
 import { ChatView } from "@/components/chat/chat-view";
 import { useHasConversation } from "@/components/chat/use-has-conversation";
+import { useShownConversation } from "@/components/chat/use-shown-conversation";
 import { PageMessage } from "@/components/console/page";
 import { ScreenTitle } from "@/components/navigation/screen-title";
 import { buttonVariants } from "@/components/ui/button";
 
-/** `/chat/<key>`: one conversation, once the server has said whether it exists. */
-export function Conversation({ conversationKey, viewerId }: { conversationKey: string; viewerId: string | undefined }) {
-  const has = useHasConversation(conversationKey);
-  if (has) return <ChatView conversationKey={conversationKey} viewerId={viewerId} />;
+/** The conversation in the address, once the server has said whether it exists, or a new one with `agentId`. */
+export function Conversation({ agentId, viewerId }: { agentId?: string; viewerId: string | undefined }) {
+  const { key, visit, adopt } = useShownConversation();
+  const has = useHasConversation(key);
+  if (key === undefined || has) return <ChatView key={visit} conversationKey={key} agentId={agentId} viewerId={viewerId} onAdopt={adopt} />;
   if (has === undefined) return <><ScreenTitle title="Conversation" /><PageMessage>Loading conversation…</PageMessage></>;
   return (
     <>

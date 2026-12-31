@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildSequence, type WireEntry } from "./wire-sequence";
+import { buildSequence, wireEvent, type WireEntry } from "./wire-sequence";
 
 const out = (id: number, at: number, json: unknown): WireEntry => ({ id, at, dir: "out", kind: "SendMessage", json });
 const inn = (id: number, at: number, kind: string, json: unknown): WireEntry => ({ id, at, dir: "in", kind, json });
@@ -33,5 +33,28 @@ describe("buildSequence", () => {
   it("keeps events that arrive before any request (resubscribe) in an implicit turn", () => {
     const turns = buildSequence([inn(1, 10, "statusUpdate", { statusUpdate: { status: { state: "TASK_STATE_WORKING" } } })]);
     expect(turns[0].rows[0].state).toBe("TASK_STATE_WORKING");
+  });
+});
+
+describe("wireEvent", () => {
+  it("shows what the agent sent, without the bookkeeping Taskbay stores around it", () => {
+    const event = { statusUpdate: { status: { state: "TASK_STATE_WORKING" } } };
+    expect(wireEvent({ event, projectionContext: { turnId: "t", projectorKey: "secret-key" } })).toEqual({ kind: "statusUpdate", json: event });
+    expect(wireEvent(event)).toEqual({ kind: "statusUpdate", json: event });
+    expect(wireEvent("odd")).toEqual({ kind: "event", json: "odd" });
+  });
+});
+
+describe("who a row comes from", () => {
+  it("credits Taskbay with accepting and storing a message, and the agent with the rest", () => {
+    const [turn] = buildSequence([
+      out(1, 0, { method: "SendMessage" }), inn(2, 1, "commandAccepted", { commandAccepted: { commandId: "c" } }),
+      inn(3, 2, "message", { message: { role: "ROLE_USER", parts: [{ text: "Hi" }] } }), inn(4, 3, "message", { message: { role: "ROLE_AGENT", parts: [{ text: "Hello" }] } }),
+    ]);
+    expect(turn.rows.map((row) => [row.from, row.label])).toEqual([["you", "SendMessage"], ["taskbay", "accepted"], ["taskbay", "recorded"], ["agent", "message"]]);
+  });
+  it("reads the state from the bare task that answers a cancel", () => {
+    const [turn] = buildSequence([out(1, 0, { method: "CancelTask" }), inn(2, 1, "task", { id: "t", status: { state: "TASK_STATE_CANCELED" } })]);
+    expect(turn.rows[1]).toMatchObject({ from: "agent", state: "TASK_STATE_CANCELED" });
   });
 });

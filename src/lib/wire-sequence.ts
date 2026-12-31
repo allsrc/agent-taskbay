@@ -14,7 +14,7 @@ export type RowTone = "send" | "state" | "artifact" | "message" | "cancel";
 export interface SequenceRow {
   id: string;
   dir: "out" | "in";
-  /** Who answered. Taskbay itself says that it accepted a message; everything else comes from the agent. */
+  /** Who it comes from. Taskbay itself says that it accepted a message and stored it; everything else comes from the agent. */
   from: "you" | "agent" | "taskbay";
   label: string;
   /** Task state (TASK_STATE_*) when the row reports one. */
@@ -50,6 +50,10 @@ function firstText(parts: unknown): string | undefined {
   return undefined;
 }
 
+/** Taskbay keeps the message a person sent among the events of the task. The agent did not send it. */
+const isRecordedMessage = (entry: WireEntry) =>
+  entry.kind === "message" && isObj(entry.json) && isObj(entry.json.message) && ["ROLE_USER", "user"].includes(String(entry.json.message.role));
+
 function describeIn(entry: WireEntry): Pick<SequenceRow, "label" | "state" | "detail" | "tone"> & { artifactId?: string } {
   if (entry.kind === "commandAccepted") return { label: "accepted", detail: "Message stored for sending", tone: "state" };
   const body = isObj(entry.json) ? entry.json : {};
@@ -68,6 +72,7 @@ function describeIn(entry: WireEntry): Pick<SequenceRow, "label" | "state" | "de
     const id = String(artifact.artifactId ?? "");
     return { label: "artifactUpdate", detail: String(artifact.name ?? id), tone: "artifact", artifactId: id };
   }
+  if (isRecordedMessage(entry)) return { label: "recorded", detail: "Your message, as Taskbay stored it", tone: "message" };
   if (entry.kind === "message") return { label: "message", detail: firstText(inner.parts), tone: "message" };
   return { label: entry.kind, tone: "message" };
 }
@@ -107,7 +112,7 @@ export function buildSequence(entries: WireEntry[]): SequenceTurn[] {
       turn.rows[turn.rows.length - 1] = { ...previous, count: previous.count + 1, json: entry.json };
       continue;
     }
-    turn.rows.push({ id: `w${entry.id}`, dir: "in", from: entry.kind === "commandAccepted" ? "taskbay" : "agent", ...described, offset: Math.max(0, entry.at - turn.startedAt), count: 1, json: entry.json });
+    turn.rows.push({ id: `w${entry.id}`, dir: "in", from: entry.kind === "commandAccepted" || isRecordedMessage(entry) ? "taskbay" : "agent", ...described, offset: Math.max(0, entry.at - turn.startedAt), count: 1, json: entry.json });
   }
   return turns;
 }

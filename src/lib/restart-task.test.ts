@@ -60,6 +60,8 @@ describe("stop and restart with this instruction", () => {
     expect(restartMessageId("m1", first, { message: "connection lost" })).toBe(first);
     expect(restartMessageId("m1", first, { kind: "content_type_not_supported", message: "refused" })).not.toBe(first);
     expect(restartMessageId("m1", first, { kind: "dispatch_failed", message: "never sent" })).not.toBe(first);
+    // A command that Taskbay held back stays rejected, so sending it again needs a new one.
+    expect(restartMessageId("m1", first, { kind: "approval_open", message: "held" })).not.toBe(first);
   });
 
   it("cancels, checks the task is canceled, then starts the new task", async () => {

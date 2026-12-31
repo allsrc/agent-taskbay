@@ -1,0 +1,197 @@
+// @vitest-environment jsdom
+import { act, type ReactNode } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { Conversation } from "@/components/chat/conversation";
+import { ChatLanding } from "@/components/chat/chat-landing";
+import type { ConversationApprovals } from "@/components/chat/composer-state";
+import { SessionProvider } from "@/components/session-context";
+import { conversationKey } from "@/lib/conversations";
+import type { CatalogEntry } from "@/shared/agent-types";
+import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE } from "@/shared/structured-form";
+import type { DurableTaskView, ThreadMessage } from "@/shared/task-types";
+import { useAgentStore } from "@/store/agent-store";
+import { useTaskStore } from "@/store/task-store";
+
+let path = "/chat";
+const router = { push: vi.fn() };
+vi.mock("next/navigation", () => ({ useRouter: () => router, usePathname: () => path }));
+vi.mock("next/link", () => ({ default: ({ children, href, className }: { children: ReactNode; href: string; className?: string }) => <a href={href} className={className}>{children}</a> }));
+vi.mock("@/lib/task-freshness", () => ({ subscribeTaskFreshness: () => () => undefined }));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+
+const agent = (extra: Partial<CatalogEntry> = {}): CatalogEntry => ({ id: "agent", cardUrl: "https://agent.test/card.json", source: "managed", canOperate: true, reachable: true,
+  connection: { binding: "JSONRPC", interfaceUrl: null, protocolVersion: null, tenant: "", tenants: [], pinned: false, negotiated: [], ignored: [], required: [], unsupportedRequired: [] },
+  card: { name: "Deployer", version: "1", capabilities: { extensions: [{ uri: STRUCTURED_FORM_EXTENSION_URI }] }, skills: [{ id: "s", name: "Deploy", description: "Deploys things", examples: [] }] }, ...extra });
+const said = (id: string, role: ThreadMessage["role"], value: string, extra: Partial<ThreadMessage> = {}): ThreadMessage =>
+  ({ id, role, timestamp: "", parts: [{ id: `${id}-t`, kind: "text", value, mediaType: "text/plain" }], ...extra });
+const data = (value: unknown, mediaType = "application/json") => ({ id: "d", kind: "data" as const, value, mediaType });
+const task = (id: string, minute: number, question: ThreadMessage["parts"][number], extra: Partial<DurableTaskView> = {}): DurableTaskView => ({
+  localId: `local-${id}`, taskId: id, agentId: "agent", agentName: "Deployer", tenant: "", contextId: "ctx", kind: "task", state: "TASK_STATE_INPUT_REQUIRED", artifacts: [], referenceLinks: {},
+  createdAt: `2026-01-01T00:0${minute}:00Z`, updatedAt: `2026-01-01T00:0${minute}:00Z`,
+  messages: [said(`${id}-u`, "user", `Start ${id}`), { id: `${id}-a`, role: "agent", fromStatus: true, timestamp: "", parts: [question] }], ...extra });
+const form = data({ title: "Where to", submitLabel: "Deploy now", schema: { type: "object", properties: { env: { type: "string", title: "Environment", default: "staging" } } } }, STRUCTURED_FORM_MEDIA_TYPE);
+const held: ConversationApprovals = { block: { kind: "approval_open", hidden: 0, requests: [{ id: "ap", taskId: "local-one", title: "Delete it", status: "pending", expiresAt: "2030-01-01T00:00:00Z" }] },
+  decisions: [{ id: "ap", taskId: "local-one", title: "Delete it", summary: "", risk: "high", status: "pending", expiresAt: "2030-01-01T00:00:00Z", viewer: { mayDecide: true, mayReject: true, barred: null } } as unknown as ConversationApprovals["decisions"][number]] };
+
+let container: HTMLDivElement, root: Root, approvals: ConversationApprovals, agents: CatalogEntry[], sent: Array<Record<string, unknown>>, answer: () => Response;
+beforeEach(() => {
+  container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+  approvals = { decisions: [], block: null }; agents = [agent()]; sent = []; answer = () => new Response("event: end\ndata: {}\n\n"); router.push.mockClear();
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
+  vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
+  Element.prototype.scrollTo = () => undefined; window.scrollTo = () => undefined;
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (url === "/api/agents") return Response.json({ agents });
+    if (url.startsWith("/api/decisions?conversationOf=")) return Response.json(approvals);
+    if (url.endsWith("/stream")) { sent.push(JSON.parse(String(init?.body))); return answer(); }
+    return Response.json({ task: {} });
+  }));
+});
+afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
+
+const render = (children: ReactNode) => act(async () => root.render(<SessionProvider session={{ displayName: "Ada", role: "operator", development: false }}>{children}</SessionProvider>));
+async function show(tasks: DurableTaskView[]) {
+  path = `/chat/${conversationKey(tasks[0])}`;
+  await act(async () => { useTaskStore.setState({ tasks: Object.fromEntries(tasks.map((item) => [item.localId, item])), loaded: true }); await useAgentStore.getState().refresh(); });
+  await render(<Conversation viewerId="ada" />);
+}
+const button = (name: string) => [...container.querySelectorAll("button")].find((item) => (item.getAttribute("aria-label") ?? item.textContent)?.trim() === name);
+const press = (name: string) => act(async () => { button(name)!.click(); });
+const box = () => container.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]')!;
+const write = (value: string) => act(async () => { Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box(), value); box().dispatchEvent(new Event("input", { bubbles: true })); });
+
+describe("an answer", () => {
+  const older = task("one", 1, data({ options: ["Staging", "Production"] }));
+  const newer = task("two", 2, form);
+  it("goes to the task that asked, not to the one chosen under Send to", async () => {
+    await show([older, newer]);
+    expect(container.querySelector("input[name=reply-target]:checked")!.parentElement!.textContent).toContain("Task two");
+    await press("Staging");
+    expect(sent[0]).toMatchObject({ taskId: "one", parts: [{ text: "Staging" }] });
+    await act(async () => container.querySelector<HTMLInputElement>("input[name=reply-target]")!.click());
+    await press("Deploy now");
+    expect(sent[1]).toMatchObject({ taskId: "two", parts: [{ data: { env: "staging" } }] });
+  });
+});
+
+describe("while an approval is open", () => {
+  it("hides the message box, keeps what was typed, and disables every other way to answer", async () => {
+    const one = task("one", 1, data({ options: ["Staging"] })), two = task("two", 2, form);
+    await show([one, two]);
+    await write("Half a sentence");
+    approvals = held;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(container.querySelector("[data-lock]")!.textContent).toContain("waiting for an approval");
+    expect(container.querySelector("[data-lock] a")!.getAttribute("href")).toBe("/approvals/ap");
+    expect(box().closest("[hidden]")).not.toBeNull();
+    expect(button("Staging")!.disabled).toBe(true);
+    expect(button("Deploy now")!.disabled).toBe(true);
+    await press("New conversation");
+    expect(router.push).toHaveBeenCalledWith("/chat?agent=agent");
+    approvals = { decisions: [], block: null };
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(box().closest("[hidden]")).toBeNull();
+    expect(box().value).toBe("Half a sentence");
+  });
+  it("keeps a message the server refused on screen and locks the box", async () => {
+    await show([task("one", 1, data({ question: "Which?" }))]);
+    answer = () => { approvals = held; return Response.json({ error: { kind: "approval_open", message: "x", details: held.block } }, { status: 409 }); };
+    await write("Yes, go ahead");
+    await press("Send");
+    expect(container.textContent).toContain("Not sent. This conversation is waiting for an approval.");
+    expect(container.textContent).toContain("Yes, go ahead");
+    expect(container.querySelector("[data-lock]")).not.toBeNull();
+    expect(button("Try again")).toBeUndefined();
+  });
+  it("asks once for the whole conversation and shows each approval under its own task", async () => {
+    approvals = held;
+    await show([task("one", 1, data({})), task("two", 2, data({}))]);
+    const asked = vi.mocked(fetch).mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith("/api/decisions"));
+    expect(new Set(asked)).toEqual(new Set(["/api/decisions?conversationOf=local-one"]));
+    expect(container.querySelector("#task-one [data-testid=chat-approvals]")).not.toBeNull();
+    expect(container.querySelector("#task-two [data-testid=chat-approvals]")).toBeNull();
+  });
+});
+
+describe("someone who may only read", () => {
+  it("is told so and gets nothing that sends or cancels", async () => {
+    agents = [agent({ canOperate: false })];
+    await show([task("one", 1, data({ options: ["Staging"] }))]);
+    expect(container.querySelector("[data-lock]")!.textContent).toContain("needs operate access");
+    expect(button("Staging")!.disabled).toBe(true);
+    for (const name of ["Cancel", "Load agent history", "Stop and restart with this"]) expect(button(name), name).toBeUndefined();
+  });
+});
+
+describe("who wrote a message", () => {
+  it("says You only to that person and names the approver of an approved text", async () => {
+    await show([task("one", 1, data({}), { state: "TASK_STATE_WORKING", messages: [
+      said("m1", "user", "first", { sender: { userId: "ada", name: "Ada" } }), said("m2", "user", "second", { sender: { userId: "bob", name: "Bob" } }),
+      said("m3", "user", "third", { sender: { userId: "bob", name: "Bob", approvalId: "ap" } }), said("m4", "user", "fourth")] })]);
+    const labels = [...container.querySelectorAll("span.self-end")].map((item) => item.textContent);
+    expect(labels).toEqual(["You", "Bob", "Bob · by approval", "Unknown sender"]);
+    expect(container.querySelector('a[href="/approvals/ap"]')).not.toBeNull();
+  });
+});
+
+describe("a new chat", () => {
+  const start = async () => {
+    path = "/chat";
+    await act(async () => { useTaskStore.setState({ tasks: {}, loaded: true }); await useAgentStore.getState().refresh(); });
+    await render(<ChatLanding agentId="agent" viewerId="ada" />);
+  };
+  it("does not offer a skill's description as something to say", async () => {
+    await start();
+    expect(container.querySelector("h1")!.textContent).toBe("New chat with Deployer");
+    expect(container.textContent).not.toContain("Deploys things");
+  });
+  it("becomes its conversation in place, and starts over for New conversation and Back", async () => {
+    await start();
+    const landed = task("one", 1, data({ question: "Which?" }));
+    const replace = vi.spyOn(window.history, "replaceState").mockImplementation(() => undefined);
+    answer = () => new Response(`event: snapshot\ndata: ${JSON.stringify(landed)}\n\nevent: end\ndata: {}\n\n`);
+    await write("Start one");
+    await press("Send");
+    const address = `/chat/${conversationKey(landed)}`;
+    expect(replace).toHaveBeenCalledWith(null, "", address);
+    const again = () => render(<ChatLanding agentId="agent" viewerId="ada" />);
+    const before = box();
+    path = address; await again();
+    expect(box()).toBe(before);
+    expect(container.querySelector("h1")!.textContent).toBe("Start one");
+    path = "/chat"; await again();
+    expect(container.querySelector("h1")!.textContent).toBe("New chat with Deployer");
+    path = address; await again();
+    expect(container.querySelector("h1")!.textContent).toBe("Start one");
+    replace.mockRestore();
+  });
+  it("leaves the address alone once the person has gone to another screen", async () => {
+    await start();
+    const replace = vi.spyOn(window.history, "replaceState").mockImplementation(() => undefined);
+    let finish = (_: Response) => undefined as void;
+    const reply = new Promise<Response>((resolve) => { finish = resolve; });
+    vi.mocked(fetch).mockImplementation(async (url) => (String(url).endsWith("/stream") ? reply : Response.json({ decisions: [], block: null, agents })));
+    await write("Start one");
+    await press("Send");
+    await render(<p>Another screen</p>);
+    await act(async () => { finish(new Response(`event: snapshot\ndata: ${JSON.stringify(task("one", 1, data({})))}\n\n`)); await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(useTaskStore.getState().tasks["local-one"]).toBeDefined();
+    expect(replace).not.toHaveBeenCalled();
+    replace.mockRestore();
+  });
+});
+
+describe("the agents to start a chat with", () => {
+  const list = async (entries: CatalogEntry[]) => { agents = entries; path = "/chat"; await act(async () => { useTaskStore.setState({ tasks: {}, loaded: true }); await useAgentStore.getState().refresh(); }); await render(<ChatLanding viewerId="ada" />); };
+  it("leads to the page of an agent that cannot be used, and leaves out those the person may only read", async () => {
+    await list([agent(), agent({ id: "grpc", connection: { ...agent().connection!, binding: null } }), agent({ id: "read", canOperate: false })]);
+    expect([...container.querySelectorAll("section:first-of-type a")].map((link) => link.getAttribute("href"))).toEqual(["/chat?agent=agent", "/agents/grpc"]);
+    expect(container.textContent).toContain("Not supported");
+  });
+  it("does not ask someone to add an agent who cannot", async () => {
+    await list([agent({ canOperate: false })]);
+    expect(container.textContent).toContain("You can read conversations, but not start one");
+    expect(container.querySelector('a[href="/agents"]')).toBeNull();
+  });
+});

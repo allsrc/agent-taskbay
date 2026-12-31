@@ -7,7 +7,7 @@ import { useMemo } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { AgentAvatar, StateChip } from "@/components/a2a/primitives";
 import { AGENT_STATUS } from "@/components/agents/agent-status";
-import { ChatView } from "@/components/chat/chat-view";
+import { Conversation } from "@/components/chat/conversation";
 import { Page } from "@/components/console/page";
 import { cardSurface } from "@/components/patterns/card-surface";
 import { ListSkeleton } from "@/components/patterns/collections";
@@ -65,7 +65,7 @@ export function ChatLanding({ agentId, viewerId }: { agentId?: string; viewerId:
   const agentsStatus = useAgentStore((state) => state.status);
   const agentsError = useAgentStore((state) => state.error);
 
-  if (agentId) return <ChatView key={agentId} agentId={agentId} viewerId={viewerId} />;
+  if (agentId) return <Conversation key={agentId} agentId={agentId} viewerId={viewerId} />;
   const usable = agents.filter((agent) => agent.canOperate);
   const ready = (agent: CatalogAgent) => agentStatus(agent) === "ready";
 

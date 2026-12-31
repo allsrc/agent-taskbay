@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { SquarePen } from "lucide-react";
+import { SlidersHorizontal, SquarePen } from "lucide-react";
 import { toast } from "sonner";
 import { useShallow } from "zustand/react/shallow";
 import { AgentAvatar } from "@/components/a2a/primitives";
@@ -68,8 +68,10 @@ function RestartButton({ held, onClick }: { held: boolean; onClick: () => void }
   );
 }
 
-export function ChatView({ conversationKey: initialKey, agentId: initialAgentId, viewerId }: {
+export function ChatView({ conversationKey: initialKey, agentId: initialAgentId, viewerId, onAdopt }: {
   conversationKey?: string; agentId?: string;
+  /** A new chat became the conversation with this key. */
+  onAdopt?: (key: string) => void;
   /** The signed-in person, to tell their own messages from those of others. */
   viewerId?: string;
 }) {
@@ -127,6 +129,11 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
   const column = useRef<HTMLDivElement>(null);
   const composerBar = useRef<HTMLDivElement>(null);
   const messageBox = useRef<HTMLDivElement>(null);
+  const shownNow = useRef(false);
+  useEffect(() => {
+    shownNow.current = true;
+    return () => { shownNow.current = false; };
+  }, []);
 
   const outputModes = outOverride ?? (view?.outputModes.length ? view.outputModes : settings.acceptedOutputModes);
   const openTasks = tasks.filter(isOpenTask);
@@ -241,7 +248,15 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
             landed = nextKey;
             if (next.messages.some((message) => message.id === userMessage.id)) setPending(null);
             upsertTask(next);
-            if (adoptConversation) setKey(nextKey);
+            if (adoptConversation) {
+              setKey(nextKey);
+              // Names the conversation in the address without remounting, which keeps the wire log and the options. Not after the
+              // person has moved on: it would rewrite the address of another screen.
+              if (shownNow.current) {
+                onAdopt?.(nextKey);
+                window.history.replaceState(null, "", `/chat/${nextKey}`);
+              }
+            }
           },
           onRawEvent: (event) => {
             const { kind, json } = wireEvent(event);
@@ -261,10 +276,6 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
       setPending(null);
       const sentTo = effectiveTarget?.localId;
       if (sentTo) void readSteering(sentTo).then((entries) => showSteering(sentTo, entries));
-      if (landed && landed !== key) {
-        // Reflect the new conversation in the URL without remounting (keeps wire log and options).
-        window.history.replaceState(null, "", `/chat/${landed}`);
-      }
     }
   }
 
@@ -345,17 +356,18 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
             {/* Beside the name from `md` up; on a phone it sits on its own row below, where there is room for the ID. */}
             <div className="hidden md:block">{conversationMeta}</div>
           </div>
-          <Button variant="outline" size="sm" onClick={() => showRail("options")} aria-pressed={railVisible && railTab === "options"}>
-            Options
+          <Button variant="outline" size="sm" onClick={() => showRail("options")} aria-label="Options" aria-pressed={railVisible && railTab === "options"}>
+            <SlidersHorizontal /> <span className="hidden sm:inline">Options</span>
           </Button>
           <Button
             variant="outline"
             size="sm"
             onClick={() => showRail("sequence")}
+            aria-label="Wire"
             aria-pressed={railVisible && railTab === "sequence"}
             className={cn("font-mono", railVisible && railTab === "sequence" && "border-brand/50 bg-brand-soft text-brand-text")}
           >
-            {"{ } Wire"}
+            {"{ }"} <span className="hidden sm:inline">Wire</span>
           </Button>
           <Button variant="ghost" size="icon-sm" onClick={newChat} aria-label="New conversation" title="New conversation">
             <SquarePen />
