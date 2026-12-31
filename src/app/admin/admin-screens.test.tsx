@@ -1,0 +1,120 @@
+// @vitest-environment jsdom
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { AdminDataProvider } from "@/components/admin/admin-data";
+import type { SecurityView } from "@/lib/admin-access";
+import { useAgentStore } from "@/store/agent-store";
+import AgentAccessPage from "./access/page";
+import PeoplePage from "./people/page";
+import PoliciesPage from "./policies/page";
+import TeamsPage from "./teams/page";
+
+vi.mock("@/components/navigation/screen-title", () => ({ ScreenTitle: () => null }));
+vi.mock("@/hooks/use-media-query", () => ({ useIsDesktop: () => true }));
+Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
+Element.prototype.scrollIntoView = vi.fn();
+
+const base: SecurityView = {
+  organizationId: "org", identity: { mode: "oidc", issuer: "https://idp.example.test", selfMembershipId: "ada" },
+  memberships: [{ id: "ada", name: "Ada", role: "admin" }, { id: "bo", name: "Bo", role: "operator" }], inactiveMemberships: [{ id: "cy", name: "Cy", role: "viewer" }],
+  teams: [{ id: "ops", name: "Ops", enabled: true }, { id: "old", name: "Old", enabled: false }],
+  teamMembers: [{ id: "l1", teamId: "ops", membershipId: "cy" }],
+  grants: [{ id: "g1", subjectType: "team", subjectId: "ops", agentId: "a1", skillId: null, permission: "read", enabled: true },
+    { id: "g2", subjectType: "team", subjectId: "old", agentId: "a1", skillId: null, permission: "operate", enabled: true }],
+  credentials: [],
+};
+let container: HTMLDivElement, root: Root, view: SecurityView;
+let sent: unknown[];
+let refusal: string | undefined;
+
+beforeEach(() => {
+  container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+  view = structuredClone(base); sent = []; refusal = undefined;
+  useAgentStore.setState({ agents: [{ id: "a1", cardUrl: "https://agent.test/card", source: "managed" }], status: "ready" });
+  vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+    if (init?.method && init.method !== "GET") {
+      sent.push(JSON.parse(String(init.body)));
+      return refusal ? Response.json({ error: { message: refusal } }, { status: 409 }) : Response.json({ updated: true });
+    }
+    return Response.json(url === "/api/escalation-policies" ? { policies: [], people: {} } : view);
+  }));
+});
+afterEach(async () => { await act(async () => root.unmount()); document.body.replaceChildren(); vi.unstubAllGlobals(); });
+
+const show = (page: React.ReactNode) => act(async () => root.render(<AdminDataProvider>{page}</AdminDataProvider>));
+/** By visible text or accessible name. Dialogs open outside the container. */
+const button = (name: string) => {
+  const found = [...document.body.querySelectorAll("button")].filter((element) => (element.getAttribute("aria-label") ?? element.textContent)?.trim() === name).at(-1);
+  if (!found) throw new Error(`No button "${name}"`);
+  return found;
+};
+const press = (name: string) => act(async () => button(name).click());
+async function fill(selector: string, value: string) {
+  const field = container.querySelector<HTMLInputElement | HTMLSelectElement>(selector)!;
+  const type = field instanceof HTMLSelectElement ? HTMLSelectElement : HTMLInputElement;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(type.prototype, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event(field instanceof HTMLSelectElement ? "change" : "input", { bubbles: true }));
+  });
+}
+const listed = (label: string) => container.querySelector(`ul[aria-label="${label}"]`)?.textContent ?? "";
+
+describe("Admin forms send what was filled in", () => {
+  it("adds a person", async () => {
+    await show(<PeoplePage />);
+    await press("Add person");
+    expect(container.querySelector("label[for=person-subject]")?.textContent).toBe("Subject");
+    await fill("#person-name", "Dee"); await fill("#person-subject", "sub-dee"); await fill("#person-role", "operator");
+    await press("Add person");
+    expect(sent).toEqual([{ action: "provisionMember", subject: "sub-dee", displayName: "Dee", role: "operator" }]);
+  });
+  it("asks Entra administrators for the Object ID", async () => {
+    view.identity.issuer = "https://login.microsoftonline.com/10000000-0000-4000-8000-000000000001/v2.0";
+    await show(<PeoplePage />);
+    await press("Add person");
+    expect(container.querySelector("label[for=person-subject]")?.textContent).toBe("Object ID");
+  });
+  it("creates a team and adds a member", async () => {
+    await show(<TeamsPage />);
+    await fill("input[aria-label='Team name']", " Finance "); await press("Create team");
+    await fill("select[aria-label='Add to Ops']", "bo"); await press("Add");
+    expect(sent).toEqual([{ action: "createTeam", name: "Finance" }, { action: "addTeamMember", teamId: "ops", membershipId: "bo" }]);
+  });
+  it("grants access", async () => {
+    await show(<AgentAccessPage />);
+    await fill("#grant-subject", "membership:bo"); await fill("#grant-agent", "a1"); await fill("#grant-permission", "operate"); await press("Grant access");
+    expect(sent).toEqual([{ action: "grant", subjectType: "membership", subjectId: "bo", agentId: "a1", skillId: null, permission: "operate" }]);
+  });
+  it("saves an escalation rule", async () => {
+    await show(<PoliciesPage />);
+    await fill("#escalation-target", "bo"); await press("Save rule");
+    expect(sent).toEqual([{ agentId: null, targetMembershipId: "bo", enabled: true }]);
+  });
+});
+
+describe("Admin shows what is really in effect", () => {
+  it("lists the grants of a disabled team as paused, not as active", async () => {
+    await show(<AgentAccessPage />);
+    expect(listed("Active grants")).toContain("Team: Ops"); expect(listed("Active grants")).not.toContain("Team: Old");
+    expect(listed("Paused grants")).toContain("Team: Old · The team is disabled");
+  });
+  it("lists disabled teams with a way back, and names deactivated members", async () => {
+    await show(<TeamsPage />);
+    expect(listed("Members of Ops")).toContain("Cy deactivated");
+    expect(listed("Disabled teams")).toContain("Old");
+    await press("Enable Old");
+    expect(sent).toEqual([{ action: "enableTeam", teamId: "old" }]);
+    expect(container.querySelector("[role=status]")?.textContent).toBe("Saved.");
+  });
+  it("changes a role only after a question, and shows why the server refused", async () => {
+    refusal = "This is the last administrator who can sign in.";
+    await show(<PeoplePage />);
+    await fill("select[aria-label='Role of Bo']", "admin");
+    expect(sent).toEqual([]);
+    await press("Change role");
+    expect(sent).toEqual([{ action: "changeRole", membershipId: "bo", role: "admin" }]);
+    expect(container.querySelector("[role=alert]")?.textContent).toBe(refusal);
+    expect(container.querySelector<HTMLSelectElement>("select[aria-label='Role of Bo']")!.value).toBe("operator");
+  });
+});

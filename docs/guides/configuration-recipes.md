@@ -356,7 +356,7 @@ A2A_PUSH_CALLBACK_ORIGIN=http://127.0.0.1:3002
 A2A_PUSH_ALLOW_LOOPBACK_HTTP=true
 ```
 
-**Check the webhook.** Sign in as an administrator, open **Administration → Policies & alerts**, find **Notification channel** and choose **Send test notification**. The card shows "On" with the
+**Check the webhook.** Sign in as an administrator, open **Administration → Channel** and choose **Send test notification**. The card shows "On" with the
 webhook host and a delivered count; `GET /api/notifications/channel` returns `"configured":true` and `"enabledForOrganization":true`. How to verify the signature on the
 receiving side is in [Notifications](notifications.md#verify-the-signature).
 
