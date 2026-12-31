@@ -117,7 +117,7 @@ function TasksShell({ children }: { children: React.ReactNode }) {
               <div className="truncate text-xs text-muted-foreground">
                 Task {task.taskId.slice(0, 8)} · {task.agentName} · {relativeTime(task.updatedAt)}
               </div>
-              {task.origin === "discovered" && <Pill tone="neutral">Discovered</Pill>}
+              {task.origin === "discovered" && <Pill tone="neutral" className="self-start">Discovered</Pill>}
               {task.workflow && (task.workflow.assigneeName || task.workflow.dueAt) && (
                 <div className="flex flex-wrap items-center gap-x-2 font-mono text-[11px]">
                   {task.workflow.assigneeName && <span className="text-muted-foreground">→ {task.workflow.assigneeName}</span>}

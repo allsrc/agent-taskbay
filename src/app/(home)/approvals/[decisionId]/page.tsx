@@ -3,25 +3,24 @@
 import { use, useRef, useState } from "react";
 import Link from "next/link";
 import { Loader2, ShieldCheck } from "lucide-react";
-import { toast } from "sonner";
 import { Chip, EmptyState, InfoCard } from "@/components/a2a/primitives";
 import { Page, PageMessage } from "@/components/console/page";
 import { Callout } from "@/components/patterns/data-display";
 import { DecisionStatusChip, RiskChip } from "@/components/approvals/badges";
 import { actionLabel, isActionValid, ProposedActionEditor, ProposedActionView } from "@/components/approvals/proposed-action";
+import { useDecision } from "@/components/approvals/use-decision";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import { IdempotencyKeys, OUTCOME_LABEL, canDecide, executionSummary, expiryLabel, isExpired, isOpen, shortDigest } from "@/lib/approvals";
+import { currentRevision, executionSummary, expiryLabel, isExpired, isOpen, outcomeLabel, reviewerLabel, selfReviewNote, shortDigest, whyNotYou } from "@/lib/approvals";
+import { formatDateTime } from "@/lib/format-time";
 import { stateLabel } from "@/shared/task-view";
 import { useServerResource } from "@/lib/use-server-resource";
 import type { DecisionDetail, DecisionOutcome, ProposedAction, ReviewerOption } from "@/shared/decision-types";
 import { Identifier } from "@/components/patterns/identifier";
-import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { cn } from "@/lib/utils";
 
-const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 type Mode = "none" | "edit" | "delegate";
 
 export default function ApprovalReviewPage({ params }: { params: Promise<{ decisionId: string }> }) {
@@ -32,77 +31,64 @@ export default function ApprovalReviewPage({ params }: { params: Promise<{ decis
   if (resource.loading) return <PageMessage>Loading approval…</PageMessage>;
   if (!detail) {
     return (
-      <EmptyState icon={ShieldCheck} title="Approval not found" action={<Link href="/inbox?kind=approval&view=needs-input" className={buttonVariants({ variant: "outline" })}>Back to Home</Link>}>
+      <EmptyState icon={ShieldCheck} title="Approval not found" action={<Link href="/inbox" className={buttonVariants({ variant: "outline" })}>Back to Home</Link>}>
         {resource.error ?? "This approval is not available."}
       </EmptyState>
     );
   }
-  return <Review key={detail.request.id} detail={detail} refresh={resource.refresh} error={resource.error} />;
+  return <ApprovalReview key={detail.request.id} detail={detail} refresh={resource.refresh} error={resource.error} />;
 }
 
-function Review({ detail, refresh, error }: { detail: DecisionDetail; refresh: () => void; error?: string }) {
-  const { request, revisions, decisions, executions, people, viewer } = detail;
-  const current = revisions.find((revision) => revision.number === request.currentRevision) ?? revisions.at(-1)!;
-  const reviewers = useServerResource<{ reviewers: ReviewerOption[] }>(isOpen(request.status) && !isExpired(request.expiresAt) ? `/api/reviewers?taskId=${encodeURIComponent(request.taskId)}` : null);
+/** One approval: what is proposed, what the signed-in person may do about it, and the record. */
+function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; refresh: () => void; error?: string }) {
+  const { request, revisions, decisions, executions, people, viewer, origin } = detail;
+  const current = currentRevision(detail)!;
+  const { decide, revise, busy, problem, dialog } = useDecision(request.id, refresh);
   const [rationale, setRationale] = useState("");
+  const [reasonMissing, setReasonMissing] = useState(false);
+  const reasonField = useRef<HTMLTextAreaElement>(null);
   const [mode, setMode] = useState<Mode>("none");
-  const [draft, setDraft] = useState<ProposedAction>(current.action);
+  // Null until the person changes something, so a new version that arrives meanwhile is what they start from.
+  const [draft, setDraft] = useState<ProposedAction | null>(null);
   const [delegate, setDelegate] = useState("");
-  const [busy, setBusy] = useState<string | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  const keys = useRef(new IdempotencyKeys());
-  const { confirm, dialog } = useConfirm();
 
-  const ownRequest = request.policy.separationOfDuties && request.requesterUserId === viewer.userId;
-  const assignedElsewhere = Boolean(request.assignedMembershipId) && request.assignedMembershipId !== viewer.membershipId && viewer.role !== "admin";
-  const blocked = ownRequest ? "You requested this approval, so someone else must decide it." :
-    assignedElsewhere ? `This approval is assigned to ${people[request.assignedMembershipId!] ?? "another reviewer"}.` : null;
-  const decidable = canDecide(request.status, request.expiresAt) && !blocked;
   const expired = isOpen(request.status) && isExpired(request.expiresAt);
+  const live = isOpen(request.status) && !expired;
+  const reviewers = useServerResource<{ reviewers: ReviewerOption[] }>(live ? `/api/reviewers?taskId=${encodeURIComponent(request.taskId)}` : null).data?.reviewers ?? [];
+  const mayDecide = live && viewer.mayDecide;
+  const mayReject = live && viewer.mayReject;
+  const assignee = request.assignedMembershipId && request.assignedMembershipId !== viewer.membershipId ? people[request.assignedMembershipId] ?? "another reviewer" : undefined;
+  const why = live ? whyNotYou({ status: request.status, viewer }, assignee) : null;
+  // The list holds the people who may operate the agent, which is what a new version takes.
+  const mayRevise = live && request.status === "changes_requested" && reviewers.some((reviewer) => reviewer.self);
   const allowed = (outcome: DecisionOutcome) => request.policy.allowedOutcomes.includes(outcome);
-  const reason = rationale.trim().length > 0;
-  const changed = JSON.stringify(draft) !== JSON.stringify(current.action);
+  const edited = draft ?? current.action;
+  const changed = JSON.stringify(edited) !== JSON.stringify(current.action);
+  const rejectLabel = request.requesterUserId === viewer.userId ? "Withdraw" : "Reject";
+  const agent = request.agentName ?? "the agent";
 
-  async function send(url: string, body: Record<string, unknown>, label: string, idempotent: boolean) {
-    setBusy(label); setProblem(null);
-    try {
-      const response = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json",
-        ...(idempotent ? { "Idempotency-Key": keys.current.keyFor(JSON.stringify(body)) } : {}) }, body: JSON.stringify(body) });
-      const result = await response.json();
-      if (!response.ok) { keys.current.clear(); throw new Error(result?.error?.message ?? "The request was refused."); }
-      keys.current.clear();
-      return result;
-    } catch (cause) {
-      // A thrown network error keeps the key so retrying the identical request replays rather than repeats.
-      setProblem(cause instanceof Error ? cause.message : "The request failed.");
-      refresh();
-      return undefined;
-    } finally { setBusy(null); }
+  async function submit(outcome: DecisionOutcome) {
+    if (outcome !== "approve" && !rationale.trim()) {
+      setReasonMissing(true);
+      reasonField.current?.focus();
+      return;
+    }
+    const done = await decide(outcome, { detail, rationale, ...(outcome === "edit" ? { edit: edited } : {}), ...(outcome === "delegate" ? { delegateMembershipId: delegate } : {}) });
+    if (!done) return;
+    setRationale(""); setDraft(null); setDelegate(""); setMode("none");
   }
-
-  async function decide(outcome: DecisionOutcome) {
-    if (outcome === "approve" && !await confirm({
-      title: `Approve “${request.title}”?`,
-      description: "This exact content is sent to the agent once. It cannot be undone.",
-      body: <div className="max-h-64 overflow-y-auto rounded-lg border bg-sunken p-3"><ProposedActionView action={current.action} /></div>,
-      confirmLabel: "Approve and send", irreversible: true,
-    })) return;
-    const result = await send(`/api/decisions/${request.id}/decisions`, {
-      outcome, rationale: rationale.trim(), expectedRevision: request.currentRevision,
-      ...(outcome === "edit" ? { edit: draft } : {}), ...(outcome === "delegate" ? { delegateMembershipId: delegate } : {}) }, outcome, true);
-    if (!result) return;
-    toast.success(OUTCOME_LABEL[outcome]);
-    setRationale(""); setMode("none"); refresh();
-  }
-
-  async function revise() {
-    const result = await send(`/api/decisions/${request.id}/revisions`, { action: draft, expectedRevision: request.currentRevision }, "revise", false);
-    if (!result) return;
-    toast.success("Revised proposal submitted"); setMode("none"); refresh();
-  }
+  const working = (step: typeof busy) => busy === step && <Loader2 className="animate-spin" />;
 
   const person = (id: string | null | undefined) => (id && people[id]) || "Unknown user";
-  const approvedExecution = executions[0];
+  const execution = executions[0];
+  const reason = (hint: string) => (
+    <>
+      <Label htmlFor="rationale" className="mb-1.5">Rationale <span className="text-muted-foreground font-normal">({hint})</span></Label>
+      <Textarea ref={reasonField} id="rationale" value={rationale} rows={2} maxLength={4000} disabled={busy !== null} aria-invalid={reasonMissing || undefined} aria-describedby={reasonMissing ? "rationale-missing" : undefined}
+        onChange={(event) => { setRationale(event.target.value); setReasonMissing(false); }} />
+      {reasonMissing && <p id="rationale-missing" role="alert" className="text-danger mt-1 text-[13px]">Say why first. It is kept in the record.</p>}
+    </>
+  );
 
   return (
     <Page
@@ -112,16 +98,16 @@ function Review({ detail, refresh, error }: { detail: DecisionDetail; refresh: (
       eyebrow={<span className="flex flex-wrap items-center gap-2"><DecisionStatusChip status={request.status} /><RiskChip risk={request.risk} /></span>}
       description={
         <span className="font-mono text-xs">
-          {request.agentName ?? "Agent"} · requested by {request.requesterUserId ? person(request.requesterUserId) : `${request.agentName ?? "the agent"} (agent)`} · {when(request.createdAt)} ·{" "}
+          {request.agentName ?? "Agent"} · requested by {request.requesterUserId ? person(request.requesterUserId) : "the agent"} · {formatDateTime(request.createdAt)} ·{" "}
           {isOpen(request.status) && <><span className={cn(expired && "text-danger")}>{expiryLabel(request.expiresAt)}</span> · </>}
-          <Link href={`/tasks/${request.taskId}`} className="text-brand-text hover:underline">View task{request.taskState ? ` (${stateLabel(request.taskState).toLowerCase()})` : ""}</Link>
+          <Link href={`/tasks/${request.taskId}`} className="text-brand-text underline underline-offset-2">View task{request.taskState ? ` (${stateLabel(request.taskState).toLowerCase()})` : ""}</Link>
           {" · "}<Identifier kind="approval" value={request.id} head={8} className="align-middle" />
         </span>
       }
     >
       {dialog}
       {(error || problem) && <Callout tone="danger" className="mb-4">{problem ?? error}</Callout>}
-      {request.summary && <p className="mb-4 max-w-3xl text-sm whitespace-pre-wrap">{request.summary}</p>}
+      {request.summary && <p className="mb-4 max-w-3xl text-sm break-words whitespace-pre-wrap">{request.summary}</p>}
 
       <div className="grid gap-4 2xl:grid-cols-3 2xl:items-start">
         <div className="space-y-4 2xl:col-span-2">
@@ -129,24 +115,25 @@ function Review({ detail, refresh, error }: { detail: DecisionDetail; refresh: (
           <p className="text-muted-foreground mb-2 flex flex-wrap items-center gap-x-3 gap-y-0.5 font-mono text-[11px]">{actionLabel(current.action)}<Identifier kind="digest" label="Digest" value={current.digest} head={12} /></p>
           <ProposedActionView action={current.action} />
           {!request.requesterUserId && <p className="text-muted-foreground mt-3 text-[12px]" data-testid="agent-origin">Opened by the agent through the approval-request extension. The agent cannot decide it; only reviewers can.</p>}
-          {isOpen(request.status) && !expired && <p className="text-muted-foreground mt-3 text-[12px]">
-            Approving sends exactly this content, once. {request.policy.separationOfDuties && "You cannot approve a request you made."}</p>}
+          <p className="text-muted-foreground mt-3 text-[12px]" data-testid="origin">
+            {origin.startedByUserId ? `${origin.startedByUserId === viewer.userId ? "You" : person(origin.startedByUserId)} started this task.`
+              : origin.outside ? "Started outside Taskbay; who started it is not known." : "Who started this task is not known."}
+            {mayDecide && " Approving sends exactly this content, once."}
+          </p>
         </InfoCard>
 
-        {decidable && (
+        {mayDecide && (
           <InfoCard label="Your decision">
-            <Label htmlFor="rationale" className="mb-1.5">Rationale <span className="text-muted-foreground font-normal">(required to reject, edit, delegate or request changes)</span></Label>
-            <Textarea id="rationale" value={rationale} rows={2} maxLength={4000} onChange={(event) => setRationale(event.target.value)} disabled={busy !== null} />
+            {reason("required for everything but Approve")}
             {mode === "edit" && (
               <div className="mt-3">
                 <Label htmlFor="edited-action" className="mb-1.5">Edited action</Label>
-                <ProposedActionEditor id="edited-action" action={draft} onChange={setDraft} disabled={busy !== null} />
-                <div className="mt-2 flex gap-2">
-                  <Button variant="default" disabled={busy !== null || !reason || !changed || !isActionValid(draft) || !allowed("edit")} onClick={() => decide("edit")}>
-                    {busy === "edit" && <Loader2 className="animate-spin" />} Approve edited version</Button>
-                  <Button variant="outline" onClick={() => { setMode("none"); setDraft(current.action); }}>Cancel edit</Button>
+                <ProposedActionEditor id="edited-action" action={edited} onChange={setDraft} disabled={busy !== null} />
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button variant="default" disabled={busy !== null || !changed || !isActionValid(edited)} onClick={() => void submit("edit")}>{working("edit")} Approve edited version</Button>
+                  <Button variant="outline" onClick={() => { setMode("none"); setDraft(null); }}>Cancel edit</Button>
                 </div>
-                {!changed && <p className="text-muted-foreground mt-1 text-[11px]">Change the content to enable this.</p>}
+                {!changed && <p className="text-muted-foreground mt-1 text-[12px]">Change the content to enable this.</p>}
               </div>
             )}
             {mode === "delegate" && (
@@ -154,41 +141,46 @@ function Review({ detail, refresh, error }: { detail: DecisionDetail; refresh: (
                 <Label htmlFor="delegate" className="mb-1.5">Hand over to</Label>
                 <NativeSelect id="delegate" value={delegate} onChange={(event) => setDelegate(event.target.value)} disabled={busy !== null}>
                   <option value="">Choose a reviewer…</option>
-                  {(reviewers.data?.reviewers ?? []).filter((candidate) => !candidate.self).map((candidate) =>
-                    <option key={candidate.membershipId} value={candidate.membershipId}>{candidate.displayName} · {candidate.role}</option>)}
+                  {reviewers.filter((candidate) => !candidate.self).map((candidate) =>
+                    <option key={candidate.membershipId} value={candidate.membershipId} disabled={candidate.barred !== null}>{reviewerLabel(candidate)}</option>)}
                 </NativeSelect>
-                <div className="mt-2 flex gap-2">
-                  <Button variant="default" disabled={busy !== null || !reason || !delegate} onClick={() => decide("delegate")}>
-                    {busy === "delegate" && <Loader2 className="animate-spin" />} Delegate</Button>
+                <div className="mt-2 flex flex-wrap gap-2">
+                  <Button variant="default" disabled={busy !== null || !delegate} onClick={() => void submit("delegate")}>{working("delegate")} Delegate</Button>
                   <Button variant="outline" onClick={() => setMode("none")}>Cancel</Button>
                 </div>
               </div>
             )}
             {mode === "none" && (
               <div className="mt-3 flex flex-wrap gap-2">
-                <Button variant="default" disabled={busy !== null || !allowed("approve")} onClick={() => decide("approve")}>
-                  {busy === "approve" && <Loader2 className="animate-spin" />} Approve</Button>
-                <Button variant="outline" disabled={busy !== null || !allowed("edit")} onClick={() => { setDraft(current.action); setMode("edit"); }}>Edit…</Button>
-                <Button variant="outline" disabled={busy !== null || !reason || !allowed("request_changes")} onClick={() => decide("request_changes")}>
-                  {busy === "request_changes" && <Loader2 className="animate-spin" />} Request changes</Button>
-                <Button variant="outline" disabled={busy !== null || !allowed("delegate")} onClick={() => setMode("delegate")}>Delegate…</Button>
-                <Button variant="destructive" disabled={busy !== null || !reason || !allowed("reject")} onClick={() => decide("reject")}>
-                  {busy === "reject" && <Loader2 className="animate-spin" />} Reject</Button>
+                {allowed("approve") && <Button variant="default" disabled={busy !== null} onClick={() => void submit("approve")}>{working("approve")} Approve</Button>}
+                {allowed("edit") && <Button variant="outline" disabled={busy !== null} onClick={() => setMode("edit")}>Edit…</Button>}
+                {allowed("request_changes") && <Button variant="outline" disabled={busy !== null} onClick={() => void submit("request_changes")}>{working("request_changes")} Request changes</Button>}
+                {allowed("delegate") && <Button variant="outline" disabled={busy !== null} onClick={() => setMode("delegate")}>Delegate…</Button>}
+                {mayReject && <Button variant="destructive" disabled={busy !== null} onClick={() => void submit("reject")}>{working("reject")} {rejectLabel}</Button>}
               </div>
             )}
           </InfoCard>
         )}
 
-        {blocked && canDecide(request.status, request.expiresAt) && (
-          <InfoCard label="Waiting for a reviewer"><p className="text-sm" data-testid="blocked-reason">{blocked}</p></InfoCard>
+        {why && (
+          <InfoCard label={request.status === "changes_requested" ? "Waiting for a new version" : "Waiting for someone else"}>
+            <p className="text-sm" data-testid="blocked-reason">{why}</p>
+            {mayReject && (
+              <div className="mt-4 border-t pt-4">
+                {reason(`required to ${rejectLabel.toLowerCase()}`)}
+                <Button className="mt-3" variant="destructive" disabled={busy !== null} onClick={() => void submit("reject")}>{working("reject")} {rejectLabel}</Button>
+                <p className="text-muted-foreground mt-2 text-[12px]">This closes the request. Nothing is sent to {agent}.</p>
+              </div>
+            )}
+          </InfoCard>
         )}
 
-        {request.status === "changes_requested" && !expired && (
+        {mayRevise && (
           <InfoCard label="Revise the proposal">
-            <p className="text-muted-foreground mb-2 text-[13px]">A reviewer asked for changes. Submit a revised proposal to put it back in the queue.</p>
-            <ProposedActionEditor id="revision" action={draft} onChange={setDraft} disabled={busy !== null} />
-            <Button className="mt-2" variant="default" disabled={busy !== null || !changed || !isActionValid(draft)} onClick={revise}>
-              {busy === "revise" && <Loader2 className="animate-spin" />} Submit revised proposal</Button>
+            <p className="text-muted-foreground mb-2 text-[13px]">Submit a new version to put it back in the queue. Whoever writes it cannot decide it, unless this installation allows that.</p>
+            <ProposedActionEditor id="revision" action={edited} onChange={setDraft} disabled={busy !== null} />
+            <Button className="mt-2" variant="default" disabled={busy !== null || !changed || !isActionValid(edited)} onClick={async () => { if (await revise(detail, edited)) setDraft(null); }}>
+              {working("revise")} Submit revised proposal</Button>
           </InfoCard>
         )}
 
@@ -203,15 +195,15 @@ function Review({ detail, refresh, error }: { detail: DecisionDetail; refresh: (
           </InfoCard>
         )}
 
-        {approvedExecution && (
+        {execution && (
           <InfoCard label="Result">
-            <p className="text-sm font-medium" data-testid="execution-summary">{executionSummary(approvedExecution)}</p>
-            {approvedExecution.error && <p className="text-danger mt-1 text-[12px]">{approvedExecution.error}</p>}
+            <p className="text-sm font-medium" data-testid="execution-summary">{executionSummary(execution)}</p>
+            {execution.error && <p className="text-danger mt-1 text-[12px]">{execution.error}</p>}
             <dl className="mt-2 flex flex-col gap-1.5 font-mono text-[11px]">
-              {([["Approved revision digest", <Identifier key="d" kind="digest" label="Digest" value={approvedExecution.revisionDigest} head={12} />],
-                ["Message sent", <Identifier key="m" kind="message" label="Message ID" value={approvedExecution.messageId} head={8} />],
-                ["Command", <Identifier key="c" kind="command" label="Command ID" value={approvedExecution.commandId} head={8} />],
-                ["Last checked", when(approvedExecution.updatedAt)]] as Array<[string, React.ReactNode]>).map(([key, value]) => (
+              {([["Approved revision digest", <Identifier key="d" kind="digest" label="Digest" value={execution.revisionDigest} head={12} />],
+                ["Message sent", <Identifier key="m" kind="message" label="Message ID" value={execution.messageId} head={8} />],
+                ["Command", <Identifier key="c" kind="command" label="Command ID" value={execution.commandId} head={8} />],
+                ["Last checked", formatDateTime(execution.updatedAt)]] as Array<[string, React.ReactNode]>).map(([key, value]) => (
                 <div key={key} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5"><dt className="text-muted-foreground">{key}</dt><dd className="min-w-0 max-w-full text-right">{value}</dd></div>))}
             </dl>
           </InfoCard>
@@ -226,10 +218,11 @@ function Review({ detail, refresh, error }: { detail: DecisionDetail; refresh: (
             const revision = revisions.find((candidate) => candidate.id === decision.revisionId);
             return (
               <div key={decision.id} className="border-border border-t py-2 first:border-t-0">
-                <div className="flex items-baseline gap-2"><span className="font-mono text-xs font-bold">{OUTCOME_LABEL[decision.outcome]}</span>
-                  <span className="text-muted-foreground ml-auto font-mono text-[11px]">{when(decision.createdAt)}</span></div>
+                <div className="flex items-baseline gap-2"><span className="font-mono text-xs font-bold">{outcomeLabel(decision, request)}</span>
+                  <span className="text-muted-foreground ml-auto font-mono text-[11px]">{formatDateTime(decision.createdAt)}</span></div>
                 <p className="text-[12px]">by {person(decision.reviewerUserId)}{decision.delegateMembershipId ? ` → ${person(decision.delegateMembershipId)}` : ""} · revision {revision?.number ?? "?"} ({shortDigest(decision.revisionDigest)})</p>
-                {decision.rationale && <p className="mt-0.5 text-[13px] whitespace-pre-wrap">{decision.rationale}</p>}
+                {selfReviewNote(decision) && <p className="text-warning mt-0.5 text-[12px]" data-testid="self-review">{selfReviewNote(decision)}</p>}
+                {decision.rationale && <p className="mt-0.5 text-[13px] break-words whitespace-pre-wrap">{decision.rationale}</p>}
               </div>
             );
           })}
@@ -245,7 +238,7 @@ function Review({ detail, refresh, error }: { detail: DecisionDetail; refresh: (
             <div key={revision.id} className="border-border border-t py-2 first:border-t-0">
               <div className="flex items-center gap-2"><Chip>#{revision.number}</Chip>
                 {revision.id === current.id && <span className="text-brand-text font-mono text-[11px]">current</span>}
-                <span className="text-muted-foreground ml-auto font-mono text-[11px]">{revision.authorType === "agent" ? "the agent" : person(revision.authorUserId)} · {when(revision.createdAt)}</span></div>
+                <span className="text-muted-foreground ml-auto font-mono text-[11px]">{revision.authorType === "agent" ? "the agent" : person(revision.authorUserId)} · {formatDateTime(revision.createdAt)}</span></div>
               <p className="mt-1 line-clamp-3 text-[13px] whitespace-pre-wrap">{revision.action.kind === "send_data" ? Object.entries(revision.action.values).map(([key, value]) => `${key}: ${String(value)}`).join(" · ") : revision.action.text}</p>
             </div>
           ))}

@@ -7,6 +7,7 @@ import { CommandError } from "@/components/a2a/command-error";
 import { StateChip } from "@/components/a2a/primitives";
 import { ResponsiveDialog } from "@/components/patterns/responsive-dialog";
 import { Button } from "@/components/ui/button";
+import { apiFetch } from "@/lib/api-fetch";
 import { auditRelatedCancels, cancelCandidates, eligibleForCancel, initialCancelSelection, runRelatedCancels, type CancelCandidate, type CancelCounts, type CancelResults, type CancelWire } from "@/lib/cancel-related";
 import { untitledTask } from "@/shared/task-view";
 import type { DurableTaskView } from "@/shared/task-types";
@@ -28,10 +29,8 @@ export function CancelTasksDialog({ taskId, selectRelated = false, onClose, onUp
 
   useEffect(() => {
     let disposed = false;
-    fetch(`/api/tasks/${encodeURIComponent(taskId)}`, { cache: "no-store" }).then(async (response) => {
-      if (!response.ok) throw new Error("Could not load tasks to cancel. Try loading them again.");
-      const body = await response.json();
-      if (!disposed) { const candidates = cancelCandidates(body.task); setTasks(candidates); setSelected(initialCancelSelection(candidates, selectRelated)); setError(null); }
+    apiFetch<{ task: DurableTaskView }>(`/api/tasks/${encodeURIComponent(taskId)}`).then(({ task }) => {
+      if (!disposed) { const candidates = cancelCandidates(task); setTasks(candidates); setSelected(initialCancelSelection(candidates, selectRelated)); setError(null); }
     }).catch(() => { if (!disposed) setError("Could not load tasks to cancel. Try loading them again."); });
     return () => { disposed = true; };
   }, [taskId, selectRelated, loadingAttempt]);

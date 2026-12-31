@@ -1,44 +1,89 @@
 import { describe, expect, it } from "vitest";
-import { auditParams, describeEntry, humanizeAction } from "./audit";
+import { AUDIT_ACTIONS } from "../shared/audit-actions";
+import { auditParams, describeEntry } from "./audit";
+import { formatDateTime } from "./format-time";
 import type { AuditEntryView } from "@/shared/audit-types";
 
-const people = { "u-alice": "Alice", "m-alice": "Alice", "u-bob": "Bob", "m-bob": "Bob" };
-const entry = (over: Partial<AuditEntryView>): AuditEntryView => ({ key: "k", at: "2026-10-05T12:00:00Z", kind: "decision.approve", actorUserId: "u-alice", taskId: "t", agentId: null, surface: null, subjectId: "s", data: {}, ...over });
-const describeAs = (e: AuditEntryView, viewer = "u-bob", membership = "m-bob") => describeEntry(e, people, viewer, membership);
+const names = { people: { "u-alice": "Alice", "m-alice": "Alice", "u-bob": "Bob", "m-bob": "Bob", "u-cy": "Cy", "m-cy": "Cy" }, agents: { a: { name: "Deployer" } }, viewer: { userId: "u-bob", membershipId: "m-bob" } };
+const entry = (over: Partial<AuditEntryView>): AuditEntryView => ({ key: "k", at: "2026-10-05T12:00:00Z", kind: "decision.approve", actorUserId: "u-alice", taskId: "t", agentId: "a", surface: null, subjectId: "s", data: {}, ...over });
+const describeAs = (over: Partial<AuditEntryView>) => describeEntry(entry(over), names);
+const say = (kind: string, data: AuditEntryView["data"] = {}, over: Partial<AuditEntryView> = {}) => describeAs({ kind, data, ...over }).summary;
+const bySystem = { actorUserId: null };
 
 describe("audit descriptions", () => {
   it("states who decided exactly what, with the content, revision and rationale", () => {
-    const description = describeAs(entry({ data: { title: "Delete staging", text: "Yes, delete staging-old", revision: 2, digest: "a".repeat(64), rationale: "Backups confirmed", delivery: "succeeded", observedTaskState: "TASK_STATE_COMPLETED", messageId: "decision-1" } }));
+    const description = describeAs({ data: { title: "Delete staging", text: "Yes, delete staging-old", revision: 2, digest: "a".repeat(64), rationale: "Backups confirmed", delivery: "succeeded", observedTaskState: "TASK_STATE_COMPLETED", messageId: "decision-1" } });
     expect(description.summary).toBe("Alice approved “Delete staging”");
     expect(description.facts).toEqual([["Revision", `2 · ${"a".repeat(12)}`], ["Exact content", "Yes, delete staging-old"], ["Rationale", "Backups confirmed"],
-      ["Delivery", "succeeded · task COMPLETED"], ["Message ID", "decision-1"]]);
+      ["Delivery", "Delivered · task completed"], ["Message ID", "decision-1"]]);
   });
-  it("names the agent when an agent opened the request", () => {
-    expect(describeAs(entry({ kind: "decision.requested", actorUserId: null, data: { title: "Delete staging", actorType: "agent" } })).summary).toMatch(/^The agent /);
-    expect(describeAs(entry({ kind: "decision.requested", actorUserId: null, data: { title: "Delete staging", actorType: "system" } })).summary).toMatch(/^The system /);
+  it("names the agent, Taskbay or the viewer as the one who acted", () => {
+    expect(say("decision.requested", { title: "Delete staging", actorType: "agent" }, bySystem)).toBe("The agent requested approval: “Delete staging”");
+    expect(say("task.discovery.found", { actorType: "system" }, bySystem)).toBe("Taskbay found tasks of Deployer from outside Taskbay");
+    expect(say("task.claimed", {}, { actorUserId: "u-bob" })).toBe("You claimed the task");
+    expect(say("task.claimed", {}, { actorUserId: "u-gone" })).toBe("A former member claimed the task");
+    expect(say("decision.expired", { title: "Rotate keys" }, bySystem)).toBe("“Rotate keys” expired without a decision");
   });
-  it("calls the signed-in viewer 'You' and system actions 'The system'", () => {
-    expect(describeAs(entry({ kind: "task.claimed", actorUserId: "u-bob" })).summary).toBe("You claimed the task");
-    expect(describeAs(entry({ kind: "decision.expired", actorUserId: null, data: { title: "Rotate keys" } })).summary).toBe("“Rotate keys” expired without a decision");
-    expect(describeAs(entry({ kind: "task.escalated", actorUserId: null, data: { fromMembershipId: "m-alice", toMembershipId: "m-bob" } })).summary)
-      .toBe("Overdue task escalated from Alice to you");
-    expect(describeAs(entry({ kind: "task.escalated", actorUserId: null, data: { fromMembershipId: "m-alice", toMembershipId: null } })).summary).toMatch(/could not take it; Alice kept it/);
+  it("covers ownership", () => {
+    expect(say("task.assigned", { fromMembershipId: "m-cy", toMembershipId: "m-bob" })).toBe("Alice assigned the task to you (was Cy)");
+    expect(say("task.due_set", { dueAt: "2026-10-06T00:00:00Z" })).toBe(`Alice set the due time to ${formatDateTime("2026-10-06T00:00:00Z")}`);
+    expect(say("task.escalated", { fromMembershipId: "m-alice", toMembershipId: "m-bob" }, bySystem)).toBe("Overdue task escalated from Alice to you");
+    expect(say("task.escalated", { fromMembershipId: "m-alice", toMembershipId: null }, bySystem)).toMatch(/could not take it; Alice kept it/);
+    expect(describeAs({ kind: "task.note_added" }).facts).toEqual([]);
   });
   it("covers each decision outcome and never invents content it was not given", () => {
-    const base = { data: { title: "T" } };
-    expect(describeAs(entry({ ...base, kind: "decision.reject" })).summary).toBe("Alice rejected “T”");
-    expect(describeAs(entry({ ...base, kind: "decision.edit" })).summary).toBe("Alice edited and approved “T”");
-    expect(describeAs(entry({ ...base, kind: "decision.request_changes" })).summary).toBe("Alice asked for changes to “T”");
-    expect(describeAs(entry({ kind: "decision.delegate", data: { title: "T", delegateMembershipId: "m-bob" } })).summary).toBe("Alice handed “T” to you");
-    expect(describeAs(entry({ kind: "decision.requested", data: { title: "T", risk: "high" } })).facts).toContainEqual(["Risk", "high"]);
-    expect(describeAs(entry({ kind: "task.note_added" })).facts).toEqual([]);
-    expect(describeAs(entry({ kind: "decision.approve", data: {} })).summary).toBe("Alice approved an approval request");
+    const data = { title: "T" };
+    expect(say("decision.reject", data)).toBe("Alice rejected “T”");
+    expect(say("decision.edit", data)).toBe("Alice edited and approved “T”");
+    expect(say("decision.request_changes", data)).toBe("Alice asked for changes to “T”");
+    expect(say("decision.delegate", { ...data, delegateMembershipId: "m-bob" })).toBe("Alice handed “T” to you");
+    expect(describeAs({ kind: "decision.requested", data: { ...data, risk: "high" } }).facts).toContainEqual(["Risk", "high"]);
+    expect(say("decision.approve")).toBe("Alice approved an approval request");
   });
-  it("names unknown people without guessing and humanizes unfamiliar actions", () => {
-    expect(describeAs(entry({ kind: "task.claimed", actorUserId: "u-gone" })).summary).toBe("A former member claimed the task");
-    expect(describeAs(entry({ kind: "access.granted" })).summary).toBe("Alice granted access");
-    expect(describeAs(entry({ kind: "future.thing_happened" })).summary).toBe("Alice future thing happened");
-    expect(humanizeAction("task.send.accepted")).toBe("sent a message to an agent");
+  it("names the people, teams and permissions of changes to access", () => {
+    expect(say("member.provisioned", { userId: "u-cy", role: "operator" })).toBe("Alice added Cy with the role operator");
+    expect(say("member.role_changed", { userId: "u-cy", previousRole: "viewer", role: "operator" })).toBe("Alice changed the role of Cy from viewer to operator");
+    expect(say("member.deactivated", { userId: "u-cy" })).toBe("Alice deactivated Cy");
+    expect(say("member.reactivated", {}, { subjectId: "m-cy" }), "an older entry names the person by its subject").toBe("Alice reactivated Cy");
+    expect(say("team.created", { teamName: "Ops" })).toBe("Alice created the team “Ops”");
+    expect(say("team.renamed", { previousName: "Ops", teamName: "Platform" })).toBe("Alice renamed the team “Ops” to “Platform”");
+    expect(say("team.member_added", { teamName: "Ops", membershipId: "m-bob" })).toBe("Alice added you to the team “Ops”");
+    expect(say("access.granted", { subjectType: "membership", subjectId: "m-cy", permission: "operate", skillId: "deploy" })).toBe("Alice gave Cy read and operate access to Deployer for the skill “deploy”");
+    expect(say("access.granted", { subjectType: "organization", subjectId: "o", permission: "read", skillId: null })).toBe("Alice gave everyone in the organization read access to Deployer");
+    expect(say("access.revoked", { subjectType: "team", subjectId: "x", teamName: "Ops", permission: "read" })).toBe("Alice took read access to Deployer away from the team “Ops”");
+  });
+  it("names the agent and the value of changed settings", () => {
+    expect(say("agent.nickname.set", { nickname: "Robo" })).toBe("Alice gave Deployer the nickname “Robo”");
+    expect(say("task.discovery.mode_changed", { mode: "auto" })).toBe("Alice set task discovery for Deployer to “Automatic”");
+    expect(say("push.cleanup", { removed: 1 }, bySystem)).toBe("Taskbay removed 1 leftover push registration from Deployer");
+    expect(say("escalation.policy_saved", { enabled: true, targetMembershipId: "m-cy" }, { agentId: null })).toBe("Alice set overdue tasks of all agents to go to Cy");
+    expect(say("escalation.policy_saved", { enabled: false, targetMembershipId: "m-cy" })).toBe("Alice turned off the escalation rule for overdue tasks of Deployer");
+  });
+  it("tells a typed message, an approved text and a held message apart", () => {
+    const sent = { commandId: "c", messageId: "m", delivery: "succeeded" };
+    const typed = describeAs({ kind: "task.send.accepted", data: sent, surface: "ag-ui" });
+    expect(typed.summary).toBe("Alice sent a message to Deployer");
+    expect(typed.facts).toEqual([["Delivery", "Delivered"], ["Message ID", "m"], ["Command ID", "c"], ["Via", "AG-UI"]]);
+    expect(say("task.send.accepted", { ...sent, decisionId: "d" })).toBe("Text sent to Deployer by Alice's approval");
+    expect(say("task.send.accepted", { ...sent, decisionId: "d" }, { actorUserId: "u-bob" })).toBe("Text sent to Deployer by your approval");
+    expect(say("task.send.accepted", { ...sent, delivery: "uncertain" })).toBe("Alice sent a message to Deployer (delivery unknown)");
+    const held = describeAs({ ...bySystem, kind: "task.send.held", data: { ...sent, delivery: "rejected", errorKind: "approval_open", senderUserId: "u-cy", reason: "command-dispatch" } });
+    expect(held.summary).toBe("Taskbay held back a message from Cy to Deployer: an approval opened first");
+    expect(held.facts[0]).toEqual(["Delivery", "Held back by Taskbay: an approval opened first"]);
+    expect(describeAs({ kind: "task.send.accepted", data: { delivery: "rejected", errorKind: "task_not_found" } }).facts).toEqual([["Delivery", "Refused by the agent (task not found)"]]);
+  });
+  it("has a sentence for every action, also when the entry holds nothing else", () => {
+    for (const action of AUDIT_ACTIONS) {
+      const bare = describeEntry(entry({ kind: action, agentId: null, taskId: null, subjectId: null }), { people: {}, agents: {}, viewer: names.viewer }).summary;
+      expect(bare, action).toMatch(/^(A former member |an approval request |Overdue task )/);
+      expect(bare, action).not.toMatch(/undefined|null|NaN|“”|[a-z]\.[a-z]|_/);
+      expect(bare, `${action} needs its own words`).not.toContain(":".concat(" ", action.replace(/[._]+/g, " ")));
+    }
+  });
+  it("words the names of older releases, and an action it does not know", () => {
+    expect(say("team.disableTeam")).toBe("Alice disabled a team");
+    expect(say("access.granted")).toBe("Alice gave someone access to Deployer");
+    expect(say("future.thing_happened")).toBe("Alice: future thing happened");
   });
   it("builds minimal query strings", () => {
     expect(auditParams({}).toString()).toBe("");

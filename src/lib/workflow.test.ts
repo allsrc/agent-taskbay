@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { assigneeLabel, canManage, canOperate, dueLabel, eventSummary, fromLocalInput, isOverdue, toLocalInput } from "./workflow";
+import { assigneeLabel, canManage, dueLabel, eventSummary, fromLocalInput, isOverdue, toLocalInput } from "./workflow";
 
 const NOW = Date.parse("2026-10-05T12:00:00Z");
 const people = { "m-alice": "Alice", "u-alice": "Alice", "m-bob": "Bob", "u-bob": "Bob" };
@@ -19,7 +19,6 @@ describe("workflow helpers", () => {
     expect(canManage(bob, { assigneeMembershipId: "m-bob" })).toBe(true);
     expect(canManage(bob, { assigneeMembershipId: "m-alice" })).toBe(false);
     expect(canManage({ membershipId: "m-root", role: "admin" }, { assigneeMembershipId: "m-alice" })).toBe(true);
-    expect([canOperate("admin"), canOperate("operator"), canOperate("viewer")]).toEqual([true, true, false]);
   });
   it("names the assignee relative to the viewer", () => {
     expect(assigneeLabel(null, "m-bob", people)).toBe("Unassigned");

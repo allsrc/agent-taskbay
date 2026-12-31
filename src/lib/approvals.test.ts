@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { IdempotencyKeys, canDecide, executionSummary, expiryLabel, isExpired, isOpen, shortDigest } from "./approvals";
+import { BAR_TEXT } from "../shared/bar-text";
+import type { ReviewerStanding } from "../shared/decision-types";
+import { IdempotencyKeys, executionSummary, expiryLabel, isExpired, isOpen, outcomeLabel, selfReviewNote, shortDigest, whyNotYou } from "./approvals";
 
 const NOW = Date.parse("2026-10-05T12:00:00Z");
 describe("approval helpers", () => {
@@ -10,16 +12,31 @@ describe("approval helpers", () => {
     expect(expiryLabel("2026-10-05T11:45:00Z", NOW)).toBe("Expired 15m ago");
     expect(expiryLabel("2026-10-12T12:00:00Z", NOW)).toBe("Expires in 7d");
   });
-  it("only lets a pending, unexpired request be decided", () => {
-    expect(canDecide("pending", "2026-10-05T13:00:00Z", NOW)).toBe(true);
-    expect(canDecide("pending", "2026-10-05T12:00:00Z", NOW)).toBe(false);
-    for (const status of ["approved", "rejected", "changes_requested", "expired", "superseded"] as const) expect(canDecide(status, "2026-10-06T00:00:00Z", NOW)).toBe(false);
+  it("tells open, closed and expired requests apart", () => {
     expect(isExpired("2026-10-05T11:59:59Z", NOW)).toBe(true);
     expect([isOpen("pending"), isOpen("changes_requested"), isOpen("approved")]).toEqual([true, true, false]);
   });
+  it("says why someone may not decide, from what the server answered", () => {
+    const viewer = (standing: Partial<ReviewerStanding>): ReviewerStanding => ({ mayDecide: false, mayReject: true, barred: null, ...standing });
+    expect(whyNotYou({ status: "pending", viewer: viewer({ mayDecide: true }) })).toBeNull();
+    for (const barred of ["requester", "author", "starter", "sender"] as const) expect(whyNotYou({ status: "pending", viewer: viewer({ barred }) }, "Bob")).toBe(BAR_TEXT[barred]);
+    expect(whyNotYou({ status: "pending", viewer: viewer({}) }, "Bob")).toBe("This approval is assigned to Bob.");
+    expect(whyNotYou({ status: "pending", viewer: viewer({}) })).toBe("Someone else must decide it.");
+    expect(whyNotYou({ status: "pending", viewer: viewer({ mayReject: false }) })).toBe("Someone else must decide it. You can read it.");
+    expect(whyNotYou({ status: "changes_requested", viewer: viewer({ barred: "requester" }) })).toMatch(/^A reviewer asked for changes/);
+    expect(whyNotYou({ status: "pending" }), "without an answer from the server nobody may decide").not.toBeNull();
+  });
+  it("words a decision by someone who had a part in the work", () => {
+    expect(outcomeLabel({ outcome: "reject", reviewerUserId: "ada" }, { requesterUserId: "ada" })).toBe("Withdrawn");
+    expect(outcomeLabel({ outcome: "reject", reviewerUserId: "bob" }, { requesterUserId: "ada" })).toBe("Rejected");
+    expect(outcomeLabel({ outcome: "approve", reviewerUserId: "ada" }, { requesterUserId: "ada" })).toBe("Approved");
+    expect(selfReviewNote({ outcome: "approve", selfReview: true })).toMatch(/this installation allows it/);
+    expect(selfReviewNote({ outcome: "reject", selfReview: true }), "rejecting is always allowed").not.toMatch(/installation/);
+    expect(selfReviewNote({ outcome: "approve", selfReview: false })).toBeNull();
+  });
   it("summarizes delivery honestly, including the unknown outcome", () => {
     expect(executionSummary({ status: "pending", observedTaskState: null, error: null })).toBe("Queued to send to the agent");
-    expect(executionSummary({ status: "succeeded", observedTaskState: "TASK_STATE_COMPLETED", error: null })).toBe("Delivered to the agent; task is now COMPLETED");
+    expect(executionSummary({ status: "succeeded", observedTaskState: "TASK_STATE_COMPLETED", error: null })).toBe("Delivered to the agent; the task is now completed");
     expect(executionSummary({ status: "uncertain", observedTaskState: null, error: null })).toMatch(/not resent automatically/);
   });
   it("reuses a key for an identical retry and issues a new key for changed input", () => {
