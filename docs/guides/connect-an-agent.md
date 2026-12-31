@@ -134,7 +134,7 @@ Who may browse and track: an administrator, or an operator with an `operate` gra
 Viewers cannot. A tracked task has no owner and nobody is notified about the state it is already in; see [Browse an agent's tasks](use-the-console.md#browse-an-agents-tasks).
 
 The deployment can lower the highest mode with `A2A_TASK_DISCOVERY` (`off`, `browse` or `auto`, default `browse`; [Configuration](../reference/configuration.md)). The agent page shows "This deployment allows up to …" for modes it forbids.
-Every change of mode and every tracked task is recorded in the security audit (`task.discovery.mode_changed` with the new mode, `task.discovery.tracked`).
+Every change of mode and every tracked task is recorded in the security audit (`task.discovery.mode_changed` with the new mode, `task.discovery.tracked`), and so is a change of how many days of finished tasks it includes (`task.discovery.history_changed`).
 
 **Automatic mode** lists the agent's tasks on a schedule and stores the ones Taskbay does not know, so work an automated process started appears (and notifies, see
 [Notifications](notifications.md#tasks-that-were-started-outside-taskbay)) without anyone browsing. It is deliberately limited: finished tasks are stored only if the agent updated them within
