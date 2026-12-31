@@ -364,7 +364,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
   const contextId = tasks.find((task) => task.contextId)?.contextId;
   const conversationMeta = (
     <div className="flex min-w-0 items-center gap-x-3 text-[11px] text-muted-foreground">
-      <span className="min-w-0 truncate">{name}{advertisedName(agent) && <span title="Name on the agent's card"> ({advertisedName(agent)})</span>}{headerState && ` · ${headerState}`}</span>
+      <span className="min-w-0 truncate">{name}{advertisedName(agent) && <span className="hidden md:inline" title="Name on the agent's card"> ({advertisedName(agent)})</span>}{headerState && ` · ${headerState}`}</span>
       {/* On a phone the ID is on each task's card. */}
       {contextId && <Identifier kind="context" value={contextId} head={13} className="hidden md:inline-flex" />}
     </div>

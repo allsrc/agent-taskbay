@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { Callout } from "@/components/patterns/data-display";
@@ -63,8 +64,12 @@ export function ListPane({
 
 /** One row of a list. `active` marks the open item. */
 export function ListRow({ href, active, children, className }: { href: string; active?: boolean; children: React.ReactNode; className?: string }) {
+  const row = useRef<HTMLAnchorElement>(null);
+  // An item opened from a link or a notification may be far down the list. One that was clicked is in view, so nothing moves.
+  useEffect(() => { if (active) row.current?.scrollIntoView?.({ block: "nearest" }); }, [active]);
   return (
     <Link
+      ref={row}
       href={href as Route}
       transitionTypes={["nav-forward"]}
       aria-current={active ? "true" : undefined}

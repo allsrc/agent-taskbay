@@ -78,7 +78,9 @@ describe("an answer", () => {
     expect(container.querySelector("input[name=reply-target]:checked")!.parentElement!.textContent).toContain("Start two");
     await press("Staging");
     expect(sent[0]).toMatchObject({ taskId: "one", parts: [{ text: "Staging" }] });
-    await act(async () => container.querySelector<HTMLInputElement>("input[name=reply-target]")!.click());
+    // The newest comes first.
+    await act(async () => container.querySelectorAll<HTMLInputElement>("input[name=reply-target]")[1].click());
+    expect(container.querySelector("input[name=reply-target]:checked")!.parentElement!.textContent).toContain("Start one");
     await press("Deploy now");
     expect(sent[1]).toMatchObject({ taskId: "two", parts: [{ data: { env: "staging" } }] });
   });
