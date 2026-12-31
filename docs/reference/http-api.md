@@ -505,10 +505,15 @@ Bad filter: `400 Invalid task filter.`
 
 `canOperate` on the detail and each related entry is computed on the server from the caller’s role and agent/skill grants; viewers always receive `false`. `cancelable` means a stored A2A task is non-terminal; it does not guarantee the agent will accept a cancel. Each ordinary cancel rechecks permissions and terminal state.
 
-`steering` lists what happened to each message a person sent while the task was `SUBMITTED` or `WORKING`, oldest first: `{ messageId, commandId, sentAt, outcome, errorKind?, text? }`. `outcome` is `delivered` (accepted, nothing new from the agent since), `responded` (accepted, and the agent has since sent a message, artifact or status update), `refused` (the agent returned an error; `errorKind` says which), `waiting` (the command is `pending` or `dispatching`) or `unknown` (the command is `uncertain` or `failed`). `text` is the message text, present only for messages that never reached the task (`refused`, `waiting`, `unknown`). It is worked out when you read it, from the command and the task's event history, and is `[]` when there is none. A reply to a task that was waiting for input is not listed. List rows have no `steering`.
+`steering` lists what happened to each message a person sent while the task was `SUBMITTED` or `WORKING`, oldest first: `{ messageId, commandId, sentAt, outcome, errorKind?, text? }`. `outcome` is `delivered` (accepted, nothing new from the agent since), `responded` (accepted, and the agent has since sent a message, artifact or status update), `refused` (the agent returned an error and `errorKind` says which, or Taskbay kept the message back: `approval_open` or `sender_not_permitted`), `waiting` (the command is `pending` or `dispatching`) or `unknown` (the command is `uncertain` or `failed`). `text` is the message text, present only for messages that never reached the task (`refused`, `waiting`, `unknown`). It is worked out when you read it, from the command and the task's event history, and is `[]` when there is none. A reply to a task that was waiting for input is not listed. List rows have no `steering`.
 
 `read`. `{taskId}` is the local ID. `{ "task": <view> }` with `messages` (each with `id`, `role` `user` or `agent`, normalized `parts`, `timestamp`,
 `fromStatus` for the agent's question), `artifacts`, `transitions`, `version` and the fields above. `404 Task not found.`
+
+A message that was sent from Taskbay has `sender`: `{ userId, name, approvalId? }`. For a text that was sent by an approval it names the person who approved it, and `approvalId` is the ID of the approval request. `userId` is `null` when the command was stored without a person. A `user` message without `sender` was not sent from Taskbay. `GET /api/task-views` and the `snapshot` event of a stream say the same.
+
+A message is recognized by its `messageId`, which the sender may choose. When several people sent the same `messageId` in one conversation, Taskbay cannot tell whose text the agent returned: `sender` is then
+`{ "userId": null, "name": "Unknown sender" }`. `approvalId` is left out as soon as an ordinary message used the ID of an approved text. Let Taskbay choose the ID, or use a new UUID for every message. The text itself is what the agent returned, if it returns its history; Taskbay does not compare it with what was sent. The audit trail names the sender of every command.
 
 A message that reached Taskbay only because the agent's history was loaded has `origin: "agent-history"`. Messages Taskbay received itself have no `origin`.
 
@@ -594,8 +599,11 @@ reassigns it to the target once per due time. With no policy it only shows as ov
 With `view=needs-input` and no `kind=task`, a task that is waiting on an open approval is returned only as that approval, so one decision is one row.
 
 Response `{ "items": [ ... ], "next": "<cursor>" | null }`. Each item: `kind`, `id` (task local ID or request ID), `taskId`, `agentId`, `agentName`, `skillId`,
-`status`, `open`, `title`, `risk`, `assigneeMembershipId`, `assigneeName`, `dueAt`, `expiresAt`, `escalationLevel`, `updatedAt`. Errors are `400` (`Unknown inbox view.`, `Invalid cursor.`, ...).
+`status`, `open`, `title`, `risk`, `barred` (approvals only), `assigneeMembershipId`, `assigneeName`, `dueAt`, `expiresAt`, `escalationLevel`, `updatedAt`. Errors are `400` (`Unknown inbox view.`, `Invalid cursor.`, ...).
 No event payloads are read, so the route stays cheap on large histories.
+
+`title` of a task is what the person first asked for. A task without one is called `Task` and the first 8 characters of the agent's task ID. `barred` says why someone else must decide an open approval:
+`requester`, `author`, `starter`, `sender` or `null`, as in [`viewer`](#get-apidecisions). It is `null` for a request that is closed or ran out. An approval you may not decide stays in the list.
 
 ## Approvals
 
@@ -676,9 +684,11 @@ different decision is `409`. Observed: a `reject` without a rationale returned `
 ### `GET /api/notifications`
 
 `read`. The caller's own notifications. Query `unread` (`true`/`false`, default `false`), `limit` (1 to 100, default 30), `cursor`. Response
-`{ "items": [ { id, kind, title, body, link, taskId, createdAt, readAt } ], "next", "unread" }`. Items about tasks the person can no longer read are hidden. Kinds:
+`{ "items": [ { id, kind, title, body, link, taskId, createdAt, readAt, resolved } ], "next", "unread" }`. Items about tasks the person can no longer read are hidden. Kinds:
 `approval.requested`, `approval.revised`, `approval.assigned`, `approval.decided`, `approval.expiring`, `approval.expired`, `approval.superseded`, `task.assigned`, `task.escalated`,
 `task.needs_input`, `task.finished`, `task.failed`, `test`. Unknown query keys are `400`.
+
+`resolved` is `true` when nothing is left to do: the approval request is closed or ran out, or the agent no longer waits for input or authorization. A notification about a task that was assigned or escalated is resolved when the task is finished or is no longer assigned to the reader, and a `test` never is.
 
 ### `POST /api/notifications/read`
 
@@ -698,11 +708,23 @@ different decision is `409`. Observed: a `reject` without a rationale returned `
 
 `read`. Query `taskId` (UUID), `group` (`all`, `approvals`, `ownership`, `commands`, `access`), `actor` (user UUID), `since` and `until` (ISO datetimes), `cursor`, `limit` (1 to 200, default 50).
 Without `taskId` the caller must be an administrator (`403`). With `taskId` any member who can read that task's agent sees that task's trail, without identity and access events (`404` if not visible).
-Response `{ entries: [ { key, at, kind, actorUserId, taskId, subjectId, data } ], people, context, next, viewer }`. `since` after `until` is `400`. Unknown query keys are `400`.
+Response `{ entries: [ { key, at, kind, actorUserId, taskId, agentId, surface, subjectId, data } ], people, context, agents, next, viewer }`. `since` after `until` is `400`. Unknown query keys are `400`.
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | What happened, such as `decision.approve`, `task.send.accepted` or `team.member_added`. Names that older releases stored are answered under today's name: `push.cleanup.<count>` as `push.cleanup` with `data.removed`, `task.discovery.mode_changed.<mode>` as `task.discovery.mode_changed` with `data.mode`. |
+| `actorUserId` | The person who did it. `null` for Taskbay itself and for an agent. `data.actorType` (`user`, `system`, `agent`), where present, tells them apart. |
+| `agentId` | The agent it is about, or `null`. `agents` holds the names: `{ "<agentId>": { "name" } }`, removed agents included. Entries of older releases about grants (`access.*`) have none. |
+| `surface` | How the person reached Taskbay: `web` or `ag-ui`. `null` for Taskbay itself, an agent, entries of an older release, and entries about approvals, ownership and notes. |
+| `subjectId` | What it is about. For entries that start with `member.` or `identity.` it is a membership, and `people` has its name. |
+| `data.reason` | Why Taskbay itself acted, such as `registry-import`, `provisioning` (the command line) or `command-dispatch`. |
+
+Entries about messages (`group=commands`) carry `commandId`, `messageId`, `delivery` (the status of the command now), `errorKind` and `senderUserId` in `data`. `decisionId` is present when the message is an approved text that Taskbay sent for the approval, not one that the person typed.
+`task.send.held` is a message that Taskbay accepted and then kept back; its actor is Taskbay, and `senderUserId` says whose message it was. A task's trail includes the message that started it.
 
 ### `GET /api/audit/export`
 
-`administer`. Same query; `limit` defaults to 200. Returns `text/csv` with columns `time, kind, actor, task, subject, detail` as an attachment named `audit-trail.csv`. When more rows exist the header
+`administer`. Same query; `limit` defaults to 200. Returns `text/csv` with columns `time, kind, actor, task, subject, detail, agent, agent_id, task_title, surface` as an attachment named `audit-trail.csv`. When more rows exist the header
 `X-Next-Cursor` carries the cursor to pass as `cursor`. Cells that start with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'` so spreadsheets do not execute them.
 The audit trail is append-only: database triggers reject updates and deletes.
 

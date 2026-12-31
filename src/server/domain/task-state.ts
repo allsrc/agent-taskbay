@@ -11,5 +11,7 @@ const among = (states: readonly string[], state: string) => states.includes(stat
 export const terminalTask = (state: string): boolean => among(TERMINAL_TASK_STATES, state);
 /** A task that is final by its state, or that was closed here. */
 export const finishedTask = (task: { state: string; terminalAt?: Date | null }): boolean => Boolean(task.terminalAt) || terminalTask(task.state);
+/** Whether the agent waits for a person. */
+export const waitingTask = (state: string): boolean => among(WAITING_TASK_STATES, state);
 /** Whether there is nothing to follow for now: the task is final, waits for a person, or was a plain message. */
-export const observationPaused = (state: string): boolean => terminalTask(state) || among(WAITING_TASK_STATES, state) || state === "MESSAGE_ONLY";
+export const observationPaused = (state: string): boolean => terminalTask(state) || waitingTask(state) || state === "MESSAGE_ONLY";

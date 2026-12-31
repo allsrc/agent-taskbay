@@ -50,7 +50,7 @@ Rules that apply to all of them:
 - Text contains only titles the console already shows to anyone who can open the task. It never includes proposal content, rationales or notes.
 - Each notification is created once, even if the event is processed twice.
 
-Use the **All** and **Unread** tabs, **Mark all read**, and **Show older notifications** (30 per page). The same data is available at `GET /api/notifications` (query: `limit`, `cursor`, `unread=true`) and `POST /api/notifications/read` (`{"ids": [...]}` or `{"all": true}`). Only your own notifications can be read or marked.
+Use the **All** and **Unread** tabs, **Mark all read**, and **Show older notifications** (30 per page). The same data is available at `GET /api/notifications` (query: `limit`, `cursor`, `unread=true`) and `POST /api/notifications/read` (`{"ids": [...]}` or `{"all": true}`). There, `resolved` says whether what a notification asked for is done ([details](../reference/http-api.md#get-apinotifications)). Only your own notifications can be read or marked.
 
 ## Set up the webhook
 

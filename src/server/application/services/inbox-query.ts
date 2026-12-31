@@ -1,3 +1,4 @@
+import type { BarReason } from "../../../shared/decision-types";
 import type { InboxItem, InboxKind, InboxPageView, InboxView } from "../../../shared/inbox-types";
 import type { InboxQuery, InboxRepository, InboxRow } from "../ports/inbox";
 import type { Clock } from "../ports/clock";
@@ -17,8 +18,13 @@ export interface InboxRequest {
   view?: string; kind?: string; agentId?: string; skillId?: string; risk?: string; status?: string; updatedAfter?: string; cursor?: string; limit?: number;
 }
 export interface InboxCaller { organizationId: string; membershipId: string; scope?: InboxQuery["scope"] }
-/** Display-only lookups for rows the caller can already see. */
-export interface InboxNames { agents(organizationId: string, ids: string[]): Promise<Record<string, string>>; people(organizationId: string, membershipIds: string[]): Promise<Record<string, string>> }
+/** Lookups for rows the caller can already see. Each is asked once for a whole page. */
+export interface InboxLookups {
+  agents(organizationId: string, ids: string[]): Promise<Record<string, string>>;
+  people(organizationId: string, membershipIds: string[]): Promise<Record<string, string>>;
+  /** Why the caller may not decide these approval requests, by request ID. */
+  barred(requestIds: string[]): Promise<ReadonlyMap<string, BarReason | null>>;
+}
 
 export const encodeCursor = (row: Pick<InboxRow, "updatedAt" | "id">) => Buffer.from(`${row.updatedAt.toISOString()}|${row.id}`).toString("base64url");
 export function decodeCursor(cursor: string): { updatedAt: Date; id: string } {
@@ -45,24 +51,30 @@ export function parseInboxRequest(request: InboxRequest): Omit<InboxQuery, "orga
 }
 
 const OPEN_APPROVAL = new Set(["pending", "changes_requested"]);
+const openApproval = (row: InboxRow) => row.kind === "approval" && OPEN_APPROVAL.has(row.status);
+/** The stored title is what the person first asked for. Without one the agent's own ID tells tasks apart; its text or name would not. */
+const titleOf = (row: InboxRow) => row.title?.trim() || (row.kind === "approval" ? "Approval request" : `Task ${(row.remoteTaskId ?? row.id).slice(0, 8)}`);
 
 /** One authorized, indexed read over tasks and approvals; no event payload or content projection is touched. */
 export class InboxQueryService {
-  constructor(private readonly inbox: InboxRepository, private readonly names: InboxNames, private readonly clock: Clock) {}
+  constructor(private readonly inbox: InboxRepository, private readonly lookups: InboxLookups, private readonly clock: Clock) {}
 
   async page(caller: InboxCaller, request: InboxRequest): Promise<InboxPageView> {
     const parsed = parseInboxRequest(request);
-    const rows = await this.inbox.page({ ...parsed, organizationId: caller.organizationId, membershipId: caller.membershipId, now: this.clock.now(),
+    const now = this.clock.now();
+    const rows = await this.inbox.page({ ...parsed, organizationId: caller.organizationId, membershipId: caller.membershipId, now,
       scope: caller.scope, limit: parsed.limit + 1 });
     const shown = rows.slice(0, parsed.limit);
-    const [agents, people] = await Promise.all([
-      this.names.agents(caller.organizationId, [...new Set(shown.map((row) => row.agentId))]),
-      this.names.people(caller.organizationId, [...new Set(shown.flatMap((row) => row.assigneeMembershipId ? [row.assigneeMembershipId] : []))]),
+    const [agents, people, barred] = await Promise.all([
+      this.lookups.agents(caller.organizationId, [...new Set(shown.map((row) => row.agentId))]),
+      this.lookups.people(caller.organizationId, [...new Set(shown.flatMap((row) => row.assigneeMembershipId ? [row.assigneeMembershipId] : []))]),
+      // Nobody can decide one that ran out, even before a worker closes it, so nobody is kept from it either.
+      this.lookups.barred(shown.filter((row) => openApproval(row) && row.expiresAt !== null && row.expiresAt > now).map((row) => row.id)),
     ]);
     const items = shown.map((row): InboxItem => ({
       kind: row.kind, id: row.id, taskId: row.taskId, agentId: row.agentId, agentName: agents[row.agentId] ?? "Agent", skillId: row.skillId, status: row.status,
-      open: row.kind === "approval" ? OPEN_APPROVAL.has(row.status) : !terminalTask(row.status),
-      title: row.title?.trim() || (row.kind === "approval" ? "Approval request" : "Untitled task"), risk: row.risk,
+      open: row.kind === "approval" ? openApproval(row) : !terminalTask(row.status),
+      title: titleOf(row), risk: row.risk, ...(row.kind === "approval" ? { barred: barred.get(row.id) ?? null } : {}),
       assigneeMembershipId: row.assigneeMembershipId, assigneeName: row.assigneeMembershipId ? people[row.assigneeMembershipId] ?? null : null,
       dueAt: row.dueAt?.toISOString() ?? null, expiresAt: row.expiresAt?.toISOString() ?? null, escalationLevel: row.escalationLevel, updatedAt: row.updatedAt.toISOString(),
     }));
