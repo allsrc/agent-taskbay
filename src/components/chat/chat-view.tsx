@@ -60,11 +60,12 @@ interface TaskFacts { steering: SteeringEntry[]; canOperate?: boolean }
 const readFacts = (localId: string, signal?: AbortSignal) =>
   apiFetch<{ task?: DurableTaskView }>(`/api/tasks/${localId}`, { signal }).then(({ task }): TaskFacts => ({ steering: task?.steering ?? [], canOperate: task?.canOperate }), () => undefined);
 
+const RESTART_HELD = "Another task here waits for an approval.";
 /** `held`: an approval of another task in the conversation would refuse the new task after this one was canceled. */
 function RestartButton({ held, onClick }: { held: boolean; onClick: () => void }) {
   return (
     <div className="flex flex-wrap items-center justify-end gap-x-2">
-      {held && <span className="text-muted-foreground text-xs">Another task here waits for an approval.</span>}
+      {held && <span className="text-muted-foreground text-xs">{RESTART_HELD}</span>}
       <Button variant="ghost" size="xs" disabled={held} onClick={onClick}>Stop and restart with this</Button>
     </div>
   );
@@ -307,6 +308,8 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
   };
   async function runRestartFrom(from: "cancel" | "start") {
     if (!restart || sending || restartInFlight.current) return;
+    // An approval can open while the dialog is on screen.
+    if (from === "cancel" && restartHeld(approvals?.block, restart.task)) return;
     restartInFlight.current = true;
     // A cancel that failed is tried again as a new command; one that is done is never repeated.
     const current = { ...restart,
@@ -548,6 +551,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
         <RestartDialog
           open
           onOpenChange={(open) => { if (!open) setRestart(null); }}
+          held={restartHeld(approvals?.block, restart.task) ? `${RESTART_HELD} The new task would be refused, so nothing is canceled now.` : undefined}
           progress={restart.progress}
           taskTitle={taskTitle(restart.task, 60)}
           onConfirm={() => void runRestartFrom("cancel")}

@@ -106,6 +106,19 @@ describe("while an approval is open", () => {
     expect(container.querySelector("[data-lock]")).not.toBeNull();
     expect(button("Try again")).toBeUndefined();
   });
+  it("does not cancel a task for a restart when another task began to wait after the dialog had opened", async () => {
+    details = { "local-two": { steering: [{ messageId: "two-u", commandId: "c", sentAt: "2026-01-01T00:00:00Z", outcome: "delivered" }] } };
+    await show([task("one", 1, data({})), task("two", 2, data({}), { state: "TASK_STATE_WORKING" })]);
+    await press("Stop and restart with this");
+    const confirm = () => [...document.querySelectorAll("button")].find((item) => item.textContent === "Cancel task, then start")!;
+    expect(confirm().disabled).toBe(false);
+    approvals = held;
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(confirm().disabled).toBe(true);
+    expect(document.querySelector("[role=dialog]")!.textContent).toContain("Another task here waits for an approval. The new task would be refused");
+    await act(async () => { confirm().click(); });
+    expect(vi.mocked(fetch).mock.calls.some(([url]) => String(url).includes("/cancel"))).toBe(false);
+  });
   it("asks once for the whole conversation and shows each approval under its own task", async () => {
     approvals = held;
     await show([task("one", 1, data({})), task("two", 2, data({}))]);

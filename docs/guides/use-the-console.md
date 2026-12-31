@@ -160,7 +160,7 @@ Step 2 runs only after the old task reads back as canceled. If the agent says th
 | The cancel worked but the agent refused the new task, or dispatch failed before sending | "The old task was canceled, but the new task was not started." and **Try step 2 again**, which sends a new attempt for step 2 only. |
 | Taskbay cannot confirm whether the new task started | **Check step 2 again** checks the same durable command. It does not create a new send. |
 | An attached file cannot be read or the restored input is too large | An error before cancellation; the old task keeps running. |
-| Another task in the conversation waits for an approval | The button is disabled and says so. The conversation would refuse the new task after this one was canceled. An approval of the task itself does not matter, because canceling the task ends it. |
+| Another task in the conversation waits for an approval | The button is disabled and says so, also in a dialog that is already open. The conversation would refuse the new task after this one was canceled. An approval of the task itself does not matter, because canceling the task ends it. |
 | You click again while a step is running | The same attempt is used; a second click cannot create a second cancel or new task. |
 
 Both steps are ordinary commands and show on the **Wire** panel. Text, structured data, external file URLs and stored inline attachments are carried to the new task. Taskbay reads stored files through your current artifact permissions and restores their original bytes before canceling; private console URLs are never sent as file references. The message to restart can be one that the agent refused, since its text is still shown.
