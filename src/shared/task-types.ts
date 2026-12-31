@@ -90,6 +90,8 @@ export interface SteeringEntry {
   errorKind?: string;
   /** The text of a message that never reached the task (refused, waiting, unknown), so it can still be shown. */
   text?: string;
+  /** Who sent that message. A message that reached the task has its sender there. */
+  sender?: ThreadMessage["sender"];
 }
 
 export interface RelatedTask {

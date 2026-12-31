@@ -2,6 +2,8 @@ import type { SteeringEntry, SteeringOutcome } from "../../../shared/task-types"
 import type { CommandStatus, JsonValue, TaskCommandRecord, TaskEventRecord, TaskRecord } from "../../domain/persistence-model";
 import type { ArtifactStore } from "../ports/artifact-store";
 import type { TaskCommandRepository, TaskEventRepository } from "../ports/persistence";
+import type { TaskPeople } from "../ports/task-people";
+import { messageSender } from "./message-sender";
 import { eventSubject, object } from "./task-projection";
 
 /** A message sent while the task is in one of these states is "more input to running work", not a reply. */
@@ -57,6 +59,8 @@ export interface SteeringInput {
   commands: Map<string, TaskCommandRecord>;
   /** Commands whose message never reached the ledger, with what they carried. */
   unsettled: Array<{ command: TaskCommandRecord; taskId?: string; text?: string }>;
+  /** Display names of the people who sent the unsettled commands. Without it their entries have no `sender`. */
+  names?: Record<string, string>;
   remoteTaskId: string | null;
 }
 
@@ -101,12 +105,12 @@ export function computeSteering(input: SteeringInput): SteeringEntry[] {
     const base = outcomeForCommand(command.status);
     if (base === "sent") continue;
     entries.push({ messageId: command.messageId, commandId: command.id, sentAt: command.createdAt.toISOString(), outcome: base,
-      ...(command.status === "rejected" && command.errorKind ? { errorKind: command.errorKind } : {}), ...(text ? { text } : {}) });
+      ...(command.status === "rejected" && command.errorKind ? { errorKind: command.errorKind } : {}), ...(text ? { text, ...(input.names ? { sender: messageSender(command.actorUserId ?? null, input.names) } : {}) } : {}) });
   }
   return entries.sort((a, b) => a.sentAt.localeCompare(b.sentAt));
 }
 
-export interface SteeringSources { events: TaskEventRepository; commands: TaskCommandRepository; store: ArtifactStore }
+export interface SteeringSources { events: TaskEventRepository; commands: TaskCommandRepository; store: ArtifactStore; people?: TaskPeople }
 
 /** Loads what `computeSteering` needs, in a fixed number of queries plus one archived payload read per command that never reached the task. */
 export async function readSteering(task: TaskRecord, sources: SteeringSources): Promise<SteeringEntry[]> {
@@ -130,5 +134,7 @@ export async function readSteering(task: TaskRecord, sources: SteeringSources): 
       : (Array.isArray(params.parts) ? params.parts.map(object).find((part) => typeof part.text === "string")?.text as string | undefined : undefined);
     unsettled.push({ command, taskId: typeof params.taskId === "string" ? params.taskId : undefined, text: text?.slice(0, 2000) });
   }
-  return computeSteering({ ledger, commands, unsettled, remoteTaskId: task.remoteTaskId });
+  const senders = new Set(unsettled.flatMap(({ command }) => command.actorUserId ?? []));
+  const names = await sources.people?.names(task.organizationId, [...senders]);
+  return computeSteering({ ledger, commands, unsettled, names, remoteTaskId: task.remoteTaskId });
 }

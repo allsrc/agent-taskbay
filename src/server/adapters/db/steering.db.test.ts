@@ -8,6 +8,7 @@ import { provisionIdentity } from "./identity-repository";
 import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
+import { TaskCommandEntity } from "./entities";
 import { personActor, systemActor } from "../../application/ports/actor";
 import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
 import { acceptCommand } from "../../runtime/commands";
@@ -59,9 +60,12 @@ async function contract(config: DatabaseConfig, directory: string) {
     const waiting = await steer("busy", "pending");
     const uncertain = await steer("busy", "uncertain");
     const byId = new Map((await steering(first.localId))!.map((entry) => [entry.messageId, entry]));
-    expect(byId.get(refused.messageId)).toMatchObject({ outcome: "refused", errorKind: "unsupported_operation", text: "instruction 2" });
+    expect(byId.get(refused.messageId)).toMatchObject({ outcome: "refused", errorKind: "unsupported_operation", text: "instruction 2", sender: { userId: admin.userId, name: "Admin" } });
     expect(byId.get(waiting.messageId)).toMatchObject({ outcome: "waiting", text: "instruction 3" });
     expect(byId.get(uncertain.messageId)).toMatchObject({ outcome: "unknown", text: "instruction 4" });
+    // A command of an older release names nobody.
+    await orm.em.fork().nativeUpdate(TaskCommandEntity, { id: uncertain.command.id }, { actorUserId: null });
+    expect((await steering(first.localId))!.find((entry) => entry.messageId === uncertain.messageId)?.sender).toEqual({ userId: null, name: "Unknown sender" });
     expect(byId.get(quiet.messageId)?.outcome).toBe("delivered");
 
     // The agent answers: that message, and the ones before it with nothing after them, are now "responded".

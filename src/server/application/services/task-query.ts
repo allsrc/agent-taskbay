@@ -3,6 +3,7 @@ import type { AgentRepository, TaskListQuery, TaskRepository } from "../ports/pe
 import type { AgentRecord, TaskRecord } from "../../domain/persistence-model";
 import type { TaskOrigin } from "../../domain/discovery-mode";
 import { encodeTaskCursor } from "../../domain/task-cursor";
+import { messageSender } from "./message-sender";
 import { object } from "./task-projection";
 import { readSteering, type SteeringSources } from "./steering";
 import { terminalTask } from "../../domain/task-state";
@@ -18,9 +19,6 @@ export interface TaskQuerySources {
   links?: TaskLinkRepository;
   canOperate?: (task: TaskRecord) => boolean;
 }
-
-/** Someone in Taskbay sent it, but the command does not say who, several people used its ID, or that person is no longer known here. */
-const UNKNOWN_SENDER = "Unknown sender";
 
 export class TaskQueryService {
   constructor(private readonly tasks: TaskRepository, private readonly agents: AgentRepository, private readonly sources: TaskQuerySources = {}) {}
@@ -74,7 +72,7 @@ export class TaskQueryService {
       });
       view.contextSiblings = siblings.map((sibling) => ({ localId: sibling.id, taskId: sibling.remoteTaskId ?? sibling.id, state: sibling.state, title: sibling.title ?? undefined, updatedAt: sibling.updatedAt.toISOString() }));
     } else view.contextSiblings = [];
-    if (steering) view.steering = await readSteering(task, steering);
+    if (steering) view.steering = await readSteering(task, { ...steering, people });
     if (links) view.related = await links.findRelated(organizationId, task.id);
     return view;
   }
@@ -96,7 +94,7 @@ export class TaskQueryService {
     const authors = await people.authors(organizationId, sent);
     const names = await people.names(organizationId, [...new Set(authors.flatMap(({ userId }) => userId ?? []))]);
     const senders = new Map(authors.map(({ taskId, messageId, userId, approvalId }) => [JSON.stringify([taskId, messageId]),
-      { userId, name: (userId && names[userId]) || UNKNOWN_SENDER, ...(approvalId ? { approvalId } : {}) }]));
+      { ...messageSender(userId, names), ...(approvalId ? { approvalId } : {}) }]));
     return views.map((view) => ({ ...view, messages: view.messages.map((message): ThreadMessage => {
       const sender = message.role === "user" ? senders.get(JSON.stringify([view.localId, message.id])) : undefined;
       return sender ? { ...message, sender } : message;

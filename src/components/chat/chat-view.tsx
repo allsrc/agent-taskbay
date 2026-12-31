@@ -113,8 +113,6 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
   const [override, setOverride] = useState<string | null>(null);
   // `task`: the one the message goes to, which need not be the one chosen in the picker.
   const [pending, setPending] = useState<{ message: ThreadMessage; task?: TrackedTask } | null>(null);
-  // The messages written on this screen. Nothing else names the author of one that never reached its task.
-  const [written, setWritten] = useState<ReadonlySet<string>>(new Set());
   const [sending, setSending] = useState(false);
   const [cancelTarget, setCancelTarget] = useState<string | null>(null);
   const [error, setError] = useState<CommandFailure | null>(null);
@@ -241,7 +239,6 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
     const userMessage = { ...userThreadMessage(parts, { contextId, taskId: effectiveTarget?.taskId }, config), ...(options?.messageId ? { id: options.messageId } : {}) };
     const base = effectiveTarget;
     setPending({ message: userMessage, task: base });
-    setWritten((current) => new Set(current).add(userMessage.id));
     pushWire("out", "SendMessage", {
       jsonrpc: "2.0",
       method: "SendMessage",
@@ -479,7 +476,7 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
                   {rows}
                   {unsent.map((entry) => (
                     <Fragment key={entry.commandId}>
-                      {sender(written.has(entry.messageId) ? YOU : personOf({}, viewerId), entry.commandId)}
+                      {sender(personOf(entry, viewerId), entry.commandId)}
                       <UserBubble message={{ id: entry.messageId, role: "user", parts: normalizeParts([{ text: entry.text }]), timestamp: entry.sentAt }} />
                       <SteeringChip entry={entry} />
                       {restartable && <RestartButton held={restartHeld(approvals?.block, task)} onClick={() => setRestart({ task, messageId: entry.messageId, parts: [{ text: entry.text!, mediaType: "text/plain" }], progress: initialRestart(), attempt: 0 })} />}

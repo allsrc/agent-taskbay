@@ -198,7 +198,7 @@ The rules behind the first two are in [Approvals and ownership](approvals-and-ow
 
 ### What you see while a task runs
 
-Messages from people sit on the right in a soft blue bubble under the name of the person who sent them. **You** is only ever you. A text that was sent by an approval carries the name of the approver and **by approval**, which opens the approval. **Unknown sender** marks a message Taskbay cannot link to anyone, for example one that another system sent. A message that never reached its task also reads **Unknown sender**, unless you wrote it since you opened the screen. The agent's messages, progress, activity and results sit on the left under the agent's name and avatar. The label appears when the speaker changes, so a run of messages from one sender shares one label.
+Messages from people sit on the right in a soft blue bubble under the name of the person who sent them. **You** is only ever you. A text that was sent by an approval carries the name of the approver and **by approval**, which opens the approval. **Unknown sender** marks a message Taskbay cannot link to anyone, for example one that another system sent. The agent's messages, progress, activity and results sit on the left under the agent's name and avatar. The label appears when the speaker changes, so a run of messages from one sender shares one label.
 
 Each task has a task card with its title, state, the start of its task ID and context ID, and a step list (for example submitted, working, input required, completed). A new chat becomes its conversation as soon as Taskbay receives the first saved task snapshot, so progress and activity stay visible while a streaming agent works.
 

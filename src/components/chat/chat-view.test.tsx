@@ -206,16 +206,16 @@ describe("who wrote a message", () => {
     expect(container.querySelector('a[href="/approvals/ap"]')).not.toBeNull();
   });
   const names = () => [...container.querySelectorAll("span.self-end")].map((item) => item.textContent);
-  const lost = (messageId: string, text: string) => ({ messageId, commandId: `c-${messageId}`, sentAt: "2026-01-01T00:00:00Z", outcome: "refused" as const, errorKind: "approval_open", text });
+  const lost = (messageId: string, text: string, sender?: ThreadMessage["sender"]) => ({ messageId, commandId: `c-${messageId}`, sentAt: "2026-01-01T00:00:00Z", outcome: "refused" as const, errorKind: "approval_open", text, sender });
   it("does not put a message that never reached its task under the name above it", async () => {
-    details = { "local-one": { steering: [lost("x", "Hold on")] } };
+    details = { "local-one": { steering: [lost("x", "Hold on", { userId: "cleo", name: "Cleo" }), lost("y", "Wait")] } };
     await show([task("one", 1, data({}), { state: "TASK_STATE_WORKING", messages: [said("m1", "user", "first", { sender: { userId: "bob", name: "Bob" } })] })]);
-    expect(names()).toEqual(["Bob", "Unknown sender"]);
+    expect(names()).toEqual(["Bob", "Cleo", "Unknown sender"]);
   });
   it("shows a message that was refused after it was accepted once, as the person's own", async () => {
     await show([task("one", 1, data({}), { state: "TASK_STATE_WORKING", messages: [said("m1", "user", "first", { sender: { userId: "bob", name: "Bob" } })] })]);
     answer = () => {
-      details = { "local-one": { steering: [lost(String(sent[0].messageId), "Hold on")] } };
+      details = { "local-one": { steering: [lost(String(sent[0].messageId), "Hold on", { userId: "ada", name: "Ada" })] } };
       return Response.json({ error: { kind: "approval_open", message: "x" } }, { status: 409 });
     };
     await write("Hold on");
