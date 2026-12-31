@@ -74,9 +74,9 @@ function Person({ view, member, manage }: { view: SecurityView; member: Member; 
       void change({ action: "changeRole", membershipId: member.id, role });
   };
   return (
-    <li className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:gap-4">
+    <li className="flex flex-col gap-2 px-4 py-3 @2xl:flex-row @2xl:items-start @2xl:gap-4">
       {dialog}
-      <div className="flex min-w-0 items-center gap-3 sm:w-64 sm:shrink-0">
+      <div className="flex min-w-0 items-center gap-3 @2xl:w-64 @2xl:shrink-0">
         <span className="bg-brand-soft text-brand-text flex size-8 shrink-0 items-center justify-center rounded-full font-mono text-xs font-semibold uppercase" aria-hidden>{member.name.slice(0, 2)}</span>
         <div className="min-w-0">
           <p className="truncate text-sm font-medium">{member.name}{self && <span className="text-muted-foreground font-normal"> (you)</span>}</p>
@@ -145,7 +145,7 @@ export default function PeoplePage() {
               </InputGroup>
               {members.length === 0
                 ? <p className="text-sm text-muted-foreground">{view.memberships.length ? "No one matches." : "No one has been added yet."}</p>
-                : <ul className="divide-y rounded-xl border bg-card" aria-label="People">{members.map((member) => <Person key={member.id} view={view} member={member} manage={manage} />)}</ul>}
+                : <ul className="@container divide-y rounded-xl border bg-card" aria-label="People">{members.map((member) => <Person key={member.id} view={view} member={member} manage={manage} />)}</ul>}
               {manage && view.inactiveMemberships.length > 0 && (
                 <section className="space-y-2">
                   <h2 className="font-heading text-base font-semibold">Deactivated</h2>
