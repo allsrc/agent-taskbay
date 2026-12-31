@@ -36,6 +36,8 @@ export interface WorkflowPorts {
   tasks: { findById(organizationId: string, id: string): Promise<TaskRecord | undefined> };
   /** Throws an authorization error unless the actor may operate the agent/skill. */
   requireOperate(agentId: string, skillId: string | null): void;
+  /** Whether the organization has this agent, disabled or not. */
+  hasAgent(organizationId: string, agentId: string): Promise<boolean>;
   canOperate(organizationId: string, membershipId: string, agentId: string, skillId: string | null): Promise<boolean>;
   /** True when the membership is currently an enabled administrator or operator (agent not considered). */
   isReviewer(organizationId: string, membershipId: string): Promise<boolean>;

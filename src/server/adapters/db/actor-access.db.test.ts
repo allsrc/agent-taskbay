@@ -386,6 +386,13 @@ function suite(open: (directory: string) => DatabaseConfig) {
     expect(saved).toBeGreaterThan(0);
     expect(await orm.em.fork().count(TaskEntity, { remoteTaskId: "with-file" })).toBe(0);
   });
+
+  it("refuses an escalation rule for an agent the organization does not have", async () => {
+    const rule = (who: PersonActor, id: string) => work().setPolicy(who, { agentId: id, targetMembershipId: who.membershipId, enabled: true });
+    await expect(rule(foreignAdmin, agentId)).rejects.toMatchObject({ status: 404 });
+    await expect(rule(admin, randomUUID())).rejects.toMatchObject({ status: 404 });
+    expect(await orm.em.fork().count(SecurityAuditEntity, { action: "escalation.policy_saved", organizationId: foreignAdmin.organizationId, agentId })).toBe(0);
+  });
 }
 
 describe("who is acting decides, on PGlite", () => suite((directory) => ({ profile: "pglite", dataDir: join(directory, "db") })));

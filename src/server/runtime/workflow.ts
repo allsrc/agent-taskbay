@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withJobEntityManager } from "../adapters/db/orm";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { TaskEntity } from "../adapters/db/entities";
+import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { taskFilter } from "../adapters/db/security-repository";
 import { MikroOrmWorkflowRepository } from "../adapters/db/workflow-repository";
 import type { Access } from "../application/ports/access";
@@ -29,8 +30,10 @@ export function parseWorkflowBody<T>(schema: z.ZodType<T>, body: unknown): T {
 type EntityManagerLike = Parameters<Parameters<typeof withJobEntityManager>[0]>[0];
 function ports(em: EntityManagerLike, access: Access): WorkflowPorts {
   const shared = sharedPorts(em, access);
+  const { agents } = createPersistenceRepositories(em);
   return {
     actor: access.actor, workflow: new MikroOrmWorkflowRepository(em), tasks: shared.tasks, requireOperate: (agentId, skillId) => access.require(agentId, "operate", skillId), canOperate: shared.canOperate,
+    hasAgent: async (organizationId, agentId) => Boolean(await agents.findById(organizationId, agentId)),
     isReviewer: shared.isReviewer, freshen: shared.freshen, notify: shared.notify, audit: new DatabaseAuditLog(em),
     names: shared.names,
   };

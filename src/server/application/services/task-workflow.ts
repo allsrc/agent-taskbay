@@ -139,6 +139,7 @@ export class TaskWorkflowService {
     authorize(principal, "administer");
     return this.work.run(principal, async (ports) => {
       if (!isAdministrator(ports.actor)) throw new AuthorizationError(); // The role held now, not the one the request came in with.
+      if (input.agentId && !await ports.hasAgent(principal.organizationId, input.agentId)) throw new WorkflowError("Unknown agent.", 404);
       if (!await ports.isReviewer(principal.organizationId, input.targetMembershipId)) throw new WorkflowError("The escalation target must be an active operator or administrator.", 422);
       const now = this.clock.now();
       const existing = await ports.workflow.findPolicy(principal.organizationId, input.agentId);
