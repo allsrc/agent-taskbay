@@ -14,7 +14,9 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - **Microsoft Entra ID: people are now identified by their Object ID.** Those you added by `sub` keep working, and Taskbay adds their Object ID at their next sign-in. Add new people by Object ID. If one person ends up with two active entries, sign-in is refused until you deactivate one.
 - **API clients get answers they did not get before:**
   - `409` with `error.kind` `approval_open` or `approval_unanswered` for a message that could stand in for an approval, also through AG-UI. A message that was already accepted can end as `rejected` with `errorKind` `approval_open` or `sender_not_permitted`.
-  - `400` for message metadata named `approval` or `decision`, and for approval request keys that start with `agent:`.
+  - `400` for message metadata named `approval` or `decision`, for message IDs that start with `decision-`, and for approval request keys that start with `agent:`.
+  - `409` with `error.kind` `message_id_used` for a message ID that another message of the same conversation already has. Leave the ID out, or use a new UUID for each message. An AG-UI run sends such a message under an ID of its own.
+  - `500` with one fixed text for every unexpected server error; the server log names the cause. Before, the status varied and the text could quote the database.
   - For approval requests: `409` if yours would replace one the agent opened, `422` if you assign or delegate to someone who had a part in the work, and `403` for `separationOfDuties: false`, unless self-review is allowed.
   - `POST /api/admin/security` answers refusals with `400`, `404` or `409` and a `kind`, not always `400`. `PUT /api/escalation-policies` answers `404` for an unknown agent; before, it saved a rule without effect.
   - `/api/auth/login` and `/api/auth/callback` answer `303` to a page that explains the failure, where they answered `401`, `429` or `503` with JSON.
@@ -39,7 +41,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - Anyone who may operate the agent can reject an approval, also one assigned to someone else. Whoever opened a request can always withdraw it.
 - **Approvals show only what you may do,** and say why someone else must decide. They also show who started the task.
 - **An approval has one address, `/approvals/<id>`,** and opens beside the Home list. The separate Approvals list is gone: on Home, set **Show** to Approvals. Old links lead there.
-- Home marks approvals that someone else must decide, and its badge does not count them.
+- **The Home badge counts only what you can decide or answer.** Everything else that waits for a person stays in the list and says why it is not yours, for example that you can only read it (`needsYou` and `blocked` in `GET /api/inbox`).
 - Notices about an approval go only to people who may decide it, or to administrators if nobody is left. A task whose approval is open sends no second notice. Notices keep their **Action** tag until the matter is settled, then say "done".
 - **Approvals can be decided from the chat.** An open approval shows as a **Needs your approval** card under its task, with **Approve…** and **Review or reject**. The agent's raw approval payload is summarized in words and kept behind **Show the request as sent**.
 - **One decision is one item.** Under **Needs you**, a task waiting on an open approval is listed once, as that approval (`GET /api/inbox?view=needs-input` without `kind=task`).
@@ -50,6 +52,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - **An agent that does not answer no longer blocks the console.** The agent list comes from the last known Agent Cards and is renewed in the background, with 10 seconds for each agent. Agents show when they were last reached, and **Check now** asks again.
 - The console says when it cannot use an agent, for example one that only offers gRPC, and offers a chat only with agents you may send to. Settings, **Add agent** and **Remove** are shown to administrators only.
 - API: `GET /api/agents` no longer contacts agents before it answers. Entries have `checkedAt`, `reachedAt`, `reachable`, `checking` and `canOperate`. An unreachable agent keeps its `card`, and `error` appears only if it never gave one. `GET /api/agents/{id}` is the live check, and `POST /api/agents` returns the first one as `check`.
+- If you may use only some skills of an agent, its chat offers exactly those. Before, the first message was refused (`operableSkills` in `GET /api/agents`).
 - **Connecting an agent opens a chat with it**, and Home's first step opens the connect dialog directly (`/agents?connect=1`).
 
 #### Chat and tasks
@@ -110,10 +113,11 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 
 - **The forms in Administration work again.** Adding a person, a team, a team member, a grant or an escalation rule did nothing when you pressed the button.
 - Grants of a disabled team or a deactivated person are no longer counted as active.
-- Unexpected errors while managing access no longer show database text.
+- An approval request from an agent that nobody had listed or checked, for example one from `A2A_REGISTERED_AGENTS`, opened nothing.
 - An approval request could be closed when a reviewer who could not see its task tried to decide it. One from an agent with very long message IDs was never opened.
 - Trying a decision again after a server error no longer makes a second decision. Text typed for one version of an approval is not carried over to a newer one.
 - Quick replies and form answers go to the task that asked, not to the one chosen under **Send to**. **Try again** sends a message to the same task as the first time.
+- A task started with a file or a form had a name on its own page but only an ID in lists. Run `npm run db:projections:rebuild` to rename older ones.
 - **Stop and restart** no longer cancels a task when Taskbay already knows that the new one would be refused.
 - **New conversation** and the browser's Back button work after a new chat has become a conversation.
 - A command that failed before anything was sent could end as `uncertain`. It is now tried up to three times and then ends as `failed`.
