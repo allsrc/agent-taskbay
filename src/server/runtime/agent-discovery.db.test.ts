@@ -11,7 +11,7 @@ import { APPROVAL_REQUEST_EXTENSION_URI } from "../../shared/extensions/uris";
 import type { DurableTaskView } from "../../shared/task-types";
 import { FilesystemArtifactStore } from "../adapters/blob/filesystem-artifact-store";
 import { EncryptedDatabaseCredentialVault } from "../adapters/db/credential-vault";
-import { AgentCardSnapshotEntity, AgentEntity, DecisionRequestEntity, MembershipEntity } from "../adapters/db/entities";
+import { AgentCardSnapshotEntity, AgentEntity, DecisionRequestEntity, MembershipEntity, TaskEntity } from "../adapters/db/entities";
 import { createGrant } from "../adapters/db/grant-repository";
 import { provisionIdentity } from "../adapters/db/identity-repository";
 import { createDatabaseOrm } from "../adapters/db/orm";
@@ -23,12 +23,16 @@ import { APPROVAL_REQUEST_MEDIA_TYPE } from "../application/services/agent-appro
 import { openAgentApprovalIfRequested } from "./agent-approvals";
 import { checkAgent, listAgents } from "./agent-discovery";
 import { DatabaseAgentRegistry } from "./agent-registry";
+import { acceptCommand, createCommandDispatcher } from "./commands";
+import { trackRemoteTask } from "./discovery";
 
 // Real agents over HTTP and a real database: the list answers from stored cards, whatever the agents do.
 let directory: string, orm: MikroORM, registry: DatabaseAgentRegistry, server: Server, tokens: SocketServer, admin: PersonActor, organizationId: string;
 const asked = new Map<string, number>();
 const silent = new Set<string>();
 const cards = new Map<string, Record<string, unknown>>();
+/** What an agent answers to a message, by the path of its interface. */
+const replies = new Map<string, unknown>();
 /** What an agent waits for before it answers. */
 const hold = new Map<string, () => Promise<void>>();
 const held = new Set<Socket>();
@@ -45,6 +49,11 @@ const answer: RequestListener = async (request, response) => {
   asked.set(name, (asked.get(name) ?? 0) + 1);
   if (silent.has(name)) return;
   await hold.get(name)?.();
+  if (request.method === "POST") {
+    const { id } = JSON.parse(Buffer.concat(await request.toArray()).toString()) as { id: unknown };
+    response.setHeader("Content-Type", "application/json").end(JSON.stringify({ jsonrpc: "2.0", id, result: replies.get(name) }));
+    return;
+  }
   response.setHeader("Content-Type", "application/json").end(JSON.stringify(cards.get(name) ?? card(name)));
 };
 const listen = async (one: Server | SocketServer) => { await new Promise<void>((done) => { one.listen(0, "127.0.0.1", done); }); };
@@ -196,6 +205,44 @@ it("opens the first approval request of a new agent that nobody has listed yet",
     messages: [{ id: "m1", role: "agent", fromStatus: true, timestamp: "", parts: [{ id: "p", kind: "data", mediaType: APPROVAL_REQUEST_MEDIA_TYPE, value: { title: "Delete staging", action: { kind: "send_message", text: "Yes" } } }] }] } as DurableTaskView;
   await orm.em.fork().transactional((tx) => openAgentApprovalIfRequested(tx, new SystemAccess(systemActor("ingestion")), organizationId, view, new FilesystemArtifactStore(join(directory, "artifacts"))));
   expect(await orm.em.fork().find(DecisionRequestEntity, { taskId })).toMatchObject([{ status: "pending", title: "Delete staging" }]);
+  await removeAll();
+});
+
+it("opens the approval request of an agent whose card nobody ever asked for", async () => {
+  const interfaces = (name: string) => [{ url: `http://127.0.0.1:${port(server)}/a2a-${name}`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }];
+  const store = new FilesystemArtifactStore(join(directory, "artifacts"));
+  const waiting = (id: string) => ({ id, contextId: `ctx-${id}`, status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: `ask-${id}`, role: "ROLE_AGENT",
+    parts: [{ data: { title: `Delete ${id}`, action: { kind: "send_message", text: "Yes" } }, mediaType: APPROVAL_REQUEST_MEDIA_TYPE }] } } });
+  const requests = async (remoteTaskId: string) => { const task = await orm.em.fork().findOneOrFail(TaskEntity, { remoteTaskId }); return orm.em.fork().find(DecisionRequestEntity, { taskId: task.id }); };
+  const extensions = { capabilities: { extensions: [{ uri: APPROVAL_REQUEST_EXTENSION_URI }] } };
+  // One from A2A_REGISTERED_AGENTS, which only the web process reads: this worker does not have the variable.
+  cards.set("seeded", card("seeded", { ...extensions, supportedInterfaces: interfaces("seeded") })); replies.set("a2a-seeded", { task: waiting("staging") });
+  const [seeded] = await new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [url("seeded")] }).as(systemActor("provisioning")).list();
+  await acceptCommand(admin, seeded.id, { text: "Clean up" }, randomUUID(), { orm, store });
+  await createCommandDispatcher({ orm, store }).runOne();
+  expect(await requests("staging")).toMatchObject([{ status: "pending", title: "Delete staging" }]);
+  expect(await snapshots(seeded.id)).toBe(1);
+  expect(asked.get("seeded")).toBe(1); // The card the message went out with, not one more request.
+
+  // One whose first check failed. Then it learns to ask for approvals, and still nobody opens the list.
+  silent.add("late"); cards.set("late", card("late", { supportedInterfaces: interfaces("late") })); replies.set("a2a-late", { task: waiting("first") });
+  const late = await add("late");
+  await expect(checkAgent(admin, late, options(200))).rejects.toThrow("did not answer");
+  silent.delete("late");
+  const say = async (reply: unknown) => { replies.set("a2a-late", reply); await acceptCommand(admin, late.id, { text: "Go on" }, randomUUID(), { orm, store }); await createCommandDispatcher({ orm, store }).runOne(); };
+  await say({ task: waiting("first") });
+  expect(await requests("first")).toEqual([]);
+  cards.set("late", card("late", { ...extensions, supportedInterfaces: interfaces("late") }));
+  await say({ task: waiting("second") });
+  expect(await requests("second")).toMatchObject([{ status: "pending" }]);
+  await say({ task: waiting("third") });
+  expect(await snapshots(late.id)).toBe(2);
+
+  // A task that somebody tracks by its ID can be the first thing Taskbay reads from an agent.
+  cards.set("tracked", card("tracked", { ...extensions, supportedInterfaces: interfaces("tracked") })); replies.set("a2a-tracked", waiting("found"));
+  const tracked = await add("tracked");
+  await trackRemoteTask(admin, tracked.id, { taskId: "found" }, { orm, store });
+  expect(await requests("found")).toMatchObject([{ status: "pending" }]);
   await removeAll();
 });
 

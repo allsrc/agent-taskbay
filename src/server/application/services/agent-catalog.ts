@@ -170,10 +170,13 @@ export class AgentCatalogService {
     });
   }
 
-  /** The caller commits snapshot and discovery metadata in one transaction. */
+  /**
+   * The caller commits snapshot and discovery metadata in one transaction. The agent is looked up by its own ID, not in the list:
+   * a worker sends to agents of `A2A_REGISTERED_AGENTS` without having that variable.
+   */
   async recordDiscovery(id: string, snapshot: AgentDiscoverySnapshot) {
-    const agent = await this.get(id);
-    if (!agent) throw new Error("Unknown agent.");
+    const agent = await this.agents.findById(this.organizationId, id);
+    if (!agent?.enabled) throw new Error("Unknown agent.");
     const now = this.clock.now();
     const next = { resolvedCardUrl: snapshot.resolvedCardUrl, rawCardJson: snapshot.rawCardJson, normalizedCardJson: snapshot.normalizedCardJson,
       complianceJson: snapshot.complianceJson, digest: snapshot.digest, signatureStatus: snapshot.signatureStatus ?? "unverified" };
@@ -188,9 +191,8 @@ export class AgentCatalogService {
 
   /** Only the time of the check changes, so the agent counts as unreachable and its last card stays. */
   async recordFailure(id: string) {
-    const agent = await this.get(id);
-    const stored = agent && await this.agents.findById(this.organizationId, agent.id);
-    if (!stored) throw new Error("Unknown agent.");
+    const stored = await this.agents.findById(this.organizationId, id);
+    if (!stored?.enabled) throw new Error("Unknown agent.");
     await this.agents.updateDiscovery(this.organizationId, stored.id, { displayName: stored.displayName, description: stored.description,
       protocolSnapshotVersion: stored.protocolSnapshotVersion, lastDiscoveryAt: this.clock.now(), lastHealthyAt: stored.lastHealthyAt, updatedAt: stored.updatedAt });
   }

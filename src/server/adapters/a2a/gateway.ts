@@ -123,7 +123,9 @@ export async function validateExtendedCard(card: AgentCard, cardUrl: string) {
   return trust;
 }
 
-export async function discoverAgent(config: ConnectionConfig): Promise<DiscoverResponse & { normalizedCard: AgentCard }> {
+export type Discovery = DiscoverResponse & { normalizedCard: AgentCard };
+
+export async function discoverAgent(config: ConnectionConfig): Promise<Discovery> {
   await assertSafeUrl(config.cardUrl);
   const telemetry: WireEvent[] = [];
   const started = performance.now();
@@ -188,12 +190,13 @@ export async function discoverAgent(config: ConnectionConfig): Promise<DiscoverR
   };
 }
 
-async function createClient(config: ConnectionConfig, maxResponseBytes?: number, tenant?: string, extensions: string[] = []): Promise<{ client: Client; telemetry: WireEvent[]; negotiatedExtensions: string[]; supportsExtendedCard: boolean; supportsStreaming: boolean; tenant: string }> {
+async function createClient(config: ConnectionConfig, maxResponseBytes?: number, tenant?: string, extensions: string[] = [], onCard?: OperationInput["onCard"]): Promise<{ client: Client; telemetry: WireEvent[]; negotiatedExtensions: string[]; supportsExtendedCard: boolean; supportsStreaming: boolean; tenant: string }> {
   const discovery = await discoverAgent(config);
   if (discovery.trust !== "verified" && (discovery.trust !== "unsigned" || process.env.A2A_REQUIRE_SIGNED_CARDS === "true"))
     throw new Error("Agent Card trust policy rejected this connection.");
   if (config.auth.type === "none" && !config.tls && discovery.normalizedCard.securityRequirements?.length)
     throw new Error("Agent credentials are required.");
+  await onCard?.(discovery);
   const fetchImpl = createSafeFetch({ ...config, telemetry: discovery.telemetry, timeoutMs: timeout(config), maxResponseBytes });
   const transports = [
     new JsonRpcTransportFactory({ fetchImpl, legacyCompat: { enabled: true } }),
@@ -222,10 +225,15 @@ async function createClient(config: ConnectionConfig, maxResponseBytes?: number,
   };
 }
 
+/** Takes the card an agent answered with while Taskbay worked with it. */
+export type CardSink = (agent: { id: string; organizationId: string }, card: Discovery) => Promise<void>;
+
 export interface OperationInput {
   signal?: AbortSignal;
   /** Runs right before a request that can change something leaves. If it throws, nothing is sent. */
   onDispatch?: () => void | Promise<void>;
+  /** Gets the card this operation uses, before the operation itself is sent. */
+  onCard?: (card: Discovery) => void | Promise<void>;
   connection: ConnectionConfig;
   action: OperationAction;
   params?: Record<string, unknown>;
@@ -308,7 +316,7 @@ async function executeOperationInternal(input: OperationInput): Promise<Operatio
   const started = performance.now();
   const params = input.params ?? {};
   const { client, telemetry, negotiatedExtensions, supportsExtendedCard, tenant } = await createClient(input.connection, input.action === "extendedCard" ? MAX_CARD_BYTES : undefined,
-    typeof params.tenant === "string" ? params.tenant : undefined, Array.isArray(params.extensions) ? params.extensions.filter((value): value is string => typeof value === "string") : []);
+    typeof params.tenant === "string" ? params.tenant : undefined, Array.isArray(params.extensions) ? params.extensions.filter((value): value is string => typeof value === "string") : [], input.onCard);
   const options = requestOptions(input.connection, negotiatedExtensions, input.traceContext?.traceparent);
   if (input.signal) options.signal = AbortSignal.any([input.signal, options.signal!]);
   let result: unknown;
