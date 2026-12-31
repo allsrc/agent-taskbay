@@ -112,7 +112,7 @@ Beyond foreign keys and unique constraints, PostgreSQL triggers (also present on
 Application-level invariants (not database constraints): one live approval per task; a decision binds to an exact revision; a task's skill never changes after creation; stale writes are fenced with the
 task's `version` and with lease owners on outbox, subscription, push and sync rows.
 
-Because audit and decision rows cannot be deleted, removing a person's transcript content does not remove the minimal facts that explain a decision. There is no built-in retention or purge tool.
+Because audit and decision rows cannot be deleted, removing a person's transcript content does not remove the minimal facts that explain a decision. There is no built-in retention or purge tool. If you delete rows yourself, keep `task_commands` as long as the audit trail: the trail reads from there which task a first message started, and what became of each message.
 
 ## Outside the database
 

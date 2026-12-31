@@ -86,7 +86,7 @@ export interface SteeringEntry {
   commandId: string;
   sentAt: string;
   outcome: SteeringOutcome;
-  /** Why the agent refused (see `RemoteErrorKind`); only when `outcome` is `refused`. */
+  /** Why the agent refused (see `RemoteErrorKind`), or why Taskbay kept the message back (`approval_open`, `sender_not_permitted`); only when `outcome` is `refused`. */
   errorKind?: string;
   /** The text of a message that never reached the task (refused, waiting, unknown), so it can still be shown. */
   text?: string;

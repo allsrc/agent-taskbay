@@ -8,6 +8,7 @@ import { observationPaused } from "../domain/task-state";
 import { SdkSubscriptionGateway } from "../adapters/a2a/subscription-gateway";
 import { agentCredentials } from "./agent-credentials";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
+import { DatabaseTaskPeople } from "../adapters/db/task-people-repository";
 import { withJobEntityManager, withRequestEntityManager } from "../adapters/db/orm";
 import { createTaskObserver } from "./task-persistence";
 import { CommandError } from "../application/services/task-command";
@@ -58,12 +59,15 @@ export async function ensureTaskSubscription(actor: PersonActor, agentId: string
 /** One poll of an open stream. Access is loaded here, on every poll, or a stream would outlive the access of the person reading it. */
 export async function readTaskFeed(actor: PersonActor, localId: string, after: number, orm?: MikroORM) {
   return withRequestEntityManager(async (em) => {
-    const ports = createPersistenceRepositories(em, await accessFor(em, actor));
+    const access = await accessFor(em, actor);
+    const ports = createPersistenceRepositories(em, access);
     const { organizationId } = actor;
     const task = await ports.tasks.findById(organizationId, localId);
     if (!task) throw new CommandError("Task not found.", 404);
     return { task, events: await ports.taskEvents.readFeed(organizationId, localId, after, 100),
-      view: await new TaskQueryService(ports.tasks, ports.agents, undefined, undefined, ports.taskLinks).detail(organizationId, localId),
+      // Everything a task's detail says, except steering: that reads the whole ledger, which is too much for every poll.
+      view: await new TaskQueryService(ports.tasks, ports.agents, { people: new DatabaseTaskPeople(em), links: ports.taskLinks,
+        canOperate: (found) => access.allows(found.agentId, "operate", found.skillId ?? null) }).detail(organizationId, localId),
       subscription: await ports.subscriptions.findByTaskId(organizationId, localId) };
   }, orm);
 }

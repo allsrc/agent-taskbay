@@ -3,9 +3,9 @@ export type AuditGroup = "all" | "approvals" | "ownership" | "commands" | "acces
 export interface AuditEntryView {
   key: string; at: string; kind: string; actorUserId: string | null; taskId: string | null; subjectId: string | null;
   data: Record<string, unknown>;
-  agentId?: string | null;
-  /** How the person reached Taskbay; null for Taskbay itself, an agent, and entries of an older release. */
-  surface?: string | null;
+  agentId: string | null;
+  /** How the person reached Taskbay. Null for Taskbay itself, an agent, approvals, ownership and notes, and entries of an older release. */
+  surface: string | null;
 }
 export interface AuditPageView {
   entries: AuditEntryView[];
@@ -13,7 +13,7 @@ export interface AuditPageView {
   people: Record<string, string>;
   context: Record<string, { title: string | null; agentName: string; state: string }>;
   /** Names of the agents the entries are about, by agent ID. */
-  agents?: Record<string, { name: string }>;
+  agents: Record<string, { name: string }>;
   next: string | null;
   viewer: { userId: string; membershipId: string; role: string };
 }
