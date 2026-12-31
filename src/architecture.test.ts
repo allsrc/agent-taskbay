@@ -51,7 +51,6 @@ function cycles(): string[][] {
  * them could be swapped for another. The list only gets shorter; the last slice of stage 1 deletes it together with the file. */
 const SUPPRESSED: Record<string, string[]> = {
   "src/app/api/admin/security/route.ts": ["auth/config", "auth/principal-context", "db/entities", "db/grant-repository", "db/identity-repository", "db/orm", "db/people-repository"].map((name) => `@/server/adapters/${name}`),
-  "src/app/api/agents/[agentId]/ag-ui/route.ts": ["@/server/adapters/agui/run-input", "@/server/adapters/agui/translator"],
   "src/app/api/tasks/events/route.ts": ["@/server/adapters/live/freshness-stream"],
   "src/server/adapters/db/agent-registry.ts": ["../../runtime/agent-registry"],
   "src/server/adapters/db/security-repository.ts": ["../../application/services/access-policy", "../auth/principal-context"],
@@ -107,9 +106,8 @@ describe("architecture", () => {
     expect(configs.filter(([, config]) => !config?.rules?.["import/no-restricted-paths"]).map(([file]) => file)).toEqual([]);
   }, 60_000);
 
-  it("has one group of modules that import each other at run time, and no new one", () => {
-    // Stage 1 slice S1a takes this one apart; the list is then empty and stays empty.
-    expect(cycles()).toEqual([["agent-approvals", "commands", "decisions", "task-persistence"].map((name) => `src/server/runtime/${name}.ts`)]);
+  it("has no modules that import each other at run time", () => {
+    expect(cycles()).toEqual([]);
   }, 60_000);
 
   it("points every relative import in scripts at a file that exists", () => {

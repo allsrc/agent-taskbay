@@ -60,13 +60,13 @@ async function handlePOST(request: Request, context: { params: Promise<{ agentId
   let commandId: string | undefined;
   let localId: string | undefined;
   if (body.resubscribe) {
-    try { localId = await ensureTaskSubscription(agent.id, body.tenant ?? "", body.taskId!); }
+    try { localId = await ensureTaskSubscription(actor, agent.id, body.tenant ?? "", body.taskId!); }
     catch (error) { return apiError(error, 400); }
   } else {
     try {
       const input = { ...body };
       delete input.resubscribe;
-      const command = await acceptCommand(agent.id, input, request.headers.get("Idempotency-Key") ?? compatibilityCommandKey(agent.id, body.tenant, body.messageId));
+      const command = await acceptCommand(actor, agent.id, input, request.headers.get("Idempotency-Key") ?? compatibilityCommandKey(agent.id, body.tenant, body.messageId));
       commandId = command.id;
     } catch (error) { return apiError(error, 400); }
   }
@@ -78,14 +78,14 @@ async function handlePOST(request: Request, context: { params: Promise<{ agentId
       try {
         if (commandId) {
           emit("accepted", { commandId });
-          const command = await waitForCommand(commandId, request.signal);
+          const command = await waitForCommand(actor, commandId, request.signal);
           localId = (command.resultJson as { localId: string }).localId;
         }
         let cursor = 0;
         let version = -1;
         const deadline = Date.now() + 50_000;
         while (!disconnected && !request.signal.aborted && Date.now() < deadline) {
-          const { task, view, events, subscription } = await readTaskFeed(localId!, cursor);
+          const { task, view, events, subscription } = await readTaskFeed(actor, localId!, cursor);
           emit("persisted", { localId: task.id, taskId: task.remoteTaskId ?? task.id, tenant: task.tenant });
           if (version !== task.version) { emit("snapshot", view); version = task.version; }
           for (const event of events) {

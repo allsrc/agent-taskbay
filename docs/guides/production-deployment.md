@@ -118,7 +118,7 @@ npm run worker:tasks
 ```
 
 `worker:commands` is an alias for the same script. It requires `A2A_DATABASE_PROFILE=postgresql` and exits with `The separate worker requires PostgreSQL; PGlite uses embedded dispatch.` otherwise. It
-starts every loop (commands, streams, push, reconciliation, freshness, approvals, notifications) and stops cleanly on SIGTERM or SIGINT.
+starts every loop (commands, streams, push, reconciliation, freshness, approvals, notifications, outside delivery, maintenance) and stops cleanly on SIGTERM or SIGINT.
 
 Run both processes under a supervisor that restarts them. A crash loses nothing that was already accepted: commands are persisted before dispatch, and another worker takes over expired leases.
 

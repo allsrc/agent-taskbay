@@ -62,8 +62,8 @@ async function contract(config: DatabaseConfig, directory: string) {
     await expect(orm.em.fork().transactional((tx) => createGrant(tx, admin, { subjectType: "membership", subjectId: member.membershipId, agentId, skillId: "private", permission: "operate" }))).rejects.toThrow("public Agent Card");
     const store = new FilesystemArtifactStore(join(directory, "objects"));
     // The extended required extension cannot block public routing, and it cannot authorize an extra skill.
-    expect(await withPrincipal(member, () => acceptCommand(agentId, { text: "Public", skillId: "work" }, "public-send", { orm, store }))).toMatchObject({ status: "pending" });
-    await expect(withPrincipal(admin, () => acceptCommand(agentId, { text: "Extra", skillId: "private" }, "extra-send", { orm, store }))).rejects.toMatchObject({ status: 403 });
+    expect(await acceptCommand(member, agentId, { text: "Public", skillId: "work" }, "public-send", { orm, store })).toMatchObject({ status: "pending" });
+    await expect(acceptCommand(admin, agentId, { text: "Extra", skillId: "private" }, "extra-send", { orm, store })).rejects.toMatchObject({ status: 403 });
     await orm.em.fork().transactional((tx) => createGrant(tx, admin, { subjectType: "membership", subjectId: member.membershipId, agentId, skillId: null, permission: "read" }));
     expect(await readExtendedCard(member, agentId, orm)).toEqual(visible);
     // Fetching before the first public discovery cannot make an extended skill grantable.

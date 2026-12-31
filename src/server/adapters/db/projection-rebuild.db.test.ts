@@ -7,9 +7,10 @@ import type { DatabaseConfig } from "./config";
 import type { ArtifactStore } from "../../application/ports/artifact-store";
 import type { JsonValue } from "../../domain/persistence-model";
 import { createDatabaseOrm } from "./orm";
+import { provisionIdentity } from "./identity-repository";
 import { createPersistenceRepositories } from "./repositories";
 import { DatabaseAgentRegistry } from "./agent-registry";
-import { systemActor } from "../../application/ports/actor";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { TaskEntity, TaskEventEntity, MessageProjectionEntity, ArtifactProjectionEntity, TaskProjectionEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
@@ -30,6 +31,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://projection.example.test/card");
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     const legacyId = randomUUID();
     const raw: JsonValue = { task: { id: "legacy", contextId: "context", status: { state: "TASK_STATE_INPUT_REQUIRED", timestamp: "2026-10-03T00:00:00Z",
       message: { messageId: "question", role: "ROLE_AGENT", parts: [{ text: "Continue?" }] } }, artifacts: [{ artifactId: "file", parts: [{ raw: "aGVsbG8=", mediaType: "text/plain" }] }] } };
@@ -42,7 +44,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const ports = () => createPersistenceRepositories(orm.em.fork());
     // Operational revisions and caller-specific detail fields are not part of the rebuilt content.
     const read = async (id: string = legacyId, organizationId: string = org.id) => {
-      const view = await withTaskQueries((queries) => queries.detail(organizationId, id), orm);
+      const view = await withTaskQueries(admin, (queries) => queries.detail(organizationId, id), orm);
       if (view) { delete view.version; delete view.contextSiblings; delete view.steering; delete view.related; delete view.canOperate; delete view.cancelable; }
       return view;
     };
@@ -83,7 +85,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const pending = createProjectionRebuilder({ orm, store: slowStore }).rebuild(org.id, legacyId);
     await entered;
     expect(await read()).toEqual(rebuilt);
-    await createTaskObserver({ agentId: agent.id, sessionId: "new", requestId: "new" }, { orm, store })(status("legacy", "COMPLETED", "2026-10-03T00:00:02Z"));
+    await createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: "new", requestId: "new" }, { orm, store })(status("legacy", "COMPLETED", "2026-10-03T00:00:02Z"));
     release();
     expect(await pending).toMatchObject({ state: "TASK_STATE_COMPLETED" });
     const beforeFailure = await read();
@@ -95,7 +97,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     // Cross-source duplicate appends, distinct same-byte occurrences, stale
     // snapshots and authoritative replacement assembly.
     const observe = (id: string, source: "stream" | "webhook" | "reconcile" = "stream", tenant = "", selected = agent.id) => createTaskObserver({
-      agentId: selected, tenant, source, sessionId: randomUUID(), requestId: randomUUID(),
+      organizationId: org.id, agentId: selected, tenant, source, sessionId: randomUUID(), requestId: randomUUID(),
     }, { orm, store });
     const writer = observe("shared");
     const shared = await writer(status("shared", "WORKING", "2026-10-03T00:00:01Z"));
@@ -132,7 +134,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await expect(rebuilder().rebuild(org.id, noEvents.id)).rejects.toThrow("without retained protocol events");
     expect(await ports().tasks.findById(org.id, noEvents.id)).toMatchObject({ projectionVersion: 1 });
     // Upload archive restoration also handles the original unwrapped Message.
-    const upload = await createTaskObserver({ agentId: agent.id, sessionId: "upload", requestId: "upload",
+    const upload = await createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: "upload", requestId: "upload",
       userMessage: { messageId: "upload", role: "ROLE_USER", parts: [{ raw: "aGVsbG8=" }] },
     }, { orm, store })(status("upload"));
     expect(await rebuilder().rebuild(org.id, upload.localId)).toEqual(await read(upload.localId));

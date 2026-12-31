@@ -167,6 +167,7 @@ Refusals arrive before any event, as JSON `{"error":{"message":"..."}}`. Checks 
 | `404` | `Unknown interrupt.` | The interrupt belongs to another agent or another `threadId`. | Resume on the same agent and thread as the run that was interrupted. |
 | `409` | `That interrupt is no longer open.` | The task is no longer waiting, for example because it was already answered. | Start a new run without `resume`. |
 | `409` | `This idempotency key already belongs to different command content.` | A reused `runId` with a different message. | Use a new `runId` for every run. |
+| `503` | `The run could not be started. Try again with the same runId.` | Taskbay itself failed, for example because the database was unavailable. | Send the same request again. The same `runId` never sends a second message. |
 | `RUN_ERROR` | `code: "FAILED"` or `"REJECTED"` | The agent failed or rejected the task. | Read `message`, which is the agent's last text, and the task in the console. |
 | `RUN_ERROR` | `code: "run_timeout"` | The task is still running after 50 seconds. | Read the task by ID or start a new run. The task was not stopped. |
 | `RUN_ERROR` | `code: "subscription_stopped"` or `"stream_unavailable"` | Taskbay lost its view of the task. | Read the task by ID before retrying. See [Troubleshooting](../operations/troubleshooting.md). |

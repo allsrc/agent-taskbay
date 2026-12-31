@@ -36,7 +36,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const firstTask = await observe(snapshot("shared"));
     let registration = (await ports().push.findByTaskId(org.id, firstTask.localId))!;
     expect(registration).toMatchObject({ status: "pending", desired: true });
-    await expect(createTaskObserver({ agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID() }, {
+    await expect(createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID() }, {
       orm, store, managePush: true, onObserved: async () => { throw new Error("Rollback"); },
     })(snapshot("rollback"))).rejects.toThrow("Rollback");
     expect(await orm.em.fork().count(TaskEntity, { remoteTaskId: "rollback" })).toBe(0);

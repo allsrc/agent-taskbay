@@ -1,27 +1,10 @@
 import { createCommandDispatcher } from "../runtime/commands";
-import type { CommandDispatcher } from "../application/services/dispatch-command";
 import { commandConcurrency, commandsPerAgent } from "../runtime/command-limits";
-import { CommandPool } from "./command-pool";
-import { endHeartbeat, heartbeat, reportRetry } from "../runtime/worker-report";
+import { startPoolLoop } from "./pool-loop";
 
-/** Loop is shared by embedded local dispatch and the PostgreSQL worker. */
-export function startCommandLoop(concurrency = commandConcurrency()) {
+/** Delivers sends and cancels. The wait never grows, so an idle installation answers the first message as fast as a busy one. */
+export function startCommandLoop(size = commandConcurrency()) {
   const perAgent = commandsPerAgent(); // Read now, so a bad value fails at start.
-  const pool = new CommandPool(concurrency, (): Pick<CommandDispatcher, "runOne"> => createCommandDispatcher({ perAgent }),
-    (error) => reportRetry("Command dispatcher", error));
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  let stopped = false;
-  const tick = () => {
-    heartbeat("commands");
-    pool.fill();
-    if (!stopped) { timer = setTimeout(tick, 250); timer.unref?.(); }
-  };
-  tick();
-  return async () => { stopped = true; clearTimeout(timer); await pool.stop(); endHeartbeat("commands"); };
-}
-
-type WorkerGlobal = typeof globalThis & { __a2aCommandLoopStop?: () => Promise<void> };
-export function startEmbeddedCommandLoop() {
-  const state = globalThis as WorkerGlobal;
-  state.__a2aCommandLoopStop ??= startCommandLoop();
+  return startPoolLoop({ label: "commands", name: "Command dispatcher", size, idleMs: { min: 250, max: 250 },
+    create: () => createCommandDispatcher({ perAgent }) });
 }

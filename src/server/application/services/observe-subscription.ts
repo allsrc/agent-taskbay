@@ -10,10 +10,11 @@ export class SubscriptionWorker {
   constructor(private readonly work: SubscriptionUnitOfWork, private readonly gateway: A2ASubscriptionGateway,
     private readonly sink: SubscriptionEventSink, private readonly clock: Clock = { now: () => new Date() }) {}
 
-  async runOne(owner: string, shutdown: AbortSignal): Promise<boolean> {
+  async runOne(owner: string, shutdown: AbortSignal, onClaim?: () => void): Promise<boolean> {
     const now = this.clock.now();
     const lease = await this.work.run((ports) => ports.subscriptions.claim(owner, now, new Date(now.getTime() + SUBSCRIPTION_LEASE_MS)));
     if (!lease) return false;
+    onClaim?.();
     const controller = new AbortController();
     const signal = AbortSignal.any([shutdown, controller.signal]);
     // Serial heartbeats avoid overlapping transactions and abort a lost owner.

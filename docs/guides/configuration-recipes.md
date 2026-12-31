@@ -457,7 +457,8 @@ More messages: [Troubleshooting](../operations/troubleshooting.md).
 - No validation command for the whole environment; errors appear as each component reads its variables.
 - Recipes 3, 4, 5 and 7 have not been run end to end against a real PostgreSQL server and identity provider for this page. The individual responses marked "observed" were
   checked on a local production build.
-- One organization per deployment. The worker loops, timings and rate limits are not configurable.
+- One organization per deployment.
+- Worker timings other than those under [Workers](../reference/configuration.md#workers), and rate limits, are not configurable.
 - The npm package does not include the operator scripts (`db:migrate`, `auth:provision`, `security:credentials`, `worker:tasks`). Server recipes need a source checkout.
 - Variable names keep the `A2A_` prefix. Renaming them is the open breaking change [#27](https://github.com/allsrc/agent-taskbay/issues/27), not a silent minor-release change.
 

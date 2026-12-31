@@ -37,7 +37,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const commands = () => orm.em.fork().count(TaskCommandEntity, {});
     const override = (value: boolean) => orm.em.fork().transactional((em) => createPersistenceRepositories(em).agents.setExtensionOverride(org.id, agent.id, value, new Date()));
     let key = 0;
-    const send = (body: Record<string, unknown> = { text: "hello" }) => acceptCommand(agent.id, body, `key-${key++}`, { orm, store });
+    const send = (body: Record<string, unknown> = { text: "hello" }) => acceptCommand(admin, agent.id, body, `key-${key++}`, { orm, store });
 
     // No requirement, an optional one, and a required one Taskbay understands: all allowed.
     await record([]); await expect(send()).resolves.toMatchObject({ action: "send" });
