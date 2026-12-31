@@ -3,12 +3,14 @@ import type {
 } from "../../domain/decision-model";
 import type { TaskCommandRecord, TaskRecord } from "../../domain/persistence-model";
 import type { Actor } from "./actor";
+import type { ApprovalGate } from "./approval-gate";
 import type { AuditLog } from "./audit-log";
 import type { NotificationEvent } from "../../domain/notification-model";
 
 export interface DecisionRequestFilter {
   status?: DecisionRequestStatus;
   taskId?: string;
+  ids?: readonly string[];
   assignedMembershipId?: string;
   /** Agent/skill visibility applied in the query before the page limit; omitted means unrestricted. */
   scope?: ReadonlyArray<{ agentId: string; skillId: string | null }>;
@@ -35,6 +37,8 @@ export interface DecisionRepository {
   /** Executions whose delivery or observed task outcome may still change, oldest first. */
   unsettledExecutions(since: Date, limit: number): Promise<DecisionExecutionRecord[]>;
   decisionById(organizationId: string, id: string): Promise<DecisionRecord | undefined>;
+  /** The person who wrote the current version of each request, by request ID. A version the agent wrote is left out. */
+  currentAuthors(organizationId: string, requestIds: readonly string[]): Promise<Map<string, string>>;
   revisions(organizationId: string, requestId: string): Promise<DecisionRevisionRecord[]>;
   appendRevision(revision: DecisionRevisionRecord): Promise<DecisionRevisionRecord>;
   decisions(organizationId: string, requestId: string): Promise<DecisionRecord[]>;
@@ -75,8 +79,10 @@ export interface DecisionPorts {
   /** Throws an authorization error unless the actor may operate the agent/skill. */
   requireOperate(agentId: string, skillId: string | null): void;
   canRead(agentId: string, skillId: string | null): boolean;
-  /** True when the membership is currently enabled, operator-capable and granted the agent/skill. */
-  canOperate(organizationId: string, membershipId: string, agentId: string, skillId: string | null): Promise<boolean>;
+  mayOperate(agentId: string, skillId: string | null): boolean;
+  /** The enabled members who may operate the agent (or skill) now; with `only`, just those of them. */
+  operators(organizationId: string, target: { agentId: string; skillId: string | null }, only?: readonly string[]): Promise<Array<{ membershipId: string; userId: string }>>;
+  gate: ApprovalGate;
   /** Command intent and outbox row commit with the surrounding transaction. Refused when Taskbay itself is acting. */
   acceptCommand(input: DecisionCommandInput): Promise<TaskCommandRecord>;
   /** Queues a content-free freshness signal in the surrounding transaction so open views re-query. */

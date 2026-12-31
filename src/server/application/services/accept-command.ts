@@ -5,15 +5,19 @@ import { terminalTask } from "../../domain/task-state";
 import { unsupportedRequiredExtensionUris } from "../../../shared/extensions/negotiation";
 import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
 import type { PersonAccess } from "../ports/access";
+import type { ApprovalGate } from "../ports/approval-gate";
 import type { ArtifactStore } from "../ports/artifact-store";
 import type { AuditLog } from "../ports/audit-log";
 import type { Clock } from "../ports/clock";
 import type { ObjectCatalog } from "../ports/object-catalog";
 import type { AgentRepository, OutboxRepository, TaskCommandRepository, TaskRepository } from "../ports/persistence";
+import { BLOCK_TEXT, sendBlock, sendTarget } from "./approval-gate";
 import { authorize } from "./authorization";
 import { eventDigest } from "./event-identity";
 import { COMMAND_TOPIC, CommandError } from "./task-command";
 
+/** The marks of a real approval (D16). Only `DecisionService` sets them, on a text that someone approved. */
+const APPROVAL_MARKS = ["approval", "decision"];
 const configSchema = z.object({ returnImmediately: z.boolean().optional(), historyLength: z.number().int().nonnegative().optional(),
   acceptedOutputModes: z.array(z.string()).optional(), referenceTaskIds: z.array(z.string()).optional(), extensions: z.array(z.string()).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(), requestMetadata: z.record(z.string(), z.unknown()).optional() }).strict();
@@ -25,6 +29,8 @@ export const commandInputSchema = z.object({ action: z.enum(["send", "cancelTask
 }).strict().superRefine((input, ctx) => {
   if (input.action === "send" && !input.text?.trim() && !input.parts?.length) ctx.addIssue({ code: "custom", message: "A message needs at least one content part." });
   if (input.action === "cancelTask" && !input.taskId) ctx.addIssue({ code: "custom", message: "taskId is required for cancellation." });
+  for (const field of ["metadata", "requestMetadata"] as const) for (const key of APPROVAL_MARKS)
+    if (input.config?.[field] && Object.hasOwn(input.config[field], key)) ctx.addIssue({ code: "custom", message: `config.${field}.${key} is reserved for approvals decided in Taskbay.` });
 });
 
 /** What a person asked an agent to do. `taskId` and `contextId` are the agent's own IDs. */
@@ -45,6 +51,7 @@ export interface AcceptCommandPorts {
   outbox: OutboxRepository;
   objects: ObjectCatalog;
   audit: AuditLog;
+  gate: ApprovalGate;
 }
 
 /** The parameters stored for the agent. The same request and skill always give the same ones, so a repeated key can be compared. */
@@ -76,11 +83,12 @@ function orderingKey({ agentId, action, contextId }: CommandRequest, task: TaskR
 
 /** The one way in for work a person sends to an agent: from the console, over HTTP, through AG-UI, or as an approved text. */
 export class AcceptCommandService {
-  constructor(private readonly options: { store: ArtifactStore; understoodExtensions: readonly string[]; clock?: Clock }) {}
+  /** `selfReview`: people may review and answer work they had a part in. Left out, they may not. */
+  constructor(private readonly options: { store: ArtifactStore; understoodExtensions: readonly string[]; selfReview?: boolean; clock?: Clock }) {}
 
   /**
    * Checks the request and records the command, its outbox row and its audit fact. Runs in the caller's transaction.
-   * `delivery` is set only by `DecisionService`, for an approved text.
+   * `delivery` is set only by `DecisionService`, for an approved text, which no open approval holds back here.
    */
   async acceptWithin(ports: AcceptCommandPorts, request: CommandRequest, idempotencyKey: string, delivery?: { requestId: string }): Promise<TaskCommandRecord> {
     if (!idempotencyKey || idempotencyKey.length > 255) throw new CommandError("An idempotency key of 1–255 characters is required.", 400);
@@ -120,6 +128,10 @@ export class AcceptCommandService {
 
     const now = this.options.clock?.now() ?? new Date();
     const params = commandParams(request, skillId);
+    if (action === "send" && !delivery) {
+      const block = await sendBlock(ports, this.options.selfReview ?? false, agentId, sendTarget(params), now);
+      if (block) throw new CommandError(BLOCK_TEXT[block.kind], 409, block.kind, { ...block });
+    }
     const messageId = request.messageId ?? randomUUID();
     const bytes = Buffer.from(JSON.stringify({ ...params, tenant, messageId }));
     const stored = await this.options.store.put(organizationId, bytes);

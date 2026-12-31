@@ -3,6 +3,7 @@ import { answerParts, planRun, type RunPlan } from "../adapters/agui/run-input";
 import { RunTranslator, type AgUiEvent } from "../adapters/agui/translator";
 import type { PersonActor } from "../application/ports/actor";
 import type { ArtifactStore } from "../application/ports/artifact-store";
+import { HELD_KINDS } from "../application/ports/command-dispatch";
 import { CommandError } from "../application/services/task-command";
 import { eventDigest } from "../application/services/event-identity";
 import { observationPaused } from "../domain/task-state";
@@ -65,7 +66,9 @@ export async function startAgUiRun(actor: PersonActor, agentId: string, body: un
         if (!translator.done && !disconnected && !signal.aborted)
           emit(translator.error("The task is still running; it continues durably. Query it by id or start a new run.", "run_timeout"));
       } catch (error) {
-        emit(translator.error(error instanceof Error && "status" in error ? error.message : "The durable task stream is unavailable; query the task before retrying.", "stream_unavailable"));
+        // A message that Taskbay kept back says why, so a client can tell it from a lost connection.
+        const held = error instanceof CommandError && HELD_KINDS.find((kind) => kind === error.kind);
+        emit(translator.error(error instanceof Error && "status" in error ? error.message : "The durable task stream is unavailable; query the task before retrying.", held || "stream_unavailable"));
       } finally {
         if (!disconnected) controller.close();
       }

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { SdkCommandGateway } from "./command-gateway";
 import { RemoteRejection } from "../../application/ports/remote-errors";
-import { SafeDispatchRetry } from "../../application/ports/command-dispatch";
+import { HeldMessage, SafeDispatchRetry } from "../../application/ports/command-dispatch";
 import type { AgentRecord, TaskCommandRecord } from "../../domain/persistence-model";
 import { startScenarioAgent } from "../../../../scripts/fixture-scenario-agent.mjs";
 
@@ -51,6 +51,19 @@ describe.each([["open", open], ["protected", protectedConnection]] as const)("Sd
       expect(failure, error).not.toBeInstanceOf(RemoteRejection);
       expect(failure, error).not.toBeInstanceOf(SafeDispatchRetry);
     }
+  });
+
+  it("sends nothing when the last check holds the message, and says why", async () => {
+    const held = new HeldMessage("approval_open", "Held.");
+    const gateway = new SdkCommandGateway({ resolve: async () => undefined });
+    const attempt = (check: () => Promise<void>) => gateway.dispatch(record, command, { text: "hello", tenant: "" }, check).catch((caught) => caught);
+    expect(await attempt(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); throw held; })).toBe(held);
+    // A check that could not be made is no answer. Nothing left yet, so it is safe to try again.
+    expect(await attempt(async () => { throw new Error("The database is away."); })).toBeInstanceOf(SafeDispatchRetry);
+    const received = async () => (await agent.state()).log.filter((entry: { method: string }) => entry.method === "SendMessage").length;
+    expect(await received()).toBe(0);
+    expect(await attempt(async () => undefined)).toMatchObject({ task: expect.anything() });
+    expect(await received()).toBe(1);
   });
 
   it("returns the task when the agent accepts", async () => {

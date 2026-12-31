@@ -1,4 +1,5 @@
 import type { MikroORM } from "@mikro-orm/core";
+import { DatabaseApprovalGate } from "../adapters/db/approval-gate-repository";
 import { withJobEntityManager } from "../adapters/db/orm";
 import { MikroOrmNotificationRepository } from "../adapters/db/notification-repository";
 import { MikroOrmDecisionRepository } from "../adapters/db/decision-repository";
@@ -10,6 +11,7 @@ import { systemActor } from "../application/ports/actor";
 import type { DeliveryUnitOfWork, FanoutPorts, FanoutUnitOfWork } from "../application/ports/notifications";
 import { NotificationDelivery, NotificationFanout } from "../application/services/notification-fanout";
 import { accessFor } from "./access";
+import { selfReviewAllowed } from "./approval-policy";
 import { eligibleMembers } from "./reviewers";
 import { sharedPorts } from "./shared-ports";
 
@@ -31,13 +33,13 @@ async function fanoutPorts(em: Em): Promise<FanoutPorts> {
   const shared = sharedPorts(em, await accessFor(em, systemActor("notification-fanout")));
   return { notifications: new MikroOrmNotificationRepository(em), outbox: shared.outbox, requests: new MikroOrmDecisionRepository(em), tasks: shared.tasks,
     assignments: new MikroOrmWorkflowRepository(em), agentName: shared.agentName, membershipOfUser: shared.membershipOfUser,
-    eligibleMembers: async (organizationId, target, permission, only) => (await eligibleMembers(em, organizationId, target, permission, only)).map((member) => member.membershipId),
+    eligibleMembers: (organizationId, target, permission, only) => eligibleMembers(em, organizationId, target, permission, only), gate: new DatabaseApprovalGate(em),
     displayName: shared.displayName, freshen: shared.freshen,
     organizationSlug: async (organizationId) => (await em.findOne(OrganizationEntity, { id: organizationId }))?.slug };
 }
 export function createNotificationFanout(options: { orm?: MikroORM; channel?: WebhookChannel } = {}) {
   const work: FanoutUnitOfWork = { run: (callback) => withJobEntityManager((em) => em.transactional(async (transaction) => callback(await fanoutPorts(transaction))), options.orm) };
-  return new NotificationFanout(work, options.channel ?? notificationChannel());
+  return new NotificationFanout(work, options.channel ?? notificationChannel(), undefined, selfReviewAllowed());
 }
 export function createNotificationDelivery(options: { orm?: MikroORM; channel?: WebhookChannel } = {}) {
   const external = options.channel ?? notificationChannel();

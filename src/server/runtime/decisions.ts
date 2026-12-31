@@ -1,22 +1,30 @@
 import type { MikroORM } from "@mikro-orm/core";
 import { z } from "zod";
+import type { ApprovalBlock } from "../../shared/approval-block";
+import type { DecisionDetail, DecisionRequestView, DecisionView, ReviewerOption, ReviewerStanding } from "../../shared/decision-types";
+import { DatabaseApprovalGate } from "../adapters/db/approval-gate-repository";
 import { withJobEntityManager } from "../adapters/db/orm";
 import { MikroOrmDecisionRepository } from "../adapters/db/decision-repository";
 import { AgentEntity, MembershipEntity, TaskEntity, UserEntity } from "../adapters/db/entities";
 import type { Access } from "../application/ports/access";
 import { systemActor, type PersonActor } from "../application/ports/actor";
+import { AuthorizationError } from "../application/ports/identity";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { AcceptCommandService } from "../application/services/accept-command";
+import { barFor, loadInvolvement, reviewerStanding, sendBlock } from "../application/services/approval-gate";
 import { SystemAccess, personAccess } from "../application/services/access-policy";
 import { accessFor } from "./access";
 import { understoodExtensions } from "./agent-extensions";
+import { selfReviewAllowed } from "./approval-policy";
 import { artifactStore } from "./artifact-store";
 import { DecisionError, DecisionService, loadDecisionDetail } from "../application/services/decisions";
 import type { DecisionPorts, DecisionUnitOfWork } from "../application/ports/decisions";
 import type { ProposedAction, DecisionExecutionRecord, DecisionRecord, DecisionRequestRecord, DecisionRevisionRecord } from "../domain/decision-model";
+import { barReason, involvement } from "../domain/review-rule";
 import type { ArtifactStore } from "../application/ports/artifact-store";
 import type { JsonValue } from "../domain/persistence-model";
+import { eligibleMembers } from "./reviewers";
 import { sharedPorts } from "./shared-ports";
 
 const actionSchema = z.discriminatedUnion("kind", [
@@ -48,6 +56,7 @@ export function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
   return parsed.data;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type EntityManagerLike = Parameters<Parameters<typeof withJobEntityManager>[0]>[0];
 /** Reads the task of a request that was already authorized. Nothing else may use it. */
 const FACTS = new SystemAccess(systemActor("decision-sweep"));
@@ -56,13 +65,16 @@ export function decisionPorts(em: EntityManagerLike, access: Access, store: Arti
   const repositories = createPersistenceRepositories(em, access);
   const shared = sharedPorts(em, access);
   const audit = new DatabaseAuditLog(em);
+  const gate = new DatabaseApprovalGate(em);
   return {
     actor: access.actor, decisions: new MikroOrmDecisionRepository(em), tasks: repositories.tasks, commands: repositories.commands,
     facts: { task: (organizationId, id) => createPersistenceRepositories(em, FACTS).tasks.findById(organizationId, id, false) },
     requireOperate: (agentId, skillId) => access.require(agentId, "operate", skillId), canRead: (agentId, skillId) => access.allows(agentId, "read", skillId),
-    canOperate: shared.canOperate, freshen: shared.freshen, notify: shared.notify, audit,
+    mayOperate: (agentId, skillId) => access.allows(agentId, "operate", skillId),
+    operators: (organizationId, { agentId, skillId }, only) => eligibleMembers(em, organizationId, { agentId, skillId }, "operate", only), gate,
+    freshen: shared.freshen, notify: shared.notify, audit,
     acceptCommand: (input) => new AcceptCommandService({ store, understoodExtensions: understoodExtensions() }).acceptWithin(
-      { ...repositories, access: personAccess(access), audit },
+      { ...repositories, access: personAccess(access), audit, gate },
       { agentId: input.agentId, tenant: input.tenant, action: "send", skillId: input.skillId ?? undefined, ...(input.parts ? { parts: input.parts } : { text: input.text }),
         taskId: input.taskRemoteId, contextId: input.contextId || undefined, messageId: input.messageId,
         // The approved revision's identity travels with the message so a cooperating agent can verify what it was approved to do.
@@ -75,7 +87,7 @@ export function decisionUnitOfWork(options: { orm?: MikroORM; store?: ArtifactSt
   return { run: (actor, work) => withJobEntityManager((em) => em.transactional(async (transaction) =>
     work(decisionPorts(transaction, await accessFor(transaction, actor), options.store))), options.orm) };
 }
-export const createDecisionService = (options: { orm?: MikroORM; store?: ArtifactStore } = {}) => new DecisionService(decisionUnitOfWork(options));
+export const createDecisionService = (options: { orm?: MikroORM; store?: ArtifactStore } = {}) => new DecisionService(decisionUnitOfWork(options), undefined, selfReviewAllowed());
 
 export interface RequestContext { agentName: string; taskTitle: string | null; taskState: string | null; taskRemoteId: string | null }
 
@@ -93,39 +105,76 @@ async function contextFor(em: EntityManagerLike, organizationId: string, request
   }));
 }
 
-export function requestView(request: DecisionRequestRecord, context?: RequestContext) {
-  return { ...(context ?? {}), id: request.id, requesterUserId: request.requesterUserId, taskId: request.taskId, agentId: request.agentId, tenant: request.tenant, skillId: request.skillId, kind: request.kind,
+export function requestView(request: DecisionRequestRecord, context?: RequestContext, viewer?: ReviewerStanding): DecisionRequestView {
+  return { ...(context ?? {}), ...(viewer ? { viewer } : {}), id: request.id, requesterUserId: request.requesterUserId, taskId: request.taskId, agentId: request.agentId, tenant: request.tenant, skillId: request.skillId, kind: request.kind,
     status: request.status, title: request.title, summary: request.summary, risk: request.risk, policy: request.policy,
     assignedMembershipId: request.assignedMembershipId, currentRevision: request.currentRevision, expiresAt: request.expiresAt.toISOString(),
     createdAt: request.createdAt.toISOString(), updatedAt: request.updatedAt.toISOString() };
 }
 export const revisionView = (revision: DecisionRevisionRecord) => ({ id: revision.id, number: revision.number, action: revision.action,
   digest: revision.digest, authorType: revision.authorType, authorUserId: revision.authorUserId, createdAt: revision.createdAt.toISOString() });
-export const decisionView = (decision: DecisionRecord) => ({ id: decision.id, requestId: decision.requestId, revisionId: decision.revisionId,
+export const decisionView = (decision: DecisionRecord): DecisionView => ({ id: decision.id, requestId: decision.requestId, revisionId: decision.revisionId,
   revisionDigest: decision.revisionDigest, outcome: decision.outcome, rationale: decision.rationale, reviewerUserId: decision.reviewerUserId,
-  reviewerMembershipId: decision.reviewerMembershipId, delegateMembershipId: decision.delegateMembershipId, createdAt: decision.createdAt.toISOString() });
+  reviewerMembershipId: decision.reviewerMembershipId, delegateMembershipId: decision.delegateMembershipId,
+  selfReview: decision.policy.selfReview ?? false, createdAt: decision.createdAt.toISOString() });
 export const executionView = (execution: DecisionExecutionRecord) => ({ id: execution.id, decisionId: execution.decisionId,
   revisionId: execution.revisionId, revisionDigest: execution.revisionDigest, commandId: execution.commandId, messageId: execution.messageId,
   status: execution.status, observedTaskState: execution.observedTaskState, observedAt: execution.observedAt?.toISOString() ?? null,
   error: execution.lastError, updatedAt: execution.updatedAt.toISOString() });
 
-/** Visibility mirrors task access: administrators see all, others need a read grant for the request's agent/skill. */
+/** What the person these ports are bound to may do with each request, and who caused the work. Two queries for a whole page. */
+async function standings({ actor, gate, decisions, mayOperate }: DecisionPorts, organizationId: string, requests: readonly DecisionRequestRecord[]) {
+  if (actor.kind !== "person") throw new AuthorizationError();
+  const involved = await loadInvolvement({ gate, requests: decisions }, organizationId, requests);
+  const selfReview = selfReviewAllowed(), now = new Date();
+  return { contributors: involved.contributors, of: (request: DecisionRequestRecord) => reviewerStanding(request,
+    { actor, now, selfReview, mayOperate: mayOperate(request.agentId, request.skillId), part: involved.part(request, actor.userId) }) };
+}
+
+/** Visibility mirrors task access: administrators see all, others need a read grant for the request's agent/skill. With `taskId`, each says what the person may do. */
 export async function listDecisions(actor: PersonActor, filter: { status?: DecisionRequestRecord["status"]; taskId?: string; mine?: boolean }, options: { orm?: MikroORM } = {}) {
   return withJobEntityManager(async (em) => {
-    const { scope } = await accessFor(em, actor);
-    const requests = await new MikroOrmDecisionRepository(em).listRequests(actor.organizationId,
+    const access = await accessFor(em, actor);
+    const { scope } = access;
+    const ports = decisionPorts(em, access);
+    const requests = await ports.decisions.listRequests(actor.organizationId,
       { status: filter.status, taskId: filter.taskId, assignedMembershipId: filter.mine ? actor.membershipId : undefined, scope: scope === "all" ? undefined : scope }, 100);
     const context = await contextFor(em, actor.organizationId, requests);
-    return requests.map((request) => requestView(request, context.get(request.id)));
+    const viewer = filter.taskId ? await standings(ports, actor.organizationId, requests) : undefined;
+    return requests.map((request) => requestView(request, context.get(request.id), viewer?.of(request)));
+  }, options.orm);
+}
+
+/**
+ * The open requests in a task's conversation that this person may read, and why the server would refuse a message from them now.
+ * It asks the same function that accepts messages, so a screen that follows `block` never promises something else.
+ */
+export async function readConversationApprovals(actor: PersonActor, taskId: string, options: { orm?: MikroORM } = {}): Promise<{ decisions: DecisionRequestView[]; block: ApprovalBlock | null } | undefined> {
+  if (!UUID.test(taskId)) return undefined;
+  return withJobEntityManager(async (em) => {
+    const access = await accessFor(em, actor);
+    const ports = decisionPorts(em, access);
+    const task = await ports.tasks.findById(actor.organizationId, taskId);
+    if (!task) return undefined;
+    const target = { taskId: task.remoteTaskId ?? null, contextId: task.remoteContextId ?? null, referenceTaskIds: [] };
+    const block = await sendBlock({ gate: ports.gate, access }, selfReviewAllowed(), task.agentId, target, new Date());
+    const open = block?.kind === "approval_open" ? await ports.decisions.listRequests(actor.organizationId, { ids: block.requests.map((request) => request.id) }, 100) : [];
+    const context = await contextFor(em, actor.organizationId, open);
+    const viewer = await standings(ports, actor.organizationId, open);
+    return { block, decisions: open.map((request) => requestView(request, context.get(request.id), viewer.of(request))) };
   }, options.orm);
 }
 
 export async function readDecision(actor: PersonActor, id: string, options: { orm?: MikroORM; store?: ArtifactStore } = {}) {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) return undefined;
+  if (!UUID.test(id)) return undefined;
   // Same read ceiling as the task: no agent/skill read grant means the request does not exist for this user.
   const load = () => decisionUnitOfWork(options).run(actor, async (ports) => {
     const found = await loadDecisionDetail(ports, actor.organizationId, id);
-    return found && ports.canRead(found.request.agentId, found.request.skillId) ? found : undefined;
+    if (!found || !ports.canRead(found.request.agentId, found.request.skillId)) return undefined;
+    const viewer = await standings(ports, actor.organizationId, [found.request]);
+    const startedByUserId = viewer.contributors(found.request.taskId).find((contributor) => contributor.started)?.userId ?? null;
+    const task = await ports.facts.task(actor.organizationId, found.request.taskId);
+    return { ...found, viewer: viewer.of(found.request), origin: { startedByUserId, outside: startedByUserId === null && task?.origin === "discovered" } };
   });
   const detail = await load();
   if (!detail) return undefined;
@@ -139,13 +188,13 @@ export async function readDecision(actor: PersonActor, id: string, options: { or
 }
 
 /** Display names for the people named in a request, keyed by user ID and membership ID (same organization only). */
-async function peopleFor(detail: { request: DecisionRequestRecord; revisions: DecisionRevisionRecord[]; decisions: DecisionRecord[] }, orm?: MikroORM) {
+async function peopleFor(detail: { origin: { startedByUserId: string | null }; request: DecisionRequestRecord; revisions: DecisionRevisionRecord[]; decisions: DecisionRecord[] }, orm?: MikroORM) {
   const organizationId = detail.request.organizationId;
   const membershipIds = [...new Set([detail.request.assignedMembershipId, ...detail.decisions.flatMap((d) => [d.reviewerMembershipId, d.delegateMembershipId])]
     .filter((id): id is string => Boolean(id)))];
   return withJobEntityManager(async (em) => {
     const memberships = membershipIds.length ? await em.find(MembershipEntity, { organizationId, id: { $in: membershipIds } }) : [];
-    const userIds = [...new Set([detail.request.requesterUserId, ...detail.revisions.map((r) => r.authorUserId), ...detail.decisions.map((d) => d.reviewerUserId),
+    const userIds = [...new Set([detail.request.requesterUserId, detail.origin.startedByUserId, ...detail.revisions.map((r) => r.authorUserId), ...detail.decisions.map((d) => d.reviewerUserId),
       ...memberships.map((m) => m.userId)].filter((id): id is string => Boolean(id)))];
     const users = userIds.length ? await em.find(UserEntity, { id: { $in: userIds } }) : [];
     const memberUserIds = new Set((await em.find(MembershipEntity, { organizationId, userId: { $in: userIds } })).map((m) => m.userId));
@@ -156,27 +205,31 @@ async function peopleFor(detail: { request: DecisionRequestRecord; revisions: De
   }, orm);
 }
 
-/** Enabled operator-capable members who could review this task's agent/skill, for assignment and delegation. */
-export async function listEligibleReviewers(actor: PersonActor, taskId: string, options: { orm?: MikroORM } = {}) {
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(taskId)) return undefined;
+/**
+ * Enabled operator-capable members who could review this task's agent/skill, for assignment and delegation, with the reason someone may
+ * not. It is about the request that is open on the task, or else about one that the person asking would open.
+ */
+export async function listEligibleReviewers(actor: PersonActor, taskId: string, options: { orm?: MikroORM } = {}): Promise<ReviewerOption[] | undefined> {
+  if (!UUID.test(taskId)) return undefined;
   return withJobEntityManager(async (em) => {
     const p = decisionPorts(em, await accessFor(em, actor));
     const task = await p.tasks.findById(actor.organizationId, taskId);
     if (!task) return undefined;
-    const members = await em.find(MembershipEntity, { organizationId: actor.organizationId, enabled: true, role: { $in: ["admin", "operator"] } }, { refresh: true });
-    const users = members.length ? await em.find(UserEntity, { id: { $in: members.map((member) => member.userId) }, enabled: true }) : [];
-    const eligible = [];
-    for (const member of members) {
-      const user = users.find((candidate) => candidate.id === member.userId);
-      if (user && await p.canOperate(actor.organizationId, member.id, task.agentId, task.skillId ?? null))
-        eligible.push({ membershipId: member.id, displayName: user.displayName, role: member.role, self: member.id === actor.membershipId });
-    }
-    return eligible.sort((a, b) => a.displayName.localeCompare(b.displayName));
+    const now = new Date(), selfReview = selfReviewAllowed();
+    const open = (await p.decisions.listRequests(actor.organizationId, { taskId: task.id }, 20))
+      .find((request) => ["pending", "changes_requested"].includes(request.status) && request.expiresAt > now);
+    const involved = open && await loadInvolvement({ gate: p.gate, requests: p.decisions }, actor.organizationId, [open]);
+    const contributors = open ? [] : (await p.gate.contributors(actor.organizationId, [task.id])).get(task.id) ?? [];
+    const barred = (userId: string) => open && involved ? barFor(open, involved.part(open, userId), selfReview)
+      : barReason(involvement(userId, { requesterUserId: actor.userId, authorUserId: actor.userId }, contributors), { selfReview, separationOfDuties: !selfReview });
+    const members = await eligibleMembers(em, actor.organizationId, { agentId: task.agentId, skillId: task.skillId ?? null }, "operate");
+    return members.map(({ membershipId, userId, displayName, role }) => ({ membershipId, displayName, role, self: membershipId === actor.membershipId, barred: barred(userId) }))
+      .sort((a, b) => a.displayName.localeCompare(b.displayName));
   }, options.orm);
 }
 
-export function detailView(detail: NonNullable<Awaited<ReturnType<typeof readDecision>>>, { userId, membershipId, role }: PersonActor) {
+export function detailView(detail: NonNullable<Awaited<ReturnType<typeof readDecision>>>, { userId, membershipId, role }: PersonActor): DecisionDetail {
   return { request: requestView(detail.request, detail.context), revisions: detail.revisions.map(revisionView),
     decisions: detail.decisions.map(decisionView), executions: detail.executions.map(executionView), people: detail.people,
-    viewer: { userId, membershipId, role } };
+    viewer: { userId, membershipId, role, ...detail.viewer }, origin: detail.origin };
 }

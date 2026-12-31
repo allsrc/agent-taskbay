@@ -4,6 +4,7 @@ import type { TaskRecord } from "../../domain/persistence-model";
 import type { OutboxRepository } from "../ports/persistence";
 import { NOTIFICATION_TOPIC, WEBHOOK_TOPIC, type DeliveryUnitOfWork, type FanoutPorts, type FanoutUnitOfWork, type NotificationChannel } from "../ports/notifications";
 import type { Clock } from "../ports/clock";
+import { barFor, loadInvolvement } from "./approval-gate";
 
 export const MAX_FANOUT_ATTEMPTS = 5;
 export const MAX_DELIVERY_ATTEMPTS = 8;
@@ -25,7 +26,7 @@ interface Resolved { title: string; body: string; link: string; recipients: stri
  * Decides who is told, and what they read, from the event and the current state. Wording never includes the content
  * of proposals, rationales or notes: only titles the console already shows to anyone who can open the task.
  */
-async function resolve(ports: FanoutPorts, organizationId: string, event: NotificationEvent, now: Date): Promise<Resolved | undefined> {
+async function resolve(ports: FanoutPorts, organizationId: string, event: NotificationEvent, now: Date, selfReview: boolean): Promise<Resolved | undefined> {
   // An administrator's own check that the pipeline and channel work end to end; it names no task or approval.
   if (event.kind === "test") return { title: "Test notification", body: "If you can read this, notifications are working.", link: "/notifications", recipients: event.toMembershipId ? [event.toMembershipId] : [] };
   const task = event.taskId ? await ports.tasks.findById(organizationId, event.taskId) : undefined;
@@ -35,24 +36,32 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
   const agentName = subject ? await ports.agentName(organizationId, subject.agentId) : "Agent";
   const actorMembership = event.actorUserId ? await ports.membershipOfUser(organizationId, event.actorUserId) : undefined;
 
-  const eligibleReviewers = async (target: { agentId: string; skillId: string | null }, exclude: Array<string | undefined>) =>
-    (await ports.eligibleMembers(organizationId, target, "operate")).filter((id) => !exclude.includes(id));
-  const filterReadable = (membershipIds: Array<string | null | undefined>, target: { agentId: string; skillId: string | null }) =>
-    ports.eligibleMembers(organizationId, target, "read", membershipIds.filter((id): id is string => Boolean(id) && id !== actorMembership));
+  const filterReadable = async (membershipIds: Array<string | null | undefined>, target: { agentId: string; skillId: string | null }) =>
+    (await ports.eligibleMembers(organizationId, target, "read", membershipIds.filter((id): id is string => Boolean(id) && id !== actorMembership))).map((member) => member.membershipId);
 
   if (request) {
     const link = `/approvals/${request.id}`;
     const requester = request.requesterUserId ? await ports.membershipOfUser(organizationId, request.requesterUserId) : undefined;
     const target = { agentId: request.agentId, skillId: request.skillId };
     const open = OPEN.includes(request.status);
+    /** Tells the people who may decide. When a part in the work bars every one of them, tells the administrators, who can change that. */
+    const reviewers = async (title: string, body: string): Promise<Resolved> => {
+      const operators = await ports.eligibleMembers(organizationId, target, "operate");
+      const involved = await loadInvolvement(ports, organizationId, [request]);
+      const able = operators.filter((member) => !barFor(request, involved.part(request, member.userId), selfReview));
+      const assigned = able.filter((member) => member.membershipId === request.assignedMembershipId);
+      // An administrator may decide a request that is assigned to someone else, so they hear about it when that person cannot.
+      const deciders = !request.assignedMembershipId ? able : assigned.length ? assigned : able.filter((member) => member.role === "admin");
+      if (deciders.length) return { title, body, link, recipients: deciders.map((member) => member.membershipId).filter((id) => id !== actorMembership) };
+      return { title: "Approval needs another reviewer", body: `${body}. No one else can review this. Add a reviewer, reject it, or cancel the task.`, link,
+        recipients: operators.filter((member) => member.role === "admin").map((member) => member.membershipId) };
+    };
     switch (event.kind) {
       case "approval.requested":
       case "approval.revised": {
         if (!open) return undefined;
-        const exclude = [actorMembership, ...(request.policy.separationOfDuties ? [requester] : [])];
-        const recipients = request.assignedMembershipId ? await filterReadable([request.assignedMembershipId], target) : await eligibleReviewers(target, exclude);
-        return { title: event.kind === "approval.requested" ? "Approval needed" : "Revised proposal to review", link, recipients,
-          body: `${quote(request.title)} from ${agentName}${request.risk === "high" ? " (high risk)" : ""}` };
+        return reviewers(event.kind === "approval.requested" ? "Approval needed" : "Revised proposal to review",
+          `${quote(request.title)} from ${agentName}${request.risk === "high" ? " (high risk)" : ""}`);
       }
       case "approval.assigned":
         return { title: "Approval assigned to you", link, body: `${quote(request.title)} from ${agentName}`, recipients: await filterReadable([event.toMembershipId], target) };
@@ -64,9 +73,7 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
       }
       case "approval.expiring": {
         if (!open) return undefined;
-        const exclude = [requester && request.policy.separationOfDuties ? requester : undefined];
-        const recipients = request.assignedMembershipId ? await filterReadable([request.assignedMembershipId], target) : await eligibleReviewers(target, exclude);
-        return { title: "Approval expiring soon", link, body: `${quote(request.title)} expires within 15 minutes`, recipients };
+        return reviewers("Approval expiring soon", `${quote(request.title)} expires within 15 minutes`);
       }
       case "approval.expired":
         return { title: "Approval expired", link, body: `${quote(request.title)} expired without a decision`, recipients: await filterReadable([requester, request.assignedMembershipId], target) };
@@ -95,7 +102,8 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
       // to skip both. An approval that was sent back for changes or ran out holds nothing, so then people hear about the question.
       if ((await ports.requests.listRequests(organizationId, { status: "pending", taskId: task.id }, 20)).some((open) => open.expiresAt > now)) return undefined;
       const owner = assignment?.assigneeMembershipId;
-      const recipients = owner ? await filterReadable([owner], target) : (await eligibleReviewers(target, [actorMembership])).slice(0, MAX_NEEDS_INPUT_RECIPIENTS);
+      const recipients = owner ? await filterReadable([owner], target) : (await ports.eligibleMembers(organizationId, target, "operate")).map((member) => member.membershipId)
+        .filter((id) => id !== actorMembership).slice(0, MAX_NEEDS_INPUT_RECIPIENTS);
       const outside = task?.origin === "discovered" ? "A task started outside Taskbay needs" : undefined;
       return { title: event.detail === "auth" ? (outside ? `${outside} authorization` : "Authorization needed") : (outside ? `${outside} input` : "Input needed"), link, body: `${agentName}: ${quote(label)}`, recipients };
     }
@@ -110,7 +118,8 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
 
 /** Turns queued events into inbox rows (and, when configured, one external delivery) exactly once each. */
 export class NotificationFanout {
-  constructor(private readonly work: FanoutUnitOfWork, private readonly channel?: NotificationChannel, private readonly clock: Clock = { now: () => new Date() }) {}
+  constructor(private readonly work: FanoutUnitOfWork, private readonly channel?: NotificationChannel, private readonly clock: Clock = { now: () => new Date() },
+    private readonly selfReview = false) {}
 
   async runOne() {
     const owner = randomUUID();
@@ -121,7 +130,7 @@ export class NotificationFanout {
     const event = message.payloadJson as unknown as NotificationEvent;
     try {
       await this.work.run(async (ports) => {
-        const resolved = await resolve(ports, message.organizationId, event, this.clock.now());
+        const resolved = await resolve(ports, message.organizationId, event, this.clock.now(), this.selfReview);
         const finishedAt = this.clock.now();
         if (resolved && resolved.recipients.length > 0) {
           const record: NotificationRecord = { id: message.id, organizationId: message.organizationId, kind: event.kind as NotificationKind, taskId: event.taskId ?? null,

@@ -72,10 +72,10 @@ export class MikroOrmDecisionRepository implements DecisionRepository {
   }
   async listRequests(organizationId: string, filter: DecisionRequestFilter, limit: number) {
     const entities = await this.em.find(DecisionRequestEntity, { organizationId,
-      ...(filter.status ? { status: filter.status } : {}), ...(filter.taskId ? { taskId: filter.taskId } : {}),
+      ...(filter.status ? { status: filter.status } : {}), ...(filter.taskId ? { taskId: filter.taskId } : {}), ...(filter.ids ? { id: { $in: [...filter.ids] } } : {}),
       ...(filter.assignedMembershipId ? { assignedMembershipId: filter.assignedMembershipId } : {}),
       ...(filter.scope ? (filter.scope.length ? { $or: filter.scope.map((grant) => ({ agentId: grant.agentId,
-        ...(grant.skillId !== null ? { skillId: grant.skillId } : {}) })) } : { id: { $in: [] } }) : {}) },
+        ...(grant.skillId !== null ? { skillId: grant.skillId } : {}) })) } : { $and: [{ id: { $in: [] } }] }) : {}) },
     { orderBy: { createdAt: "desc", id: "asc" }, limit, refresh: true });
     return entities.map(requestRecord);
   }
@@ -117,6 +117,14 @@ export class MikroOrmDecisionRepository implements DecisionRepository {
   async decisionById(organizationId: string, id: string) {
     const entity = await this.em.findOne(DecisionEntity, { organizationId, id }, { refresh: true });
     return entity ? decisionRecord(entity) : undefined;
+  }
+  async currentAuthors(organizationId: string, requestIds: readonly string[]) {
+    if (!requestIds.length) return new Map<string, string>();
+    const rows = await this.em.getConnection().execute(
+      `select r.id, v.author_user_id from decision_requests r join decision_revisions v on v.request_id = r.id and v.number = r.current_revision
+       where r.organization_id = ? and r.id in (${requestIds.map(() => "?").join(", ")}) and v.author_type = 'user' and v.author_user_id is not null`,
+      [organizationId, ...requestIds], "all", this.em.getTransactionContext()) as Array<{ id: string; author_user_id: string }>;
+    return new Map(rows.map((row) => [row.id, row.author_user_id]));
   }
   async revisions(organizationId: string, requestId: string) {
     return (await this.em.find(DecisionRevisionEntity, { organizationId, requestId }, { orderBy: { number: "asc" }, refresh: true })).map(revisionRecord);

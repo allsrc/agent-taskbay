@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { MikroORM } from "@mikro-orm/core";
 import { SdkCommandGateway } from "../adapters/a2a/command-gateway";
+import { DatabaseApprovalGate } from "../adapters/db/approval-gate-repository";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { withJobEntityManager, withRequestEntityManager } from "../adapters/db/orm";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
@@ -14,9 +15,12 @@ import { eventDigest } from "../application/services/event-identity";
 import { CommandError } from "../application/services/task-command";
 import { accessFor } from "./access";
 import { agentCredentials } from "./agent-credentials";
+import { selfReviewAllowed } from "./approval-policy";
 import { understoodExtensions } from "./agent-extensions";
 import { artifactStore } from "./artifact-store";
 import { commandsPerAgent } from "./command-limits";
+import { eligibleMembers } from "./reviewers";
+import { sharedPorts } from "./shared-ports";
 import { createTaskObserver } from "./task-persistence";
 
 export function compatibilityCommandKey(agentId: string, tenant = "", messageId?: string) {
@@ -26,10 +30,10 @@ export function compatibilityCommandKey(agentId: string, tenant = "", messageId?
 /** Records what a person asked an agent to do. A worker sends it. */
 export async function acceptCommand(actor: PersonActor, agentId: string, body: unknown, idempotencyKey: string, options: { orm?: MikroORM; store?: ArtifactStore } = {}) {
   const request = parseCommandRequest(agentId, body);
-  const service = new AcceptCommandService({ store: options.store ?? artifactStore, understoodExtensions: understoodExtensions() });
+  const service = new AcceptCommandService({ store: options.store ?? artifactStore, understoodExtensions: understoodExtensions(), selfReview: selfReviewAllowed() });
   return withRequestEntityManager((em) => em.transactional(async (transaction) => {
     const access = await accessFor(transaction, actor);
-    return service.acceptWithin({ ...createPersistenceRepositories(transaction, access), access, audit: new DatabaseAuditLog(transaction) }, request, idempotencyKey);
+    return service.acceptWithin({ ...createPersistenceRepositories(transaction, access), access, audit: new DatabaseAuditLog(transaction), gate: new DatabaseApprovalGate(transaction) }, request, idempotencyKey);
   }), options.orm);
 }
 
@@ -53,7 +57,15 @@ export async function waitForCommand(actor: PersonActor, id: string, signal?: Ab
 export function createCommandDispatcher(options: { orm?: MikroORM; store?: ArtifactStore; gateway?: A2ACommandGateway; owner?: string; perAgent?: number } = {}) {
   const owner = options.owner ?? randomUUID();
   const work: CommandUnitOfWork = { run: (callback) => withJobEntityManager((em) =>
-    em.transactional(async (transaction) => callback(createPersistenceRepositories(transaction, await accessFor(transaction, systemActor("command-dispatch"))))), options.orm) };
+    em.transactional(async (transaction) => {
+      const access = await accessFor(transaction, systemActor("command-dispatch"));
+      const { membershipOfUser } = sharedPorts(transaction, access);
+      return callback({ ...createPersistenceRepositories(transaction, access), gate: new DatabaseApprovalGate(transaction), audit: new DatabaseAuditLog(transaction),
+        mayOperate: async (organizationId, userId, target) => {
+          const membershipId = await membershipOfUser(organizationId, userId);
+          return membershipId !== undefined && (await eligibleMembers(transaction, organizationId, target, "operate", [membershipId])).length > 0;
+        } });
+    }), options.orm) };
   return new CommandDispatcher(work, options.gateway ?? new SdkCommandGateway(agentCredentials()), options.store ?? artifactStore, {
     commit: async (message, command, event, userMessage) => {
       // The first send may precede any stored card. The gateway reports the default it actually used for new work.

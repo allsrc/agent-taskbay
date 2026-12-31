@@ -8,7 +8,8 @@ import { FORM_MEDIA_TYPE, startFormAgent } from "./fixture-form-agent.mjs";
 
 // INT-004 / ADR 0021: real Next production HTTP, the reference form agent and the AG-UI adapter. Proves the adapter is off by
 // default, refuses bad input before streaming, produces well-formed AG-UI runs through the durable command path, ends input
-// requests with interrupts (with the form schema when advertised), resumes on the same task and is idempotent per runId.
+// requests with interrupts (with the form schema when advertised), resumes on the same task and is idempotent per runId. A run cannot
+// answer an agent that waits for an approval; it can only cancel.
 const directory = await mkdtemp(join(tmpdir(), "a2a-agui-http-"));
 const port = Number(process.env.A2A_AGUI_HTTP_TEST_PORT ?? 3109);
 const base = `http://127.0.0.1:${port}`;
@@ -66,7 +67,7 @@ try {
   // Optional by default: with the flag unset the route does not exist for callers.
   await startApp();
   const agents = {};
-  for (const variant of ["form", "plain"]) agents[variant] = (await call("/api/agents", { method: "POST", body: JSON.stringify({ cardUrl: fixture.cardUrl(variant) }) })).body.agent;
+  for (const variant of ["form", "plain", "approver"]) agents[variant] = (await call("/api/agents", { method: "POST", body: JSON.stringify({ cardUrl: fixture.cardUrl(variant) }) })).body.agent;
   await call("/api/agents");
   const disabled = await run(agents.form.id, { threadId: "t-off", runId: "r-off", messages: [user("hi")] });
   assert.equal(disabled.status, 404);
@@ -143,6 +144,22 @@ try {
   const cancelled = await run(path("form"), { threadId: "thread-cancel", runId: "c2", messages: [user("Deploy the app", "u-c")], resume: [{ interruptId: cancelId, status: "abandoned" }] });
   assert.equal(cancelled.terminal.outcome?.type, "cancelled", JSON.stringify(cancelled.events));
   assert.equal(fixture.cancelled.length, 1, "The agent was asked to cancel exactly once");
+
+  // An agent that waits for an approval is not answered through AG-UI. The refusal is plain HTTP, before any event, and names the approval.
+  const asked = await run(path("approver"), { threadId: "thread-approval", runId: "a1", messages: [user("delete the staging cluster", "u-a")] });
+  const [waiting] = asked.terminal.outcome.interrupts;
+  const [approval] = (await call(`/api/decisions?taskId=${waiting.id.slice("task:".length)}`)).body.decisions;
+  assert.equal(approval.status, "pending");
+  const before = fixture.received.length;
+  for (const [runId, extra] of [["a2", { resume: [{ interruptId: waiting.id, status: "answered", payload: "yes" }] }], ["a3", {}]]) {
+    const refused = await run(path("approver"), { threadId: "thread-approval", runId, messages: [user("yes", "u-b")], ...extra });
+    assert.equal(refused.status, 409, refused.text);
+    const { error } = JSON.parse(refused.text);
+    assert.deepEqual([error.kind, error.details.requests.map((request) => request.id)], ["approval_open", [approval.id]]);
+  }
+  assert.equal(fixture.received.length, before, "Refused runs send nothing to the agent");
+  const abandoned = await run(path("approver"), { threadId: "thread-approval", runId: "a4", messages: [user("stop", "u-c")], resume: [{ interruptId: waiting.id, status: "abandoned" }] });
+  assert.equal(abandoned.terminal.outcome?.type, "cancelled", JSON.stringify(abandoned.events));
 
   // The adapter is a command surface: every accepted run is in the audit trail like any other command.
   const trail = (await call("/api/audit?limit=100")).body.entries;

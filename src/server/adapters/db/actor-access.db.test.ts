@@ -54,7 +54,7 @@ async function outcome(work: () => unknown): Promise<unknown> {
 
 function suite(open: (directory: string) => DatabaseConfig) {
   let directory: string, orm: MikroORM, store: FilesystemArtifactStore, org: string, agentId: string;
-  let admin: PersonActor, operator: PersonActor, reader: PersonActor, nobody: PersonActor, foreignAdmin: PersonActor, task: { localId: string }, owned: { localId: string }, sent: string;
+  let admin: PersonActor, operator: PersonActor, reader: PersonActor, nobody: PersonActor, foreignAdmin: PersonActor, task: { localId: string }, free: { localId: string }, owned: { localId: string }, sent: string;
   const options = () => ({ orm, store });
   const person = async (subject: string, role: OrganizationRole, organizationId = org) =>
     personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, displayName: subject, organizationId, role }), "web");
@@ -88,7 +88,8 @@ function suite(open: (directory: string) => DatabaseConfig) {
     [admin, operator, reader, nobody] = [await person("admin", "admin"), await person("operator", "operator"), await person("reader", "operator"), await person("nobody", "operator")];
     foreignAdmin = await person("foreign", "admin", foreign.id);
     await grant(operator, "operate"); await grant(reader, "read");
-    task = await observe(working("shared"));
+    // Approvals are opened on the first task, which holds messages to it. Messages go to the second.
+    task = await observe(working("shared")); free = await observe(working("free"));
     sent = (await commands.acceptCommand(admin, agentId, { text: "Start" }, "started", options())).id;
     await dispatch(working("answer"));
     await request(admin, task.localId);
@@ -106,7 +107,7 @@ function suite(open: (directory: string) => DatabaseConfig) {
     /** What a person gets with no grant, with a read grant, with an operate grant, and as administrator of another organization. */
     const CALLS: Array<[string, (who: PersonActor) => unknown, [none: unknown, read: unknown, operate: unknown, foreign: unknown]]> = [
       ["acceptCommand", send({ text: "Hi" }), [403, 403, "answered", 404]],
-      ["acceptCommand: reply", send({ text: "Hi", taskId: "shared" }), [404, 403, "answered", 404]],
+      ["acceptCommand: reply", send({ text: "Hi", taskId: "free" }), [404, 403, "answered", 404]],
       ["acceptCommand: cancel", send({ action: "cancelTask", taskId: "shared" }), [404, 403, "answered", 404]],
       ["readCommand", (who) => commands.readCommand(who, sent, orm), ["nothing", "answered", "answered", "nothing"]],
       ["waitForCommand", (who) => commands.waitForCommand(who, sent, undefined, orm), [404, "answered", "answered", 404]],
@@ -118,6 +119,7 @@ function suite(open: (directory: string) => DatabaseConfig) {
       ["startAgUiRun", async (who) => { const run = await agUi.startAgUiRun(who, agentId, body(who.userId), new AbortController().signal, options()); await run.cancel(); return true; }, [403, 403, "answered", 404]],
       ["refreshTaskHistory", (who) => taskHistory.refreshTaskHistory(who, task.localId, {}, { ...options(), gateway: remote }), [404, 403, "answered", 404]],
       ["listDecisions", (who) => decisions.listDecisions(who, {}, { orm }), ["nothing", "answered", "answered", "nothing"]],
+      ["readConversationApprovals", async (who) => (await decisions.readConversationApprovals(who, task.localId, { orm }))?.decisions, ["nothing", "answered", "answered", "nothing"]],
       ["readDecision", async (who) => decisions.readDecision(who, (await request(admin, task.localId)).id, options()), ["nothing", "answered", "answered", "nothing"]],
       ["listEligibleReviewers", (who) => decisions.listEligibleReviewers(who, task.localId, { orm }), ["nothing", "answered", "answered", "nothing"]],
       ["createDecisionService: open", (who) => request(who, task.localId), [404, 403, "answered", 404]],
@@ -165,7 +167,7 @@ function suite(open: (directory: string) => DatabaseConfig) {
       // Covered by their own tests: people and agents under administration.
       "access-administration", "agent-discovery", "agent-registry", "agent-settings", "extended-card",
       // Nobody is known yet, or no person's data is involved.
-      "identity", "sign-in", "rate-limit", "agent-credentials", "artifact-store", "command-limits", "deployment", "health", "maintenance", "metrics", "push-config", "runtime-config", "schema-wait", "worker-report",
+      "identity", "sign-in", "rate-limit", "agent-credentials", "approval-policy", "artifact-store", "command-limits", "deployment", "health", "maintenance", "metrics", "push-config", "runtime-config", "schema-wait", "worker-report",
       // Parts of the functions in the table.
       "access", "agent-approvals", "reviewers", "shared-ports"];
     it("belongs to a file that the test below looks at, or that is listed here", async () => {
@@ -203,9 +205,9 @@ function suite(open: (directory: string) => DatabaseConfig) {
 
   it("records who sent a message, how they came in and which task it is about", async () => {
     const throughAgUi = personActor(operator, "ag-ui");
-    const reply = await withPrincipal(admin, () => commands.acceptCommand(throughAgUi, agentId, { text: "Hi", taskId: "shared" }, randomUUID(), options()));
-    expect(await command(reply.id)).toMatchObject({ actorUserId: operator.userId, taskId: task.localId });
-    expect(await fact(`command:${reply.id}`)).toMatchObject({ action: "task.send.accepted", actorUserId: operator.userId, surface: "ag-ui", agentId, taskId: task.localId });
+    const reply = await withPrincipal(admin, () => commands.acceptCommand(throughAgUi, agentId, { text: "Hi", taskId: "free" }, randomUUID(), options()));
+    expect(await command(reply.id)).toMatchObject({ actorUserId: operator.userId, taskId: free.localId });
+    expect(await fact(`command:${reply.id}`)).toMatchObject({ action: "task.send.accepted", actorUserId: operator.userId, surface: "ag-ui", agentId, taskId: free.localId });
 
     const pending = await request(admin, task.localId);
     const decided = await withPrincipal(admin, () => decide(operator, pending.id, "approve"));
@@ -224,18 +226,18 @@ function suite(open: (directory: string) => DatabaseConfig) {
 
   it("links a message to the task it named, else to the one that answered", async () => {
     while (await dispatch({ message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text: "Noted" }] } })) { /* Empty the queue. */ }
-    const named = await commands.acceptCommand(operator, agentId, { text: "Hi", taskId: "shared" }, randomUUID(), options());
+    const named = await commands.acceptCommand(operator, agentId, { text: "Hi", taskId: "free" }, randomUUID(), options());
     await dispatch({ message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text: "A plain answer" }] } });
-    expect(await command(named.id)).toMatchObject({ status: "succeeded", taskId: task.localId });
-    const other = await commands.acceptCommand(operator, agentId, { text: "Hi", taskId: "shared" }, randomUUID(), options());
+    expect(await command(named.id)).toMatchObject({ status: "succeeded", taskId: free.localId });
+    const other = await commands.acceptCommand(operator, agentId, { text: "Hi", taskId: "free" }, randomUUID(), options());
     await dispatch(working("another-task"));
-    expect(await command(other.id)).toMatchObject({ status: "succeeded", taskId: task.localId });
+    expect(await command(other.id)).toMatchObject({ status: "succeeded", taskId: free.localId });
     // The previous release stored no link. What it accepted still belongs to the named task when it is sent after the upgrade.
     for (const answer of [{ message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text: "Another plain answer" }] } }, working("yet-another-task")]) {
-      const older = await commands.acceptCommand(operator, agentId, { text: "Hi", taskId: "shared" }, randomUUID(), options());
+      const older = await commands.acceptCommand(operator, agentId, { text: "Hi", taskId: "free" }, randomUUID(), options());
       await orm.em.fork().nativeUpdate(TaskCommandEntity, { id: older.id }, { taskId: null });
       await dispatch(answer);
-      expect(await command(older.id)).toMatchObject({ status: "succeeded", taskId: task.localId });
+      expect(await command(older.id)).toMatchObject({ status: "succeeded", taskId: free.localId });
     }
     const first = await commands.acceptCommand(operator, agentId, { text: "Hi" }, randomUUID(), options());
     expect((await command(first.id)).taskId).toBeNull();
@@ -296,8 +298,8 @@ function suite(open: (directory: string) => DatabaseConfig) {
     const demoted = await person("demoted", "admin");
     const assigned = await request(admin, task.localId, { assignedMembershipId: operator.membershipId });
     await membership(demoted, { role: "operator" }); await grant(demoted, "operate");
-    // Only an administrator may decide what is assigned to someone else.
-    await expect(decide(demoted, assigned.id)).rejects.toMatchObject({ status: 403 });
+    // Only an administrator may approve what is assigned to someone else.
+    await expect(decide(demoted, assigned.id, "approve")).rejects.toMatchObject({ status: 403 });
     await expect(audit.createAuditService({ orm }).page(demoted, { limit: 5 })).rejects.toMatchObject({ status: 403 });
     await expect(notifications.channelStatus(demoted, { orm })).rejects.toMatchObject({ status: 403 });
     // Nor release or save rules as one.

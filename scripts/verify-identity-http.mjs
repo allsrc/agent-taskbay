@@ -19,6 +19,7 @@ import { personActor, systemActor } from "../src/server/application/ports/actor.
 import { createTaskObserver } from "../src/server/runtime/task-persistence.ts";
 import { FilesystemArtifactStore } from "../src/server/adapters/blob/filesystem-artifact-store.ts";
 import { opaqueToken, tokenHash } from "../src/server/adapters/auth/oidc.ts";
+import { APPROVAL_EXTENSION_URI, APPROVAL_MEDIA_TYPE } from "./fixture-form-agent.mjs";
 
 // SEC-001/004: real TLS OIDC issuer, signed tokens and production Next HTTP.
 const directory = await mkdtemp(join(tmpdir(), "a2a-identity-http-"));
@@ -120,10 +121,17 @@ try {
   agentServer = createHttpsServer({key: await readFile(keyPath), cert: await readFile(certPath)}, async (req, res) => {
     res.setHeader("Content-Type", "application/json");
     if (req.headers.authorization !== `Bearer ${agentBearer}`) { res.statusCode = 401; return res.end(JSON.stringify({error: "Credentials required"})); }
-    if (req.method === "GET") return res.end(JSON.stringify({ name: "Protected catalog fixture", version: "1", supportedInterfaces: [{ url: `https://127.0.0.1:${agentServer.address().port}/a2a`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }], capabilities: {}, defaultInputModes: ["text/plain"], defaultOutputModes: ["text/plain"], skills: [] }));
+    if (req.method === "GET") return res.end(JSON.stringify({ name: "Protected catalog fixture", version: "1", supportedInterfaces: [{ url: `https://127.0.0.1:${agentServer.address().port}/a2a`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }], capabilities: { extensions: [{ uri: APPROVAL_EXTENSION_URI, required: false }] }, defaultInputModes: ["text/plain"], defaultOutputModes: ["text/plain"], skills: [] }));
     let body = ""; for await (const chunk of req) body += chunk; const rpc = JSON.parse(body);
     if (["ListTasks", "GetTask"].includes(rpc.method)) return res.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, error: { code: -32601, message: "Fixture read unsupported" } }));
     assert.equal(rpc.method, "SendMessage"); sends++;
+    const message = rpc.params.message, asked = message.parts[0].text;
+    // "Please …" asks a person to approve first. Only the approved text finishes such a task.
+    if (message.taskId || asked.startsWith("Please")) {
+      const id = message.taskId ?? `asking-${sends}`;
+      return res.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { task: { id, contextId: message.contextId || `conversation-${id}`, status: message.metadata?.approval ? { state: "TASK_STATE_COMPLETED" }
+        : { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: `ask-${sends}`, role: "ROLE_AGENT", parts: [{ text: "May I?" }, { data: { title: asked, risk: "high", action: { kind: "send_message", text: `Yes: ${asked}` } }, mediaType: APPROVAL_MEDIA_TYPE }] } } } } }));
+    }
     res.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { message: { messageId: "response", role: "ROLE_AGENT", parts: [{ text: `Durable authenticated answer ${agentBearer}` }] } } }));
   });
   await new Promise((resolve) => agentServer.listen(0, "127.0.0.1", resolve));
@@ -134,8 +142,8 @@ try {
     await orm.migrator.up();
     for (const slug of ["org-a", "org-b"]) {
       const now = new Date(); const org = await createPersistenceRepositories(orm.em.fork()).organizations.getOrCreate({ id: randomUUID(), slug, name: slug, createdAt: now, updatedAt: now });
-      for (const role of slug === "org-a" ? ["admin", "operator", "viewer", "ungranted"] : ["operator"]) {
-        const principal = await provisionIdentity(orm.em.fork(), { issuer, subject: `${slug}-${role}`, organizationId: org.id, displayName: `${slug} ${role}`, role: role === "ungranted" ? "operator" : role }); grants.set(`${slug}-${role}`, principal);
+      for (const role of slug === "org-a" ? ["admin", "operator", "reviewer", "viewer", "ungranted"] : ["operator"]) {
+        const principal = await provisionIdentity(orm.em.fork(), { issuer, subject: `${slug}-${role}`, organizationId: org.id, displayName: `${slug} ${role}`, role: ["ungranted", "reviewer"].includes(role) ? "operator" : role }); grants.set(`${slug}-${role}`, principal);
       }
     }
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
@@ -144,7 +152,7 @@ try {
     Object.assign(process.env, {A2A_VAULT_KEYS: env.A2A_VAULT_KEYS, A2A_VAULT_ACTIVE_KEY: env.A2A_VAULT_ACTIVE_KEY});
     await new EncryptedDatabaseCredentialVault(orm.em.fork()).store(systemActor("provisioning"), grants.get("org-a-admin").organizationId, agent.id,
       {origins: [env.A2A_ALLOWED_AGENT_ORIGINS], credential: {type: "bearer", token: agentBearer}});
-    for (const role of ["operator", "viewer"]) await orm.em.fork().transactional((tx) => createGrant(tx, grants.get("org-a-admin"),
+    for (const role of ["operator", "reviewer", "viewer"]) await orm.em.fork().transactional((tx) => createGrant(tx, grants.get("org-a-admin"),
       {subjectType: "membership", subjectId: grants.get(`org-a-${role}`).membershipId, agentId: agent.id, skillId: null, permission: role === "viewer" ? "read" : "operate"}));
     privateView = await createTaskObserver({ organizationId: grants.get("org-a-admin").organizationId, agentId: agent.id,
       sessionId: randomUUID(), requestId: randomUUID() }, { orm, store, manageSubscription: false, managePush: false })({ task: { id: "private-task", status: { state: "TASK_STATE_COMPLETED" },
@@ -229,6 +237,46 @@ try {
   }
   assert.equal((await json(`/api/commands/${command.id}`, operatorSession)).command.status, "succeeded"); assert.equal(sends, 1);
   assert.equal((await request(`/api/commands/${command.id}`, foreignSession)).status, 404);
+  // Nobody approves work they started, an administrator included. They may reject it, and someone else decides. Nothing they type counts as an approval.
+  const reviewerSession = (await login("org-a-reviewer")).session;
+  const post = (path, session, key, body) => request(path, session, { method: "POST", headers: { Origin: origin, "Content-Type": "application/json", "Idempotency-Key": key }, body: JSON.stringify(body) });
+  const sendTo = (session, key, body) => post(`/api/agents/${agent.id}/commands`, session, key, body);
+  const settle = async (session, id) => {
+    for (let attempt = 0; attempt < 100; attempt++) {
+      const { status, result } = (await json(`/api/commands/${id}`, session)).command;
+      if (status === "succeeded") return result; assert.ok(["pending", "dispatching"].includes(status), status); await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    throw new Error("The command did not settle.");
+  };
+  const ask = async (session, key) => {
+    const accepted = await sendTo(session, key, { text: `Please ${key}` }); assert.equal(accepted.status, 202);
+    const { localId, taskId } = await settle(session, (await accepted.json()).command.id);
+    return { taskId, localId, request: (await json(`/api/decisions?taskId=${localId}`, session)).decisions[0] };
+  };
+  const decide = (session, id, outcome) => post(`/api/decisions/${id}/decisions`, session, randomUUID(), { outcome, expectedRevision: 1, rationale: "Checked" });
+  for (const [session, role] of [[operatorSession, "operator"], [adminSession, "admin"]]) {
+    const started = await ask(session, `purge ${role}`);
+    assert.deepEqual(started.request.viewer, { mayDecide: false, mayReject: true, barred: "starter" });
+    const refused = await decide(session, started.request.id, "approve");
+    assert.equal(refused.status, 403); assert.match(await refused.text(), /You started this work, so someone else must decide it/);
+    const sentBefore = sends;
+    assert.equal((await sendTo(reviewerSession, randomUUID(), { taskId: started.taskId, text: "yes" })).status, 409);
+    if (role === "operator") {
+      assert.deepEqual((await json(`/api/decisions/${started.request.id}`, reviewerSession)).viewer.barred, null);
+      const approved = await decide(reviewerSession, started.request.id, "approve");
+      assert.equal(approved.status, 201); const { decision, execution } = await approved.json();
+      assert.equal(decision.selfReview, false);
+      await settle(reviewerSession, execution.commandId); assert.equal(sends, sentBefore + 1);
+    } else {
+      assert.equal((await decide(session, started.request.id, "reject")).status, 201);
+      const answer = await sendTo(session, randomUUID(), { taskId: started.taskId, text: "yes, go ahead" });
+      assert.equal(answer.status, 409); assert.equal((await answer.json()).error.kind, "approval_unanswered");
+      assert.equal((await json(`/api/decisions?conversationOf=${started.localId}`, session)).block.kind, "approval_unanswered");
+      assert.equal((await json(`/api/decisions?conversationOf=${started.localId}`, reviewerSession)).block, null);
+      assert.equal(sends, sentBefore);
+      assert.equal((await post("/api/decisions", session, randomUUID(), { taskId: started.localId, title: "Mine", action: { kind: "send_message", text: "yes" }, expiresAt: new Date(Date.now() + 60_000).toISOString(), policy: { separationOfDuties: false } })).status, 403);
+    }
+  }
   // Notifications are personal: every member gets their own inbox, read marks cannot reach anyone else's, and the channel is administrator-only.
   for (const session of [adminSession, operatorSession, viewerSession, ungrantedSession, foreignSession]) {
     const own = await json("/api/notifications", session);

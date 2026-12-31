@@ -224,8 +224,8 @@ async function createClient(config: ConnectionConfig, maxResponseBytes?: number,
 
 export interface OperationInput {
   signal?: AbortSignal;
-  /** Server dispatcher records whether a side effect may have reached the peer. */
-  onDispatch?: () => void;
+  /** Runs right before a request that can change something leaves. If it throws, nothing is sent. */
+  onDispatch?: () => void | Promise<void>;
   connection: ConnectionConfig;
   action: OperationAction;
   params?: Record<string, unknown>;
@@ -316,7 +316,7 @@ async function executeOperationInternal(input: OperationInput): Promise<Operatio
   switch (input.action) {
     case "send": {
       const request = buildSendRequest(withNegotiatedExtensions(params, negotiatedExtensions));
-      input.onDispatch?.();
+      await input.onDispatch?.();
       try { result = serializeSendResult(await client.sendMessage(request, options)); }
       catch (error) {
         const recovered = input.connection.diagnosticMode ? recoverMalformedLegacyResult(telemetry) : undefined;
@@ -342,7 +342,7 @@ async function executeOperationInternal(input: OperationInput): Promise<Operatio
       pageToken: params.pageToken ?? "", historyLength: params.historyLength, statusTimestampAfter: params.statusTimestampAfter,
       includeArtifacts: params.includeArtifacts ?? true,
     }), options)); break;
-    case "cancelTask": input.onDispatch?.(); result = Task.toJSON(await client.cancelTask(CancelTaskRequest.fromJSON({ tenant: params.tenant ?? "", id: params.taskId, metadata: params.metadata }), options)); break;
+    case "cancelTask": await input.onDispatch?.(); result = Task.toJSON(await client.cancelTask(CancelTaskRequest.fromJSON({ tenant: params.tenant ?? "", id: params.taskId, metadata: params.metadata }), options)); break;
     case "extendedCard": {
       if (!supportsExtendedCard) throw Object.assign(new Error("Extended card not configured."), { reason: "EXTENDED_AGENT_CARD_NOT_CONFIGURED" });
       const card = await client.getAgentCard(options);

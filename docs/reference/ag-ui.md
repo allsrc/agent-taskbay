@@ -97,6 +97,7 @@ Terminal mapping:
 | `FAILED`, `REJECTED` | `RUN_ERROR`, `code` is the state name, `message` is the agent's last message text if any |
 | Not settled when the 50-second window ends | `RUN_ERROR`, `code: "run_timeout"` (the task keeps running) |
 | The task's subscription stopped with an error | `RUN_ERROR`, `code: "subscription_stopped"` |
+| Taskbay kept the message back after accepting it: an approval opened first, or the person lost access | `RUN_ERROR`, `code: "approval_open"` or `"sender_not_permitted"`. Nothing was sent, and the same `runId` will not send it |
 | Storage or command failure after streaming began | `RUN_ERROR`, `code: "stream_unavailable"` (or `unsettled` for an unexpected state) |
 
 An interrupted run is never reported as success.
@@ -125,7 +126,7 @@ To answer, start the next run with a `resume` list holding **exactly one** entry
 Refused before streaming: `404 Unknown interrupt.` (wrong agent, wrong thread, or an ID that is not `task:<uuid>`), `409 That interrupt is no longer open.` (the task is not waiting any more), `400` for more than one
 resume entry. Observed: answering the deploy interrupt moved the task to `COMPLETED` and the second run ended with `RUN_FINISHED` `success` after a `TEXT_MESSAGE_*` sequence ("Deploying 2 replica(s) to staging.").
 
-A resume is **not** an approval. It answers an agent's own question like the composer does. Approval requests are separate and are not yet exposed as interrupts ([#20](https://github.com/allsrc/agent-taskbay/issues/20)).
+A resume is **not** an approval. It answers an agent's own question like the composer does. Approval requests are separate and are not yet exposed as interrupts ([#20](https://github.com/allsrc/agent-taskbay/issues/20)). While one is open in the thread, new runs and `answered` are refused before streaming with `409`; `abandoned` still cancels the task.
 
 ## Idempotency, durability and timing
 
@@ -140,7 +141,7 @@ A resume is **not** an approval. It answers an agent's own question like the com
 | `400` | Validation text, such as `threadId: Must be 1-255 letters, digits or . _ : -; messages: Too small: expected array to have >=1 items` |
 | `401`, `403`, `429` | Sign-in, role, grant, origin and rate-limit failures |
 | `404` | `The AG-UI adapter is not enabled.` / `Unknown agent.` / `Unknown interrupt.` |
-| `409` | `That interrupt is no longer open.` / idempotency conflict |
+| `409` | `That interrupt is no longer open.` / idempotency conflict / `error.kind` `approval_open` or `approval_unanswered`, with the approvals in `error.details` ([HTTP API](http-api.md#messages-that-wait-for-an-approval)) |
 | `503` | `The run could not be started. Try again with the same runId.` Taskbay itself failed, for example because the database was unavailable. The same `runId` never sends a second message |
 
 ## Limits

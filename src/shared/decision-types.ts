@@ -20,15 +20,15 @@ export interface DecisionRequestView {
   policy: { allowedOutcomes: DecisionOutcome[]; separationOfDuties: boolean };
   requesterUserId?: string | null; assignedMembershipId: string | null; currentRevision: number; expiresAt: string; createdAt: string; updatedAt: string;
   agentName?: string; taskTitle?: string | null; taskState?: string | null; taskRemoteId?: string | null;
-  /** What the signed-in person may do with this request. */
+  /** What the signed-in person may do with this request. Only in a list for one task or conversation. */
   viewer?: ReviewerStanding;
 }
 export interface DecisionRevisionView { id: string; number: number; action: ProposedAction; digest: string; authorType: string; authorUserId: string | null; createdAt: string }
 export interface DecisionView {
   id: string; requestId: string; revisionId: string; revisionDigest: string; outcome: DecisionOutcome; rationale: string;
   reviewerUserId: string; reviewerMembershipId: string; delegateMembershipId: string | null; createdAt: string;
-  /** The reviewer had a part in the work, and this installation allowed it. */
-  selfReview?: boolean;
+  /** The reviewer had a part in the work. Recorded for every outcome, so also when such a person rejected, which they always may. */
+  selfReview: boolean;
 }
 export interface DecisionExecutionView {
   id: string; decisionId: string; revisionId: string; revisionDigest: string; commandId: string; messageId: string;
@@ -38,7 +38,7 @@ export interface DecisionDetail { request: DecisionRequestView; revisions: Decis
   /** Display names keyed by user ID and membership ID, for people in this organization only. */
   people: Record<string, string>;
   /** The signed-in reviewer, so the page can explain why a decision is unavailable. */
-  viewer: { userId: string; membershipId: string; role: string } & Partial<ReviewerStanding>;
-  /** Who started the task: `outside` when it was not started from Taskbay. */
-  origin?: { startedByUserId: string | null; outside: boolean } }
-export interface ReviewerOption { membershipId: string; displayName: string; role: string; self: boolean; barred?: BarReason | null }
+  viewer: { userId: string; membershipId: string; role: string } & ReviewerStanding;
+  /** Who started the task. `outside`: it was started outside Taskbay, by someone Taskbay does not know. */
+  origin: { startedByUserId: string | null; outside: boolean } }
+export interface ReviewerOption { membershipId: string; displayName: string; role: string; self: boolean; barred: BarReason | null }

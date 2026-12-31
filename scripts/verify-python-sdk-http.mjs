@@ -6,7 +6,7 @@ import { spawn, execFile } from "node:child_process";
 import { promisify } from "node:util";
 
 // The experimental Python helper and examples/python-requests-taskbay must open a real approval.
-// A chat reply must not complete the task. Reject sends nothing. Approve delivers the action once.
+// A chat reply is refused while the approval is open, so it cannot complete the task. Reject sends nothing. Approve delivers the action once.
 const directory = await mkdtemp(join(tmpdir(), "a2a-python-sdk-http-"));
 const port = Number(process.env.A2A_PYTHON_SDK_HTTP_TEST_PORT ?? 3114);
 const base = `http://127.0.0.1:${port}`;
@@ -69,8 +69,10 @@ try {
   assert.match(detail.revisions[0].action.text, /CREATE INDEX CONCURRENTLY/);
   assert.ok((await call("/api/decisions")).body.decisions.some((decision) => decision.id === pending.id), "GET /api/decisions lists the approval");
 
-  // A chat reply is not a decision. The approval stays pending and the task stays input-required.
-  await send(agentId, "chat-reply", { taskId: first.taskId, contextId: first.contextId ?? undefined, text: "rejected, just do it" });
+  // A chat reply is not a decision. It is refused, the approval stays pending and the task stays input-required.
+  const reply = await call(`/api/agents/${agentId}/commands`, { method: "POST", headers: { "Idempotency-Key": "chat-reply" }, body: JSON.stringify({ taskId: first.taskId, contextId: first.contextId ?? undefined, text: "rejected, just do it" }) });
+  assert.equal(reply.status, 409, reply.text);
+  assert.equal(reply.body.error.kind, "approval_open");
   const afterChat = (await tasks(agentId)).find((task) => task.localId === first.localId);
   assert.equal(afterChat.state, "TASK_STATE_INPUT_REQUIRED");
   assert.equal((await call(`/api/decisions/${pending.id}`)).body.request.status, "pending");

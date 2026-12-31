@@ -1,9 +1,11 @@
 import type { Clock } from "../ports/clock";
 import type { ArtifactStore } from "../ports/artifact-store";
 import type { CommandUnitOfWork, A2ACommandGateway, CommandResponseSink } from "../ports/command-dispatch";
-import { SafeDispatchRetry, PermanentDispatchFailure } from "../ports/command-dispatch";
+import { HeldMessage, SafeDispatchRetry, PermanentDispatchFailure } from "../ports/command-dispatch";
 import { RemoteRejection } from "../ports/remote-errors";
-import type { JsonValue, OutboxMessageRecord, CommandStatus } from "../../domain/persistence-model";
+import { systemActor } from "../ports/actor";
+import type { JsonValue, OutboxMessageRecord, CommandStatus, TaskCommandRecord } from "../../domain/persistence-model";
+import { sendTarget } from "./approval-gate";
 import { COMMAND_TOPIC } from "./task-command";
 import { object } from "./task-projection";
 
@@ -32,6 +34,7 @@ export class CommandDispatcher {
         new Date(time.getTime() + COMMAND_LEASE_MS))).catch(() => undefined);
     }, COMMAND_LEASE_MS / 3);
     heartbeat.unref?.();
+    let handedOver = false;
     try {
       const agent = await this.work.run((ports) => ports.agents.findById(command.organizationId, command.agentId));
       if (!agent?.enabled) throw new PermanentDispatchFailure("Agent is disabled.");
@@ -40,26 +43,35 @@ export class CommandDispatcher {
       const bytes = await this.store.get(organizationId, digest);
       if (!bytes) throw new PermanentDispatchFailure("Input archive is missing.");
       const params = JSON.parse(Buffer.from(bytes).toString()) as Record<string, JsonValue>;
+      // Checked twice: here, so a message that is held costs the agent no request, and once more when the request is about to leave.
+      const check = command.action === "send" ? () => this.check(command, params) : undefined;
+      await check?.();
       await this.work.run(async (ports) => {
         const time = this.clock.now();
         if (!await ports.outbox.renew(message.id, message.organizationId, this.owner, time, new Date(time.getTime() + COMMAND_LEASE_MS))) throw new Error("Lease lost.");
         await ports.commands.update(command.organizationId, command.id, { status: "dispatching", resultJson: null, lastError: null, updatedAt: time });
       });
-      const event = await this.gateway.dispatch(agent, command, params);
+      handedOver = true;
+      const event = await this.gateway.dispatch(agent, command, params, check);
       const userMessage = command.action === "send" ? {
         messageId: command.messageId, role: "ROLE_USER", taskId: params.taskId ?? "", contextId: params.contextId ?? "",
         parts: typeof params.text === "string" && params.text.trim() ? [{ text: params.text }, ...(Array.isArray(params.parts) ? params.parts : [])] : params.parts ?? [],
         referenceTaskIds: params.referenceTaskIds ?? [], metadata: object(params.metadata),
       } as JsonValue : undefined;
       await this.sink.commit(message, command, event, userMessage);
-    } catch (error) {
-      if (error instanceof RemoteRejection) {
+    } catch (caught) {
+      // Until the gateway has it nothing can have left, so whatever went wrong (a lost database, say) is safe to try again.
+      const error = handedOver || caught instanceof HeldMessage || caught instanceof PermanentDispatchFailure ? caught : new SafeDispatchRetry("Preparation failed.");
+      const failed = handedOver ? "Agent discovery failed before dispatch" : "Taskbay could not prepare the command for dispatch";
+      if (error instanceof HeldMessage) {
+        await this.settle(message, "rejected", error.message, 0, error.kind, command);
+      } else if (error instanceof RemoteRejection) {
         // The agent said it did not act. The command is settled and safe to resend with a new key; nothing is resent automatically.
         await this.settle(message, "rejected", error.message, 0, error.kind);
       } else if (error instanceof SafeDispatchRetry && message.attempts < 3) {
-        await this.settle(message, "pending", "Agent discovery failed before dispatch; retry scheduled.", 1000 * 2 ** (message.attempts - 1));
+        await this.settle(message, "pending", `${failed}; retry scheduled.`, 1000 * 2 ** (message.attempts - 1));
       } else if (error instanceof PermanentDispatchFailure || error instanceof SafeDispatchRetry) {
-        await this.settle(message, "failed", error instanceof SafeDispatchRetry ? "Agent discovery failed before dispatch after three attempts." : "Command could not dispatch: unavailable agent or input archive.");
+        await this.settle(message, "failed", error instanceof SafeDispatchRetry ? `${failed} after three attempts.` : "Command could not dispatch: unavailable agent or input archive.");
       } else {
         await this.settle(message, "uncertain", "Remote outcome is uncertain. Automatic resend is disabled; check the task before submitting new work.");
       }
@@ -67,13 +79,39 @@ export class CommandDispatcher {
     return true;
   }
 
-  private async settle(message: OutboxMessageRecord, status: CommandStatus, lastError: string, delay = 0, errorKind: string | null = null) {
+  /**
+   * Holds back a message that must not go out any more (D9, D33): an approval in its conversation is open or changed since the message was
+   * accepted, or its sender lost access. The target is read from the message itself, so one that the previous release accepted is judged too.
+   */
+  private async check(command: TaskCommandRecord, params: Record<string, JsonValue>) {
+    const { organizationId, agentId, actorUserId } = command;
+    await this.work.run(async (ports) => {
+      const now = this.clock.now();
+      const target = sendTarget(params);
+      if (await ports.gate.isDelivery(command.id)) {
+        // An approved text looks only at its own task, or two waiting tasks in one conversation would block each other for good.
+        const own = { taskId: null, contextId: null, referenceTaskIds: target.taskId ? [target.taskId] : [] };
+        if ((await ports.gate.blocking(organizationId, agentId, own, now)).length) throw new HeldMessage("approval_open", "A newer approval request opened first.");
+        return; // The decision was valid when it was made, so it is carried out whatever became of the reviewer.
+      }
+      if ((await ports.gate.blocking(organizationId, agentId, target, now, command.createdAt)).length)
+        throw new HeldMessage("approval_open", "Not sent: an approval opened in this conversation first.");
+      if (actorUserId && !await ports.mayOperate(organizationId, actorUserId, { agentId, skillId: command.skillId ?? null }))
+        throw new HeldMessage("sender_not_permitted", "Not sent: the sender no longer has access to this agent.");
+    });
+  }
+
+  /** `held` is the command when Taskbay itself kept it back, which is recorded. */
+  private async settle(message: OutboxMessageRecord, status: CommandStatus, lastError: string, delay = 0, errorKind: string | null = null, held?: TaskCommandRecord) {
     await this.work.run(async (ports) => {
       const now = this.clock.now();
       const finished = await ports.outbox.finish(message.id, message.organizationId, this.owner, now, {
         status: status === "pending" ? "pending" : "failed", availableAt: new Date(now.getTime() + delay), lastError, processedAt: null,
       });
-      if (finished) await ports.commands.update(message.organizationId, message.aggregateId, { status, resultJson: null, lastError, errorKind, updatedAt: now });
+      if (!finished) return;
+      await ports.commands.update(message.organizationId, message.aggregateId, { status, resultJson: null, lastError, errorKind, updatedAt: now });
+      if (held) await ports.audit.append(held.organizationId, systemActor("command-dispatch"), { action: "task.send.held", targetId: held.id,
+        eventKey: `held:${held.id}`, agentId: held.agentId, taskId: held.taskId ?? null, data: { errorKind } });
     });
   }
 }

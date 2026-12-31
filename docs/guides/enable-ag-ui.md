@@ -76,6 +76,7 @@ What the fields do:
 
 - `threadId` is your conversation. It is sent to the agent as the A2A `contextId`, unchanged ([#8](https://github.com/allsrc/agent-taskbay/issues/8)). Use the same `threadId` for every run of one conversation.
 - `runId` identifies this run. Use a new one for every run. Sending the same `runId` again does not send a second message to the agent; it streams the same task again.
+- Give each message an `id` of its own, such as a UUID. It becomes the A2A message ID.
 - `messages` must hold at least one message. Only the last one is used, it must have `role: "user"`, and its content must be text: a string, or an array of `{"type":"text","text":"..."}` parts.
 
 In `oidc` mode a non-browser client cannot do this without copying a session cookie from a browser. A page served by the console can send the run with `fetch`, which adds the cookie and the `Origin` header itself:
@@ -135,7 +136,7 @@ curl -N -X POST http://127.0.0.1:3002/api/agents/AGENT_ID/ag-ui -H 'Content-Type
 
 The form agent replies with a `TEXT_MESSAGE_*` sequence that confirms the deployment, and the run ends with `RUN_FINISHED` and `outcome.type: "success"` (see the observed runs in the [reference](../reference/ag-ui.md#interrupts-and-resume)). The task is also visible under **Tasks** in the console, and both runs are in the audit trail like any other command.
 
-A resume answers the agent's own question. It is not an approval: approval requests are not exposed as interrupts ([#20](https://github.com/allsrc/agent-taskbay/issues/20)).
+A resume answers the agent's own question. It is not an approval: approval requests are not exposed as interrupts ([#20](https://github.com/allsrc/agent-taskbay/issues/20)). While an approval is open in the thread, a new run and an `answered` resume get `409` and nothing is sent. An `abandoned` resume still cancels. Decide the approval in the console first ([Approvals and ownership](approvals-and-ownership.md#decide-an-approval)).
 
 To check the whole flow on your build, `scripts/verify-agui-http.mjs` runs these steps against the sample agent. It starts `next start`, so run `npm run build` first:
 
@@ -166,9 +167,12 @@ Refusals arrive before any event, as JSON `{"error":{"message":"..."}}`. Checks 
 | `400` | `An answered interrupt needs a payload.` | `answered` with a missing, `null` or blank payload. | Send a payload, or use `abandoned`. |
 | `404` | `Unknown interrupt.` | The interrupt belongs to another agent or another `threadId`. | Resume on the same agent and thread as the run that was interrupted. |
 | `409` | `That interrupt is no longer open.` | The task is no longer waiting, for example because it was already answered. | Start a new run without `resume`. |
+| `409`, `kind` `approval_open` | `This conversation is waiting for an approval. …` | An approval is open in this thread. | Decide or reject it in the console, resume with `abandoned`, or use a new `threadId`. |
+| `409`, `kind` `approval_unanswered` | `The agent asked for an approval and did not get one. …` | You caused the work, so your answer cannot stand in for the approval. | Have someone else answer. |
 | `409` | `This idempotency key already belongs to different command content.` | A reused `runId` with a different message. | Use a new `runId` for every run. |
 | `503` | `The run could not be started. Try again with the same runId.` | Taskbay itself failed, for example because the database was unavailable. | Send the same request again. The same `runId` never sends a second message. |
 | `RUN_ERROR` | `code: "FAILED"` or `"REJECTED"` | The agent failed or rejected the task. | Read `message`, which is the agent's last text, and the task in the console. |
+| `RUN_ERROR` | `code: "approval_open"` or `"sender_not_permitted"` | Taskbay accepted the message but did not send it: an approval opened first, or you lost access. | Decide the approval, then start a new run with a new `runId`. |
 | `RUN_ERROR` | `code: "run_timeout"` | The task is still running after 50 seconds. | Read the task by ID or start a new run. The task was not stopped. |
 | `RUN_ERROR` | `code: "subscription_stopped"` or `"stream_unavailable"` | Taskbay lost its view of the task. | Read the task by ID before retrying. See [Troubleshooting](../operations/troubleshooting.md). |
 | All events arrive at once at the end | None | `curl` without `-N`, or a proxy that buffers responses. | Add `-N`; configure the proxy not to buffer `text/event-stream`. |

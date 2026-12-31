@@ -1,0 +1,134 @@
+import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { describe } from "vitest";
+import { APPROVAL_REQUEST_EXTENSION_URI, SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
+import { personActor, systemActor, type PersonActor } from "../../application/ports/actor";
+import type { OrganizationRole } from "../../application/ports/identity";
+import { APPROVAL_REQUEST_MEDIA_TYPE } from "../../application/services/agent-approval";
+import type { DecideInput, OpenDecisionInput } from "../../application/services/decisions";
+import type { JsonValue } from "../../domain/persistence-model";
+import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
+import { createDecisionService } from "../../runtime/decisions";
+import { createTaskObserver } from "../../runtime/task-persistence";
+import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
+import { DatabaseAgentRegistry } from "./agent-registry";
+import type { DatabaseConfig } from "./config";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
+import { DecisionRequestEntity, MembershipEntity, TaskCommandEntity, TaskEntity } from "./entities";
+import { createGrant } from "./grant-repository";
+import { provisionIdentity } from "./identity-repository";
+import { createDatabaseOrm } from "./orm";
+import { createPersistenceRepositories } from "./repositories";
+
+const HOUR = 3_600_000;
+export const pause = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** What an agent reports about a task. Each task has a conversation of its own unless `contextId` says otherwise. */
+export const working = (id: string, contextId = `ctx-${id}`, state = "TASK_STATE_WORKING"): JsonValue => ({ task: { id, contextId, status: { state } } });
+/** The agent asks a person to approve something. `history` is what it remembers of the conversation. */
+export const asking = (id: string, title = `Approve ${id}`, options: { contextId?: string; messageId?: string; history?: JsonValue[] } = {}): JsonValue => ({
+  task: { id, contextId: options.contextId ?? `ctx-${id}`, history: options.history ?? [], status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: options.messageId ?? randomUUID(), role: "ROLE_AGENT",
+    parts: [{ text: "May I?" }, { data: { title, risk: "high", action: { kind: "send_message", text: `Yes: ${title}` } }, mediaType: APPROVAL_REQUEST_MEDIA_TYPE }] } } } });
+export const saying = (text: string): JsonValue => ({ message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text }] } });
+
+export interface Target { taskId?: string; contextId?: string; config?: Record<string, unknown>; skillId?: string }
+
+/** One agent that asks for approvals, an administrator and three operators, on the real services. The agent's answers are given per message. */
+export async function approvalWorld(config: DatabaseConfig, directory: string) {
+  const orm = await createDatabaseOrm(config);
+  const store = new FilesystemArtifactStore(join(directory, "artifacts"));
+  const options = { orm, store };
+  if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
+  await orm.migrator.up();
+  const org = (await bootstrapDefaultLocalOrganization(createPersistenceRepositories(orm.em.fork()).organizations)).id;
+  const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
+  const agent = await registry.add("https://agent.test/card");
+  await registry.recordDiscovery(agent.id, { resolvedCardUrl: agent.cardUrl, rawCardJson: {}, complianceJson: {}, digest: "d".repeat(64), signatureStatus: "unsigned", displayName: "Agent", description: null, protocolSnapshotVersion: "1",
+    normalizedCardJson: { skills: [{ id: "public" }, { id: "other" }], capabilities: { extensions: [{ uri: SKILL_ROUTING_EXTENSION }, { uri: APPROVAL_REQUEST_EXTENSION_URI }] } } } as never);
+  const person = async (subject: string, role: OrganizationRole = "operator") =>
+    personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, displayName: subject, organizationId: org, role }), "web");
+  const admin = await person("admin", "admin");
+  const grant = (to: PersonActor, skillId: string | null = null, permission: "read" | "operate" = "operate") => orm.em.fork().transactional((tx) =>
+    createGrant(tx, admin, { subjectType: "membership", subjectId: to.membershipId, agentId: agent.id, skillId, permission }));
+  const operator = async (subject: string) => { const who = await person(subject); await grant(who); return who; };
+  const [alice, bob, carol] = [await operator("alice"), await operator("bob"), await operator("carol")];
+
+  /** What reached the agent, in order. */
+  const delivered: Array<Record<string, JsonValue>> = [];
+  const send = async (who: PersonActor, text: string, to: Target = {}, key: string = randomUUID()) => {
+    const command = await acceptCommand(who, agent.id, { text, ...to }, key, options);
+    await pause(); // Later facts have a later time.
+    return command;
+  };
+  /** Dispatches the next message. The agent answers with `answer`; an error stands for a connection that broke after sending. */
+  const run = async (answer: JsonValue | Error, justBefore?: () => Promise<unknown>) => {
+    const ran = await createCommandDispatcher({ ...options, gateway: { dispatch: async (_agent, _command, params, beforeSend) => {
+      await justBefore?.();
+      await beforeSend?.();
+      delivered.push(params);
+      if (answer instanceof Error) throw answer;
+      return answer;
+    } } }).runOne();
+    await pause();
+    return ran;
+  };
+  const observe = async (event: JsonValue, extra: { origin?: "discovered"; skillId?: string } = {}) => {
+    const view = await createTaskObserver({ organizationId: org, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID(), source: "reconcile", ...extra }, { ...options, sourceKey: randomUUID() })(event);
+    await pause();
+    return view;
+  };
+  const task = (remote: string) => orm.em.fork().findOneOrFail(TaskEntity, { remoteTaskId: remote });
+  const command = (id: string) => orm.em.fork().findOneOrFail(TaskCommandEntity, { id });
+  const request = (id: string) => orm.em.fork().findOneOrFail(DecisionRequestEntity, { id });
+  /** The newest request on a task. */
+  const latest = async (remote: string) => (await orm.em.fork().find(DecisionRequestEntity, { taskId: (await task(remote)).id }, { orderBy: { createdAt: "desc" }, limit: 1 }))[0];
+  /** `who` starts a task and the agent asks for an approval. */
+  const start = async (who: PersonActor, id: string, contextId?: string) => {
+    await send(who, `start ${id}`, contextId ? { contextId } : {});
+    await run(asking(id, undefined, { contextId }));
+    return latest(id);
+  };
+  const service = () => createDecisionService(options);
+  const decide = async (who: PersonActor, on: { id: string; currentRevision?: number }, outcome: DecideInput["outcome"], extra: Partial<DecideInput> = {}) => {
+    const result = await service().decide({ principal: who, requestId: on.id, outcome, rationale: "Because", expectedRevision: on.currentRevision ?? 1, idempotencyKey: randomUUID(), ...extra });
+    if (result.kind !== "decided") throw new Error(`Not decided: ${result.reason}`);
+    await pause();
+    return result;
+  };
+  const propose = async (who: PersonActor, remote: string, text: string, extra: Partial<OpenDecisionInput> = {}) => {
+    const { request } = await service().open({ principal: who, taskId: (await task(remote)).id, requestKey: randomUUID(), title: "Proposal", summary: "", risk: "low",
+      action: { kind: "send_message", text }, expiresAt: new Date(Date.now() + HOUR), ...extra });
+    await pause();
+    return request;
+  };
+  /** Lets a request run out now. Its end is fixed once it is open, so this is done behind the database's back. No worker has closed it yet. */
+  const runOut = async (id: string) => {
+    await orm.em.fork().transactional(async (tx) => {
+      const sql = (text: string, args: unknown[] = []) => tx.getConnection().execute(text, args, "all", tx.getTransactionContext());
+      await sql("alter table decision_requests disable trigger user");
+      await sql("update decision_requests set expires_at = ? where id = ?", [new Date(), id]);
+      await sql("alter table decision_requests enable trigger user");
+    });
+    await pause();
+  };
+  const expire = async (id: string) => { await runOut(id); await service().expireDue(); await pause(); };
+  const enabled = (who: PersonActor, on: boolean) => orm.em.fork().nativeUpdate(MembershipEntity, { id: who.membershipId }, { enabled: on });
+  return { orm, store, options, org, agentId: agent.id, admin, alice, bob, carol, person, operator, grant, enabled, delivered, send, run, observe, task, command, request, latest, start, service, decide, propose, runOut, expire };
+}
+export type ApprovalWorld = Awaited<ReturnType<typeof approvalWorld>>;
+
+/** Runs a suite on PGlite, and on PostgreSQL where one is configured. */
+export function onEachDatabase(name: string, suite: (open: () => Promise<{ world: ApprovalWorld; close: () => Promise<void> }>, postgres: boolean) => void) {
+  const opener = (config: (directory: string) => DatabaseConfig) => async () => {
+    const directory = await mkdtemp(join(tmpdir(), "agent-taskbay-approvals-"));
+    const world = await approvalWorld(config(directory), directory);
+    return { world, close: async () => { await world.orm.close(true); await rm(directory, { recursive: true, force: true }); } };
+  };
+  describe(`${name}, on PGlite`, () => suite(opener((directory) => ({ profile: "pglite", dataDir: join(directory, "db") })), false));
+  const url = process.env.A2A_TEST_POSTGRES_URL;
+  if (process.env.CI === "true" && !url) throw new Error("CI must set A2A_TEST_POSTGRES_URL");
+  if (url && !decodeURIComponent(new URL(url).pathname).includes("test")) throw new Error("A2A_TEST_POSTGRES_URL must target a test database");
+  (url ? describe : describe.skip)(`${name}, on PostgreSQL`, () => suite(opener(() => ({ profile: "postgresql", url: url! })), true));
+}
