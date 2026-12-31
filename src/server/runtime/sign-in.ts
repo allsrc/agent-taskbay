@@ -114,5 +114,5 @@ export async function signOut(actor: PersonActor, token?: string): Promise<void>
 }
 
 export function sessionView(actor: PersonActor) {
-  return { user: { displayName: actor.displayName, role: actor.role }, mode: loadAuthConfig().mode, taskDiscoveryCap: taskDiscoveryCap() };
+  return { user: { membershipId: actor.membershipId, displayName: actor.displayName, role: actor.role }, mode: loadAuthConfig().mode, taskDiscoveryCap: taskDiscoveryCap() };
 }

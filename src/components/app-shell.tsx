@@ -62,7 +62,7 @@ function CountBadge({ count, label, children }: { count: number; label: string; 
   );
 }
 
-export function AppShell({ children, identity }: { children: React.ReactNode; identity: Session }) {
+export function AppShell({ children, identity }: { children: React.ReactNode; identity: Session & { membershipId: string } }) {
   const path = usePathname() ?? "/";
   const nav = NAV.filter((item) => !item.adminOnly || identity.role === "admin");
   const active = activeNavItem(nav, path);

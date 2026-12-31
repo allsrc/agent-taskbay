@@ -24,7 +24,7 @@ vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => unde
 let container: HTMLDivElement, root: Root;
 beforeEach(() => { path = "/inbox"; inbox = []; container = document.createElement("div"); document.body.append(container); root = createRoot(container); });
 afterEach(async () => { useTaskStore.setState({ error: undefined }); await act(async () => root.unmount()); container.remove(); });
-const render = (children: React.ReactNode) => act(async () => root.render(<AppShell identity={{ displayName: "Ada", role: "admin", development: false }}>{children}</AppShell>));
+const render = (children: React.ReactNode) => act(async () => root.render(<AppShell identity={{ membershipId: "m-1", displayName: "Ada", role: "admin", development: false }}>{children}</AppShell>));
 const home = (detail: React.ReactNode) => <MasterDetail showDetail list={<ListPane title="Home">rows</ListPane>}>{detail}</MasterDetail>;
 
 describe("the browser title", () => {
@@ -78,18 +78,18 @@ describe("an ended session", () => {
   }
   const signedIn = (user: object) => () => Response.json({ user, mode: "oidc" });
   const startAnew = vi.fn();
-  function Shell() { return useSessionEnded({ displayName: "Ada", role: "admin" }, startAnew) ? <SessionEnded /> : null; }
+  function Shell() { return useSessionEnded({ membershipId: "m-1", role: "admin" }, startAnew) ? <SessionEnded /> : null; }
   afterEach(() => { startAnew.mockClear(); vi.stubGlobal("fetch", undefined); });
 
   it("is over once the same person is signed in again", async () => {
-    await endThenFocus(signedIn({ displayName: "Ada", role: "admin" }));
+    await endThenFocus(signedIn({ membershipId: "m-1", role: "admin" }));
     await vi.waitFor(() => expect(bar()).toBe(false)); expect(startAnew).not.toHaveBeenCalled();
   });
   it("stays while the server refuses or fails", async () => {
     await endThenFocus(() => Response.json({ error: { message: "Sign in to continue." } }, { status: 401 }));
     expect(bar()).toBe(true); expect(startAnew).not.toHaveBeenCalled();
   });
-  it.each([{ displayName: "Bo", role: "admin" }, { displayName: "Ada", role: "viewer" }])("starts the page anew for %o", async (user) => {
+  it.each([{ membershipId: "m-2", role: "admin" }, { membershipId: "m-1", role: "viewer" }])("starts the page anew for %o", async (user) => {
     await endThenFocus(signedIn(user));
     await vi.waitFor(() => expect(startAnew).toHaveBeenCalledOnce()); expect(bar()).toBe(true);
   });
