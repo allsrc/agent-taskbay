@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, Suspense, type ReactNode } from "react";
+import { act, Suspense, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionProvider } from "@/components/session-context";
@@ -12,8 +12,8 @@ import HomeOverview from "./inbox/page";
 import HomeLayout from "./layout";
 
 let params: Record<string, string> = {}, search = "";
-vi.mock("next/navigation", () => ({ useParams: () => params, useSearchParams: () => new URLSearchParams(search), useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("next/link", () => ({ default: ({ children, href, className, "aria-current": current }: { children: ReactNode; href: string; className?: string; "aria-current"?: "true" }) => <a href={href} className={className} aria-current={current}>{children}</a> }));
+vi.mock("next/navigation", () => ({ usePathname: () => (params.decisionId ? `/approvals/${params.decisionId}` : "/inbox"), useParams: () => params, useSearchParams: () => new URLSearchParams(search), useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/link", () => ({ default: ({ children, href, className, onClick, ref, "aria-current": current }: ComponentProps<"a"> & { href: string }) => <a ref={ref} href={href} className={className} onClick={onClick} aria-current={current}>{children}</a> }));
 vi.mock("@/lib/task-freshness", () => ({ subscribeTaskFreshness: () => () => undefined }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -88,6 +88,18 @@ describe("the Home list", () => {
     await render(<HomeLayout>overview</HomeLayout>);
     expect(show.value, "another link sets them again").toBe("task");
   });
+  it("lets the keyboard follow into the item it opens and come back, and leaves the pointer alone", async () => {
+    inbox = [item({}), item({ id: "ap2" })];
+    await render(<HomeLayout>overview</HomeLayout>);
+    const row = (id: string) => container.querySelector<HTMLElement>(`a[href="/approvals/${id}"]`)!, detail = container.querySelector("section[aria-label=Detail]");
+    const open = async (id: string, pointer: number) => { row(id).focus(); row(id).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: pointer })); params = { decisionId: id }; await render(<HomeLayout>detail</HomeLayout>); };
+    await open("ap", 1);
+    expect(document.activeElement).toBe(row("ap"));
+    await open("ap2", 0);
+    expect(document.activeElement).toBe(detail);
+    await press("Back to the list");
+    expect(document.activeElement).toBe(row("ap2"));
+  });
   it("says when someone else must decide", async () => {
     inbox = [item({ barred: "starter" }), item({ id: "ap2", barred: null })];
     await render(<HomeLayout>overview</HomeLayout>);
@@ -123,6 +135,7 @@ describe("the approval page", () => {
     expect(posts).toHaveLength(0);
     await press("Approve and send");
     expect(posts).toMatchObject([{ url: "/api/decisions/ap/decisions", body: { outcome: "approve", expectedRevision: 1, rationale: "" } }]);
+    expect(document.activeElement!.textContent, "the focus is on the outcome, not lost with the button").toContain("High risk");
   });
   it("keeps the key of a decision without a clear answer, so trying again cannot decide twice", async () => {
     await show(detail(standing({ mayDecide: true })));
@@ -214,7 +227,7 @@ describe("the approval page", () => {
       expect(container.querySelector("[data-testid=outdated-draft]")!.textContent, field).toBe("My draft");
       if (field === "#revision") await press("Edit…");
       expect(editor("#edited-action"), field).toBe("Delete only staging-old");
-      expect(button("Approve edited version")!.disabled, field).toBe(true);
+      expect(button("Approve edited version")!.getAttribute("aria-disabled"), field).toBe("true");
       await press("Discard my text");
       expect(container.querySelector("[data-testid=outdated-draft]"), field).toBeNull();
       await act(async () => root.unmount()); root = createRoot(container);

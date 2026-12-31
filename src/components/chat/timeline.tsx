@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import Link from "next/link";
 import type { Route } from "next";
 import { ChatApprovals } from "@/components/approvals/chat-approvals";
@@ -313,11 +313,14 @@ export function TaskCard({ task, approvals, onDecided, onCancel }: {
   onCancel?: () => void;
 }) {
   const state = stateName(task.state);
+  const card = useRef<HTMLElement>(null);
   return (
     <motion.section
+      ref={card}
+      tabIndex={-1}
       id={`task-${task.taskId}`}
       {...enter}
-      className="bg-card border-border flex w-full max-w-[560px] scroll-mt-16 flex-col gap-2.5 rounded-xl border p-3.5"
+      className="bg-card border-border focus-visible:ring-ring/50 flex w-full max-w-[560px] scroll-mt-16 outline-none focus-visible:ring-3 flex-col gap-2.5 rounded-xl border p-3.5"
     >
       <div className="flex flex-wrap items-center gap-2.5">
         <h2 className="min-w-0 flex-1 truncate font-heading text-[15px] font-semibold">{taskTitle(task, 48)}</h2>
@@ -354,7 +357,7 @@ export function TaskCard({ task, approvals, onDecided, onCancel }: {
           </li>
         ))}
       </ol>
-      {isActiveState(task.state) && <ChatApprovals requests={approvals} onDecided={onDecided} />}
+      {isActiveState(task.state) && <ChatApprovals requests={approvals} onDecided={onDecided} onApproved={() => card.current?.focus()} />}
     </motion.section>
   );
 }

@@ -7,6 +7,7 @@ import { Chip, EmptyState, InfoCard } from "@/components/a2a/primitives";
 import { Page, PageMessage } from "@/components/console/page";
 import { Callout } from "@/components/patterns/data-display";
 import { DecisionStatusChip, RiskChip } from "@/components/approvals/badges";
+import { DecisionButton } from "@/components/approvals/decision-button";
 import { actionLabel, isActionValid, ProposedActionEditor, ProposedActionView } from "@/components/approvals/proposed-action";
 import { useDecision } from "@/components/approvals/use-decision";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -48,6 +49,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
   const [rationale, setRationale] = useState("");
   const [reasonMissing, setReasonMissing] = useState(false);
   const reasonField = useRef<HTMLTextAreaElement>(null);
+  const status = useRef<HTMLSpanElement>(null);
   const [mode, setMode] = useState<Mode>("none");
   // What the person typed, and the version they typed it for. The server cannot tell that a text was meant for an older one, so it is not
   // used for a version that arrives meanwhile.
@@ -84,6 +86,8 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
     const done = await decide(outcome, { detail, rationale, ...(outcome === "edit" ? { edit: edited } : {}), ...(outcome === "delegate" ? { delegateMembershipId: delegate } : {}) });
     if (!done) return;
     setRationale(""); setDraft(null); setDelegate(""); setMode("none");
+    // The buttons go away with the decision; its outcome is up here.
+    status.current?.focus();
   }
   const switchTo = (next: Mode) => { setMode(next); setReasonMissing(false); };
   const others = reviewers.filter((candidate) => !candidate.self);
@@ -105,7 +109,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
       detail
       size="wide"
       title={request.title}
-      eyebrow={<span className="flex flex-wrap items-center gap-2"><DecisionStatusChip status={request.status} /><RiskChip risk={request.risk} /></span>}
+      eyebrow={<span ref={status} tabIndex={-1} className="focus-visible:ring-ring/50 flex w-fit flex-wrap items-center gap-2 rounded-full outline-none focus-visible:ring-3"><DecisionStatusChip status={request.status} /><RiskChip risk={request.risk} /></span>}
       description={
         <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
           <span>{request.agentName ?? "Agent"}</span>
@@ -153,7 +157,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
                 <Label htmlFor="edited-action" className="mb-1.5">Edited action</Label>
                 <ProposedActionEditor id="edited-action" action={edited} onChange={change} disabled={busy !== null} />
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Button variant="default" disabled={busy !== null || !changed || !isActionValid(edited)} onClick={() => void submit("edit")}>{working("edit")} Approve edited version</Button>
+                  <DecisionButton variant="default" disabled={busy !== null || !changed || !isActionValid(edited)} onClick={() => void submit("edit")}>{working("edit")} Approve edited version</DecisionButton>
                   <Button variant="outline" onClick={() => { switchTo("none"); setDraft(null); }}>Cancel edit</Button>
                 </div>
                 {!changed && <p className="text-muted-foreground mt-1 text-[12px]">Change the content to enable this.</p>}
@@ -169,18 +173,18 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
                 </NativeSelect>
                 {others.every((candidate) => candidate.barred) && <p className="text-muted-foreground mt-1 text-[12px]">Nobody else can review this. An administrator can give someone access to the agent.</p>}
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <Button variant="default" disabled={busy !== null || !delegate} onClick={() => void submit("delegate")}>{working("delegate")} Delegate</Button>
+                  <DecisionButton variant="default" disabled={busy !== null || !delegate} onClick={() => void submit("delegate")}>{working("delegate")} Delegate</DecisionButton>
                   <Button variant="outline" onClick={() => switchTo("none")}>Cancel</Button>
                 </div>
               </div>
             )}
             {mode === "none" && (
               <div className="mt-3 flex flex-wrap gap-2">
-                {allowed("approve") && <Button variant="default" disabled={busy !== null} onClick={() => void submit("approve")}>{working("approve")} Approve…</Button>}
-                {allowed("edit") && <Button variant="outline" disabled={busy !== null} onClick={() => switchTo("edit")}>Edit…</Button>}
-                {allowed("request_changes") && <Button variant="outline" disabled={busy !== null} onClick={() => void submit("request_changes")}>{working("request_changes")} Request changes</Button>}
-                {allowed("delegate") && <Button variant="outline" disabled={busy !== null} onClick={() => switchTo("delegate")}>Delegate…</Button>}
-                {mayReject && <Button variant="destructive" disabled={busy !== null} onClick={() => void submit("reject")}>{working("reject")} {rejectLabel}</Button>}
+                {allowed("approve") && <DecisionButton variant="default" disabled={busy !== null} onClick={() => void submit("approve")}>{working("approve")} Approve…</DecisionButton>}
+                {allowed("edit") && <DecisionButton variant="outline" disabled={busy !== null} onClick={() => switchTo("edit")}>Edit…</DecisionButton>}
+                {allowed("request_changes") && <DecisionButton variant="outline" disabled={busy !== null} onClick={() => void submit("request_changes")}>{working("request_changes")} Request changes</DecisionButton>}
+                {allowed("delegate") && <DecisionButton variant="outline" disabled={busy !== null} onClick={() => switchTo("delegate")}>Delegate…</DecisionButton>}
+                {mayReject && <DecisionButton variant="destructive" disabled={busy !== null} onClick={() => void submit("reject")}>{working("reject")} {rejectLabel}</DecisionButton>}
               </div>
             )}
           </InfoCard>
@@ -198,7 +202,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
             {mayReject && (
               <div className="mt-4 border-t pt-4">
                 {reason(`required to ${rejectLabel.toLowerCase()}`)}
-                <Button className="mt-3" variant="destructive" disabled={busy !== null} onClick={() => void submit("reject")}>{working("reject")} {rejectLabel}</Button>
+                <DecisionButton className="mt-3" variant="destructive" disabled={busy !== null} onClick={() => void submit("reject")}>{working("reject")} {rejectLabel}</DecisionButton>
                 <p className="text-muted-foreground mt-2 text-[12px]">This closes the request. Nothing is sent to {agent}.</p>
               </div>
             )}
@@ -209,8 +213,8 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
           <InfoCard label="Revise the proposal">
             <p className="text-muted-foreground mb-2 text-[13px]">Submit a new version to put it back in the queue. Whoever writes it cannot decide it, unless this installation allows that.</p>
             <ProposedActionEditor id="revision" action={edited} onChange={change} disabled={busy !== null} />
-            <Button className="mt-2" variant="default" disabled={busy !== null || !changed || !isActionValid(edited)} onClick={async () => { if (await revise(detail, edited)) setDraft(null); }}>
-              {working("revise")} Submit revised proposal</Button>
+            <DecisionButton className="mt-2" variant="default" disabled={busy !== null || !changed || !isActionValid(edited)} onClick={async () => { if (await revise(detail, edited)) setDraft(null); }}>
+              {working("revise")} Submit revised proposal</DecisionButton>
           </InfoCard>
         )}
 
