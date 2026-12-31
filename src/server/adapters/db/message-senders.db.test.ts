@@ -6,7 +6,7 @@ import type { PersonActor } from "../../application/ports/actor";
 import { acceptCommand } from "../../runtime/commands";
 import { readTaskFeed } from "../../runtime/subscriptions";
 import { withTaskQueries } from "../../runtime/task-persistence";
-import { asking, onEachDatabase, pause, working, type ApprovalWorld } from "./approvals.test.support";
+import { asking, onEachDatabase, pause, saying, working, type ApprovalWorld } from "./approvals.test.support";
 import { DatabaseAuditLog } from "./audit-log";
 import { TaskCommandEntity } from "./entities";
 
@@ -60,6 +60,13 @@ onEachDatabase("who sent a message", (open) => {
     await send(w.alice, "Lost", { messageId: "lost-first" }); await w.run(new Error("Connection broke."));
     await send(w.bob, "Arrived", { messageId: "lost-first" }); await w.run(working("reused-lost"));
     expect(await senders("reused-lost")).toEqual({ Arrived: person(w.bob) });
+    // The first was answered with a plain message, so the task never stored its text. It stored the second.
+    await send(w.alice, "Aside", { taskId: "reused", messageId: "aside" }); await w.run(saying("Noted"));
+    await send(w.bob, "On topic", { taskId: "reused", messageId: "aside" }); await w.run(working("reused"));
+    expect(await senders("reused")).toEqual({ First: person(w.alice), "On topic": person(w.bob) });
+    // A task from elsewhere that happens to use an ID which someone here used in another conversation.
+    await w.observe({ task: { ...(working("reused-outside") as { task: Record<string, JsonValue> }).task, history: [history("same", "Not from here")] } }, { origin: "discovered" });
+    expect(await senders("reused-outside")).toEqual({ "Not from here": undefined });
   });
 
   it("does not take a message for an approval because its ID looks like one", async () => {
