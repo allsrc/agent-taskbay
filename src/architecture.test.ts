@@ -50,9 +50,7 @@ function cycles(): string[][] {
 /** The wrong imports that `eslint-suppressions.json` stands for. That file holds only a count per file, so without this list one of
  * them could be swapped for another. The list only gets shorter; the last slice of stage 1 deletes it together with the file. */
 const SUPPRESSED: Record<string, string[]> = {
-  "src/app/api/tasks/events/route.ts": ["@/server/adapters/live/freshness-stream"],
   "src/server/adapters/db/agent-registry.ts": ["../../runtime/agent-registry"],
-  "src/server/adapters/db/security-repository.ts": ["../../application/services/access-policy", "../auth/principal-context"],
 };
 
 describe("architecture", () => {
