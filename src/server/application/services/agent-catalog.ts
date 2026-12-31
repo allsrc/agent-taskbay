@@ -9,6 +9,7 @@ import type { AgentCardSnapshotRecord, AgentRecord } from "../../domain/persiste
 import type { CatalogEntry } from "../../../shared/agent-types";
 import { buildConnectionView, cardInterfaces, type ConnectionView } from "../../../shared/connection-interface";
 import { viewExtendedCard } from "../../../shared/extended-card";
+import { cut, storable } from "../../../shared/storable";
 import { advertisedExtensionUris, negotiateExtensions, requiredExtensionUris, unsupportedRequiredExtensionUris, type CardExtensions } from "../../../shared/extensions/negotiation";
 import { filterCard } from "./access-policy";
 import { canonicalJson } from "./event-identity";
@@ -171,7 +172,8 @@ export class AgentCatalogService {
   }
 
   /** The caller commits snapshot and discovery metadata in one transaction. */
-  async recordDiscovery(id: string, snapshot: AgentDiscoverySnapshot) {
+  async recordDiscovery(id: string, answered: AgentDiscoverySnapshot) {
+    const snapshot = storable(answered);
     const agent = await this.get(id);
     if (!agent) throw new Error("Unknown agent.");
     const now = this.clock.now();
@@ -181,7 +183,7 @@ export class AgentCatalogService {
     if (!newest || !sameCard(newest, next)) await this.agents.appendCardSnapshot({ ...next, kind: "public", id: this.createId(), agentId: agent.id, fetchedAt: now });
     await this.agents.updateDiscovery(this.organizationId, agent.id, {
       displayName: snapshot.displayName, description: snapshot.description,
-      protocolSnapshotVersion: snapshot.protocolSnapshotVersion,
+      protocolSnapshotVersion: snapshot.protocolSnapshotVersion && cut(snapshot.protocolSnapshotVersion, 100),
       lastDiscoveryAt: now, lastHealthyAt: now, updatedAt: now,
     });
   }

@@ -2,15 +2,17 @@ import type { Clock } from "../ports/clock";
 import type { A2AReconciliationGateway, DiscoveryPolicy, ReconciliationSink, ReconciliationUnitOfWork } from "../ports/reconciliation";
 import { AGENT_LIMIT, DISCOVERED_HISTORY_PAGE, FIRST_SWEEP_LIMIT, SWEEP_LIMIT, judgeDiscovered, planSweep } from "./discover-tasks";
 import { FINAL_READ_ATTEMPTS, ListTasksUnsupported, SYNC_LEASE_MS } from "../ports/reconciliation";
+import { sameConversation } from "../../domain/conversation";
 import { terminalTask } from "../../domain/task-state";
 import type { JsonValue, SyncCursorRecord, TaskRecord } from "../../domain/persistence-model";
+import { storedId } from "./storable-event";
 import { eventSubject } from "./task-projection";
 
 export function validateReconciledTask(event: JsonValue, task: TaskRecord) {
   const { kind, subject, remoteTaskId } = eventSubject(event);
-  if (kind !== "task" || remoteTaskId !== task.remoteTaskId ||
+  if (kind !== "task" || storedId(remoteTaskId) !== task.remoteTaskId ||
     subject.tenant !== undefined && subject.tenant !== task.tenant ||
-    task.remoteContextId && subject.contextId !== task.remoteContextId) throw new Error("Unexpected reconciliation identity.");
+    task.remoteContextId && !sameConversation(storedId(String(subject.contextId ?? "")), task.remoteContextId)) throw new Error("Unexpected reconciliation identity.");
   if (!subject.status || typeof subject.status !== "object" || !('state' in subject.status)) throw new Error("Invalid task snapshot.");
 }
 

@@ -1,4 +1,5 @@
 import { assembleArtifacts, extractMessages, normalizeParts } from "../../../shared/content";
+import { cut } from "../../../shared/storable";
 import type { DurableTaskView, ThreadMessage } from "../../../shared/task-types";
 import type { JsonValue } from "../../domain/persistence-model";
 
@@ -19,7 +20,7 @@ export function eventSubject(event: JsonValue) {
 /** A task is named after the first text of its first user message. */
 export function titleFrom(message: ThreadMessage | undefined): string | undefined {
   const text = message?.parts.find((part) => part.kind === "text");
-  return text ? String(text.value).trim().slice(0, 500) : undefined;
+  return text ? cut(String(text.value).trim(), 500) : undefined;
 }
 
 export function projectTaskEvent(base: DurableTaskView, event: JsonValue, receivedAt: string, eventKey: string, acceptStatus = true): DurableTaskView {

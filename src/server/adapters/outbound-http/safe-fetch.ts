@@ -1,6 +1,7 @@
 import { Agent, fetch as undiciFetch } from "undici";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
+import { decodeBinary } from "../../domain/binary";
 import { addressAllowed, resolveTarget, validateTargetUrl } from "./url-safety";
 import type { AuthConfig, ConnectionConfig, WireEvent } from "./types";
 
@@ -19,8 +20,9 @@ export function redactSecrets<T>(value: T, secrets: string[] = []): T {
     if (typeof item === "string") return needles.reduce((text, needle) => text.split(needle).join("[redacted]"), item);
     if (Array.isArray(item)) return item.map(visit);
     if (item && typeof item === "object") return Object.fromEntries(Object.entries(item).map(([key, child]) => {
-      if (["raw", "bytes"].includes(key) && typeof child === "string" && /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(child)) {
-        let bytes = Buffer.from(child, "base64");
+      const file = ["raw", "bytes"].includes(key) && typeof child === "string" ? decodeBinary(child) : undefined;
+      if (file) {
+        let bytes: Buffer = file;
         for (const secret of secrets.filter(Boolean)) {
           const needle = Buffer.from(secret); let offset = bytes.indexOf(needle);
           while (offset >= 0) {

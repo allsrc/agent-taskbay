@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { NotificationEvent, NotificationKind, NotificationRecord } from "../../domain/notification-model";
 import type { TaskRecord } from "../../domain/persistence-model";
+import { cut } from "../../../shared/storable";
 import { untitledTask } from "../../../shared/task-view";
 import type { OutboxRepository } from "../ports/persistence";
 import { NOTIFICATION_TOPIC, WEBHOOK_TOPIC, type DeliveryUnitOfWork, type FanoutPorts, type FanoutUnitOfWork, type NotificationChannel } from "../ports/notifications";
@@ -20,7 +21,7 @@ export function enqueueNotificationEvent(outbox: OutboxRepository, organizationI
 
 const quote = (text: string) => `“${text}”`;
 /** The stored title is what a person first asked for. Without one the task is named by its ID, never after the agent. */
-const taskLabel = (task: TaskRecord) => task.title?.trim().slice(0, 120) || untitledTask(task.remoteTaskId ?? task.id);
+const taskLabel = (task: TaskRecord) => cut(task.title?.trim() ?? "", 120) || untitledTask(task.remoteTaskId ?? task.id);
 
 interface Resolved { title: string; body: string; link: string; recipients: string[] }
 
@@ -136,7 +137,7 @@ export class NotificationFanout {
         const finishedAt = this.clock.now();
         if (resolved && resolved.recipients.length > 0) {
           const record: NotificationRecord = { id: message.id, organizationId: message.organizationId, kind: event.kind as NotificationKind, taskId: event.taskId ?? null,
-            subjectId: event.subjectId ?? null, actorUserId: event.actorUserId ?? null, title: resolved.title.slice(0, 200), body: resolved.body, link: resolved.link, createdAt: finishedAt };
+            subjectId: event.subjectId ?? null, actorUserId: event.actorUserId ?? null, title: cut(resolved.title, 200), body: resolved.body, link: resolved.link, createdAt: finishedAt };
           const created = await ports.notifications.insert(record, resolved.recipients, finishedAt);
           if (created) {
             await ports.freshen(message.organizationId, message.id);

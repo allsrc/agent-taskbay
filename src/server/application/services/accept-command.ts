@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { decodeBinary } from "../../domain/binary";
+import { conversationKey, sameConversation } from "../../domain/conversation";
 import type { JsonValue, TaskCommandRecord, TaskRecord } from "../../domain/persistence-model";
 import { terminalTask } from "../../domain/task-state";
 import { unsupportedRequiredExtensionUris } from "../../../shared/extensions/negotiation";
 import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
+import { MAX_ID_LENGTH, notStorable } from "../../../shared/storable";
 import type { PersonAccess } from "../ports/access";
 import type { ApprovalGate } from "../ports/approval-gate";
 import type { ArtifactStore } from "../ports/artifact-store";
@@ -14,6 +17,7 @@ import type { AgentRepository, OutboxRepository, TaskCommandRepository, TaskRepo
 import { BLOCK_TEXT, sendBlock, sendTarget } from "./approval-gate";
 import { authorize } from "./authorization";
 import { eventDigest } from "./event-identity";
+import { inlineBinary } from "./protocol-archive";
 import { COMMAND_TOPIC, CommandError } from "./task-command";
 
 /** The marks of a real approval (D16). Only `DecisionService` sets them, on a text that someone approved. */
@@ -25,7 +29,7 @@ export const commandInputSchema = z.object({ action: z.enum(["send", "cancelTask
   skillId: z.string().min(1).max(255).optional(),
   tenant: z.string().max(255).default(""), messageId: z.string().min(1).max(255).optional(),
   text: z.string().optional(), parts: z.array(z.record(z.string(), z.unknown())).optional(),
-  taskId: z.string().min(1).optional(), contextId: z.string().optional(), config: configSchema.optional(),
+  taskId: z.string().min(1).max(MAX_ID_LENGTH).optional(), contextId: z.string().max(MAX_ID_LENGTH, `A conversation ID has at most ${MAX_ID_LENGTH} characters.`).optional(), config: configSchema.optional(),
 }).strict().superRefine((input, ctx) => {
   if (input.action === "send" && !input.text?.trim() && !input.parts?.length) ctx.addIssue({ code: "custom", message: "A message needs at least one content part." });
   if (input.action === "cancelTask" && !input.taskId) ctx.addIssue({ code: "custom", message: "taskId is required for cancellation." });
@@ -77,7 +81,7 @@ const payloadDigest = ({ agentId, tenant, action }: CommandRequest, params: Reco
  */
 function orderingKey({ agentId, action, contextId }: CommandRequest, task: TaskRecord | undefined) {
   if (action !== "send") return null;
-  const scope = task?.remoteContextId || contextId || task?.remoteTaskId;
+  const scope = conversationKey(task?.remoteContextId) || conversationKey(contextId) || task?.remoteTaskId;
   return scope ? `${agentId}:${eventDigest({ scope })}` : null;
 }
 
@@ -96,6 +100,10 @@ export class AcceptCommandService {
     const { organizationId, userId } = access.actor;
     const { agentId, tenant, action } = request;
     authorize(access.actor, "operate");
+    // An answer that cannot be stored beside its message would be lost, and with it whatever the agent asked.
+    const reason = notStorable({ ...request, idempotencyKey }) ?? (request.parts?.some((part) => { const raw = inlineBinary(part); return raw !== undefined && !decodeBinary(raw); })
+      ? "A file in this message is not valid base64." : undefined);
+    if (reason) throw new CommandError(reason, 400, "not_storable");
     // An accepted key stays accepted, whatever became of the task or the agent since.
     const accepted = await ports.commands.findByIdempotencyKey(organizationId, idempotencyKey);
     if (accepted) return this.repeated(access, request, accepted);
@@ -108,7 +116,7 @@ export class AcceptCommandService {
     access.require(agentId, "operate", skillId);
     if (task) {
       if (request.skillId && request.skillId !== task.skillId) throw new CommandError("Task skill cannot be changed.", 403);
-      if (request.contextId && request.contextId !== task.remoteContextId) throw new CommandError("Task context mismatch.", 403);
+      if (request.contextId && !sameConversation(request.contextId, task.remoteContextId)) throw new CommandError("Task context mismatch.", 403);
       // A2A terminal states are final, so the stored state cannot be stale in a way that matters: a finished task is never continued or canceled.
       if (terminalTask(task.state)) throw new CommandError("This task is finished. Start a new task in the same conversation.", 409, "task_terminal");
     } else if (request.contextId && !access.allows(agentId, "operate")) throw new CommandError("A skill-scoped send must start a new context.", 403);
@@ -142,7 +150,7 @@ export class AcceptCommandService {
     if (!created) return this.repeated(access, request, command);
     await ports.objects.claim(organizationId, [{ use: "command_payload", ownerId: command.id, digest: stored.digest, bytes }], this.options.store);
     await ports.outbox.enqueue({ id: randomUUID(), organizationId, topic: COMMAND_TOPIC, aggregateType: "TaskCommand", aggregateId: command.id,
-      orderingKey: orderingKey(request, task), payloadJson: { commandId: command.id }, availableAt: now, attempts: 0, status: "pending", leaseOwner: null,
+      orderingKey: orderingKey(request, task), payloadJson: { commandId: command.id, ...(!delivery && !this.options.selfReview ? { separateDuties: true } : {}) }, availableAt: now, attempts: 0, status: "pending", leaseOwner: null,
       leaseUntil: null, lastError: null, createdAt: now, processedAt: null });
     await ports.audit.append(organizationId, access.actor, { action: action === "send" ? "task.send.accepted" : "task.cancel.accepted", targetId: command.id,
       eventKey: `command:${command.id}`, agentId, taskId: command.taskId, ...(delivery ? { data: { approvalRequestId: delivery.requestId } } : {}) });

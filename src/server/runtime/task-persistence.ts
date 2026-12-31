@@ -8,6 +8,7 @@ import type { TaskHead } from "../application/ports/projection";
 import type { ArtifactStore } from "../application/ports/artifact-store";
 import { ObserveTaskService, eventDigest } from "../application/services/observe-task";
 import { TaskQueryService } from "../application/services/task-query";
+import { storableEvent, storableMessage } from "../application/services/storable-event";
 import { eventSubject } from "../application/services/task-projection";
 import { artifactStore } from "./artifact-store";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
@@ -52,7 +53,7 @@ export interface ObservationSession {
 /**
  * Shared command/worker ingestion adapter; callers never persist browser events. It answers with the task's header: reading the
  * content back would make every event cost as much as the task is long. It always acts as Taskbay itself: what an agent reports is
- * stored whole, no matter whose request brought it in.
+ * stored whole, no matter whose request brought it in, and repaired first where the database could not hold it.
  */
 export function createTaskObserver(session: ObservationSession, options: {
   orm?: MikroORM; store?: ArtifactStore;
@@ -70,13 +71,15 @@ export function createTaskObserver(session: ObservationSession, options: {
 } = {}) {
   const occurrences = new Map<string, number>();
   const directThreadId = randomUUID();
-  return async (event: JsonValue): Promise<TaskHead> => withRequestEntityManager(async (em) => {
+  const userMessage = session.userMessage ? storableMessage(session.userMessage) : undefined;
+  return async (received: JsonValue): Promise<TaskHead> => withRequestEntityManager(async (em) => {
+    const event = storableEvent(received);
     const access = await accessFor(em, systemActor("ingestion"));
     const organization = await createPersistenceRepositories(em, access).organizations.findById(session.organizationId);
     if (!organization) throw new Error("Unknown observation organization.");
     const store = options.store ?? artifactStore;
     const archived = await externalizeBinary(event, organization.id, store);
-    const user = session.userMessage ? await externalizeBinary(session.userMessage, organization.id, store) : undefined;
+    const user = userMessage ? await externalizeBinary(userMessage, organization.id, store) : undefined;
     const digest = eventDigest(event);
     const { kind, subject } = eventSubject(event);
     const ordinal = subject.append === true ? (occurrences.get(digest) ?? 0) : 0;
@@ -94,7 +97,7 @@ export function createTaskObserver(session: ObservationSession, options: {
         // identical untimestamped snapshot. Retries of that command stay stable.
         sourceKey: options.sourceKey ?? `${kind}:${digest}:${ordinal}${connection}${session.source === "command_response" && session.userMessage ? `:command:${session.requestId}` : ""}`,
         directThreadId, userMessage: user?.event,
-        userMessagePayloadDigest: session.userMessage ? eventDigest(session.userMessage) : undefined,
+        userMessagePayloadDigest: userMessage ? eventDigest(userMessage) : undefined,
         userMessageOriginalObjectKey: user?.originalEventObjectKey,
       });
       const files = [archived, ...(user ? [user] : [])];
