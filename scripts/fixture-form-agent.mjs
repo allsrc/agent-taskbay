@@ -151,12 +151,13 @@ export async function startFormAgent(port = 0) {
     }
     const message = rpc.params?.message;
     const taskId = message?.taskId ?? `form-task-${received.length}`;
-    const contextId = message?.contextId ?? "form-context";
+    // Each task gets a conversation of its own, as the protocol expects: an open approval holds every task in its conversation.
+    const contextId = message?.contextId ?? contexts.get(taskId) ?? `form-context-${received.length}`;
     const status = (state, text, parts) => ({ taskId, contextId, status: { state, timestamp: new Date().toISOString(),
       ...(parts || text ? { message: { messageId: `agent-${taskId}-${state}-${received.length}`, role: "ROLE_AGENT", parts: parts ?? [{ text }] } } : {}) } });
     if (rpc.method === "CancelTask") {
       cancelled.push(rpc.params.id);
-      response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { id: rpc.params.id, contextId: contexts.get(rpc.params.id) ?? "form-context", status: { state: "TASK_STATE_CANCELED", timestamp: new Date().toISOString() } } }));
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { id: rpc.params.id, contextId: contexts.get(rpc.params.id) ?? contextId, status: { state: "TASK_STATE_CANCELED", timestamp: new Date().toISOString() } } }));
       return;
     }
     if (!["SendMessage", "SendStreamingMessage"].includes(rpc.method)) {
