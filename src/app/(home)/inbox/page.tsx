@@ -6,20 +6,24 @@ import type { Route } from "next";
 import { useShallow } from "zustand/react/shallow";
 import { MessageSquare, Plus } from "lucide-react";
 import { AgentAvatar, StateChip } from "@/components/a2a/primitives";
+import { AgentStatusDot } from "@/components/agents/agent-status";
 import { AgentsIllustration, InboxClearIllustration } from "@/components/illustrations/empty-illustrations";
 import { ListSkeleton } from "@/components/patterns/collections";
 import { Panel } from "@/components/patterns/layout";
+import { useSession } from "@/components/session-context";
 import { buttonVariants } from "@/components/ui/button";
 import { groupConversations } from "@/lib/conversations";
 import { relativeTime } from "@/lib/format-time";
+import { waitsForYou } from "@/lib/inbox-view";
 import { useServerResource } from "@/lib/use-server-resource";
 import type { InboxPageView } from "@/shared/inbox-types";
-import { useAgentStore } from "@/store/agent-store";
+import { agentStatus } from "@/shared/agent-status";
+import { agentLabel, useAgentStore } from "@/store/agent-store";
 import { useTaskStore } from "@/store/task-store";
 import { cn } from "@/lib/utils";
 
 const STEPS = [
-  { title: "Connect an agent", text: "Paste its Agent Card URL.", href: "/agents?connect=1", cta: "Connect agent", icon: Plus },
+  { title: "Connect an agent", text: "Paste its Agent Card URL.", others: "An administrator adds agents and gives you access.", href: "/agents?connect=1", cta: "Connect agent", icon: Plus },
   { title: "Give it work", text: "Start a chat and ask it to do something.", href: "/chat", cta: "New chat", icon: MessageSquare },
   { title: "Decide what needs you", text: "Approvals and questions from agents show up here, on Home." },
 ];
@@ -29,14 +33,17 @@ const STEPS = [
  * The queue of what needs you is the list beside it.
  */
 export default function HomeOverview() {
+  const admin = useSession().role === "admin";
   const agents = useAgentStore((state) => state.agents);
   const agentsStatus = useAgentStore((state) => state.status);
   const tasks = useTaskStore(useShallow((state) => Object.values(state.tasks)));
   const tasksLoaded = useTaskStore((state) => state.loaded);
-  const needs = useServerResource<InboxPageView>("/api/inbox?view=needs-input&limit=1");
+  const needs = useServerResource<InboxPageView>("/api/inbox?view=needs-input&limit=100");
   const conversations = useMemo(() => groupConversations(tasks).slice(0, 5), [tasks]);
   const loadingAgents = agentsStatus === "idle" || agentsStatus === "loading";
-  const waiting = needs.data?.items.length ?? 0;
+  const listed = needs.data?.items ?? [];
+  const waiting = listed.filter(waitsForYou).length;
+  const others = listed.length - waiting;
 
   if (!loadingAgents && agents.length === 0) {
     return (
@@ -50,9 +57,9 @@ export default function HomeOverview() {
                 <span className="flex size-6 shrink-0 items-center justify-center rounded-full border bg-sunken text-[11px] text-muted-foreground tabular-nums">{index + 1}</span>
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium">{step.title}</div>
-                  <div className="text-sm text-muted-foreground">{step.text}</div>
+                  <div className="text-sm text-muted-foreground">{(!admin && step.others) || step.text}</div>
                 </div>
-                {step.href && step.icon && (
+                {step.href && step.icon && (admin || !step.others) && (
                   <Link href={step.href as Route} className={buttonVariants({ variant: index === 0 ? "default" : "outline", size: "sm" })}><step.icon /> {step.cta}</Link>
                 )}
               </li>
@@ -71,7 +78,8 @@ export default function HomeOverview() {
           {needs.loading ? "Loading…" : waiting === 0 ? "You're all caught up" : "Pick an item to review it"}
         </h2>
         <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-          {waiting === 0 ? "Nothing is waiting for you. New approvals and questions from agents appear in the list." : "Approve, answer or take ownership from the item itself."}
+          {waiting === 0 ? others > 0 ? `${others === 1 ? "The approval in the list waits" : `The ${others} approvals in the list wait`} for someone else. New questions from agents appear there too.`
+            : "Nothing is waiting for you. New approvals and questions from agents appear in the list." : "Approve, answer or take ownership from the item itself."}
         </p>
       </div>
 
@@ -95,7 +103,7 @@ export default function HomeOverview() {
                 const latest = real.at(-1);
                 return (
                   <li key={conversation.key}>
-                    <Link href={`/chat/${conversation.key}` as Route} className="flex flex-col gap-1 px-4 py-3 transition-colors hover:bg-muted/50 focus-visible:bg-muted">
+                    <Link href={`/chat/${conversation.key}` as Route} className="flex flex-col gap-1 px-4 py-3 transition-colors outline-none hover:bg-muted/50 focus-visible:bg-muted focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50">
                       <span className="flex items-start gap-2">
                         <span className="min-w-0 flex-1 truncate text-sm font-medium">{conversation.title}</span>
                         {latest && <StateChip state={latest.state} />}
@@ -120,15 +128,18 @@ export default function HomeOverview() {
             <div className="p-4" role="status" aria-label="Loading"><ListSkeleton rows={2} /></div>
           ) : (
             <ul className="divide-y">
-              {agents.slice(0, 6).map((agent) => (
-                <li key={agent.id}>
-                  <Link href={`/chat?agent=${agent.id}` as Route} className="flex items-center gap-3 px-4 py-2.5 transition-colors hover:bg-muted/50 focus-visible:bg-muted" title={agent.view ? "Start a chat" : undefined}>
-                    <AgentAvatar name={agent.view?.name ?? "Agent"} id={agent.id} size="sm" />
-                    <span className="min-w-0 flex-1 truncate text-sm font-medium">{agent.nickname ?? agent.view?.name ?? "Unreachable agent"}</span>
-                    <span className={cn("size-2 shrink-0 rounded-full", agent.view ? "bg-signal" : "bg-danger")} aria-label={agent.view ? "Reachable" : "Discovery failed"} />
-                  </Link>
-                </li>
-              ))}
+              {agents.slice(0, 6).map((agent) => {
+                const usable = agentStatus(agent) === "ready" && agent.canOperate;
+                return (
+                  <li key={agent.id}>
+                    <Link href={(usable ? `/chat?agent=${agent.id}` : `/agents/${agent.id}`) as Route} className="flex items-center gap-3 px-4 py-2.5 transition-colors outline-none hover:bg-muted/50 focus-visible:bg-muted focus-visible:ring-3 focus-visible:ring-inset focus-visible:ring-ring/50" title={usable ? "Start a chat" : "Open the agent"}>
+                      <AgentAvatar name={agentLabel(agent)} id={agent.id} size="sm" />
+                      <span className="min-w-0 flex-1 truncate text-sm font-medium">{agentLabel(agent)}</span>
+                      <AgentStatusDot agent={agent} />
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           )}
         </Panel>

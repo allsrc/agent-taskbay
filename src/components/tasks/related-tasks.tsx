@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { InfoCard, StateChip } from "@/components/a2a/primitives";
 import { Eyebrow } from "@/components/patterns/status";
+import { untitledTask } from "@/shared/task-view";
 import type { RelatedTasks as RelatedTasksView } from "@/shared/task-types";
 
 /** Only authorized summaries reach this component; remote IDs and titles never choose the destination. */
@@ -16,7 +17,7 @@ export function RelatedTasks({ related, onCancelRelated }: { related?: RelatedTa
             {tasks.map((task) => <li key={task.localId} className="flex flex-wrap items-center gap-2 py-2.5 first:pt-0 last:pb-0">
               <div className="min-w-0 flex-1 basis-40">
                 <Link href={`/tasks/${encodeURIComponent(task.localId)}`} className="block text-sm font-medium [overflow-wrap:anywhere] hover:underline">
-                  {task.title || `Task ${task.taskId.slice(0, 8)}`}
+                  {task.title || untitledTask(task.taskId)}
                 </Link>
                 <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{task.agentName}</span>
               </div>
