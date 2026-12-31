@@ -97,7 +97,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
       actions={
         <>
           {/* The way on comes first; when the notice below has it, this one steps back. */}
-          <Link href={`/chat/${conversationKey(task)}`} onClick={() => upsertTask(task)} className={buttonVariants({ variant: attention?.yours ? "outline" : "default" })}><MessageSquare /> Open in chat</Link>
+          <Link href={`/chat/${conversationKey(task)}`} onClick={() => upsertTask(task)} className={buttonVariants({ variant: attention?.yours || attention?.propose ? "outline" : "default" })}><MessageSquare /> Open in chat</Link>
           <Button variant="outline" onClick={resource.refresh}><RefreshCw /> Refresh</Button>
           {/* Only a running task can be followed live or canceled, so finished tasks don't show dead buttons. */}
           {active && task.canOperate && (
