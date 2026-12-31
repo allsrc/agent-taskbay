@@ -66,7 +66,9 @@ The migration job is a plain resource, not a Helm hook, so `helm template` and G
          hosts: [taskbay.example.com]
    ```
 
-   Every `A2A_*` setting is in the [configuration reference](../reference/configuration.md). Put non-secret ones under `config` and secret ones in the Secret.
+   Every `A2A_*` setting is in the [configuration reference](../reference/configuration.md). Put non-secret ones under `config` and secret ones in the Secret. Every pod gets both, so a setting that the web process and the worker must share is set once.
+
+   **If only one person will use this installation, add `A2A_APPROVAL_SELF_REVIEW: "allow"` under `config`.** With real sign-in nobody can approve work they caused, so that person could only reject and cancel ([why](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused)).
 
 3. Install from a checkout:
 
@@ -94,7 +96,7 @@ The migration job is a plain resource, not a Helm hook, so `helm template` and G
    curl -s http://127.0.0.1:3002/api/health/ready
    ```
 
-   Expected: `{"status":"ready","checks":{"configuration":"ok","database":"ok","schema":"ok"}}`.
+   Expected: `{"status":"ready","checks":{"configuration":"ok","database":"ok","schema":"ok","artifacts":"ok"}}`.
 
 The ingress requirements in [Production deployment, step 7](production-deployment.md#7-put-https-in-front) apply: do not buffer `text/event-stream`, set the idle timeout above 60 seconds, and leave `/api/webhooks/a2a/` reachable by agents if you use push.
 
@@ -104,7 +106,7 @@ The ingress requirements in [Production deployment, step 7](production-deploymen
 helm upgrade taskbay deploy/helm/agent-taskbay -f taskbay-values.yaml --set image.web.tag=NEW --set image.worker.tag=NEW --wait --timeout 10m
 ```
 
-The upgrade creates a new migration job (`...-migrate-<revision>`). New pods wait for it; old pods keep serving until the new ones are ready, which works because migrations only add to the schema. Back up first: [Upgrading and backups](upgrading-and-backups.md). Finished migration jobs are deleted after a day (`migration.ttlSecondsAfterFinished`).
+The upgrade creates a new migration job (`...-migrate-<revision>`). New pods wait for it; old pods keep serving until the new ones are ready, which works because migrations only add to the schema. Until they are gone, they follow their own rules: an older worker sends messages that a newer one would hold back for an approval. Back up first, and read what the release changes: [Upgrading and backups](upgrading-and-backups.md). Finished migration jobs are deleted after a day (`migration.ttlSecondsAfterFinished`).
 
 `helm rollback` rolls back the deployments, not the database. A pod of an older release refuses a database that a newer release already migrated (`wait-for-schema` fails with `newer than the v<n> this release knows`). To go back, restore the database backup taken before the upgrade.
 
@@ -115,7 +117,10 @@ The full list is in `deploy/helm/agent-taskbay/values.yaml`, with a comment on e
 | Value | Default | Effect |
 | --- | --- | --- |
 | `image.web.repository`, `image.worker.repository`, `.tag` | `agent-taskbay-web`, `agent-taskbay-worker`, the chart's `appVersion` | The images to run |
-| `config` | OIDC mode, single tenancy | Non-secret `A2A_*` settings |
+| `config` | OIDC mode, single tenancy | Non-secret `A2A_*` settings. An empty one is left out |
+| `config.A2A_APPROVAL_SELF_REVIEW` | unset, which is `deny` with OIDC | `allow` lets people approve work they had a part in. An installation with one person needs it |
+| `config.A2A_OIDC_CLIENT_AUTH` | unset, which is `client_secret_post` | `client_secret_basic` for providers that expect the client secret in a header, such as Okta by default |
+| `config.A2A_STREAM_CONCURRENCY` | unset, which is `8` | Task streams each worker pod keeps open at once. Raise it, or `worker.replicas`, when the metric `taskbay_streams_waiting` stays above 0 |
 | `secrets.existingSecret` / `secrets.values` | none | The Secret with `A2A_DATABASE_URL` and other secrets. Rendering fails with `Set secrets.existingSecret, or secrets.values.A2A_DATABASE_URL` when neither is given |
 | `web.replicas`, `worker.replicas` | `2`, `1` | Both may be scaled; workers coordinate through database leases |
 | `artifacts.existingClaim`, `.storageClassName`, `.accessModes`, `.size` | new claim, cluster default class, `ReadWriteMany`, `20Gi` | The shared artifact volume |

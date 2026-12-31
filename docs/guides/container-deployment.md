@@ -71,7 +71,7 @@ Compose builds both images, starts PostgreSQL 18, waits for it, runs the worker 
 curl -s http://127.0.0.1:3002/api/health/ready
 ```
 
-Expected: `{"status":"ready","checks":{"configuration":"ok","database":"ok","schema":"ok"}}`. Open <http://127.0.0.1:3002>. To remove everything, including the database and artifact volumes:
+Expected: `{"status":"ready","checks":{"configuration":"ok","database":"ok","schema":"ok","artifacts":"ok"}}`. Open <http://127.0.0.1:3002>. To remove everything, including the database and artifact volumes:
 
 ```bash
 POSTGRES_PASSWORD=demo docker compose -f compose.yaml -f compose.demo.yaml down -v
@@ -80,6 +80,8 @@ POSTGRES_PASSWORD=demo docker compose -f compose.yaml -f compose.demo.yaml down 
 ## Run it with OIDC
 
 1. In `deploy/compose/`, copy `taskbay.env.example` to `taskbay.env` and fill it in. Without it, readiness reports `"configuration":"failed"`, because OIDC is not configured. Each variable is described in the [configuration reference](../reference/configuration.md). `taskbay.env` holds secrets; the repository's `.gitignore` excludes it.
+
+   **If only one person will use this installation, set `A2A_APPROVAL_SELF_REVIEW=allow` in it.** With real sign-in nobody can approve work they caused, so that person could only reject and cancel ([why](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused)). The file is read by the web process and the worker, which both need the setting.
 2. Put the database password in a `.env` file next to `compose.yaml`, or export it:
 
    ```bash
@@ -102,16 +104,14 @@ POSTGRES_PASSWORD=demo docker compose -f compose.yaml -f compose.demo.yaml down 
 
 5. Point your HTTPS proxy at `127.0.0.1:3002` (`TASKBAY_PORT` changes the host port). The proxy requirements in [Production deployment, step 7](production-deployment.md#7-put-https-in-front) apply unchanged.
 
-To upgrade, build the new images and run `docker compose up -d --build` again. Compose re-runs `migrate` before it starts the new web and worker. Back up first: [Upgrading and backups](upgrading-and-backups.md).
+To upgrade, build the new images and run `docker compose up -d --build` again. Compose re-runs `migrate` before it starts the new web and worker. Back up first, and read what the release changes: [Upgrading and backups](upgrading-and-backups.md).
 
 ## Health checks
 
-| Probe | Use | Route |
-| --- | --- | --- |
 | Container | Probe | Route | Use |
 | --- | --- | --- | --- |
 | Web | Liveness | `GET :3002/api/health/live` | Restart when it stops answering |
-| Web | Readiness | `GET :3002/api/health/ready` | Send traffic only when configuration, database and schema are ready |
+| Web | Readiness | `GET :3002/api/health/ready` | Send traffic only when configuration, database, schema and artifact store are ready |
 | Worker | Liveness | `GET :3030/health/live` | Restart when a loop has stopped starting passes (`503` names it) |
 | Worker | Readiness | `GET :3030/health/ready` | Same checks as the web's readiness |
 

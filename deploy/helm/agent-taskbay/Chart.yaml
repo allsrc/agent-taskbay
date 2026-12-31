@@ -3,7 +3,7 @@ name: agent-taskbay
 description: Agent Taskbay, the human operations console for A2A agent workflows. Web and worker deployments, a migration job and health probes; bring your own PostgreSQL.
 type: application
 # The chart's own version. Raise it with any change to the chart.
-version: 0.1.0
+version: 0.1.1
 # The Agent Taskbay release the default image tags point at.
 appVersion: "1.0.0"
 kubeVersion: ">=1.27.0-0"

@@ -75,10 +75,13 @@ A2A_VAULT_ACTIVE_KEY=key-1
 A2A_ALLOWED_AGENT_ORIGINS=https://agent.example.com
 ```
 
-Optional: `A2A_PUSH_CALLBACK_ORIGIN` and `A2A_PUSH_SIGNING_KEY` (agent push), `A2A_NOTIFY_WEBHOOK_URL` and `A2A_NOTIFY_WEBHOOK_SECRET` ([notifications](./notifications.md)), `A2A_AGUI_ENABLED`.
+Optional: `A2A_PUSH_CALLBACK_ORIGIN` and `A2A_PUSH_SIGNING_KEY` (agent push), `A2A_NOTIFY_WEBHOOK_URL` and `A2A_NOTIFY_WEBHOOK_SECRET` ([notifications](./notifications.md)), `A2A_AGUI_ENABLED`, `A2A_OIDC_CLIENT_AUTH` (how the client secret is sent; see [Your provider](./sign-in-and-roles.md#your-provider)),
+`A2A_STREAM_CONCURRENCY` ([scaling](../operations/running-and-workers.md#scaling-and-leases)).
 
-Two things that surprise people:
+Three things that surprise people:
 
+- **If only one person will use this installation, add `A2A_APPROVAL_SELF_REVIEW=allow`**, for the web process and the worker. With real sign-in nobody can approve work they caused, so that person could only reject and cancel
+  ([why](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused)).
 - `NODE_ENV=production` must be set for the **worker** too. `next start` sets it for web; the worker runs under `tsx` and does not. Without it the worker applies development network rules.
 - Not every command loads `.env` files. `worker:tasks`, `security:credentials` and `db:projections:rebuild` do; `auth:provision` does not; whether `db:migrate` does is not verified here. When in doubt, export the
   variables in the shell or the service environment instead of relying on a file.
@@ -141,7 +144,7 @@ curl -i https://taskbay.example.com/api/auth/session
 Expected: `401` with `{"error":{"message":"Sign in to continue."}}`. That means the web process is up, the database answers and authentication is configured. A `503` means a configuration or database
 problem. Then:
 
-1. Sign in in a browser. You should land on the task list.
+1. Sign in in a browser. You should land on **Home**, or on the page you opened.
 2. Register an agent (Settings or the agent catalog) and send it a message.
 3. Stop the worker and send another message. The send is accepted and waits; start the worker and it proceeds. That is the split working.
 
@@ -151,7 +154,7 @@ Then check readiness, which a load balancer or orchestrator should also use:
 curl -s https://taskbay.example.com/api/health/ready
 ```
 
-Expected: `{"status":"ready","checks":{"configuration":"ok","database":"ok","schema":"ok"}}`. A `503` names the failing check; `"schema":"behind"` means
+Expected: `{"status":"ready","checks":{"configuration":"ok","database":"ok","schema":"ok","artifacts":"ok"}}`. A `503` names the failing check; `"schema":"behind"` means
 migrations are pending. Use `GET /api/health/live` for liveness. Both are described in the [HTTP API reference](../reference/http-api.md#health-routes).
 
 ## Scaling and availability
@@ -159,7 +162,7 @@ migrations are pending. Use `GET /api/health/live` for liveness. Both are descri
 | Process | How many | Notes |
 |---|---|---|
 | Web | Any number | Stateless. Share `A2A_AUTH_FLOW_KEY`, the vault ring and the artifact store. Leave `A2A_AUTO_MIGRATE` off. |
-| Worker | Any number | Each loop claims work with a database lease. Task streams are capped at 8 per process. |
+| Worker | Any number | Each loop claims work with a database lease. One process keeps up to `A2A_STREAM_CONCURRENCY` task streams open (8 by default). |
 | PostgreSQL | One | High availability, backups and failover are yours. |
 
 Cross-process live updates use a freshness token in PostgreSQL that web replicas poll; no message broker is required. "Any number" is by design; a replica-loss recovery test has not been done, so treat
@@ -193,7 +196,7 @@ More symptoms and messages: [Troubleshooting](../operations/troubleshooting.md).
 
 - Single organization per deployment (`A2A_AUTH_ORGANIZATION_SLUG`). See [Deployment model](../concepts/deployment-model.md).
 - No published images or chart repository, no tested replica-failure behaviour, no built-in TLS: HTTPS is the proxy's job.
-- Filesystem artifact storage only, with a 16 MiB limit per object. The artifact store has no delete or retention methods, so the directory only grows.
+- A stored object may be at most 16 MiB. Workers delete files that nothing uses, but tasks are kept forever, so the store still grows with use ([Unused files](../operations/running-and-workers.md#unused-files)).
 - Database upgrades may require migrations. Read the changelog before upgrading.
 
 ## Further reading

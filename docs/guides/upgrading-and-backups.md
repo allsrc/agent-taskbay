@@ -34,7 +34,7 @@ Then copy the artifact directory, for example with `rsync -a`, immediately after
 
 ## Upgrade
 
-1. Read the changelog for anything that needs manual steps.
+1. Read the changelog for anything that needs manual steps, starting with **Before you upgrade**. From 1.0.0, also read [Before you upgrade from 1.0.0](#before-you-upgrade-from-100).
 2. Back up (above).
 3. Stop the workers and the web process. This is the supported order: nothing runs against a schema it was not built for.
 4. Update the code and rebuild:
@@ -54,6 +54,15 @@ Then copy the artifact directory, for example with `rsync -a`, immediately after
 5. Apply migrations (see below).
 6. Start web, then workers.
 7. Check `curl -i https://YOUR_ORIGIN/api/auth/session` (expect 401 `Sign in to continue.`), sign in, open a task that existed before the upgrade, and send a message.
+
+### Before you upgrade from 1.0.0
+
+Check these before you start the new version.
+
+- **One person and real sign-in: set `A2A_APPROVAL_SELF_REVIEW=allow` first**, for the web process and the worker. Outside development sign-in, nobody can approve work they caused any more. Without the setting, a person who works alone can only reject approvals and cancel tasks. Local mode (`npx agent-taskbay`) needs nothing. See [If you work alone](approvals-and-ownership.md#if-you-work-alone).
+- **Two or more people: check that somebody else can decide.** For each agent that asks for approvals, at least two people need the `operator` or `admin` role and access to it. Administrators cannot approve work they caused either.
+- **Microsoft Entra ID: check `A2A_OIDC_ISSUER`.** Only `https://login.microsoftonline.com/<tenant ID>/v2.0` and its US Government and China hosts are accepted. With any other form nobody can sign in. People you added by `sub` keep working; add new ones by Object ID. See [Your provider](sign-in-and-roles.md#your-provider).
+- **Rules and scripts that match names:** the worker loops `reconciliation-1` and `reconciliation-2` are now one, `reconciliation`, and some audit entries have a new name. The [changelog](../../CHANGELOG.md#unreleased) lists them, with the answers that API clients see for the first time.
 
 ### Migrations
 
@@ -98,6 +107,7 @@ migrations table is rewritten to the single baseline. It is shown as schema v0 i
 
 - The supported order stays: stop the workers and the web process, migrate, start both.
 - If your installation rolls instead (Helm), replace the workers first. After the migration, web pods of the previous release report not ready (`schema: ahead`).
+- Until the last process of the previous release is gone, people can still decide their own work there, and its workers send messages without checking for an open approval.
 - The updates and the two index builds run in one transaction and block writes to `task_commands` until they finish. Plan for that on a large installation: 100,000 commands took about 5 seconds on embedded PGlite; PostgreSQL was not timed.
 - A command that was answered by a direct message before the upgrade stays linked to no task, and one that was answered by another task stays linked to that one. New commands are linked exactly, and so are messages that are still waiting to be sent when you upgrade.
 
