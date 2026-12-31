@@ -1,4 +1,4 @@
-import type { AgentDirectory, AgentRegistry, RegistryPorts, RegistryUnitOfWork, StoredCard } from "../ports/agent-registry";
+import type { AgentDirectory, AgentRegistry, CheckOutcomes, RegistryPorts, RegistryUnitOfWork, StoredCard } from "../ports/agent-registry";
 import { systemActor, type Actor } from "../ports/actor";
 import { AgentCatalogService, catalogEntry } from "./agent-catalog";
 import { authorize } from "./authorization";
@@ -10,11 +10,12 @@ type Work<T> = (catalog: AgentCatalogService, ports: RegistryPorts) => Promise<T
 
 /** Who may see, add and remove agents. An agent somebody may not see does not exist for them. */
 export class AgentRegistryService implements AgentDirectory {
-  private imported?: Promise<void>;
+  private importing?: Promise<void>;
+  private imported = false;
 
   constructor(private readonly options: { unitOfWork: RegistryUnitOfWork; environmentUrls: () => string[]; legacyUrls: () => Promise<string[]> }) {}
 
-  /** The registry as this actor sees it. Every actor's view waits for the same one import of older agents. */
+  /** The registry as this actor sees it. Everyone in the first organization waits for the same one import of older agents. */
   as(actor: Actor): AgentRegistry {
     const execute = async <T>(work: Work<T>) => {
       await this.importOnce(actor);
@@ -60,22 +61,33 @@ export class AgentRegistryService implements AgentDirectory {
     };
   }
 
+  outcomes(organizationId: string): CheckOutcomes {
+    const write = (work: (catalog: AgentCatalogService) => Promise<void>) =>
+      this.options.unitOfWork.inOrganization(organizationId, (ports) => work(this.catalogOf(ports)));
+    return {
+      recordDiscovery: (id, snapshot) => write((catalog) => catalog.recordDiscovery(id, snapshot)),
+      recordFailure: (id) => write((catalog) => catalog.recordFailure(id)),
+    };
+  }
+
+  private catalogOf({ agents, organization }: Pick<RegistryPorts, "agents" | "organization">) {
+    return new AgentCatalogService(agents, organization.id, organization.slug === HOME_ORGANIZATION ? this.options.environmentUrls() : []);
+  }
+
   private run<T>(actor: Actor, work: Work<T>) {
     return this.options.unitOfWork.run(actor, async (ports) => {
-      const catalog = new AgentCatalogService(ports.agents, ports.organization.id, ports.organization.slug === HOME_ORGANIZATION ? this.options.environmentUrls() : []);
+      const catalog = this.catalogOf(ports);
       await catalog.seedEnvironment();
       return work(catalog, ports);
     });
   }
 
   private async importOnce(actor: Actor) {
-    if (!this.imported && actor.kind === "person" && await this.options.unitOfWork.run(actor, async ({ organization }) => organization.slug) !== HOME_ORGANIZATION) return;
-    if (!this.imported) {
-      const attempt = this.imported = this.importOlderAgents();
-      // The next request tries again, for example after someone repaired the file.
-      void attempt.catch(() => { if (this.imported === attempt) this.imported = undefined; });
-    }
-    await this.imported;
+    if (this.imported) return;
+    // Asked before joining an import that is running: a broken file concerns the first organization only.
+    if (actor.kind === "person" && await this.options.unitOfWork.run(actor, async ({ organization }) => organization.slug) !== HOME_ORGANIZATION) return;
+    // After a failure the next request tries again, for example when someone has repaired the file.
+    await (this.importing ??= this.importOlderAgents().then(() => { this.imported = true; }).finally(() => { this.importing = undefined; }));
   }
 
   private async importOlderAgents() {

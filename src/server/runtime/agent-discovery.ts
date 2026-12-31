@@ -45,11 +45,12 @@ async function askForCard(actor: PersonActor, agent: RegisteredAgent, timeoutMs:
 }
 
 async function askAndRecord(actor: PersonActor, agent: RegisteredAgent, { registry = agentRegistry(), orm, timeoutMs = CHECK_TIMEOUT_MS }: CheckOptions) {
-  const own = registry.as(actor);
+  // Others may be waiting for this check, so its outcome must not depend on what the person who started it may still do when it ends.
+  const outcomes = registry.outcomes(actor.organizationId);
   try {
     const discovery = await withinTime(askForCard(actor, agent, timeoutMs, orm), timeoutMs);
     const { card } = discovery;
-    await own.recordDiscovery(agent.id, {
+    await outcomes.recordDiscovery(agent.id, {
       signatureStatus: discovery.trust ?? "unsigned",
       resolvedCardUrl: discovery.resolvedCardUrl ?? null,
       rawCardJson: discovery.rawCard as JsonValue,
@@ -65,12 +66,12 @@ async function askAndRecord(actor: PersonActor, agent: RegisteredAgent, { regist
     return discovery;
   } catch (error) {
     // Also when the card could not be stored: an agent must not look as if it were being checked for ever.
-    await own.recordFailure(agent.id).catch(() => undefined);
+    await outcomes.recordFailure(agent.id).catch(() => undefined);
     throw error;
   }
 }
 
-/** One check per agent at a time in this process. Whoever asks meanwhile gets the same answer. */
+/** One check per agent at a time in this process. Whoever asks meanwhile gets the same answer. Only for someone who may see the agent. */
 function check(actor: PersonActor, agent: RegisteredAgent, options: CheckOptions): Promise<Discovery> {
   const current = running.get(agent.id);
   if (current) return current;
@@ -81,8 +82,11 @@ function check(actor: PersonActor, agent: RegisteredAgent, options: CheckOptions
 
 /** Asks an agent for its card now and stores the outcome. Returns the card as this person may see it. */
 export async function checkAgent(actor: PersonActor, agent: RegisteredAgent, options: CheckOptions = {}) {
+  if (!await (options.registry ?? agentRegistry()).as(actor).get(agent.id)) throw new Error("Unknown agent.");
   const discovery = await check(actor, agent, options);
+  // Asked again, because the answer can take a while and this person's access can have changed since.
   const access = await withRequestEntityManager((em) => accessFor(em, actor), options.orm);
+  if (!access.discovers(agent.id)) throw new Error("Unknown agent.");
   const card = filterCard(access, agent.id, discovery.card);
   // The report names skills, so a person who sees only some of them gets its result without the findings.
   const report = card === discovery.card ? discovery.report : { ...discovery.report, issues: [], passed: [] };

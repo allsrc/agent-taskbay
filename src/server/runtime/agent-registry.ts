@@ -19,6 +19,12 @@ const registryUnitOfWork = (orm?: MikroORM): RegistryUnitOfWork => ({
     if (!organization) throw new Error("Unknown catalog organization.");
     return work({ access, organization, agents, cards: new DatabaseAgentCardReader(transaction), audit: new DatabaseAuditLog(transaction) });
   }), orm),
+  inOrganization: (organizationId, work) => withRequestEntityManager((em) => em.transactional(async (transaction) => {
+    const { organizations, agents } = createPersistenceRepositories(transaction);
+    const organization = await organizations.findById(organizationId);
+    if (!organization) throw new Error("Unknown catalog organization.");
+    return work({ organization, agents });
+  }), orm),
 });
 
 const registeredByEnvironment = () => (process.env.A2A_REGISTERED_AGENTS ?? "").split(",").map((url) => url.trim()).filter(Boolean);
@@ -39,6 +45,7 @@ export class DatabaseAgentRegistry implements AgentDirectory {
   }
 
   as(actor: Actor) { return this.service.as(actor); }
+  outcomes(organizationId: string) { return this.service.outcomes(organizationId); }
 }
 
 let registry: AgentDirectory | undefined;

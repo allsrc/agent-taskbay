@@ -7,7 +7,7 @@ import type { MikroORM } from "@mikro-orm/core";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { agentStatus } from "../../shared/agent-status";
 import { EncryptedDatabaseCredentialVault } from "../adapters/db/credential-vault";
-import { AgentCardSnapshotEntity, AgentEntity } from "../adapters/db/entities";
+import { AgentCardSnapshotEntity, AgentEntity, MembershipEntity } from "../adapters/db/entities";
 import { createGrant } from "../adapters/db/grant-repository";
 import { provisionIdentity } from "../adapters/db/identity-repository";
 import { createDatabaseOrm } from "../adapters/db/orm";
@@ -22,6 +22,8 @@ let directory: string, orm: MikroORM, registry: DatabaseAgentRegistry, server: S
 const asked = new Map<string, number>();
 const silent = new Set<string>();
 const cards = new Map<string, Record<string, unknown>>();
+/** What an agent waits for before it answers. */
+const hold = new Map<string, () => Promise<void>>();
 const held = new Set<Socket>();
 let tokenRequests = 0;
 const port = (of: { address(): unknown }) => (of.address() as AddressInfo).port;
@@ -31,10 +33,11 @@ const options = (timeoutMs = 60_000) => ({ orm, registry, timeoutMs });
 const card = (name: string, extra: Record<string, unknown> = {}) => ({ name, description: `${name} does things`, version: "1", protocolVersion: "1.0",
   supportedInterfaces: [{ url: `http://127.0.0.1:${port(server)}/a2a`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }], capabilities: {},
   defaultInputModes: ["text/plain"], defaultOutputModes: ["text/plain"], skills: [{ id: "public", name: "Public", description: "", tags: [] }, { id: "private", name: "Private", description: "", tags: [] }], ...extra });
-const answer: RequestListener = (request, response) => {
+const answer: RequestListener = async (request, response) => {
   const name = request.url!.slice(1).replace(".json", "");
   asked.set(name, (asked.get(name) ?? 0) + 1);
   if (silent.has(name)) return;
+  await hold.get(name)?.();
   response.setHeader("Content-Type", "application/json").end(JSON.stringify(cards.get(name) ?? card(name)));
 };
 const listen = async (one: Server | SocketServer) => { await new Promise<void>((done) => { one.listen(0, "127.0.0.1", done); }); };
@@ -119,6 +122,41 @@ it("keeps the last card of an agent that stops answering, and stores a card only
   await checkAgent(admin, agent, options());
   expect(await snapshots(agent.id)).toBe(2);
   expect((await listAgents(admin, options())).agents[0]).toMatchObject({ reachable: true, card: { version: "2" } });
+  await removeAll();
+});
+
+it("gives everyone who waits for one check the answer, also when the person who started it loses access", async () => {
+  const agent = await add("shared-check");
+  let answerNow = () => {};
+  const asking = new Promise<void>((reached) => { hold.set("shared-check", () => { reached(); return new Promise<void>((go) => { answerNow = go; }); }); });
+  const leaving = await person("leaving", "admin");
+  const started = await listAgents(leaving, options());
+  await asking;
+  const own = checkAgent(leaving, agent, options());
+  const other = checkAgent(admin, agent, options());
+  await listAgents(admin, options()); // By now both have been let in and wait.
+  await orm.em.fork().nativeUpdate(MembershipEntity, { id: leaving.membershipId }, { enabled: false });
+  const refused = expect(own).rejects.toMatchObject({ status: 401 });
+  answerNow();
+  expect(await other).toMatchObject({ card: { name: "shared-check" } });
+  await refused; await started.checks;
+  expect(asked.get("shared-check")).toBe(1);
+  expect((await listAgents(admin, options())).agents[0]).toMatchObject({ name: "shared-check", reachable: true, checking: false });
+  hold.delete("shared-check");
+  await removeAll();
+});
+
+it("reads the newest card of each kind when an older release stored many", async () => {
+  const [plain, extended] = [await add("many"), await add("extended")];
+  await (await listAgents(admin, options())).checks;
+  const sql = orm.em.fork().getConnection();
+  await sql.execute(`insert into agent_card_snapshots (id, agent_id, fetched_at, raw_card_json, normalized_card_json, compliance_json, digest, signature_status, kind)
+    select gen_random_uuid(), id, now() - (n || ' minutes')::interval, '{}', '{"name": "old", "skills": []}', '{}', 'old', 'unsigned', 'public' from agents, generate_series(1, 3) n where id in (?, ?)`, [plain.id, extended.id]);
+  await sql.execute(`insert into agent_card_snapshots (id, agent_id, fetched_at, raw_card_json, normalized_card_json, compliance_json, digest, signature_status, kind)
+    select gen_random_uuid(), ?, now() - (n || ' days')::interval, '{}', jsonb_build_object('name', 'extended', 'skills', jsonb_build_array(jsonb_build_object('id', 'extra-' || n, 'name', 'Extra', 'description', '', 'tags', '[]'::jsonb))), '{}', 'old', 'unsigned', 'extended'
+    from generate_series(1, 2) n`, [extended.id]);
+  const agents = (await listAgents(admin, options())).agents;
+  expect(agents.map((agent) => [agent.name, agent.extendedCard?.skills.map((skill) => skill.id)])).toEqual([["many", undefined], ["extended", ["extra-1"]]]);
   await removeAll();
 });
 

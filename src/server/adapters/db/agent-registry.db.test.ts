@@ -194,6 +194,26 @@ describe("PGlite durable registry", () => {
     });
   });
 
+  it("keeps a broken import away from other organizations, also while it runs", async () => {
+    await inTemporaryDirectory(async (directory) => {
+      const orm = await createDatabaseOrm({ profile: "pglite", dataDir: join(directory, "db") });
+      try {
+        await orm.migrator.up();
+        const organizations = createPersistenceRepositories(orm.em.fork()).organizations;
+        const [local, other] = [await organizations.getOrCreate({ id: randomUUID(), slug: "local", name: "Local", createdAt: new Date(), updatedAt: new Date() }),
+          await organizations.getOrCreate({ id: randomUUID(), slug: "other", name: "Other", createdAt: new Date(), updatedAt: new Date() })];
+        const [home, foreign] = await Promise.all([local, other].map(async ({ id, slug }) => personActor(await provisionIdentity(orm.em.fork(),
+          { issuer: "https://idp.example.test", subject: slug, organizationId: id, displayName: slug, role: "admin" }), "web")));
+        const legacyFilePath = join(directory, "agents.json");
+        await writeFile(legacyFilePath, "{invalid json");
+        const registry = new DatabaseAgentRegistry({ orm, legacyFilePath, environmentUrls: () => [] });
+        const [own, ...others] = await Promise.allSettled([registry.as(home).list(), registry.as(foreign).list(), registry.as(foreign).list()]);
+        expect(own.status).toBe("rejected");
+        expect(others).toEqual([{ status: "fulfilled", value: [] }, { status: "fulfilled", value: [] }]);
+      } finally { await orm.close(true); }
+    });
+  });
+
   it("starts without a legacy file and survives removal of that file", async () => {
     await inTemporaryDirectory(async (directory) => {
       const orm = await createDatabaseOrm({ profile: "pglite", dataDir: join(directory, "db") });
