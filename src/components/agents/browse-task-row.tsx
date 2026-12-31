@@ -6,7 +6,7 @@ import { CommandError } from "@/components/a2a/command-error";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { BrowseRowView } from "@/lib/browse-tasks";
 import type { CommandFailure } from "@/lib/command-failure";
-import { ago } from "./agent-status";
+import { ago } from "@/lib/format-time";
 
 /**
  * One task on the agent. Everything here came from the agent: it is shown as text, never as markup or a link, and never chooses a label or a color.

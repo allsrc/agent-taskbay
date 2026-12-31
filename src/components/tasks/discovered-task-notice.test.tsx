@@ -31,6 +31,8 @@ describe("DiscoveredTaskNotice", () => {
 describe("DiscoveredMarker", () => {
   it("says when Taskbay found the task", () => {
     const now = Date.parse("2026-10-10T12:00:00Z");
-    expect(renderToStaticMarkup(<DiscoveredMarker task={{ createdAt: "2026-10-10T11:00:00Z", discoveredAt: "2026-10-10T11:56:00Z" }} now={now} />)).toContain("Started outside Taskbay · found 4m ago");
+    const found = (discoveredAt: string) => renderToStaticMarkup(<DiscoveredMarker task={{ createdAt: "2026-10-10T11:00:00Z", discoveredAt }} now={now} />);
+    expect(found("2026-10-10T11:56:00Z")).toContain("Started outside Taskbay · found 4m ago");
+    expect(found("2026-10-10T11:59:50Z")).toContain("Started outside Taskbay · found just now");
   });
 });

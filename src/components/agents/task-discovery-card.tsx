@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { AUTOMATIC_DISCOVERY_AVAILABLE, DISCOVERY_MODES, modeAllowedByCap, type DiscoveryModeValue, type DiscoveryStatusView } from "@/lib/browse-tasks";
-import { ago } from "./agent-status";
+import { ago } from "@/lib/format-time";
 import { useAgentSetting } from "./use-agent-setting";
 
 /** What the card shows. Static, so every state can be checked without a browser; the container below supplies the data and the actions. */

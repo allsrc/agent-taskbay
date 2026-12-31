@@ -2,7 +2,7 @@ import { Loader2, RefreshCw } from "lucide-react";
 import { Callout } from "@/components/patterns/data-display";
 import { Pill, StatusDot } from "@/components/patterns/status";
 import { Button } from "@/components/ui/button";
-import { relativeTime } from "@/lib/format-time";
+import { ago } from "@/lib/format-time";
 import { agentStatus, type AgentStatus } from "@/shared/agent-status";
 import type { Tone } from "@/shared/tone";
 import type { CatalogAgent } from "@/store/agent-store";
@@ -14,9 +14,6 @@ export const AGENT_STATUS: Record<AgentStatus, { label: string; tone: Tone }> = 
   unreachable: { label: "Unreachable", tone: "danger" },
   checking: { label: "Checking", tone: "neutral" },
 };
-
-/** "5m ago" or "just now", to go inside a sentence. */
-export const ago = (iso: string, now?: number) => { const age = relativeTime(iso, now); return age === "now" ? "just now" : `${age} ago`; };
 
 export const bindingName = (binding: string) => binding.toUpperCase() === "GRPC" ? "gRPC" : binding;
 
