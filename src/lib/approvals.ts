@@ -68,7 +68,7 @@ export function executionSummary(execution: Pick<DecisionExecutionView, "status"
     failed: "Could not be delivered", uncertain: "Delivery outcome unknown — not resent automatically",
   };
   const base = labels[execution.status];
-  return execution.observedTaskState ? `${base}; the task is now ${stateLabel(execution.observedTaskState).toLowerCase()}` : base;
+  return execution.observedTaskState ? `${base}; task is now ${stateLabel(execution.observedTaskState).toLowerCase()}` : base;
 }
 
 /**

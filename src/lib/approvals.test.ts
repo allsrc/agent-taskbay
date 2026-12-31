@@ -36,7 +36,7 @@ describe("approval helpers", () => {
   });
   it("summarizes delivery honestly, including the unknown outcome", () => {
     expect(executionSummary({ status: "pending", observedTaskState: null, error: null })).toBe("Queued to send to the agent");
-    expect(executionSummary({ status: "succeeded", observedTaskState: "TASK_STATE_COMPLETED", error: null })).toBe("Delivered to the agent; the task is now completed");
+    expect(executionSummary({ status: "succeeded", observedTaskState: "TASK_STATE_COMPLETED", error: null })).toBe("Delivered to the agent; task is now completed");
     expect(executionSummary({ status: "uncertain", observedTaskState: null, error: null })).toMatch(/not resent automatically/);
   });
   it("reuses a key for an identical retry and issues a new key for changed input", () => {
