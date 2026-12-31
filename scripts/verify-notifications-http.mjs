@@ -107,9 +107,10 @@ try {
 
   // Approvals: the requester hears that an unreviewed approval expired (the worker acts as the system).
   const open = { taskId: owned.localId, requestKey: "brief", title: "Short lived", summary: "", risk: "low", action: { kind: "send_message", text: "SECRET-PROPOSAL" },
-    expiresAt: new Date(Date.now() + 2000).toISOString(), policy: { separationOfDuties: false } };
+    policy: { separationOfDuties: false } };
   const approvalTask = await task("approval");
-  assert.equal((await call("/api/decisions", { method: "POST", body: JSON.stringify({ ...open, taskId: approvalTask.localId }) })).status, 201);
+  // The two seconds start when the approval is opened: creating its task can take longer than that on a busy machine.
+  assert.equal((await call("/api/decisions", { method: "POST", body: JSON.stringify({ ...open, taskId: approvalTask.localId, expiresAt: new Date(Date.now() + 2000).toISOString() }) })).status, 201);
   const expired = await until(async () => (await inbox()).items.find((item) => item.kind === "approval.expired"), "expiry notification");
   assert.match(expired.link, /^\/approvals\/[0-9a-f-]{36}$/);
   assert.ok(!JSON.stringify(await inbox()).includes("SECRET-PROPOSAL"), "Proposal text never appears in notifications.");
