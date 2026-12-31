@@ -27,7 +27,9 @@ interface Words {
   request: string;
   /** A person by the field that holds their user or membership ID, or else `unknown`. */
   person(field: string, unknown?: string): string;
-  /** The person whose membership the entry is about. */
+  /** The same for the person something was done to: "yourself" when you did it. */
+  whom(field: string): string;
+  /** The person whose membership the entry is about, like `whom`. */
   member: string;
   /** The team with its name, or just "a team". */
   team: string;
@@ -39,13 +41,15 @@ interface Words {
 const count = (value: number, one: string, many = `${one}s`) => `${value} ${value === 1 ? one : many}`;
 /** Who a grant is for. */
 const grantee = (w: Words) => w.text("subjectType") === "organization" ? "everyone in the organization"
-  : w.text("subjectType") === "team" ? (w.has("teamName") ? w.team : "a team") : w.person("subjectId");
+  : w.text("subjectType") === "team" ? (w.has("teamName") ? w.team : "a team") : w.whom("subjectId");
 const access = (w: Words) => `${w.text("permission") === "operate" ? "read and operate" : "read"} access to ${w.agent}${w.has("skillId") ? ` for the skill “${w.text("skillId")}”` : ""}`;
 
 const HELD: Record<string, string> = { approval_open: "an approval opened first", sender_not_permitted: "the sender no longer had access" };
 /** Added to what was sent while it did not arrive. An older entry says nothing about it. */
 const NOT_THERE: Record<string, string> = { pending: " (still queued)", dispatching: " (on its way)", failed: " (not delivered)", rejected: " (not accepted)", uncertain: " (delivery unknown)" };
-const arrived = (w: Words) => NOT_THERE[w.text("delivery") ?? ""] ?? "";
+const arrived = (w: Words) => (HELD[w.text("errorKind") ?? ""] ? " (held back)" : NOT_THERE[w.text("delivery") ?? ""] ?? "");
+/** Whose role it is. */
+const theRole = ({ member }: Words) => (member === "yourself" ? "your own role" : member === "you" ? "your role" : `the role of ${member}`);
 const was = (w: Words) => (w.has("fromMembershipId") ? ` (was ${w.person("fromMembershipId")})` : "");
 
 const SENTENCE: Record<AuditAction, (words: Words) => string> = {
@@ -54,15 +58,15 @@ const SENTENCE: Record<AuditAction, (words: Words) => string> = {
   "identity.provisioned": ({ actor, member }) => `${actor} set up access for ${member}`,
   "identity.relinked": ({ actor }) => `${actor} signed in with an Object ID for the first time`,
   "member.provisioned": (w) => `${w.actor} added ${w.member}${w.has("role") ? ` with the role ${w.text("role")}` : ""}`,
-  "member.role_changed": (w) => `${w.actor} changed the role of ${w.member}${w.has("role") ? `${w.has("previousRole") ? ` from ${w.text("previousRole")}` : ""} to ${w.text("role")}` : ""}`,
+  "member.role_changed": (w) => `${w.actor} changed ${theRole(w)}${w.has("role") ? `${w.has("previousRole") ? ` from ${w.text("previousRole")}` : ""} to ${w.text("role")}` : ""}`,
   "member.deactivated": ({ actor, member }) => `${actor} deactivated ${member}`,
   "member.reactivated": ({ actor, member }) => `${actor} reactivated ${member}`,
   "team.created": ({ actor, team }) => `${actor} created ${team}`,
   "team.renamed": (w) => (w.has("previousName") && w.has("teamName") ? `${w.actor} renamed the team “${w.text("previousName")}” to “${w.text("teamName")}”` : `${w.actor} renamed ${w.team}`),
   "team.disabled": ({ actor, team }) => `${actor} disabled ${team}`,
   "team.enabled": ({ actor, team }) => `${actor} enabled ${team} again`,
-  "team.member_added": (w) => `${w.actor} added ${w.person("membershipId")} to ${w.team}`,
-  "team.member_removed": (w) => `${w.actor} removed ${w.person("membershipId")} from ${w.team}`,
+  "team.member_added": (w) => `${w.actor} added ${w.whom("membershipId")} to ${w.team}`,
+  "team.member_removed": (w) => `${w.actor} removed ${w.whom("membershipId")} from ${w.team}`,
   "access.granted": (w) => `${w.actor} gave ${grantee(w)} ${w.has("permission") ? access(w) : `access to ${w.agent}`}`,
   "access.revoked": (w) => `${w.actor} took ${w.has("permission") ? access(w) : `access to ${w.agent}`} away from ${grantee(w)}`,
   "agent.registered": ({ actor, agent }) => `${actor} connected ${agent}`,
@@ -85,12 +89,12 @@ const SENTENCE: Record<AuditAction, (words: Words) => string> = {
   "task.discovery.paused": ({ actor, agent }) => `${actor} paused task discovery for ${agent}`,
   // An approval's text was written by the agent or a proposer. Whoever approved it did not type it.
   "task.send.accepted": (w) => (w.has("decisionId") ? `Text sent to ${w.agent} by ${w.actor === "You" ? "your" : `${w.actor}'s`} approval${arrived(w)}` : `${w.actor} sent a message to ${w.agent}${arrived(w)}`),
-  "task.send.held": (w) => `${w.actor} held back a message from ${w.person("senderUserId")} to ${w.agent}${HELD[w.text("errorKind") ?? ""] ? `: ${HELD[w.text("errorKind")!]}` : ""}`,
+  "task.send.held": (w) => `${w.actor} held back ${w.has("decisionId") ? `the text for ${w.agent} that ${w.person("senderUserId")} approved` : `a message from ${w.person("senderUserId")} to ${w.agent}`}${HELD[w.text("errorKind") ?? ""] ? `: ${HELD[w.text("errorKind")!]}` : ""}`,
   "task.cancel.accepted": (w) => `${w.actor} asked ${w.agent} to cancel the task${arrived(w)}`,
   "task.cancel.related": (w) => `${w.actor} canceled ${w.number("canceled")} of ${count(w.number("requested"), "task")} in one go`,
   "task.claimed": ({ actor }) => `${actor} claimed the task`,
   "task.released": (w) => `${w.actor} released the task${was(w)}`,
-  "task.assigned": (w) => `${w.actor} assigned the task to ${w.person("toMembershipId")}${was(w)}`,
+  "task.assigned": (w) => `${w.actor} assigned the task to ${w.whom("toMembershipId")}${was(w)}`,
   "task.due_set": (w) => `${w.actor} set the due time${w.has("dueAt") ? ` to ${formatDateTime(w.text("dueAt")!)}` : ""}`,
   "task.due_cleared": ({ actor }) => `${actor} cleared the due time`,
   "task.escalated": (w) => (w.has("toMembershipId") ? `Overdue task escalated from ${w.person("fromMembershipId", "nobody")} to ${w.person("toMembershipId")}`
@@ -107,7 +111,7 @@ const SENTENCE: Record<AuditAction, (words: Words) => string> = {
   "decision.edit": ({ actor, request }) => `${actor} edited and approved ${request}`,
   "decision.reject": ({ actor, request }) => `${actor} rejected ${request}`,
   "decision.request_changes": ({ actor, request }) => `${actor} asked for changes to ${request}`,
-  "decision.delegate": (w) => `${w.actor} handed ${w.request} to ${w.person("delegateMembershipId")}`,
+  "decision.delegate": (w) => `${w.actor} handed ${w.request} to ${w.whom("delegateMembershipId")}`,
   "decision.expired": ({ request }) => `${request} expired without a decision`,
   "decision.superseded": ({ request }) => `${request} was superseded and can no longer authorize anything`,
 };
@@ -153,6 +157,7 @@ function factsOf(entry: AuditEntryView): AuditDescription["facts"] {
 export function describeEntry(entry: AuditEntryView, { people, agents, viewer }: AuditNames): AuditDescription {
   const { data } = entry;
   const nameOf = (id: unknown, unknown: string) => typeof id !== "string" || !id ? unknown : id === viewer.userId || id === viewer.membershipId ? "you" : people[id] ?? unknown;
+  const whom = (id: unknown) => { const name = nameOf(id, "someone"); return name === "you" && entry.actorUserId === viewer.userId ? "yourself" : name; };
   const actor = entry.actorUserId ? entry.actorUserId === viewer.userId ? "You" : people[entry.actorUserId] ?? "A former member" : data.actorType === "agent" ? "The agent" : "Taskbay";
   const text = (field: string) => { const value = data[field]; return value === null || value === undefined || value === "" ? undefined : String(value); };
   const { action } = currentAuditAction(entry.kind);
@@ -163,7 +168,8 @@ export function describeEntry(entry: AuditEntryView, { people, agents, viewer }:
     agent: (entry.agentId && agents[entry.agentId]?.name) || "an agent",
     request: title ? `“${title}”` : "an approval request",
     person: (field, unknown = "someone") => nameOf(data[field], unknown),
-    member: nameOf(data.userId ?? entry.subjectId, "someone"),
+    whom: (field) => whom(data[field]),
+    member: whom(data.userId ?? entry.subjectId),
     team: team ? `the team “${team}”` : "a team",
     number: (field) => Number(data[field]) || 0,
   };

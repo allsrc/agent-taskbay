@@ -52,6 +52,17 @@ describe("audit descriptions", () => {
     expect(say("access.granted", { subjectType: "organization", subjectId: "o", permission: "read", skillId: null })).toBe("Alice gave everyone in the organization read access to Deployer");
     expect(say("access.revoked", { subjectType: "team", subjectId: "x", teamName: "Ops", permission: "read" })).toBe("Alice took read access to Deployer away from the team “Ops”");
   });
+  it("words what you did to yourself, and what others did to you", () => {
+    const you = { actorUserId: "u-bob" }, bob = { membershipId: "m-bob" };
+    expect(say("team.member_added", { ...bob, teamName: "Ops" }, you)).toBe("You added yourself to the team “Ops”");
+    expect(say("team.member_removed", { ...bob, teamName: "Ops" }, you)).toBe("You removed yourself from the team “Ops”");
+    expect(say("access.granted", { subjectType: "membership", subjectId: "m-bob", permission: "operate" }, you)).toBe("You gave yourself read and operate access to Deployer");
+    expect(say("member.provisioned", { userId: "u-bob", role: "admin" }, you)).toBe("You added yourself with the role admin");
+    expect(say("member.role_changed", { userId: "u-bob", previousRole: "admin", role: "viewer" }, you)).toBe("You changed your own role from admin to viewer");
+    expect(say("member.role_changed", { userId: "u-bob", previousRole: "viewer", role: "admin" })).toBe("Alice changed your role from viewer to admin");
+    expect(say("task.assigned", { fromMembershipId: "m-bob", toMembershipId: "m-bob" }, you)).toBe("You assigned the task to yourself (was you)");
+    expect(say("task.assigned", { toMembershipId: "m-cy" }, you)).toBe("You assigned the task to Cy");
+  });
   it("names the agent and the value of changed settings", () => {
     expect(say("agent.nickname.set", { nickname: "Robo" })).toBe("Alice gave Deployer the nickname “Robo”");
     expect(say("task.discovery.mode_changed", { mode: "auto" })).toBe("Alice set task discovery for Deployer to “Automatic”");
@@ -70,6 +81,11 @@ describe("audit descriptions", () => {
     const held = describeAs({ ...bySystem, kind: "task.send.held", data: { ...sent, delivery: "rejected", errorKind: "approval_open", senderUserId: "u-cy", reason: "command-dispatch" } });
     expect(held.summary).toBe("Taskbay held back a message from Cy to Deployer: an approval opened first");
     expect(held.facts[0]).toEqual(["Delivery", "Held back by Taskbay: an approval opened first"]);
+    const heldBack = { ...sent, delivery: "rejected", errorKind: "approval_open" };
+    expect(say("task.send.accepted", heldBack), "the agent never saw it, so it did not refuse it").toBe("Alice sent a message to Deployer (held back)");
+    expect(say("task.send.accepted", { ...heldBack, decisionId: "d" })).toBe("Text sent to Deployer by Alice's approval (held back)");
+    expect(say("task.send.held", { ...heldBack, decisionId: "d", senderUserId: "u-alice" }, bySystem), "who approved a text did not write it")
+      .toBe("Taskbay held back the text for Deployer that Alice approved: an approval opened first");
     expect(describeAs({ kind: "task.send.accepted", data: { delivery: "rejected", errorKind: "task_not_found" } }).facts).toEqual([["Delivery", "Refused by the agent (task not found)"]]);
   });
   it("has a sentence for every action, also when the entry holds nothing else", () => {
