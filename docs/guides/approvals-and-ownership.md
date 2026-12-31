@@ -22,7 +22,7 @@ Agents ask people for things: input, approval, or just attention. The console tu
 | Done | Finished tasks and closed approvals |
 | All | Everything you can see |
 
-Filters: **Show** (Everything, Tasks, Approvals) and **Risk** (Any, High, Medium, Low). Each row shows the agent, how long ago it changed, the assignee, an expiry or due time, and "escalated" when it has been escalated. An approval you may not decide says "Someone else must decide" and is not counted in the badge. The list loads 30 items at a time with **Load more**. Saved views, free-text search and bulk actions do not exist yet ([#5](https://github.com/allsrc/agent-taskbay/issues/5)). To see only approvals, set **Show** to Approvals.
+Filters: **Show** (Everything, Tasks, Approvals) and **Risk** (Any, High, Medium, Low). Each row shows the agent, how long ago it changed, the assignee, an expiry or due time, and "escalated" when it has been escalated. An approval you may not decide because you had a part in the work says "Someone else must decide" and is not counted in the badge. The list loads 30 items at a time with **Load more**. Saved views, free-text search and bulk actions do not exist yet ([#5](https://github.com/allsrc/agent-taskbay/issues/5)). To see only approvals, set **Show** to Approvals.
 
 An item opens beside the list, which stays as it is, so you can work through it one by one. An approval has one address, `/approvals/<id>`, wherever you open it from; older links to `/inbox/approvals/<id>` lead there.
 
