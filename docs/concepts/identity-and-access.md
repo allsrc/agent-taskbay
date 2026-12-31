@@ -69,7 +69,7 @@ Every read and every change is made as an **actor**, and the code that does it i
 
 If nobody is known, nothing is allowed. A person's membership, role and grants are read again inside each unit of work, so someone who was demoted a moment ago has only what they hold now, even if their request started earlier. Browsing and tracking an agent's tasks checks again when the agent has answered. Each accepted message, cancellation, approval decision, assignment, note and tracked task is stored with the person, the way they came in, the agent and the task.
 
-Some parts still take the signed-in person from the request instead of being told: agent cards and an agent's discovery status, and **Administration**. They check the same roles and grants.
+Agent cards and an agent's discovery status still take the signed-in person from the request instead of being told. They check the same roles and grants.
 
 ### What access checks do not cover
 
