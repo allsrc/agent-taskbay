@@ -125,7 +125,10 @@ export async function trackRemoteTask(actor: PersonActor, agentId: string, input
   // The browser contributed only an ID. What is stored is what the agent returned, observed like any other task update.
   const view = await createTaskObserver({ organizationId, agentId: agent.id, tenant, sessionId: randomUUID(), requestId: randomUUID(),
     source: "reconcile", origin: "discovered", trackedByUserId: actor.userId },
-  { orm: options.orm, store: options.store ?? artifactStore, onObserved: (task, _event, transaction) => new DatabaseAuditLog(transaction).append(organizationId, actor,
+  { orm: options.orm, store: options.store ?? artifactStore,
+    // And once more in the transaction that stores it: saving its files can take a while too.
+    beforeObserve: async (transaction) => { await discoverable(transaction, actor, agentId); },
+    onObserved: (task, _event, transaction) => new DatabaseAuditLog(transaction).append(organizationId, actor,
     { action: "task.discovery.tracked", targetId: task.localId, eventKey: `track:${task.localId}`, agentId: agent.id, taskId: task.localId }) })(event);
   return { localId: view.localId, created: true };
 }

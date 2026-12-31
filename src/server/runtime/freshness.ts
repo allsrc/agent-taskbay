@@ -1,5 +1,6 @@
 import type { MikroORM } from "@mikro-orm/core";
 import type { PersonActor } from "../application/ports/actor";
+import { AuthenticationError } from "../application/ports/identity";
 import type { RealtimePublisher } from "../application/ports/realtime";
 import { FreshnessDispatcher } from "../application/services/task-freshness";
 import { DatabaseFreshness } from "../adapters/db/database-freshness";
@@ -23,12 +24,16 @@ function liveFreshnessReader() {
   return state.__a2aSharedFreshness ??= new CoalescedFreshnessReader(new DatabaseFreshness());
 }
 
-/** Tells this person's open pages that something in their organization changed, without saying what. It ends within a minute, and the page then opens a new one. */
+/** Tells this person's open pages that something in their organization changed, without saying what. It ends within a minute, and the page then opens a new one. Someone who was deactivated is told nothing more. */
 export async function openFreshness(actor: PersonActor, signal: AbortSignal, orm?: MikroORM) {
-  await withRequestEntityManager((em) => accessFor(em, actor), orm);
+  const check = () => withRequestEntityManager((em) => accessFor(em, actor), orm);
+  await check();
   const reader = liveFreshnessReader();
   await reader.readToken(actor.organizationId); // Fail before the caller has sent streaming headers.
-  return freshnessStream(reader, actor.organizationId, signal);
+  return freshnessStream(reader, actor.organizationId, signal, { allowed: () => check().then(() => true, (error) => {
+    if (error instanceof AuthenticationError) return false;
+    throw error;
+  }) });
 }
 
 export function createFreshnessDispatcher(options: { orm?: MikroORM; publisher?: RealtimePublisher } = {}) {

@@ -280,6 +280,18 @@ function suite(open: (directory: string) => DatabaseConfig) {
     expect(await next()).toBeUndefined();
   });
 
+  it("ends an open stream of changes when the person reading it is deactivated", async () => {
+    const watcher = await person("waiting", "viewer");
+    const stream = (await freshness.openFreshness(watcher, new AbortController().signal, orm)).getReader();
+    const next = async () => { const { value } = await stream.read(); return value && /event: (\w+)/.exec(new TextDecoder().decode(value))?.[1]; };
+    expect(await next()).toBe("ready");
+    await freshness.runtimeFreshness().publish(org);
+    expect(await next()).toBe("freshness");
+    await membership(watcher, { enabled: false });
+    await freshness.runtimeFreshness().publish(org);
+    expect(await next()).toBeUndefined();
+  });
+
   it("gives a demoted person only the role they hold now", async () => {
     const demoted = await person("demoted", "admin");
     const assigned = await request(admin, task.localId, { assignedMembershipId: operator.membershipId });
@@ -360,6 +372,19 @@ function suite(open: (directory: string) => DatabaseConfig) {
       await expect(discovery.trackRemoteTask(leaving, agentId, { taskId: "after" }, { ...options(), gateway })).rejects.toMatchObject({ status: change.status });
       expect(await orm.em.fork().count(TaskEntity, { remoteTaskId: "after" })).toBe(0);
     }
+  });
+
+  it("does not store a task for someone who lost access while its files were saved", async () => {
+    const leaving = await person("leaving-late", "operator"); await grant(leaving, "operate");
+    const answer: JsonValue = { task: { id: "with-file", contextId: "ctx", status: { state: "TASK_STATE_WORKING" }, artifacts: [{ artifactId: "file", parts: [{ raw: Buffer.from("content").toString("base64"), mediaType: "text/plain" }] }] } };
+    const put = store.put.bind(store); let saved = 0;
+    const spy = vi.spyOn(store, "put").mockImplementation(async (...file) => { saved += 1; await membership(leaving, { enabled: false }); return put(...file); });
+    const gateway = { list: async () => ({ tasks: [], nextPageToken: "" }), get: async () => answer };
+    try {
+      await expect(discovery.trackRemoteTask(leaving, agentId, { taskId: "with-file" }, { ...options(), gateway })).rejects.toMatchObject({ status: 401 });
+    } finally { spy.mockRestore(); }
+    expect(saved).toBeGreaterThan(0);
+    expect(await orm.em.fork().count(TaskEntity, { remoteTaskId: "with-file" })).toBe(0);
   });
 }
 
