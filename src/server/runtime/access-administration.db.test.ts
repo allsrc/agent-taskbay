@@ -8,7 +8,7 @@ import { AccessGrantEntity, AgentCredentialEntity, SecurityAuditEntity, TeamEnti
 import { provisionIdentity } from "../adapters/db/identity-repository";
 import { createDatabaseOrm } from "../adapters/db/orm";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
-import { DatabaseAgentRegistry } from "../adapters/db/agent-registry";
+import { DatabaseAgentRegistry } from "./agent-registry";
 import { personActor, systemActor, type PersonActor } from "../application/ports/actor";
 import type { OrganizationRole } from "../application/ports/identity";
 import { grantService, peopleService, readAccessAdministration, teamService } from "./access-administration";

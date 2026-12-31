@@ -4,6 +4,7 @@ import { isIP } from "node:net";
 import { decodeBinary } from "../../domain/binary";
 import { addressAllowed, resolveTarget, validateTargetUrl } from "./url-safety";
 import type { AuthConfig, ConnectionConfig, WireEvent } from "./types";
+import { ExplainedError } from "../../domain/explained-error";
 
 export const MAX_AGENT_RESPONSE_BYTES = 25 * 1024 * 1024;
 export function authHeaders(auth: AuthConfig): Record<string, string> {
@@ -50,7 +51,7 @@ export function createSafeFetch(options: Pick<ConnectionConfig, "auth" | "header
     const source = input instanceof Request ? input : undefined;
     const url = validateTargetUrl(typeof input === "string" || input instanceof URL ? input.toString() : input.url);
     await resolveTarget(url.href);
-    if (options.credentialOrigins && !options.credentialOrigins.includes(url.origin)) throw new Error("Agent credential destination is not permitted.");
+    if (options.credentialOrigins && !options.credentialOrigins.includes(url.origin)) throw new ExplainedError("Agent credential destination is not permitted.");
     const dispatcher = new Agent({ connect: {
       ...options.tls, rejectUnauthorized: true,
       lookup(hostname, lookupOptions, callback) {
@@ -65,7 +66,7 @@ export function createSafeFetch(options: Pick<ConnectionConfig, "auth" | "header
     } });
     // Literal IPs bypass lookup, so validate them at every fetch admission.
     if (isIP(url.hostname.replace(/^\[|\]$/g, "")) && !addressAllowed(url.hostname.replace(/^\[|\]$/g, ""))) {
-      await dispatcher.destroy(); throw new Error("Agent network address is blocked.");
+      await dispatcher.destroy(); throw new ExplainedError("Agent network address is blocked.");
     }
     const headers = new Headers(source?.headers);
     new Headers(init?.headers).forEach((value,key) => headers.set(key,value));
@@ -93,7 +94,7 @@ export function createSafeFetch(options: Pick<ConnectionConfig, "auth" | "header
             const {done,value} = await reader.read();
             if (done) { controller.close(); await dispatcher.close(); return; }
             total += value.byteLength;
-            if (total > maxBytes) throw new Error("Agent response exceeds the safety limit.");
+            if (total > maxBytes) throw new ExplainedError("Agent response exceeds the safety limit.");
             controller.enqueue(value);
           } catch (error) { controller.error(error); await reader.cancel().catch(() => undefined); await dispatcher.destroy(); }
         },
@@ -105,6 +106,6 @@ export function createSafeFetch(options: Pick<ConnectionConfig, "auth" | "header
       }
       if (!reader) await dispatcher.close();
       return new Response(body, {status: response.status, headers: responseHeaders});
-    } catch { await dispatcher.destroy(); throw new Error("Agent network request failed."); }
+    } catch { await dispatcher.destroy(); throw new ExplainedError("Agent network request failed."); }
   };
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { PersonActor } from "../../application/ports/actor";
+import { readConversationApprovals } from "../../runtime/decisions";
 import { readInbox } from "../../runtime/inbox";
 import { listInbox } from "../../runtime/notifications";
 import { createNotificationFanout } from "../../runtime/notification-delivery";
@@ -53,17 +54,74 @@ onEachDatabase("what Home and the notifications say about work that waits", (ope
     await w.decide(w.alice, proposal, "reject");
   });
 
-  it("works that out once for a page, however many approvals it has", async () => {
+  it("counts what a person can settle, and says why not for the rest, exactly as the server would refuse their answer", async () => {
+    const reader = await w.person("reader"); await w.grant(reader, null, "read"); const viewer = await w.person("viewer", "viewer"); await w.grant(viewer);
+    const everyone = [...people(), reader, viewer];
+    const waiting = (id: string, contextId?: string, state = "TASK_STATE_INPUT_REQUIRED") => working(id, contextId, state);
+    /** What each person's Home says about an item: "you", or why not. `kind: "task"` also lists a task whose own approval is open. */
+    const says = async (id: string, request: Parameters<typeof home>[1] = {}) => Object.fromEntries(await Promise.all(everyone.map(async (who) => {
+      const item = (await home(who, { view: "needs-input", ...request })).items.find((candidate) => candidate.id === id);
+      return [who.displayName, item && (item.needsYou ? "you" : item.blocked)];
+    })));
+    const reads = { reader: "read_only", viewer: "read_only" };
+
+    // A plain question: everyone who may operate the agent can answer.
+    await w.send(w.alice, "start"); await w.run(waiting("plain-question"));
+    await w.send(w.alice, "start"); await w.run(waiting("plain-access", undefined, "TASK_STATE_AUTH_REQUIRED"));
+    for (const id of ["plain-question", "plain-access"]) expect(await says((await w.task(id)).id)).toEqual({ admin: "you", alice: "you", bob: "you", carol: "you", ...reads });
+
+    // An open approval is decided by someone who had no part. The task itself waits for that decision, and so does one beside it.
+    const request = await w.start(w.alice, "gated", "ctx-gated"); await w.observe(waiting("beside", "ctx-gated"));
+    expect(await says(request.id)).toEqual({ admin: "you", alice: "barred", bob: "you", carol: "you", ...reads });
+    for (const id of ["gated", "beside"]) expect(await says((await w.task(id)).id, { kind: "task" })).toEqual({ admin: "approval_open", alice: "approval_open", bob: "approval_open", carol: "approval_open", ...reads });
+    // After a rejection the person who caused the work is still kept from answering, in the whole conversation.
+    await w.decide(w.carol, request, "reject");
+    for (const id of ["gated", "beside"]) expect(await says((await w.task(id)).id)).toEqual({ admin: "you", alice: "approval_unanswered", bob: "you", carol: "you", ...reads });
+
+    // Assigned to one person: only they and administrators decide.
+    const assigned = await w.start(w.alice, "handed-on");
+    await w.decide(w.bob, assigned, "delegate", { delegateMembershipId: w.carol.membershipId });
+    expect(await says(assigned.id)).toEqual({ admin: "you", alice: "barred", bob: "assigned", carol: "you", ...reads });
+    // Sent back, it waits for a new version, which anyone else may write.
+    const sentBack = await w.start(w.alice, "sent-back"); await w.decide(w.bob, sentBack, "request_changes");
+    expect(await says(sentBack.id)).toEqual({ admin: "you", alice: "barred", bob: "you", carol: "you", ...reads });
+    // One that ran out waits for nobody.
+    const late = await w.start(w.alice, "over"); await w.runOut(late.id);
+    expect(await says(late.id)).toEqual({ admin: undefined, alice: undefined, bob: undefined, carol: undefined, reader: undefined, viewer: undefined });
+
+    // One conversation, however its ID is spelled.
+    await w.observe(asking("spelled", undefined, { contextId: "CTX-Spelled" })); await w.observe(waiting("spelled-beside", "{ctx-spelled}"));
+    expect(await says((await w.task("spelled-beside")).id)).toEqual({ admin: "approval_open", alice: "approval_open", bob: "approval_open", carol: "approval_open", ...reads });
+    // An answer that was lost may have been a question, so its sender waits until somebody knows.
+    await w.observe(waiting("answer-lost")); await w.send(w.alice, "go on", { contextId: "ctx-answer-lost" }); await w.run(new Error("broken"));
+    expect(await says((await w.task("answer-lost")).id)).toEqual({ admin: "you", alice: "approval_unknown", bob: "you", carol: "you", ...reads });
+
+    // The same answer as trying to send, for every waiting task and everyone who may operate the agent.
+    let compared = 0;
+    for (const who of people()) for (const item of (await home(who, { kind: "task", view: "needs-input" })).items) {
+      const { block } = (await readConversationApprovals(who, item.id, w.options))!;
+      expect([who.displayName, item.title, item.blocked]).toEqual([who.displayName, item.title, block?.kind]); compared++;
+    }
+    expect(compared).toBeGreaterThan(20);
+    // Where people may review their own work, nobody is kept from answering.
+    vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "allow");
+    expect(await says((await w.task("gated")).id)).toMatchObject({ alice: "you", bob: "you", ...reads });
+  });
+
+  it("works that out once for a page, however many approvals and waiting tasks it has", async () => {
+    for (let index = 0; index < 12; index++) await w.decide(w.carol, await w.start(w.alice, `waiting-${index}`), "reject");
     for (let index = 0; index < 12; index++) await w.start(w.alice, `many-${index}`);
     const contributors = vi.spyOn(DatabaseApprovalGate.prototype, "contributors");
     const execute = vi.spyOn(Object.getPrototypeOf(w.orm.em.getConnection()) as { execute: (...args: unknown[]) => unknown }, "execute");
     try {
-      const statements = async (limit: number) => { contributors.mockClear(); execute.mockClear(); const { items } = await home(w.bob, { kind: "approval", status: "pending", limit }); return [items.length, contributors.mock.calls.length, execute.mock.calls.length]; };
-      const [two, twelve] = [await statements(2), await statements(12)];
-      expect([two[0], two[1]]).toEqual([2, 1]);
-      expect(twelve).toEqual([12, 1, two[2]]);
-      // Nothing to decide on the page, nothing asked.
-      contributors.mockClear(); await home(w.bob, { kind: "task" }); expect(contributors).not.toHaveBeenCalled();
+      const statements = async (limit: number, request: object) => { contributors.mockClear(); execute.mockClear(); const { items } = await home(w.bob, { ...request, limit }); return [items.length, contributors.mock.calls.length, execute.mock.calls.length]; };
+      for (const request of [{ kind: "approval", status: "pending" }, { kind: "task", status: "TASK_STATE_INPUT_REQUIRED" }, { view: "needs-input" }]) {
+        const [two, twelve] = [await statements(2, request), await statements(12, request)];
+        expect([two[0], two[1]]).toEqual([2, 1]);
+        expect(twelve).toEqual([12, 1, two[2]]);
+      }
+      // Nothing on the page waits for a person, nothing asked.
+      contributors.mockClear(); await home(w.bob, { kind: "task", view: "done" }); expect(contributors).not.toHaveBeenCalled();
     } finally { contributors.mockRestore(); execute.mockRestore(); }
   });
 

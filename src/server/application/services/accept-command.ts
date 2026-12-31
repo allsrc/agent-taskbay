@@ -22,6 +22,8 @@ import { COMMAND_TOPIC, CommandError } from "./task-command";
 
 /** The marks of a real approval (D16). Only `DecisionService` sets them, on a text that someone approved. */
 const APPROVAL_MARKS = ["approval", "decision"];
+/** How the message ID of an approved text starts. */
+export const DELIVERY_ID_PREFIX = "decision-";
 const configSchema = z.object({ returnImmediately: z.boolean().optional(), historyLength: z.number().int().nonnegative().optional(),
   acceptedOutputModes: z.array(z.string()).optional(), referenceTaskIds: z.array(z.string()).optional(), extensions: z.array(z.string()).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(), requestMetadata: z.record(z.string(), z.unknown()).optional() }).strict();
@@ -108,6 +110,9 @@ export class AcceptCommandService {
     const accepted = await ports.commands.findByIdempotencyKey(organizationId, idempotencyKey);
     if (accepted) return this.repeated(access, request, accepted);
 
+    if (!delivery && request.messageId?.startsWith(DELIVERY_ID_PREFIX))
+      throw new CommandError(`A message ID may not start with "${DELIVERY_ID_PREFIX}": that marks a text that was approved in Taskbay.`, 400, "message_id_reserved");
+
     const agent = await ports.agents.findById(organizationId, agentId);
     if (!agent?.enabled) throw new CommandError("Unknown agent.", 404);
     const task = request.taskId ? await ports.tasks.findByRemoteIdentity({ organizationId, agentId, tenant, remoteTaskId: request.taskId }) : undefined;
@@ -139,6 +144,8 @@ export class AcceptCommandService {
     if (action === "send" && !delivery) {
       const block = await sendBlock(ports, this.options.selfReview ?? false, agentId, sendTarget(params), now);
       if (block) throw new CommandError(BLOCK_TEXT[block.kind], 409, block.kind, { ...block });
+      if (request.messageId && await this.taken(ports, request, idempotencyKey, task))
+        throw new CommandError("Another message with this ID was already sent to the agent, or is on its way. Send this one with a new message ID.", 409, "message_id_used");
     }
     const messageId = request.messageId ?? randomUUID();
     const bytes = Buffer.from(JSON.stringify({ ...params, tenant, messageId }));
@@ -157,6 +164,31 @@ export class AcceptCommandService {
     return command;
   }
 
+  /**
+   * Whether another command already brought this message ID to the agent in the same conversation. A message is recognized by its ID, so a
+   * second one would hide the sender of the first. Many clients number their messages, so the ID may be used again in a conversation that is
+   * known to be another one. A message without a conversation starts one.
+   */
+  private async taken(ports: AcceptCommandPorts, { agentId, messageId, contextId }: CommandRequest, idempotencyKey: string, task: TaskRecord | undefined) {
+    const { organizationId } = ports.access.actor;
+    const target = (task ? task.remoteContextId : contextId) || null;
+    for (const { command, contextIds } of await ports.commands.lockMessageId(organizationId, agentId, messageId!)) {
+      if (command.idempotencyKey === idempotencyKey) continue; // The same request, accepted a moment ago.
+      const known = contextIds.length ? contextIds : await this.namedContext(command);
+      const elsewhere = known.length > 0 && (target ? !known.some((contextId) => sameConversation(contextId, target)) : !task);
+      if (!elsewhere) return true;
+    }
+    return false;
+  }
+
+  /** The conversation a message named, from the message itself: until it is answered nothing else says so. */
+  private async namedContext(command: TaskCommandRecord): Promise<string[]> {
+    const [organizationId, digest] = command.payloadObjectKey.split("/");
+    const bytes = await this.options.store.get(organizationId, digest);
+    const { contextId } = sendTarget(bytes ? JSON.parse(Buffer.from(bytes).toString()) as Record<string, JsonValue> : {});
+    return contextId ? [contextId] : [];
+  }
+
   /** A repeated key answers with the first command, for someone who may still operate what it addressed and asks for the same thing. */
   private repeated(access: PersonAccess, request: CommandRequest, command: TaskCommandRecord) {
     const stored = command.skillId ?? null;
@@ -164,7 +196,7 @@ export class AcceptCommandService {
     // A message to a task takes the task's skill; any other message has only the skill it names.
     const skillId = request.skillId ?? (request.taskId ? stored : null);
     if (skillId !== stored || payloadDigest(request, commandParams(request, stored)) !== command.payloadDigest)
-      throw new CommandError("This idempotency key already belongs to different command content.", 409);
+      throw new CommandError("This idempotency key already belongs to different command content.", 409, "idempotency_key_used");
     return command;
   }
 }

@@ -10,7 +10,7 @@ import type { JsonValue, PushRegistrationRecord } from "../../domain/persistence
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { MikroOrmPushRepository } from "./push-repository";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { systemActor } from "../../application/ports/actor";
 import { PushRegistrationEntity, TaskEntity, TaskEventEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";

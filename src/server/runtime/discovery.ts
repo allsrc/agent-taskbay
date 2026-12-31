@@ -6,6 +6,7 @@ import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { takeRateLimit } from "../adapters/db/rate-limit";
 import { SdkRemoteTaskGateway } from "../adapters/a2a/remote-task-gateway";
 import { agentCredentials } from "./agent-credentials";
+import { cardKeeper } from "./agent-discovery";
 import { remoteTaskRows, validateTrackedTask, type RemoteTaskRow } from "../application/services/remote-task-rows";
 import type { PersonActor } from "../application/ports/actor";
 import { authorize } from "../application/services/authorization";
@@ -63,7 +64,7 @@ export async function browseRemoteTasks(actor: PersonActor, agentId: string, que
   const pageSize = Math.min(Math.max(Math.trunc(query.pageSize ?? BROWSE_PAGE_SIZE), 1), MAX_BROWSE_PAGE_SIZE);
   const { organizationId } = actor;
   const { agent } = await withRequestEntityManager((em) => admit(em, actor, agentId, "browse"), options.orm);
-  const gateway = options.gateway ?? new SdkRemoteTaskGateway(agentCredentials());
+  const gateway = options.gateway ?? new SdkRemoteTaskGateway(agentCredentials(options.orm));
   let page;
   try {
     page = await gateway.list(agent, { tenant, contextId: query.contextId || undefined, status: query.status, pageToken: query.pageToken, pageSize });
@@ -108,7 +109,7 @@ export async function trackRemoteTask(actor: PersonActor, agentId: string, input
   }, options.orm);
   if (stored) return { localId: stored, created: false };
 
-  const gateway = options.gateway ?? new SdkRemoteTaskGateway(agentCredentials());
+  const gateway = options.gateway ?? new SdkRemoteTaskGateway(agentCredentials(options.orm), cardKeeper(options.orm));
   let event;
   try {
     event = await gateway.get(agent, tenant, input.taskId);

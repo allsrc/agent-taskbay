@@ -3,7 +3,7 @@ import { NextResponse } from "next/server";
 import { personActor, type PersonActor, type Surface } from "../application/ports/actor";
 import { AuthenticationError } from "../application/ports/identity";
 import { authorize, type Permission } from "../application/services/authorization";
-import { requiredOrigin, resolvePrincipal, SESSION_COOKIE, withPrincipal } from "../runtime/identity";
+import { requiredOrigin, resolvePrincipal, SESSION_COOKIE } from "../runtime/identity";
 import { memberRateLimit } from "../runtime/rate-limit";
 
 /**
@@ -21,8 +21,7 @@ export function authenticatedRoute<C>(permission: Permission, handler: (request:
       if (request.url.includes("%00")) return NextResponse.json({ error: { message: "The address contains a character that cannot be stored." } }, { status: 400, headers: { "Cache-Control": "no-store" } });
       await memberRateLimit(principal, permission);
       if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) verifyMutationOrigin(request);
-      const actor = personActor(principal, surface);
-      return await withPrincipal(actor, () => handler(request, context, actor));
+      return await handler(request, context, personActor(principal, surface));
     } catch (error) {
       const status = error && typeof error === "object" && "status" in error && typeof error.status === "number" ? error.status : 503;
       return NextResponse.json({ error: { message: status === 401 ? "Sign in to continue." :

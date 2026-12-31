@@ -47,7 +47,7 @@ async function handlePOST(request: Request, context: { params: Promise<{ agentId
 
   let body: SendBody;
   try { body = await readJsonRequest<SendBody>(request); }
-  catch (error) { return Response.json({ error: { message: error instanceof Error ? error.message : "Invalid request JSON." } }, { status: 400 }); }
+  catch (error) { return apiError(error, 400); }
   if (!body || typeof body !== "object" || Array.isArray(body) || (body.resubscribe !== undefined && typeof body.resubscribe !== "boolean")) {
     return Response.json({ error: { message: "A valid send or subscription object is required." } }, { status: 400 });
   }

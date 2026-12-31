@@ -1,4 +1,5 @@
 import type { EntityManager } from "@mikro-orm/core";
+import { contextSql } from "./conversation-sql";
 import { HELD_KINDS } from "../../application/ports/command-dispatch";
 import type { MessageAuthor, TaskPeople } from "../../application/ports/task-people";
 
@@ -34,7 +35,7 @@ export class DatabaseTaskPeople implements TaskPeople {
           left join decision_executions x on x.command_id = c.id
           left join decisions d on d.id = x.decision_id
           left join security_audit_events a on a.event_key = 'command:' || c.id::text
-        where c.task_id = t.id or o.id = t.id or (nullif(o.remote_context_id, '') <> nullif(t.remote_context_id, '')) is not true
+        where c.task_id = t.id or o.id = t.id or (${contextSql("o.remote_context_id")} <> ${contextSql("t.remote_context_id")}) is not true
       )
       select task_id, message_id, case when count(distinct coalesce(user_id, '')) = 1 then min(user_id) end as user_id,
         case when count(distinct approval_id) = 1 then nullif(min(approval_id), '') end as approval_id

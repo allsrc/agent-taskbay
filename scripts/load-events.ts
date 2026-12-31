@@ -6,7 +6,7 @@ import { join } from "node:path";
 import type { DatabaseConfig } from "../src/server/adapters/db/config";
 import type { JsonValue } from "../src/server/domain/persistence-model";
 import { FilesystemArtifactStore } from "../src/server/adapters/blob/filesystem-artifact-store";
-import { DatabaseAgentRegistry } from "../src/server/adapters/db/agent-registry";
+import { DatabaseAgentRegistry } from "../src/server/runtime/agent-registry";
 import { systemActor } from "../src/server/application/ports/actor";
 import { TaskEventEntity } from "../src/server/adapters/db/entities";
 import { createDatabaseOrm } from "../src/server/adapters/db/orm";

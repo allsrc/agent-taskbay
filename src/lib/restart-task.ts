@@ -69,7 +69,7 @@ export async function runRestart(steps: RestartSteps, from: "cancel" | "start", 
 export function restartMessageId(original: string, previous?: string, failure?: CommandFailure): string {
   const refused = failure?.kind && ["task_not_found", "task_not_cancelable", "push_not_supported", "unsupported_operation",
     "content_type_not_supported", "extended_card_not_configured", "extension_required", "version_not_supported", "invalid_request", "task_terminal", "dispatch_failed",
-    "approval_open", "approval_unanswered", "approval_unknown", "sender_not_permitted"].includes(failure.kind);
+    "approval_open", "approval_unanswered", "approval_unknown", "sender_not_permitted", "message_id_used"].includes(failure.kind);
   return refused ? `restart-${crypto.randomUUID()}` : previous ?? `restart-${original}`;
 }
 

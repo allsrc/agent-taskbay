@@ -57,8 +57,7 @@ function readRow(work: ProjectionWork, row: TaskEventRecord) {
 export function touchedKeys(work: ProjectionWork, row: TaskEventRecord): TouchedKeys {
   const read = readRow(work, row);
   return {
-    // The title comes from the first user message, so that message is needed until there is a title.
-    messages: [...new Set([...read.messages.map(({ id }) => id), ...(work.head.title === undefined && work.state.firstUser !== null ? [work.state.firstUser] : [])])],
+    messages: [...new Set(read.messages.map(({ id }) => id))],
     artifacts: read.artifactIds,
     marks: [
       ...(read.statusMark ? [{ kind: "status" as const, digest: read.statusMark }] : []),
@@ -119,8 +118,8 @@ export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: Task
     }
     work.setHead({ ...next, title: work.head.title });
     work.putMessage(projected);
-    // Asked after the message is stored, because a message that changes its author can change which one is the first.
-    if (work.head.title === undefined && work.state.firstUser !== null) work.head = { ...work.head, title: titleFrom(work.message(work.state.firstUser)) };
+    // While there is no title, no message before this one had a text from a person.
+    if (!work.head.title) work.head = { ...work.head, title: titleFrom([projected]) };
   }
   if (kind === "message") return;
 

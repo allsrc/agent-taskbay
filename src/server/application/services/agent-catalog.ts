@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { ExplainedError } from "../../domain/explained-error";
 
 import type { AgentDiscoverySnapshot, RegisteredAgent, StoredCard } from "../ports/agent-registry";
 import type { Access } from "../ports/access";
@@ -11,6 +12,7 @@ import { buildConnectionView, cardInterfaces, type ConnectionView } from "../../
 import { viewExtendedCard } from "../../../shared/extended-card";
 import { cut, storable } from "../../../shared/storable";
 import { advertisedExtensionUris, negotiateExtensions, requiredExtensionUris, unsupportedRequiredExtensionUris, type CardExtensions } from "../../../shared/extensions/negotiation";
+import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
 import { filterCard } from "./access-policy";
 import { canonicalJson } from "./event-identity";
 
@@ -21,14 +23,15 @@ export function legacyAgentIdFromCardUrl(cardUrl: string): string {
 
 export function validateCardUrl(cardUrl: string): string {
   const trimmed = cardUrl.trim();
+  if (!URL.canParse(trimmed)) throw new ExplainedError("Enter a valid absolute agent URL.");
   const url = new URL(trimmed);
   if (!["http:", "https:"].includes(url.protocol)) {
-    throw new Error("Agent Card URL must be http(s).");
+    throw new ExplainedError("Agent Card URL must be http(s).");
   }
   if (url.username || url.password || url.search || url.hash) {
-    throw new Error("Agent Card URL must not contain credentials, query strings or fragments.");
+    throw new ExplainedError("Agent Card URL must not contain credentials, query strings or fragments.");
   }
-  if (trimmed.length > 1024) throw new Error("Agent Card URL exceeds 1024 characters.");
+  if (trimmed.length > 1024) throw new ExplainedError("Agent Card URL exceeds 1024 characters.");
   return trimmed;
 }
 
@@ -47,6 +50,14 @@ export function connectionOf(card: unknown, understood: readonly string[]): Conn
   });
 }
 
+/** Which skills this person must choose from, the way a send is checked: only an agent that promises to stay within a skill gets a message for one. */
+function operableSkills(access: Access, agentId: string, card: unknown): string[] | null {
+  if (access.allows(agentId, "operate")) return null;
+  if (!advertisedExtensionUris((card as CardExtensions | undefined) ?? {}).includes(SKILL_ROUTING_EXTENSION)) return [];
+  const skills = (card as { skills?: unknown }).skills;
+  return (Array.isArray(skills) ? skills : []).flatMap((skill: { id?: unknown } | null) => (typeof skill?.id === "string" && access.allows(agentId, "operate", skill.id) ? [skill.id] : []));
+}
+
 /** One agent of the list as this person may see it, from what is stored. */
 export function catalogEntry(agent: RegisteredAgent, health: Pick<AgentRecord, "lastDiscoveryAt" | "lastHealthyAt">, stored: { card?: StoredCard; extended?: StoredCard },
   access: Access, understood: readonly string[]): CatalogEntry {
@@ -56,7 +67,9 @@ export function catalogEntry(agent: RegisteredAgent, health: Pick<AgentRecord, "
     id: agent.id, cardUrl: agent.cardUrl, source: agent.source, nickname: agent.nickname, streamReplaysChunks: agent.streamReplaysChunks ?? false,
     checkedAt: lastDiscoveryAt?.toISOString() ?? null, reachedAt: lastHealthyAt?.toISOString() ?? null, reachable,
   };
-  if (!stored.card) return { ...known, canOperate: access.allows(agent.id, "operate"), ...(reachable === false ? { error: "The agent has not answered yet." } : {}) };
+  const operable = operableSkills(access, agent.id, stored.card?.normalizedCardJson);
+  const permission = { canOperate: operable === null || operable.length > 0, operableSkills: operable };
+  if (!stored.card) return { ...known, ...permission, ...(reachable === false ? { error: "The agent has not answered yet." } : {}) };
   const whole = stored.card.normalizedCardJson as Record<string, unknown>;
   const card = filterCard(access, agent.id, whole) as Record<string, unknown> & Pick<CatalogEntry, "name" | "description" | "skills">;
   const connection = connectionOf(whole, understood);
@@ -65,8 +78,7 @@ export function catalogEntry(agent: RegisteredAgent, health: Pick<AgentRecord, "
     // Extra skills of the extended card are only for people who may read the whole agent.
     ...(stored.extended && access.allows(agent.id, "read") ? { extendedCard: viewExtendedCard(stored.extended.normalizedCardJson, stored.extended.fetchedAt) } : {}),
     extensions: { required: connection.required, unsupportedRequired: connection.unsupportedRequired, override: agent.extensionOverride ?? false },
-    // A grant for one skill is enough to send to that skill.
-    canOperate: access.allows(agent.id, "operate") || (Array.isArray(card.skills) && card.skills.some((skill) => access.allows(agent.id, "operate", skill.id))),
+    ...permission,
   };
 }
 
@@ -171,11 +183,14 @@ export class AgentCatalogService {
     });
   }
 
-  /** The caller commits snapshot and discovery metadata in one transaction. */
+  /**
+   * The caller commits snapshot and discovery metadata in one transaction. The agent is looked up by its own ID, not in the list:
+   * a worker sends to agents of `A2A_REGISTERED_AGENTS` without having that variable.
+   */
   async recordDiscovery(id: string, answered: AgentDiscoverySnapshot) {
     const snapshot = storable(answered);
-    const agent = await this.get(id);
-    if (!agent) throw new Error("Unknown agent.");
+    const agent = await this.agents.findById(this.organizationId, id);
+    if (!agent?.enabled) throw new Error("Unknown agent.");
     const now = this.clock.now();
     const next = { resolvedCardUrl: snapshot.resolvedCardUrl, rawCardJson: snapshot.rawCardJson, normalizedCardJson: snapshot.normalizedCardJson,
       complianceJson: snapshot.complianceJson, digest: snapshot.digest, signatureStatus: snapshot.signatureStatus ?? "unverified" };
@@ -190,9 +205,8 @@ export class AgentCatalogService {
 
   /** Only the time of the check changes, so the agent counts as unreachable and its last card stays. */
   async recordFailure(id: string) {
-    const agent = await this.get(id);
-    const stored = agent && await this.agents.findById(this.organizationId, agent.id);
-    if (!stored) throw new Error("Unknown agent.");
+    const stored = await this.agents.findById(this.organizationId, id);
+    if (!stored?.enabled) throw new Error("Unknown agent.");
     await this.agents.updateDiscovery(this.organizationId, stored.id, { displayName: stored.displayName, description: stored.description,
       protocolSnapshotVersion: stored.protocolSnapshotVersion, lastDiscoveryAt: this.clock.now(), lastHealthyAt: stored.lastHealthyAt, updatedAt: stored.updatedAt });
   }

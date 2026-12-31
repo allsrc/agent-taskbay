@@ -13,7 +13,6 @@ export interface ProjectionState {
   /** Agent time of the newest accepted status, in epoch milliseconds. */
   watermark: number | null;
   turn: string;
-  firstUser: string | null;
   lastUser: string | null;
   remoteUpdatedAt: string | null;
   nextMessage: number;
@@ -51,7 +50,7 @@ export class ProjectionWork {
   private constructor(public head: TaskHead, public readonly state: ProjectionState, public readonly complete: boolean) {}
 
   static empty(head: TaskHead) {
-    return new ProjectionWork(head, { v: PROJECTION_STATE_VERSION, sequence: 0, watermark: null, turn: "no-user", firstUser: null, lastUser: null,
+    return new ProjectionWork(head, { v: PROJECTION_STATE_VERSION, sequence: 0, watermark: null, turn: "no-user", lastUser: null,
       remoteUpdatedAt: null, nextMessage: 0, nextArtifact: 0, references: [] }, true);
   }
   static resume(head: TaskHead, state: ProjectionState) { return new ProjectionWork(head, plain(state), false); }
@@ -96,17 +95,15 @@ export class ProjectionWork {
   }
   putMessage(value: ThreadMessage) {
     const known = this.messages.get(value.id);
-    // Which message is the first or last from a user depends on every message, so only a full replay can answer again.
+    // Which message is the last from a user depends on every message, so only a full replay can answer again.
     const recast = known !== undefined && known.value.role !== value.role;
     if (recast && !this.complete) throw new ReplayRequired("A message changed its role.");
     this.messages.set(value.id, { value, position: known?.position ?? this.state.nextMessage++, clock: this.clocks.get(value.id)! });
     this.changed.messages.add(value.id);
     if (recast) {
       const users = [...this.messages.values()].filter((row) => row.value.role === "user");
-      this.state.firstUser = users.at(0)?.value.id ?? null;
       this.state.lastUser = users.at(-1)?.value.id ?? null;
     } else if (!known && value.role === "user") {
-      this.state.firstUser ??= value.id;
       this.state.lastUser = value.id;
     }
     for (const id of value.referenceTaskIds ?? []) if (!this.state.references.includes(id)) this.state.references.push(id);

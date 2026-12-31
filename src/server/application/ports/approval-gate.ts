@@ -8,15 +8,21 @@ export interface WaitingApproval { id: string; taskId: string; title: string; st
   fromAgent: boolean }
 /** The approval that a command brings to the agent. */
 export interface Delivery { requestId: string; reviewerMembershipId: string }
+/** What stands in the way of an answer to a task: an open request in its conversation, and the tasks there whose agent got no approval. */
+export interface HeldTask { open: boolean; unanswered: string[] }
 export interface ApprovalGate {
   /** Open requests in reach; with `since`, also requests that changed after it. */
   blocking(organizationId: string, agentId: string, target: SendTarget, now: Date, since?: Date): Promise<WaitingApproval[]>;
   /** Tasks in reach whose agent asked for an approval and has not been sent anything since: the newest such request of each. */
   unanswered(organizationId: string, agentId: string, target: SendTarget): Promise<WaitingApproval[]>;
+  /** The same two questions for an answer to each of many tasks, in one query. Tasks with nothing in the way are left out. */
+  holding(organizationId: string, taskIds: readonly string[], now: Date): Promise<Map<string, HeldTask>>;
   /** Who caused the work on each task (D11). One query for the whole list. */
   contributors(organizationId: string, taskIds: readonly string[]): Promise<Map<string, Contributor[]>>;
   /** Whether the agent's answer to a message of this person was lost in reach, and nothing was learned since. What it asked is then unknown. */
   unconfirmed(organizationId: string, agentId: string, target: SendTarget, userId: string): Promise<boolean>;
+  /** The same for an answer to each of many tasks: the ones where it is so. */
+  unconfirmedTasks(organizationId: string, taskIds: readonly string[], userId: string): Promise<ReadonlySet<string>>;
   /** Who sent a command, also one that the previous release accepted. */
   sender(commandId: string): Promise<string | null>;
   /** Whether a command delivers an approval. Never read this from its key or metadata: callers choose both. */

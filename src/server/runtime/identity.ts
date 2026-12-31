@@ -59,6 +59,3 @@ function reportIdentityFailure(error: unknown) {
   reported.set(cause, Date.now());
   console.error(`[agent-taskbay] identity service unavailable: ${cause}`);
 }
-
-/** Code that does not take an actor yet still reads the signed-in person from here. */
-export { withPrincipal } from "../adapters/auth/principal-context";

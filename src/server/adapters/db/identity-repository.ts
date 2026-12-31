@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 import type { EntityManager } from "@mikro-orm/core";
+import { systemActor } from "../../application/ports/actor";
 import type { IdentityRepository, OrganizationRole, Principal, ProviderIdentity } from "../../application/ports/identity";
 import { AuthenticationError } from "../../application/ports/identity";
-import { writeAudit } from "./audit-log";
+import { DatabaseAuditLog } from "./audit-log";
 import { UserEntity, ExternalIdentityEntity, MembershipEntity, UserSessionEntity, LoginAttemptEntity,
   OrganizationEntity } from "./entities";
 
@@ -71,17 +72,6 @@ export class DatabaseIdentityRepository implements IdentityRepository {
     return flow ? { encryptedFlow: flow.encryptedFlow, expired: flow.expiresAt <= now } : undefined;
   }
   async consumeLogin(hash: string) { return await this.em.nativeDelete(LoginAttemptEntity, { tokenHash: hash }) === 1; }
-  async appendAudit(principal: Principal, action: string, targetId: string, eventKey?: string) {
-    await writeAudit(this.em, { organizationId: principal.organizationId, actorType: "user", actorUserId: principal.userId, action, targetId, eventKey });
-  }
-  /** A fact caused by an agent (for example the request it opened); deterministic key so a replay writes it once. */
-  async appendAgentAudit(organizationId: string, action: string, targetId: string, eventKey: string) {
-    await writeAudit(this.em, { organizationId, actorType: "agent", action, targetId, eventKey });
-  }
-  async appendSystemAudit(organizationId: string, action: string, targetId: string) {
-    await writeAudit(this.em, { organizationId, actorType: "system", action, targetId });
-    await this.em.flush(); // Callers rely on it: their own pending changes are written here too.
-  }
 }
 
 /** Operator-controlled provisioning, never driven by a browser or IdP role/tenant claim. */
@@ -100,7 +90,7 @@ export async function provisionIdentity(em: EntityManager, input: {
     const membership = await tx.findOneOrFail(MembershipEntity, { organizationId: input.organizationId, userId: identity.userId });
     const org = await tx.findOneOrFail(OrganizationEntity, { id: input.organizationId });
     const principal = (await new DatabaseIdentityRepository(tx).resolveExternal(input.issuer, input.subject, org.slug))!;
-    await new DatabaseIdentityRepository(tx).appendSystemAudit(input.organizationId, "identity.provisioned", membership.id);
+    await new DatabaseAuditLog(tx).append(input.organizationId, systemActor("provisioning"), { action: "identity.provisioned", targetId: membership.id });
     return principal;
   });
 }

@@ -1,5 +1,5 @@
 import type { EntityManager } from "@mikro-orm/core";
-import type { ApprovalGate, Delivery, SendTarget, WaitingApproval } from "../../application/ports/approval-gate";
+import type { ApprovalGate, Delivery, HeldTask, SendTarget, WaitingApproval } from "../../application/ports/approval-gate";
 import type { DecisionRequestStatus } from "../../domain/decision-model";
 import type { Contributor } from "../../domain/review-rule";
 import { LANE_TOPIC, contextSql, laneSql } from "./conversation-sql";
@@ -9,6 +9,11 @@ import { TERMINAL_STATES_SQL } from "./task-state-sql";
 const SENT = "('dispatching', 'succeeded', 'uncertain')";
 /** The same, once its outcome cannot change any more. One that is still on its way may yet fail, and then it answered nothing. */
 const SETTLED = "('succeeded', 'uncertain')";
+/** A request `r` that waits for a decision. One argument: now. */
+const OPEN = "r.status = 'pending' and r.expires_at > ?";
+/** The agent of a task `t` asked for the approval `r` and has not been sent anything since. */
+const UNANSWERED = `t.state = 'TASK_STATE_INPUT_REQUIRED' and r.requester_user_id is null and not exists (select 1 from task_commands c
+  where c.task_id = t.id and c.action = 'send' and c.status in ${SETTLED} and c.created_at >= r.created_at)`;
 const marks = (count: number) => Array(count).fill("?").join(", ");
 
 /** Who sent the command `c`. Rows that the previous release wrote name them only in their audit fact, which is looked up for those alone. */
@@ -47,16 +52,36 @@ export class DatabaseApprovalGate implements ApprovalGate {
     const { sql, args } = reach(organizationId, agentId, target);
     // Without `since` the comparison with null is never true. A request that had already run out by then is not a change.
     return (await this.query<RequestRow>(`with ${sql} select ${REQUEST} from reach t join decision_requests r on r.task_id = t.id
-      where (r.status = 'pending' and r.expires_at > ?) or (r.updated_at > ?::timestamptz and not (r.status = 'expired' and r.expires_at <= ?::timestamptz))
+      where (${OPEN}) or (r.updated_at > ?::timestamptz and not (r.status = 'expired' and r.expires_at <= ?::timestamptz))
       order by r.created_at, r.id`, [...args, now, since ?? null, since ?? null])).map(waiting);
   }
 
   async unanswered(organizationId: string, agentId: string, target: SendTarget) {
     const { sql, args } = reach(organizationId, agentId, target);
     return (await this.query<RequestRow>(`with ${sql} select distinct on (t.id) ${REQUEST} from reach t join decision_requests r on r.task_id = t.id
-      where t.state = 'TASK_STATE_INPUT_REQUIRED' and r.requester_user_id is null and not exists (select 1 from task_commands c
-        where c.task_id = t.id and c.action = 'send' and c.status in ${SETTLED} and c.created_at >= r.created_at)
+      where ${UNANSWERED}
       order by t.id, r.created_at desc`, args)).map(waiting);
+  }
+
+  /** Starts from the few requests that can hold something, not from the conversations of the tasks: an agent can have a great many of those. */
+  async holding(organizationId: string, taskIds: readonly string[], now: Date) {
+    const found = new Map<string, HeldTask>();
+    if (!taskIds.length) return found;
+    const holder = (condition: string) => `select distinct t.id, t.agent_id, t.remote_task_id, ${contextSql("t.remote_context_id")} as context
+      from decision_requests r join tasks t on t.id = r.task_id
+      where r.organization_id = ? and t.organization_id = ? and t.agent_id in (select agent_id from target) and t.terminal_at is null and t.state not in ${TERMINAL_STATES_SQL} and ${condition}`;
+    const rows = await this.query<{ id: string; holder_id: string; open: boolean }>(`
+      with target as (select id, agent_id, remote_task_id, ${contextSql("remote_context_id")} as context from tasks where organization_id = ? and id in (${marks(taskIds.length)})),
+      open as (${holder(OPEN)}), unanswered as (${holder(UNANSWERED)}),
+      holders as (select *, true as open from open union all select *, false from unanswered)
+      select x.id, h.id as holder_id, h.open from target x join holders h on h.agent_id = x.agent_id and (h.remote_task_id = x.remote_task_id or h.context = x.context)
+      order by x.id, h.id`, [organizationId, ...taskIds, organizationId, organizationId, now, organizationId, organizationId]);
+    for (const row of rows) {
+      const held = found.get(row.id) ?? { open: false, unanswered: [] };
+      if (row.open) held.open = true; else held.unanswered.push(row.holder_id);
+      found.set(row.id, held);
+    }
+    return found;
   }
 
   /**
@@ -113,28 +138,36 @@ export class DatabaseApprovalGate implements ApprovalGate {
     return found;
   }
 
+  async unconfirmed(organizationId: string, agentId: string, { taskId, contextId, referenceTaskIds }: SendTarget, userId: string) {
+    const named = [taskId ?? "", ...referenceTaskIds];
+    return (await this.lost(`select '' as key, ?::uuid as agent_id, ${contextSql("?")} as context, null as task
+      union select '', t.agent_id, ${contextSql("t.remote_context_id")}, t.remote_task_id from tasks t where t.organization_id = ? and t.agent_id = ? and t.remote_task_id in (${marks(named.length)})`,
+    [agentId, contextId ?? "", organizationId, agentId, ...named], organizationId, userId)).length > 0;
+  }
+
+  async unconfirmedTasks(organizationId: string, taskIds: readonly string[], userId: string) {
+    return new Set(taskIds.length ? await this.lost(`select t.id::text as key, t.agent_id, ${contextSql("t.remote_context_id")} as context, t.remote_task_id as task
+      from tasks t where t.organization_id = ? and t.id in (${marks(taskIds.length)})`, [organizationId, ...taskIds], organizationId, userId) : []);
+  }
+
   /**
-   * Whether an answer of the agent to this person was lost in the conversation, and nothing was learned since. A task is known again once it
+   * The keys in `scope` where an answer of the agent to this person was lost, and nothing was learned since. A task is known again once it
    * was read. A message that named only the conversation may have started a task, so that takes a new task there, the message in one, or
    * somebody else's message that was answered.
    */
-  async unconfirmed(organizationId: string, agentId: string, { taskId, contextId, referenceTaskIds }: SendTarget, userId: string) {
-    const named = [taskId ?? "", ...referenceTaskIds];
-    const context = contextSql("t.remote_context_id");
-    return (await this.query(`with scope as (
-        select ${contextSql("?")} as context, null as task union select ${context}, t.remote_task_id from tasks t where t.organization_id = ? and t.agent_id = ? and t.remote_task_id in (${marks(named.length)})
-      ), lost as (
-        select c.id, c.task_id, c.message_id, c.created_at, c.updated_at, s.context from scope s
-          join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = ${laneSql("?", "coalesce(s.context, s.task)")}
+  private async lost(scope: string, args: unknown[], organizationId: string, userId: string) {
+    return (await this.query<{ key: string }>(`with scope as (${scope}), lost as (
+        select s.key, s.agent_id, s.context, c.task_id, c.message_id, c.created_at, c.updated_at from scope s
+          join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = ${laneSql("s.agent_id", "coalesce(s.context, s.task)")}
           join task_commands c on c.id = q.aggregate_id and c.status = 'uncertain'
         where ${TYPED} and ${SENDER} = ?
       )
-      select 1 from lost l where not exists (select 1 from tasks t where t.id = l.task_id and (t.updated_at > l.updated_at or exists (select 1 from sync_cursors y
+      select distinct l.key from lost l where not exists (select 1 from tasks t where t.id = l.task_id and (t.updated_at > l.updated_at or exists (select 1 from sync_cursors y
           where y.organization_id = t.organization_id and y.agent_id = t.agent_id and y.tenant = t.tenant and y.resource_key = t.id::text and y.last_synced_at > l.updated_at)))
-        and (l.task_id is not null or not exists (select 1 from tasks t where t.organization_id = ? and t.agent_id = ? and ${context} = l.context and (t.created_at > l.created_at
-          or exists (select 1 from message_projections m where m.task_id = t.id and m.remote_message_id = l.message_id)
-          or exists (select 1 from task_commands o where o.task_id = t.id and o.action = 'send' and o.status = 'succeeded' and o.created_at > l.created_at and o.actor_user_id <> ?)))) limit 1`,
-    [contextId ?? "", organizationId, agentId, ...named, agentId, userId, organizationId, agentId, userId])).length > 0;
+        and (l.task_id is not null or not exists (select 1 from tasks t where t.organization_id = ? and t.agent_id = l.agent_id and ${contextSql("t.remote_context_id")} = l.context
+          and (t.created_at > l.created_at or exists (select 1 from message_projections m where m.task_id = t.id and m.remote_message_id = l.message_id)
+            or exists (select 1 from task_commands o where o.task_id = t.id and o.action = 'send' and o.status = 'succeeded' and o.created_at > l.created_at and o.actor_user_id <> ?))))`,
+    [...args, userId, organizationId, userId])).map(({ key }) => key);
   }
 
   async sender(commandId: string) {

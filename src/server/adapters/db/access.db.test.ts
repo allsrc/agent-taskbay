@@ -9,7 +9,7 @@ import { accessFor } from "../../runtime/access";
 import { DatabaseAuditLog } from "./audit-log";
 import type { DatabaseConfig } from "./config";
 import { AccessGrantEntity, AgentEntity, MembershipEntity, SecurityAuditEntity, TaskEntity, UserEntity } from "./entities";
-import { DatabaseIdentityRepository, provisionIdentity } from "./identity-repository";
+import { provisionIdentity } from "./identity-repository";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { taskFilter } from "./security-repository";
@@ -85,14 +85,11 @@ async function verifyAccess(config: DatabaseConfig) {
     await log.append(org, systemActor("command-dispatch"), { action: "task.send.held", targetId: "h", data: { errorKind: "approval_open" } });
     await log.append(org, { kind: "agent" }, { action: "decision.requested", targetId: "d" });
     await expect(log.append(foreign, personActor(admin, "web"), { action: "session.started", targetId: "x" })).rejects.toThrow("organization");
-    // The older way in still writes, without the new facts.
-    await new DatabaseIdentityRepository(em).appendAudit(admin, "session.ended", "old");
     const entry = async (targetId: string) => orm.em.fork().findOne(SecurityAuditEntity, { targetId });
     expect(await entry("t")).toMatchObject({ actorType: "user", actorUserId: admin.userId, surface: "ag-ui", agentId: granted, taskId: open, dataJson: { n: 1 } });
     expect(await entry("again")).toBeNull();
     expect(await entry("h")).toMatchObject({ actorType: "system", actorUserId: null, surface: null, dataJson: { errorKind: "approval_open", reason: "command-dispatch" } });
     expect(await entry("d")).toMatchObject({ actorType: "agent", actorUserId: null, surface: null, dataJson: null });
-    expect(await entry("old")).toMatchObject({ actorType: "user", actorUserId: admin.userId, surface: null, agentId: null, taskId: null, dataJson: null });
     expect(await entry("x")).toBeNull();
   } finally { await orm.close(true); }
 }

@@ -13,7 +13,7 @@ import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
 import { createDecisionService } from "../../runtime/decisions";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import type { DatabaseConfig } from "./config";
 import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { DecisionRequestEntity, MembershipEntity, TaskCommandEntity, TaskEntity } from "./entities";

@@ -4,8 +4,8 @@ import { DatabaseApprovalGate } from "../adapters/db/approval-gate-repository";
 import { MikroOrmDecisionRepository } from "../adapters/db/decision-repository";
 import { MikroOrmInboxRepository } from "../adapters/db/inbox-repository";
 import { AgentEntity, MembershipEntity, UserEntity } from "../adapters/db/entities";
-import { barFor, loadInvolvement } from "../application/services/approval-gate";
-import { InboxQueryService, type InboxRequest } from "../application/services/inbox-query";
+import { answerBlock, barFor, loadInvolvement, requestBlock } from "../application/services/approval-gate";
+import { InboxQueryService, type InboxRequest, type InboxStanding } from "../application/services/inbox-query";
 import type { PersonActor } from "../application/ports/actor";
 import { accessFor } from "./access";
 import { selfReviewAllowed } from "./approval-policy";
@@ -16,7 +16,9 @@ import { selfReviewAllowed } from "./approval-policy";
  */
 export async function readInbox(actor: PersonActor, request: InboxRequest, options: { orm?: MikroORM; now?: () => Date } = {}) {
   return withJobEntityManager(async (em) => {
-    const { scope } = await accessFor(em, actor);
+    const access = await accessFor(em, actor);
+    const { scope } = access;
+    const now = options.now ?? (() => new Date());
     const service = new InboxQueryService(new MikroOrmInboxRepository(em), {
       agents: async (organizationId, ids) => Object.fromEntries((ids.length ? await em.find(AgentEntity, { organizationId, id: { $in: ids } }) : [])
         .map((agent) => [agent.id, agent.nickname || agent.displayName || agent.cardUrl])),
@@ -28,14 +30,30 @@ export async function readInbox(actor: PersonActor, request: InboxRequest, optio
           return user ? [[membership.id, user.displayName]] : [];
         }));
       },
-      barred: async (ids) => {
-        if (!ids.length) return new Map();
+      standings: async (rows) => {
+        const { organizationId, userId } = actor;
         const decisions = new MikroOrmDecisionRepository(em);
-        const requests = await decisions.listRequests(actor.organizationId, { ids }, ids.length);
-        const involved = await loadInvolvement({ gate: new DatabaseApprovalGate(em), requests: decisions }, actor.organizationId, requests);
-        return new Map(requests.map((request) => [request.id, barFor(request, involved.part(request, actor.userId), selfReviewAllowed())]));
+        const gate = new DatabaseApprovalGate(em);
+        const selfReview = selfReviewAllowed();
+        const approvals = rows.filter((row) => row.kind === "approval");
+        const tasks = rows.filter((row) => row.kind === "task");
+        const mine = tasks.filter((row) => access.allows(row.agentId, "operate", row.skillId));
+        const requests = approvals.length ? await decisions.listRequests(organizationId, { ids: approvals.map((row) => row.id) }, approvals.length) : [];
+        const held = await gate.holding(organizationId, mine.map((row) => row.id), now());
+        const unknown = selfReview ? new Set<string>() : await gate.unconfirmedTasks(organizationId, mine.map((row) => row.id), userId);
+        // One question about who caused the work, for the approvals and the tasks together.
+        const involved = await loadInvolvement({ gate, requests: decisions }, organizationId, requests, selfReview ? [] : [...held.values()].flatMap((task) => task.unanswered));
+        const contributes = (taskId: string) => involved.contributors(taskId).some((contributor) => contributor.userId === userId);
+        return new Map<string, InboxStanding>([
+          ...tasks.map((row): [string, InboxStanding] => [row.id, { blocked: "read_only" }]),
+          ...mine.map((row): [string, InboxStanding] => [row.id, { blocked: answerBlock(held.get(row.id), contributes, unknown.has(row.id), selfReview) }]),
+          ...requests.map((request): [string, InboxStanding] => {
+            const barred = barFor(request, involved.part(request, userId), selfReview);
+            return [request.id, { barred, blocked: requestBlock(request, { access, barred }) }];
+          }),
+        ]);
       },
-    }, { now: options.now ?? (() => new Date()) });
+    }, { now });
     return service.page({ organizationId: actor.organizationId, membershipId: actor.membershipId, scope: scope === "all" ? undefined : scope }, request);
   }, options.orm);
 }

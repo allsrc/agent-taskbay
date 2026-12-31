@@ -9,6 +9,7 @@ import type { DecisionPorts, DecisionUnitOfWork } from "../ports/decisions";
 import type { Clock } from "../ports/clock";
 import type { AuditAction } from "../../../shared/audit-actions";
 import { BAR_TEXT } from "../../../shared/bar-text";
+import { DELIVERY_ID_PREFIX } from "./accept-command";
 import { barFor, loadInvolvement } from "./approval-gate";
 import { authorize, isAdministrator } from "./authorization";
 import { eventDigest } from "./event-identity";
@@ -328,7 +329,7 @@ export class DecisionService {
       let execution: DecisionExecutionRecord | null = null;
       if (nextStatus === "approved") {
         // The command carries exactly the approved revision's content, addressed by the request's own scope.
-        const messageId = `decision-${decision.id}`;
+        const messageId = `${DELIVERY_ID_PREFIX}${decision.id}`;
         const command = await ports.acceptCommand({ organizationId: org, agentId: request.agentId, tenant: request.tenant, skillId: request.skillId,
           idempotencyKey: `decision:${decision.id}`, messageId, taskRemoteId: task.remoteTaskId, contextId: task.remoteContextId,
           approval: { requestId: request.id, decisionId: decision.id, revision: revision.number, revisionDigest: revision.digest },

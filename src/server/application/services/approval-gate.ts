@@ -3,8 +3,9 @@ import type { JsonValue } from "../../domain/persistence-model";
 import { barReason, involvement, type BarReason, type Contributor } from "../../domain/review-rule";
 import type { ApprovalBlock } from "../../../shared/approval-block";
 import type { ReviewerStanding } from "../../../shared/decision-types";
-import type { PersonAccess } from "../ports/access";
-import type { ApprovalGate, SendTarget, WaitingApproval } from "../ports/approval-gate";
+import type { InboxBlock } from "../../../shared/inbox-types";
+import type { Access, PersonAccess } from "../ports/access";
+import type { ApprovalGate, HeldTask, SendTarget, WaitingApproval } from "../ports/approval-gate";
 import type { PersonActor } from "../ports/actor";
 import type { DecisionRepository } from "../ports/decisions";
 import { storedId } from "./storable-event";
@@ -46,17 +47,24 @@ export async function sendBlock({ gate, access }: { gate: ApprovalGate; access: 
   return await gate.unconfirmed(organizationId, agentId, target, userId) ? block("approval_unknown", []) : null;
 }
 
+/** `sendBlock` for an answer to one of many waiting tasks, from what the gate found for all of them. */
+export function answerBlock(held: HeldTask | undefined, contributes: (taskId: string) => boolean, unknown: boolean, selfReview: boolean): ApprovalBlock["kind"] | null {
+  if (held?.open) return "approval_open";
+  if (selfReview) return null;
+  return held?.unanswered.some(contributes) ? "approval_unanswered" : unknown ? "approval_unknown" : null;
+}
+
 export interface Involvement {
   /** The part a person had in the work a request is about. */
   part(request: DecisionRequestRecord, userId: string): BarReason | null;
   contributors(taskId: string): readonly Contributor[];
 }
 
-/** Who had which part in the work under review, for one request or a page of them: two queries either way. */
+/** Who had which part in the work under review, for one request or a page of them, and in the work on other tasks: two queries either way. */
 export async function loadInvolvement(ports: { gate: Pick<ApprovalGate, "contributors">; requests: Pick<DecisionRepository, "currentAuthors"> },
-  organizationId: string, requests: readonly DecisionRequestRecord[]): Promise<Involvement> {
+  organizationId: string, requests: readonly DecisionRequestRecord[], otherTaskIds: readonly string[] = []): Promise<Involvement> {
   const authors = await ports.requests.currentAuthors(organizationId, requests.map((request) => request.id));
-  const contributors = await ports.gate.contributors(organizationId, [...new Set(requests.map((request) => request.taskId))]);
+  const contributors = await ports.gate.contributors(organizationId, [...new Set([...requests.map((request) => request.taskId), ...otherTaskIds])]);
   const of = (taskId: string) => contributors.get(taskId) ?? [];
   return { contributors: of, part: (request, userId) => involvement(userId, { requesterUserId: request.requesterUserId, authorUserId: authors.get(request.id) ?? null }, of(request.taskId)) };
 }
@@ -64,6 +72,15 @@ export async function loadInvolvement(ports: { gate: Pick<ApprovalGate, "contrib
 /** Why someone else must decide this request, under the rule of this installation. */
 export const barFor = (request: DecisionRequestRecord, part: BarReason | null, selfReview: boolean) =>
   barReason(part, { selfReview, separationOfDuties: request.policy.separationOfDuties });
+
+/** Why someone cannot settle a request that is open and has not run out: decide it, or write the new version that a reviewer asked for. */
+export function requestBlock(request: DecisionRequestRecord, { access, barred }: { access: Access; barred: BarReason | null }): Extract<InboxBlock, "read_only" | "barred" | "assigned"> | null {
+  if (!access.allows(request.agentId, "operate", request.skillId)) return "read_only";
+  if (barred) return "barred";
+  const { actor } = access;
+  const assignedToOther = request.assignedMembershipId !== null && !(actor.kind === "person" && (actor.membershipId === request.assignedMembershipId || actor.role === "admin"));
+  return request.status === "pending" && assignedToOther ? "assigned" : null;
+}
 
 /** What a person may do with a request now. `decide` enforces the same rules. */
 export function reviewerStanding(request: DecisionRequestRecord, reader: { actor: PersonActor; mayOperate: boolean; part: BarReason | null; selfReview: boolean; now: Date }): ReviewerStanding {

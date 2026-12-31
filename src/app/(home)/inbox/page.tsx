@@ -14,7 +14,6 @@ import { useSession } from "@/components/session-context";
 import { buttonVariants } from "@/components/ui/button";
 import { groupConversations } from "@/lib/conversations";
 import { relativeTime } from "@/lib/format-time";
-import { waitsForYou } from "@/lib/inbox-view";
 import { useServerResource } from "@/lib/use-server-resource";
 import type { InboxPageView } from "@/shared/inbox-types";
 import { agentStatus } from "@/shared/agent-status";
@@ -42,7 +41,7 @@ export default function HomeOverview() {
   const conversations = useMemo(() => groupConversations(tasks).slice(0, 5), [tasks]);
   const loadingAgents = agentsStatus === "idle" || agentsStatus === "loading";
   const listed = needs.data?.items ?? [];
-  const waiting = listed.filter(waitsForYou).length;
+  const waiting = listed.filter((item) => item.needsYou).length;
   const others = listed.length - waiting;
 
   if (!loadingAgents && agents.length === 0) {
@@ -78,7 +77,7 @@ export default function HomeOverview() {
           {needs.loading ? "Loading…" : waiting === 0 ? "You're all caught up" : "Pick an item to review it"}
         </h2>
         <p className="mt-1 max-w-sm text-sm text-muted-foreground">
-          {waiting === 0 ? others > 0 ? `${others === 1 ? "The approval in the list waits" : `The ${others} approvals in the list wait`} for someone else. New questions from agents appear there too.`
+          {waiting === 0 ? others > 0 ? `${others === 1 ? "The item in the list waits" : `The ${others} items in the list wait`} for someone else. New questions from agents appear there too.`
             : "Nothing is waiting for you. New approvals and questions from agents appear in the list." : "Approve, answer or take ownership from the item itself."}
         </p>
       </div>

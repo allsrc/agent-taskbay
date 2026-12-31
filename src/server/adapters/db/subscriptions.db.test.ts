@@ -10,7 +10,7 @@ import type { JsonValue } from "../../domain/persistence-model";
 import { createDatabaseOrm } from "./orm";
 import { provisionIdentity } from "./identity-repository";
 import { createPersistenceRepositories } from "./repositories";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { personActor, systemActor } from "../../application/ports/actor";
 import { SubscriptionEntity, TaskEventEntity, TaskEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";

@@ -36,6 +36,12 @@ API errors have the shape `{"error":{"message":"..."}}`, sometimes with a `name`
 | 404 from `/api/agents/<id>/ag-ui` | Web | The AG-UI adapter is off. | Set `A2A_AGUI_ENABLED=true` exactly. See [Try the AG-UI adapter](../guides/enable-ag-ui.md#when-it-fails). |
 | Page loads, then every call returns 503 | Web | See next section. | |
 
+## Unexpected failures
+
+| Message or symptom | Cause | Fix |
+|---|---|---|
+| `500` `Something went wrong on the server. Try again.` | A failure nobody planned for, such as a lost database connection. The answer never says more, because the text of such an error can quote stored data. | Find `[agent-taskbay] request failed:` in the server log at that time. It has the kind of error, its code (for the database an SQLSTATE such as `57P01`) and where it happened, without stored text. |
+
 ## Signing in
 
 | Message or symptom | Cause | Fix |
@@ -56,6 +62,7 @@ Fixing identities and roles: [Sign in and roles](../guides/sign-in-and-roles.md)
 |---|---|---|
 | `Agent Card URL must be http(s).` / `Agent Card URL must not contain credentials, query strings or fragments.` / `Agent Card URL exceeds 1024 characters.` / `cardUrl is required.` | Bad URL when registering. | Use the plain card URL, for example `https://host/.well-known/agent-card.json`. |
 | `Enter a valid absolute agent URL.` / `Agent URLs must use HTTP(S) without credentials, query strings or fragments.` | Same checks in the outbound layer. | Same. |
+| `No address was found for <host>.` | The host name in the URL does not resolve from the server. | Check the spelling, and the DNS of the server or container. |
 | `Agent target is not in the configured origin allowlist.` | In a production build the card origin, an advertised interface origin, an OAuth token endpoint or the notification webhook is missing from `A2A_ALLOWED_AGENT_ORIGINS`. | Add each exact origin and restart web and worker. |
 | `Production agent targets require HTTPS.` | A production build reaching an `http:` agent. | Use HTTPS, or run the local launcher in demo mode. |
 | `Agent network address is blocked.` | The name resolves to a loopback, private, link-local or reserved address. Link-local and metadata addresses are never allowed. | For internal agents set `A2A_ALLOW_PRIVATE_NETWORKS=true`. |
