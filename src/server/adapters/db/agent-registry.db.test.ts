@@ -10,7 +10,7 @@ import type { AgentDiscoverySnapshot } from "../../application/ports/agent-regis
 import type { DatabaseConfig } from "./config";
 import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { personActor, systemActor } from "../../application/ports/actor";
-import { AgentCardSnapshotEntity, MembershipEntity, SecurityAuditEntity } from "./entities";
+import { AgentCardSnapshotEntity, AgentEntity, MembershipEntity, SecurityAuditEntity } from "./entities";
 import { provisionIdentity } from "./identity-repository";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
@@ -58,6 +58,20 @@ async function registryContract(config: DatabaseConfig, legacyFilePath: string) 
     expect(additions[0]).toEqual(additions[1]);
     expect(await registry.list()).toHaveLength(4);
     await expect(registry.add("file:///tmp/card.json")).rejects.toThrow();
+
+    // Another spelling of an address is the same agent, also when the stored one is from before addresses were normalized.
+    const plain = await registry.add("https://SPELLED.example.test:443/./card.json");
+    expect(plain.cardUrl).toBe("https://spelled.example.test/card.json");
+    for (const spelling of ["https://spelled.example.test/card.json", " https://Spelled.example.test/x/../card.json "]) expect((await registry.add(spelling)).id).toBe(plain.id);
+    await orm.em.fork().nativeUpdate(AgentEntity, { id: plain.id }, { cardUrl: "https://SPELLED.example.test:443/card.json" });
+    expect(await registry.add("https://spelled.example.test/card.json")).toMatchObject({ id: plain.id, cardUrl: "https://SPELLED.example.test:443/card.json" });
+    // Removed and added again it is still that one. Two that exist already both stay, and the one in use answers.
+    await registry.remove(plain.id); expect((await registry.add("https://spelled.example.test/card.json")).id).toBe(plain.id);
+    const [stored] = await orm.em.fork().find(AgentEntity, { id: plain.id });
+    const twin = randomUUID(); await orm.em.fork().insert(AgentEntity, { ...stored, id: twin, cardUrl: "https://spelled.example.test/card.json", enabled: true, createdAt: new Date() });
+    expect((await registry.list()).filter((agent) => [plain.id, twin].includes(agent.id))).toHaveLength(2);
+    await registry.remove(plain.id); expect((await registry.add("https://SPELLED.example.test/card.json")).id).toBe(twin);
+    await registry.remove(twin);
 
     await registry.recordDiscovery(managed.id, snapshot);
     const repositories = createPersistenceRepositories(orm.em.fork({ clear: true, useContext: false }));

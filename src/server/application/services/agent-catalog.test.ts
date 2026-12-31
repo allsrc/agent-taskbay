@@ -14,7 +14,8 @@ describe("agent registration identity and validation", () => {
 
   it("accepts trimmed HTTP(S) card locations", () => {
     expect(validateCardUrl(" https://a.example.test/card.json ")).toBe("https://a.example.test/card.json");
-    expect(validateCardUrl("http://localhost:3000")).toBe("http://localhost:3000");
+    expect(validateCardUrl("http://localhost:3000")).toBe("http://localhost:3000/");
+    expect(validateCardUrl("HTTPS://Agent.test:443/a/../card.json")).toBe("https://agent.test/card.json");
   });
 
   it("rejects invalid, non-HTTP, credential-bearing, and oversized locations", () => {

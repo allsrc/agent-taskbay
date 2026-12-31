@@ -31,8 +31,9 @@ export function validateCardUrl(cardUrl: string): string {
   if (url.username || url.password || url.search || url.hash) {
     throw new ExplainedError("Agent Card URL must not contain credentials, query strings or fragments.");
   }
-  if (trimmed.length > 1024) throw new ExplainedError("Agent Card URL exceeds 1024 characters.");
-  return trimmed;
+  // The standard spelling: host in small letters, no default port, no "./". One agent registered in two spellings would have two sets of approvals.
+  if (url.href.length > 1024) throw new ExplainedError("Agent Card URL exceeds 1024 characters.");
+  return url.href;
 }
 
 /**
@@ -104,14 +105,23 @@ export class AgentCatalogService {
     };
   }
 
+  /** The agent at this address, or a new one. Agents from before addresses were normalized keep their spelling, and some exist twice: the one in use counts. */
+  private async at(cardUrl: string, source: AgentRecord["source"], spelling = cardUrl): Promise<{ agent: AgentRecord; created: boolean }> {
+    const same = (await this.agents.listByOrganization(this.organizationId)).filter((agent) => validateCardUrl(agent.cardUrl) === cardUrl);
+    const known = same.find((agent) => agent.enabled) ?? same[0];
+    if (known) return { agent: known, created: false };
+    const wanted = this.createAgent(spelling, source);
+    const agent = await this.agents.getOrCreate(wanted);
+    return { agent, created: agent.id === wanted.id };
+  }
+
   /** Replaying a legacy import never enables an existing removed record. Returns the IDs of the agents that are new. */
   async importLegacy(cardUrls: string[]): Promise<string[]> {
     const added: string[] = [];
-    const validated = [...new Set(cardUrls.map(validateCardUrl))];
-    for (const cardUrl of validated) {
-      const wanted = this.createAgent(cardUrl, "managed");
-      const agent = await this.agents.getOrCreate(wanted);
-      if (agent.id === wanted.id) added.push(agent.id);
+    for (const cardUrl of cardUrls) {
+      // Kept as it was written, because the oldest links to an agent are made from it (`legacyAgentIdFromCardUrl`).
+      const { agent, created } = await this.at(validateCardUrl(cardUrl), "managed", cardUrl.trim());
+      if (created) added.push(agent.id);
       if (agent.source === "env") {
         await this.agents.updateRegistration(this.organizationId, agent.id, {
           source: "managed", enabled: agent.enabled, updatedAt: this.clock.now(),
@@ -123,7 +133,7 @@ export class AgentCatalogService {
 
   async seedEnvironment() {
     for (const cardUrl of this.environmentUrls) {
-      const agent = await this.agents.getOrCreate(this.createAgent(cardUrl, "env"));
+      const { agent } = await this.at(cardUrl, "env");
       if (!agent.enabled) {
         await this.agents.updateRegistration(this.organizationId, agent.id, {
           source: agent.source, enabled: true, updatedAt: this.clock.now(),
@@ -134,11 +144,11 @@ export class AgentCatalogService {
 
   async list(): Promise<RegisteredAgent[]> {
     const agents = await this.agents.listByOrganization(this.organizationId);
-    return agents.filter((agent) => agent.enabled &&
-      (agent.source === "managed" || this.environmentUrls.has(agent.cardUrl)))
+    const fromEnvironment = (agent: AgentRecord) => this.environmentUrls.has(validateCardUrl(agent.cardUrl));
+    return agents.filter((agent) => agent.enabled && (agent.source === "managed" || fromEnvironment(agent)))
       .map((agent) => ({
         id: agent.id, cardUrl: agent.cardUrl, ...(agent.nickname ? { nickname: agent.nickname } : {}),
-        source: this.environmentUrls.has(agent.cardUrl) ? "env" : agent.source,
+        source: fromEnvironment(agent) ? "env" : agent.source,
         ...(agent.extensionOverride ? { extensionOverride: true } : {}),
         ...(agent.streamReplaysChunks ? { streamReplaysChunks: true } : {}),
       }));
@@ -164,14 +174,14 @@ export class AgentCatalogService {
     const validated = validateCardUrl(cardUrl);
     const wanted = normalizeNickname(nickname);
     const isEnvironment = this.environmentUrls.has(validated);
-    const agent = await this.agents.getOrCreate(this.createAgent(validated, isEnvironment ? "env" : "managed"));
+    const { agent } = await this.at(validated, isEnvironment ? "env" : "managed");
     if (!agent.enabled || (!isEnvironment && agent.source !== "managed")) {
       await this.agents.updateRegistration(this.organizationId, agent.id, {
         source: isEnvironment ? agent.source : "managed", enabled: true, updatedAt: this.clock.now(),
       });
     }
     const stored = wanted ? await this.setNickname(agent.id, wanted) : agent.nickname ?? null;
-    return { id: agent.id, cardUrl: validated, source: isEnvironment ? "env" : "managed", ...(stored ? { nickname: stored } : {}) };
+    return { id: agent.id, cardUrl: agent.cardUrl, source: isEnvironment ? "env" : "managed", ...(stored ? { nickname: stored } : {}) };
   }
 
   async remove(id: string): Promise<boolean> {
