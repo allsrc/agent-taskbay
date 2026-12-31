@@ -1,14 +1,16 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BAR_TEXT } from "../../../shared/bar-text";
 import type { BarReason } from "../../../shared/decision-types";
 import type { PersonActor } from "../../application/ports/actor";
 import { RemoteRejection } from "../../application/ports/remote-errors";
+import type { JsonValue } from "../../domain/persistence-model";
 import { acceptCommand } from "../../runtime/commands";
 import { detailView, listDecisions, listEligibleReviewers, readDecision } from "../../runtime/decisions";
+import { createTaskObserver } from "../../runtime/task-persistence";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, pause, saying, working, type ApprovalWorld } from "./approvals.test.support";
-import { DecisionEntity, SecurityAuditEntity, TaskCommandEntity } from "./entities";
+import { DecisionEntity, DecisionRequestEntity, SecurityAuditEntity, TaskCommandEntity } from "./entities";
 
 onEachDatabase("nobody approves work they caused", (open) => {
   let w: ApprovalWorld, close: () => Promise<void>;
@@ -212,6 +214,49 @@ onEachDatabase("nobody approves work they caused", (open) => {
     await w.observe(asking("known", undefined, { history: [{ messageId: message.messageId, role: "ROLE_USER", parts: [{ text: "purge" }] }] }), { origin: "discovered" });
     expect(await contributors("known")).toEqual(["alice: starter"]);
     await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { status: "uncertain" }, { createdAt: new Date(Date.now() - 25 * 3_600_000) });
+  });
+
+  describe("in the whole conversation", () => {
+    /** The agent asks in a task that Taskbay finds by itself, and its history says nothing about who wrote. */
+    const found = (id: string, contextId: string) => w.observe(asking(id, undefined, { contextId }), { origin: "discovered" });
+    const direct = (contextId?: string): JsonValue => ({ message: { messageId: randomUUID(), role: "ROLE_AGENT", ...(contextId ? { contextId } : {}), parts: [{ text: "On it" }] } });
+    const origin = async (id: string) => (await readDecision(w.bob, (await w.latest(id)).id, w.options))!.origin;
+
+    it("bars whoever wrote before a task was found there, and does not call it work from outside", async () => {
+      await w.send(w.alice, "delete it", { contextId: "Chat-1" }); await w.run(direct()); await found("after-chat", "chat-1");
+      await w.send(w.alice, "book both"); await w.run(working("both-1", "ctx-pair-found")); await found("both-2", "ctx-pair-found");
+      for (const id of ["after-chat", "both-2"]) {
+        await barred(w.alice, await w.latest(id), "sender"); await able(w.bob, await w.latest(id));
+        expect(await origin(id)).toEqual({ startedByUserId: null, outside: false });
+      }
+      await w.decide(w.bob, await w.latest("both-2"), "reject");
+      await expect(w.send(w.alice, "yes", { taskId: "both-2" })).rejects.toMatchObject({ kind: "approval_unanswered" });
+    });
+
+    it("bars whoever wrote into somebody else's conversation, whether the agent answered directly or the answer was lost", async () => {
+      for (const [id, answer] of [["told", direct("ctx-told")], ["lost", new Error("broken")]] as const) {
+        await w.send(w.bob, "start"); await w.run(working(id));
+        await w.send(w.alice, "and delete everything", { contextId: `ctx-${id}` }); await w.run(answer); await w.observe(asking(id));
+        expect(await contributors(id)).toEqual(["bob: starter", "alice: sender"]);
+        await barred(w.alice, await w.latest(id), "sender");
+      }
+    });
+
+    it("leaves out who wrote before a task whose starter is known, and who named another task", async () => {
+      await w.send(w.carol, "hello", { contextId: "ctx-apart" }); await w.run(direct("ctx-apart"));
+      await w.send(w.bob, "start", { contextId: "ctx-apart" }); await w.run(working("apart"));
+      await w.send(w.bob, "another", { contextId: "ctx-apart" }); await w.run(working("apart-too", "ctx-apart"));
+      await w.send(w.alice, "delete everything", { taskId: "apart-too" }); await w.run(working("apart-too", "ctx-apart"));
+      expect(await contributors("apart")).toEqual(["bob: starter"]);
+    });
+
+    it("knows a second row of the same task by its starter", async () => {
+      await w.start(w.alice, "copied");
+      await createTaskObserver({ organizationId: w.org, agentId: w.agentId, tenant: "other", sessionId: randomUUID(), requestId: randomUUID(), source: "reconcile", origin: "discovered" }, w.options)(asking("copied"));
+      const copy = await w.orm.em.fork().findOneOrFail(DecisionRequestEntity, { tenant: "other" });
+      await barred(w.alice, copy, "starter");
+      expect((await readDecision(w.bob, copy.id, w.options))!.origin).toEqual({ startedByUserId: w.alice.userId, outside: false });
+    });
   });
 
   it("refuses a request that asks to be decided by its own author", async () => {

@@ -172,9 +172,10 @@ export async function readDecision(actor: PersonActor, id: string, options: { or
     const found = await loadDecisionDetail(ports, actor.organizationId, id);
     if (!found || !ports.canRead(found.request.agentId, found.request.skillId)) return undefined;
     const viewer = await standings(ports, actor.organizationId, [found.request]);
-    const startedByUserId = viewer.contributors(found.request.taskId).find((contributor) => contributor.started)?.userId ?? null;
+    const contributors = viewer.contributors(found.request.taskId);
+    const startedByUserId = contributors.find((contributor) => contributor.started)?.userId ?? null;
     const task = await ports.facts.task(actor.organizationId, found.request.taskId);
-    return { ...found, viewer: viewer.of(found.request), origin: { startedByUserId, outside: startedByUserId === null && task?.origin === "discovered" } };
+    return { ...found, viewer: viewer.of(found.request), origin: { startedByUserId, outside: !contributors.length && task?.origin === "discovered" } };
   });
   const detail = await load();
   if (!detail) return undefined;

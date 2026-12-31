@@ -142,6 +142,12 @@ export class MikroOrmTaskRepository implements TaskRepository {
     return rows.map((row) => ({ id: row.id, remoteTaskId: row.remoteTaskId ?? null, state: row.state }));
   }
 
+  async findUnderOtherTenant({ tenant, ...identity }: { organizationId: string; agentId: string; tenant: string; remoteTaskId: string }, named: readonly string[]) {
+    if (tenant && named.includes(tenant)) return undefined;
+    const row = await this.entityManager.findOne(TaskEntity, { ...identity, tenant: { $nin: [tenant, ...named.filter(Boolean)] }, $and: [taskFilter(this.access)] }, { fields: ["id"], orderBy: { createdAt: "asc", id: "asc" } });
+    return row?.id;
+  }
+
   async countDiscovered(organizationId: string, agentId: string) {
     return this.entityManager.count(TaskEntity, { organizationId, agentId, origin: "discovered" });
   }

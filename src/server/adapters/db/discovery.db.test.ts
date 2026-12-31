@@ -171,6 +171,18 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await orm.em.fork().count(RateBucketEntity, { id: { $like: `discovery:browse:${limited.membershipId}:%` } })).toBe(1);
     // Another person is not held back by it.
     expect(await browse(whole)).toBeDefined();
+
+    // To an agent without tenants a made-up one means nothing: it answers with the same task, so there is no second row with approvals of its own.
+    gateway.override = (id) => ({ task: remote(id, "TASK_STATE_INPUT_REQUIRED", { metadata: {} }) }) as JsonValue;
+    const card = (tenants: string[]) => registry.recordDiscovery(agent.id, { resolvedCardUrl: agent.cardUrl, rawCardJson: { tenants }, complianceJson: {}, digest: String(tenants.length).repeat(64), signatureStatus: "unsigned", displayName: "Agent",
+      description: null, protocolSnapshotVersion: "1", normalizedCardJson: { supportedInterfaces: tenants.map((tenant) => ({ url: "https://agent.test/a2a", protocolBinding: "JSONRPC", protocolVersion: "1.0", tenant })) } });
+    expect(await track(whole, "ask", "made-up")).toEqual({ localId: tracked.localId, created: false });
+    await card([""]);
+    expect(await track(whole, "ask", "made-up")).toEqual({ localId: tracked.localId, created: false });
+    // An agent that names its tenants has tasks of its own for each, whatever their IDs.
+    await card(["acme", "beta", "default"]);
+    const [acme, beta] = [await track(whole, "ask", "acme"), await track(whole, "ask", "beta")];
+    expect([acme.created, beta.created, new Set([acme.localId, beta.localId, tracked.localId]).size]).toEqual([true, true, 3]);
   } finally { await orm.close(true); }
 }
 async function temporary(config: (directory: string) => DatabaseConfig) {
