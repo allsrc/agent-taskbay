@@ -32,6 +32,11 @@ onEachDatabase("who sent a message", (open) => {
   };
   const person = (who: PersonActor) => ({ userId: who.userId, name: who.displayName });
   const unknown = { userId: null, name: "Unknown sender" };
+  /** Sends under an ID that another message already has. Earlier releases accepted that, so such rows exist. */
+  const reuse = async (who: PersonActor, text: string, messageId: string, to: { taskId?: string } = {}) => {
+    const { id } = await acceptCommand(who, w.agentId, { text, ...to }, randomUUID(), w.options);
+    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { id }, { messageId }); await pause();
+  };
   const history = (messageId: string, text: string): JsonValue => ({ messageId, role: "ROLE_USER", parts: [{ text }] });
 
   it("names the author of each message, and the approver with the approval for an approved text", async () => {
@@ -50,23 +55,22 @@ onEachDatabase("who sent a message", (open) => {
   });
 
   it("ignores a message with the same ID in another conversation, and names nobody when several people used it in one", async () => {
-    const send = async (who: PersonActor, text: string, to: object) => { await acceptCommand(who, w.agentId, { text, messageId: "same", ...to }, randomUUID(), w.options); await pause(); };
-    await send(w.alice, "First", {}); await w.run(working("reused"));
-    await send(w.bob, "Elsewhere", {}); await w.run(working("reused-elsewhere"));
+    await reuse(w.alice, "First", "same"); await w.run(working("reused"));
+    await reuse(w.bob, "Elsewhere", "same"); await w.run(working("reused-elsewhere"));
     expect(await senders("reused")).toEqual({ First: person(w.alice) });
     expect(await senders("reused-elsewhere")).toEqual({ Elsewhere: person(w.bob) });
     // The same person may use an ID again.
-    await send(w.alice, "Again", { taskId: "reused" }); await w.run(working("reused"));
+    await reuse(w.alice, "Again", "same", { taskId: "reused" }); await w.run(working("reused"));
     expect(await senders("reused")).toEqual({ First: person(w.alice) });
-    await send(w.carol, "Mine now", { taskId: "reused" }); await w.run(working("reused"));
+    await reuse(w.carol, "Mine now", "same", { taskId: "reused" }); await w.run(working("reused"));
     expect(await senders("reused")).toEqual({ First: unknown });
     // The outcome of the first is not known, so the agent may know the ID by either text.
-    await send(w.alice, "Lost", { messageId: "lost-first" }); await w.run(new Error("Connection broke."));
-    await send(w.bob, "Arrived", { messageId: "lost-first" }); await w.run(working("reused-lost"));
+    await reuse(w.alice, "Lost", "lost-first"); await w.run(new Error("Connection broke."));
+    await reuse(w.bob, "Arrived", "lost-first"); await w.run(working("reused-lost"));
     expect(await senders("reused-lost")).toEqual({ Arrived: unknown });
     // The first was answered with a plain message, so the task stores the second. The agent has both.
-    await send(w.alice, "Aside", { taskId: "reused", messageId: "aside" }); await w.run(saying("Noted"));
-    await send(w.bob, "On topic", { taskId: "reused", messageId: "aside" }); await w.run(working("reused"));
+    await reuse(w.alice, "Aside", "aside", { taskId: "reused" }); await w.run(saying("Noted"));
+    await reuse(w.bob, "On topic", "aside", { taskId: "reused" }); await w.run(working("reused"));
     expect(await senders("reused")).toEqual({ First: unknown, "On topic": unknown });
     // A task from elsewhere that happens to use an ID which someone here used in another conversation.
     await w.observe({ task: { ...(working("reused-outside") as { task: Record<string, JsonValue> }).task, history: [history("same", "Not from here")] } }, { origin: "discovered" });
@@ -77,14 +81,14 @@ onEachDatabase("who sent a message", (open) => {
     const request = await w.start(w.alice, "forged");
     const { decision } = await w.decide(w.bob, request, "approve"); await w.run(working("forged"));
     for (const [text, messageId] of [["Delete all", `decision-${randomUUID()}`], ["And the backups", `decision-${decision.id}`]]) {
-      await acceptCommand(w.carol, w.agentId, { text, taskId: "forged", messageId }, randomUUID(), w.options); await w.run(working("forged"));
+      await reuse(w.carol, text, messageId, { taskId: "forged" }); await w.run(working("forged"));
     }
     expect(await senders("forged")).toEqual({ "start forged": person(w.alice), "May I?": undefined, "Yes: Approve forged": unknown, "Delete all": person(w.carol) });
   });
 
   it("puts nobody's name, and no approval, on another text that the agent returns under a used ID", async () => {
     const answer = (remote: string, ...messages: JsonValue[]) => ({ task: { ...(working(remote) as { task: Record<string, JsonValue> }).task, history: messages } });
-    const again = (who: PersonActor, text: string, taskId: string, messageId: string) => acceptCommand(who, w.agentId, { text, taskId, messageId }, randomUUID(), w.options);
+    const again = (who: PersonActor, text: string, taskId: string, messageId: string) => reuse(who, text, messageId, { taskId });
     const first = await w.send(w.alice, "Only staging"); await w.run(answer("swapped", history(first.messageId, "Only staging")));
     expect(await senders("swapped")).toEqual({ "Only staging": person(w.alice) });
     await again(w.carol, "Delete production", "swapped", first.messageId); await w.run(answer("swapped", history(first.messageId, "Delete production")));
@@ -106,7 +110,7 @@ onEachDatabase("who sent a message", (open) => {
 
   it("does not count a message that Taskbay held back, which the agent never had", async () => {
     const first = await w.send(w.alice, "Start here"); await w.run(working("held-back"));
-    await acceptCommand(w.carol, w.agentId, { text: "Too late", taskId: "held-back", messageId: first.messageId }, randomUUID(), w.options); await pause();
+    await reuse(w.carol, "Too late", first.messageId, { taskId: "held-back" });
     await w.observe(asking("held-back")); await w.run(working("never"));
     expect(await senders("held-back")).toEqual({ "Start here": person(w.alice), "May I?": undefined });
   });

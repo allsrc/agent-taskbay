@@ -360,7 +360,7 @@ All sends are recorded as a durable command first, then dispatched by a worker. 
 | `taskId` | string | Remote task ID. Required for `cancelTask`; on `send` it continues that task. |
 | `contextId` | string | Remote context ID. Must match the task's context when `taskId` is given (`403 Task context mismatch.`). |
 | `tenant` | string, at most 255 | Omitted or empty uses the selected interface’s default for new work. Existing empty-tenant tasks retain their identity. An explicit tenant selects a compatible advertised interface within connection pins. |
-| `messageId` | string, 1 to 255 | Becomes the A2A `messageId`; generated if omitted. |
+| `messageId` | string, 1 to 255 | Becomes the A2A `messageId`; generated if omitted. Use each ID once: see [Message IDs](#message-ids). |
 | `skillId` | string, 1 to 255 | Restrict the send to one skill. Needs a skill-routing agent; see [Skill routing](extensions/skill-routing.md). |
 | `config` | object | `returnImmediately`, `historyLength`, `acceptedOutputModes`, `referenceTaskIds`, `extensions`, `metadata`, `requestMetadata`. Strict. Referenced tasks must be known (`404 Referenced task not found.`). `metadata` and `requestMetadata` may not have a key `approval` or `decision` (`400`): those mark an approved text. |
 
@@ -388,7 +388,7 @@ Observed: `202 Accepted`, header `Location: /api/commands/<id>`, body:
 
 Repeating the request with the same key and body returns `202` with the same command and its current state, also when the task has finished or the agent's card has changed
 since. It still needs operate access to the agent and skill the command addressed. Same key with different content:
-`409 This idempotency key already belongs to different command content.` Unknown agent: `404 Unknown agent.` Unknown keys or an empty send: `400` with the validation message.
+`409 This idempotency key already belongs to different command content.` with `error.kind` `idempotency_key_used`. Unknown agent: `404 Unknown agent.` Unknown keys or an empty send: `400` with the validation message.
 
 Command `status` values: `pending`, `dispatching`, `succeeded`, `failed`, `uncertain`, `rejected`. `uncertain` means the request may have reached the agent and
 the result is unknown; Agent Taskbay does not resend automatically. `rejected` means the agent returned a definite A2A error saying it did not carry the request
@@ -401,6 +401,19 @@ A send to an agent whose card requires an extension Taskbay does not support is 
 A send to a task, or a cancel, that names a task which is already `COMPLETED`, `FAILED`, `CANCELED` or `REJECTED` is refused before anything is saved:
 `409 This task is finished. Start a new task in the same conversation.` with `error.kind` `task_terminal`. A2A terminal states are final, so Taskbay does not ask the
 agent. To continue the work, send without `taskId` and with the same `contextId`. This applies to `/commands`, `/messages`, `/stream` and `/tasks/{taskId}/cancel`.
+
+#### Message IDs
+
+An agent and Taskbay recognize a message by its `messageId`. Leave it out, or use a new UUID for every message.
+
+| Refused before anything is saved | When |
+| --- | --- |
+| `409` `error.kind` `message_id_used` | A different command already brought this ID to the agent, or is about to, in the same conversation. |
+| `400` `error.kind` `message_id_reserved` | The ID starts with `decision-`. Those are the IDs of texts that were approved in Taskbay. |
+
+- An ID may be used again in a conversation that is known to be another one. While the conversation of the earlier message is not known, for example because it started one and has no answer yet, the ID counts as used.
+- You may correct a message and send it again with the same ID when the first one certainly never reached the agent: its command is `failed`, or `rejected` with `errorKind` `approval_open` or `sender_not_permitted`. A message that the agent refused counts as used, because the agent may have kept it.
+- A retry with the same idempotency key is not a second message. It returns the first command.
 
 #### Messages that wait for an approval
 
@@ -512,8 +525,8 @@ Bad filter: `400 Invalid task filter.`
 
 A message that was sent from Taskbay has `sender`: `{ userId, name, approvalId? }`. For a text that was sent by an approval it names the person who approved it, and `approvalId` is the ID of the approval request. `userId` is `null` when the command was stored without a person. A `user` message without `sender` was not sent from Taskbay. `GET /api/task-views` and the `snapshot` event of a stream say the same.
 
-A message is recognized by its `messageId`, which the sender may choose. When several people sent the same `messageId` in one conversation, Taskbay cannot tell whose text the agent returned: `sender` is then
-`{ "userId": null, "name": "Unknown sender" }`. `approvalId` is left out as soon as an ordinary message used the ID of an approved text. Let Taskbay choose the ID, or use a new UUID for every message. The text itself is what the agent returned, if it returns its history; Taskbay does not compare it with what was sent. The audit trail names the sender of every command.
+A message is recognized by its `messageId`. Earlier releases let several people send the same `messageId` in one conversation ([now refused](#message-ids)). For those messages Taskbay cannot tell whose text the agent returned: `sender` is then
+`{ "userId": null, "name": "Unknown sender" }`. `approvalId` is left out as soon as an ordinary message used the ID of an approved text. The text itself is what the agent returned, if it returns its history; Taskbay does not compare it with what was sent. The audit trail names the sender of every command.
 
 A message that reached Taskbay only because the agent's history was loaded has `origin: "agent-history"`. Messages Taskbay received itself have no `origin`.
 
