@@ -53,6 +53,6 @@ describe("adding a part", () => {
 });
 
 describe("the media type of an address", () => {
-  it.each([["https://a.test/x.PDF?v=1", "application/pdf"], ["https://a.test/page", "text/html"], ["https://a.test/", "text/html"], ["https://a.test/x.bin", "application/octet-stream"], ["not a url", "text/html"]])(
+  it.each([["https://a.test/x.PDF?v=1", "application/pdf"], ["https://a.test/page", "text/html"], ["https://a.test/", "text/html"], ["https://a.test/x.bin", "application/octet-stream"], ["https://a.test/x.constructor", "application/octet-stream"], ["not a url", "text/html"]])(
     "of %s is %s", (address, type) => expect(urlMediaType(address)).toBe(type));
 });

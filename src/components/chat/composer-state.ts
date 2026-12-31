@@ -68,12 +68,13 @@ function approvalLock({ decisions, block }: ConversationApprovals): ComposerLock
   if (!block) return null;
   const [first] = block.requests;
   if (block.kind === "approval_unanswered") {
-    // A request that was sent back is still the agent's own: a new version of it is the only proposal the server takes.
-    const sentBack = block.requests.find((request) => request.status === "changes_requested");
+    // One task at a time: the text, the link and the actions are all about the first. The next one follows once it is settled.
+    const others = block.requests.length + block.hidden - 1;
     return {
       kind: block.kind, title: "Someone else must answer the agent",
-      text: `You had a part in this work. ${first ? NOT_GIVEN[first.status] : ""}`.trim(),
-      ...(first ? { approval: { label: "Open approval", approvalId: (sentBack ?? first).id, primary: false }, taskId: first.taskId, canPropose: !sentBack } : {}),
+      text: `You had a part in this work.${first ? ` “${first.title}”: ${NOT_GIVEN[first.status]}` : ""}${first && others > 0 ? ` ${others} more ${others === 1 ? "task waits" : "tasks wait"} here in the same way.` : ""}`,
+      // A request that was sent back is still the agent's own: a new version of it is the only proposal the server takes.
+      ...(first ? { approval: { label: "Open approval", approvalId: first.id, primary: false }, taskId: first.taskId, canPropose: first.status !== "changes_requested" } : {}),
     };
   }
   const title = "This conversation is waiting for an approval";

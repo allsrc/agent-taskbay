@@ -44,7 +44,7 @@ const URL_TYPES: Record<string, string> = {
 const ending = (address: string) => (URL.canParse(address) ? /\.([a-z0-9]+)$/i.exec(new URL(address).pathname)?.[1].toLowerCase() : undefined);
 export const urlMediaType = (address: string) => {
   const found = ending(address);
-  return !found || found === "html" || found === "htm" ? "text/html" : URL_TYPES[found] ?? "application/octet-stream";
+  return !found || found === "html" || found === "htm" ? "text/html" : Object.hasOwn(URL_TYPES, found) ? URL_TYPES[found] : "application/octet-stream";
 };
 
 /**

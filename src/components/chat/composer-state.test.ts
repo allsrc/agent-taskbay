@@ -49,10 +49,15 @@ describe("the message box while an approval is open", () => {
 describe("the message box after an approval that was not given", () => {
   it("lets a person who had a part propose a reply or cancel", () => {
     expect(lock({ approvals: unanswered("expired") })).toMatchObject({ kind: "approval_unanswered", title: "Someone else must answer the agent",
-      text: "You had a part in this work. The approval expired.", taskId: "task-a", canPropose: true });
+      text: "You had a part in this work. “Delete a”: The approval expired.", taskId: "task-a", canPropose: true });
   });
   it("leads to the agent's own request when it was sent back, because the server refuses a second one", () => {
     expect(lock({ approvals: unanswered("changes_requested") })).toMatchObject({ canPropose: false, approval: { approvalId: "a" } });
+  });
+  it("speaks of one task when several wait, so the text and the actions belong together", () => {
+    const two = lock({ approvals: { decisions: [], block: { kind: "approval_unanswered", requests: [waiting("a", "expired"), waiting("b", "changes_requested")], hidden: 0 } } });
+    expect(two).toMatchObject({ taskId: "task-a", canPropose: true, approval: { approvalId: "a" } });
+    expect(two.text).toContain("“Delete a”: The approval expired. 1 more task waits here in the same way.");
   });
 });
 
