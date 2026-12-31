@@ -11,14 +11,16 @@ const LEVELS = { shell: 0, list: 1, screen: 2 } as const
  * Small external store holding the titles on screen, so the browser tab and the persistent mobile top bar (native
  * "collapsing large title" behaviour) follow the open screen without every page re-rendering the shell.
  */
-const titles = new Map<symbol, { title: string; level: number }>()
+const titles = new Map<symbol, { title: string; level: number; inView: boolean }>()
 const listeners = new Set<() => void>()
 
-function current() {
-  let best: { title: string; level: number } | null = null
-  for (const entry of titles.values()) if (!best || entry.level >= best.level) best = entry
-  return best?.title ?? null
+function best() {
+  let found: { title: string; level: number; inView: boolean } | null = null
+  for (const entry of titles.values()) if (!found || entry.level >= found.level) found = entry
+  return found
 }
+const current = () => best()?.title ?? null
+const forTheBar = () => { const entry = best(); return entry?.inView ? null : entry?.title ?? null }
 
 function changed() {
   const title = current()
@@ -31,8 +33,9 @@ function subscribe(listener: () => void) {
   return () => listeners.delete(listener)
 }
 
-export function useScreenTitle() {
-  return React.useSyncExternalStore(subscribe, current, () => null)
+/** The title for the phone's top bar, or null on a screen that keeps its title in view itself. */
+export function useBarTitle() {
+  return React.useSyncExternalStore(subscribe, forTheBar, () => null)
 }
 
 /**
@@ -43,16 +46,20 @@ export function useScreenTitle() {
  * document may hold only one title, and Next.js reads it for the announcement right after this effect. A title that comes
  * later, with the data of the screen, is announced by `LateTitleAnnouncer`.
  */
-export function ScreenTitle({ title, level = "screen" }: { title: string; level?: keyof typeof LEVELS }) {
+export function ScreenTitle({ title, level = "screen", inView = false }: {
+  title: string; level?: keyof typeof LEVELS
+  /** The screen has a header of its own that stays while it scrolls, so the phone's top bar does not repeat the title. */
+  inView?: boolean
+}) {
   const [id] = React.useState(() => Symbol("title"))
   React.useLayoutEffect(() => {
-    titles.set(id, { title, level: LEVELS[level] })
+    titles.set(id, { title, level: LEVELS[level], inView })
     changed()
     return () => {
       titles.delete(id)
       changed()
     }
-  }, [id, title, level])
+  }, [id, title, level, inView])
   return null
 }
 

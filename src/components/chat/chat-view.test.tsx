@@ -75,7 +75,7 @@ describe("an answer", () => {
   const newer = task("two", 2, form);
   it("goes to the task that asked, not to the one chosen under Send to", async () => {
     await show([older, newer]);
-    expect(container.querySelector("input[name=reply-target]:checked")!.parentElement!.textContent).toContain("Task two");
+    expect(container.querySelector("input[name=reply-target]:checked")!.parentElement!.textContent).toContain("Start two");
     await press("Staging");
     expect(sent[0]).toMatchObject({ taskId: "one", parts: [{ text: "Staging" }] });
     await act(async () => container.querySelector<HTMLInputElement>("input[name=reply-target]")!.click());
@@ -188,7 +188,7 @@ describe("someone who may only read", () => {
     await show([working("one", 1, { skillId: "alpha" }), working("two", 2)]);
     expect(container.querySelector("[data-lock]")).toBeNull();
     const targets = [...container.querySelectorAll("input[name=reply-target]")].map((input) => input.parentElement!.textContent);
-    expect(targets).toEqual([expect.stringContaining("Task one")]);
+    expect(targets).toEqual([expect.stringContaining("Start one")]);
     expect([...container.querySelectorAll("button")].filter((item) => item.textContent?.trim() === "Cancel")).toHaveLength(1);
     // A new task would not be let into this conversation, so stopping the old one for it would only lose work.
     expect(button("Stop and restart with this")).toBeUndefined();

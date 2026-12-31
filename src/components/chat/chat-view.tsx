@@ -363,23 +363,22 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
 
   const contextId = tasks.find((task) => task.contextId)?.contextId;
   const conversationMeta = (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
-      <span className="min-w-0 truncate">{name}{advertisedName(agent) && <span title="Name on the agent's card"> ({advertisedName(agent)})</span>}</span>
-      {contextId && <><span aria-hidden>·</span><Identifier kind="context" value={contextId} head={13} /></>}
-      {headerState && <span className="shrink-0">· {headerState}</span>}
+    <div className="flex min-w-0 items-center gap-x-3 text-[11px] text-muted-foreground">
+      <span className="min-w-0 truncate">{name}{advertisedName(agent) && <span title="Name on the agent's card"> ({advertisedName(agent)})</span>}{headerState && ` · ${headerState}`}</span>
+      {/* On a phone the ID is on each task's card. */}
+      {contextId && <Identifier kind="context" value={contextId} head={13} className="hidden md:inline-flex" />}
     </div>
   );
 
   return (
     <div className="flex flex-1 md:min-h-0">
-      <ScreenTitle title={title} />
+      <ScreenTitle title={title} inView />
       <div className="flex min-w-0 flex-1 flex-col md:min-h-0">
         <header className="top-chrome sticky z-30 flex shrink-0 flex-wrap items-center gap-x-2.5 gap-y-1 border-b bg-background/90 px-4 py-2.5 backdrop-blur-xl md:static md:px-6 md:py-3">
           <AgentAvatar name={name} id={agentId} size="sm" />
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2"><h1 className="truncate text-sm font-medium">{title}</h1>{tasks.some((task) => task.origin === "discovered") && <Pill tone="neutral">Discovered</Pill>}</div>
-            {/* Beside the name from `md` up; on a phone it sits on its own row below, where there is room for the ID. */}
-            <div className="hidden md:block">{conversationMeta}</div>
+            {conversationMeta}
           </div>
           <Button variant="outline" size="sm" onClick={() => showRail("options")} aria-label="Options" aria-pressed={railVisible && railTab === "options"}>
             <SlidersHorizontal /> <span className="hidden sm:inline">Options</span>
@@ -399,7 +398,6 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
               <SquarePen />
             </Button>
           )}
-          <div className="basis-full md:hidden">{conversationMeta}</div>
         </header>
 
         <div ref={scroller} className="flex flex-1 flex-col md:min-h-0 md:overflow-auto">
@@ -408,13 +406,10 @@ export function ChatView({ conversationKey: initialKey, agentId: initialAgentId,
           <div ref={column} className={cn(messageColumn, "flex min-h-[40dvh] flex-[1_0_auto] flex-col gap-4 p-4 pb-6 md:min-h-full md:p-6")}>
             {empty && (
               <div className="m-auto flex max-w-[440px] flex-col items-center gap-3.5 text-center">
-                <h2 className="font-heading text-2xl font-semibold tracking-tight">
-                  Message = communication.
-                  <br />
-                  <span className="text-brand-text">Task = execution.</span>
-                </h2>
-                <p className="text-muted-foreground">
-                  Ask {name} to do work. A message holds one or more parts: text, files (inline or by URL) and structured data. Use + to add them.
+                <h2 className="font-heading text-2xl font-semibold tracking-tight text-balance">{locked ? name : `What should ${name} do?`}</h2>
+                <p className="text-muted-foreground text-sm leading-relaxed">
+                  {view?.description && <span className="line-clamp-3">{view.description}</span>}
+                  {!locked && <span className="mt-1 block">Describe the work in a message. Use + to add files or data.</span>}
                 </p>
                 {suggestion && composer.mode === "open" && (
                   <button
