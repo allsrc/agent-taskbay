@@ -19,7 +19,7 @@ async function handlePOST(request: Request, context: { params: Promise<{ agentId
     if (!agent) return Response.json({ error: { message: "Unknown agent.", kind: "unknown_agent" } }, { status: 404 });
     const parsed = body.safeParse(await readJsonRequest(request));
     if (!parsed.success) return Response.json({ error: { message: parsed.error.issues.map((issue) => issue.message).join("; "), kind: "invalid_request" } }, { status: 400 });
-    const result = await trackRemoteTask(agent.id, parsed.data);
+    const result = await trackRemoteTask(actor, agent.id, parsed.data);
     return Response.json(result, { status: result.created ? 201 : 200, headers: { "Cache-Control": "no-store" } });
   } catch (error) { return apiError(error, 502); }
 }

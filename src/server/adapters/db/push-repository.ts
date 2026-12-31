@@ -1,11 +1,11 @@
 import { LockMode, type EntityManager } from "@mikro-orm/core";
 import type { EntityManager as SqlEntityManager } from "@mikro-orm/sql";
 import { randomUUID } from "node:crypto";
+import { systemActor } from "../../application/ports/actor";
 import type { CleanupWindow, PushRepository } from "../../application/ports/push";
 import type { PushRegistrationRecord, TaskRecord } from "../../domain/persistence-model";
+import { DatabaseAuditLog } from "./audit-log";
 import { PushRegistrationEntity, RateBucketEntity } from "./entities";
-
-import { DatabaseIdentityRepository } from "./identity-repository";
 import { terminalTask } from "../../domain/task-state";
 import { TERMINAL_STATES_SQL } from "./task-state-sql";
 
@@ -110,7 +110,7 @@ export class MikroOrmPushRepository implements PushRepository {
     await this.em.flush(); return true;
   }
   async auditCleanup(organizationId: string, agentId: string, cleaned: number) {
-    await new DatabaseIdentityRepository(this.em).appendSystemAudit(organizationId, `push.cleanup.${cleaned}`, agentId);
+    await new DatabaseAuditLog(this.em).append(organizationId, systemActor("push"), { action: "push.cleanup", targetId: agentId, agentId, data: { removed: cleaned } });
   }
   private fence(lease: PushRegistrationRecord, now: Date) {
     return { id: lease.id, organizationId: lease.organizationId, status: lease.status,

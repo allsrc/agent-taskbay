@@ -1,17 +1,7 @@
 {
-  "src/app/api/tasks/events/route.ts": {
-    "import/no-restricted-paths": {
-      "count": 1
-    }
-  },
   "src/server/adapters/db/agent-registry.ts": {
     "import/no-restricted-paths": {
       "count": 1
-    }
-  },
-  "src/server/adapters/db/security-repository.ts": {
-    "import/no-restricted-paths": {
-      "count": 2
     }
   }
 }

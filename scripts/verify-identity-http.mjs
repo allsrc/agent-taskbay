@@ -15,7 +15,7 @@ import { createPersistenceRepositories } from "../src/server/adapters/db/reposit
 import { provisionIdentity, DatabaseIdentityRepository } from "../src/server/adapters/db/identity-repository.ts";
 import { MembershipEntity, SecurityAuditEntity, UserSessionEntity, LoginAttemptEntity } from "../src/server/adapters/db/entities.ts";
 import { DatabaseAgentRegistry } from "../src/server/adapters/db/agent-registry.ts";
-import { personActor } from "../src/server/application/ports/actor.ts";
+import { personActor, systemActor } from "../src/server/application/ports/actor.ts";
 import { createTaskObserver } from "../src/server/runtime/task-persistence.ts";
 import { FilesystemArtifactStore } from "../src/server/adapters/blob/filesystem-artifact-store.ts";
 import { opaqueToken, tokenHash } from "../src/server/adapters/auth/oidc.ts";
@@ -150,7 +150,7 @@ try {
     agent = await registry.as(personActor(grants.get("org-a-admin"), "web")).add(`https://127.0.0.1:${agentServer.address().port}/card`);
     const store = new FilesystemArtifactStore(env.A2A_ARTIFACT_DATA_DIR);
     Object.assign(process.env, {A2A_VAULT_KEYS: env.A2A_VAULT_KEYS, A2A_VAULT_ACTIVE_KEY: env.A2A_VAULT_ACTIVE_KEY});
-    await new EncryptedDatabaseCredentialVault(orm.em.fork()).store(grants.get("org-a-admin").organizationId, agent.id,
+    await new EncryptedDatabaseCredentialVault(orm.em.fork()).store(systemActor("provisioning"), grants.get("org-a-admin").organizationId, agent.id,
       {origins: [env.A2A_ALLOWED_AGENT_ORIGINS], credential: {type: "bearer", token: agentBearer}});
     for (const role of ["operator", "reviewer", "viewer"]) await orm.em.fork().transactional((tx) => createGrant(tx, grants.get("org-a-admin"),
       {subjectType: "membership", subjectId: grants.get(`org-a-${role}`).membershipId, agentId: agent.id, skillId: null, permission: role === "viewer" ? "read" : "operate"}));

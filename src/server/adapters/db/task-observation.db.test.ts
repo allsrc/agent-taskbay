@@ -15,6 +15,10 @@ import { TaskEntity, TaskEventEntity } from "./entities";
 import { TaskQueryService } from "../../application/services/task-query";
 import { ObserveTaskService, eventDigest } from "../../application/services/observe-task";
 import { groupConversations } from "../../../lib/conversations";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const date = "2026-10-03T00:00:00Z";
 const started = { task: { id: "same-remote-id", contextId: "same-context", status: { state: "TASK_STATE_WORKING", timestamp: date } } };
@@ -27,7 +31,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent.json"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://one.example.test/card.json");
     const secondAgent = await registry.add("https://two.example.test/card.json");
-    const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
+    const org = (await createPersistenceRepositories(orm.em.fork(), everything).organizations.findBySlug("local"))!;
     const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     const store = new FilesystemArtifactStore(join(directory, "objects"));
     const observe = (agentId = agent.id, tenant = "") => createTaskObserver({
@@ -59,7 +63,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(inputRequired?.artifacts.find((artifact) => artifact.artifactId === "text")).toMatchObject({ parts: [{ value: "haha!" }], complete: true, updateCount: 3 });
     const file = inputRequired!.artifacts.find((artifact) => artifact.artifactId === "file")!;
     expect(file.parts[0].kind).toBe("url");
-    const repositories = createPersistenceRepositories(orm.em.fork());
+    const repositories = createPersistenceRepositories(orm.em.fork(), everything);
     const ledger = await repositories.taskEvents.findByTaskId(org.id, first.localId);
     expect(ledger).toHaveLength(7);
     expect(JSON.stringify(ledger)).not.toContain("aGVsbG8=");
@@ -107,7 +111,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(groupConversations(browserTasks).find((conversation) => conversation.agentId === agent.id && conversation.tasks[0].tenant === "")?.tasks).toHaveLength(2);
     const previousCount = await orm.em.fork().count(TaskEventEntity, { taskId: first.localId });
     await expect(orm.em.fork().transactional(async (transaction) => {
-      const ports = createPersistenceRepositories(transaction);
+      const ports = createPersistenceRepositories(transaction, everything);
       ports.tasks.applyProjection = async () => { throw new Error("Simulated projection failure"); };
       return new ObserveTaskService(ports.agents, ports.tasks, ports.taskEvents, ports.outbox).observe({
         organizationId: org.id, agentId: agent.id, tenant: "", event: { statusUpdate: { taskId: "same-remote-id", status: { state: "TASK_STATE_FAILED" } } },
@@ -135,7 +139,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const binaryInput = { messageId: "upload", role: "ROLE_USER", parts: [{ raw: "aGVsbG8=", mediaType: "application/octet-stream" }] };
     const upload = await createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID(), userMessage: binaryInput },
       { orm, store })({ task: { id: "upload-task", status: { state: "TASK_STATE_WORKING" } } });
-    const uploadLedger = await createPersistenceRepositories(orm.em.fork()).taskEvents.findByTaskId(org.id, upload.localId);
+    const uploadLedger = await createPersistenceRepositories(orm.em.fork(), everything).taskEvents.findByTaskId(org.id, upload.localId);
     const uploadRow = uploadLedger.find((event) => event.payloadDigest === eventDigest(binaryInput))!;
     const uploadArchive = (uploadRow.payloadJson as { originalEventObjectKey: string }).originalEventObjectKey;
     expect(JSON.parse(Buffer.from((await store.get(org.id, uploadArchive.split("/")[1]))!).toString())).toEqual(binaryInput);

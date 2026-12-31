@@ -6,7 +6,7 @@ import type { TaskRecord } from "../../domain/persistence-model";
 import { TERMINAL_TASK_STATES, WAITING_TASK_STATES } from "../../domain/task-state";
 import { applyProjectionWork, loadProjectionRows, loadProjectionWork, readContentProjection, readLatestPrompt, replaceContentProjection } from "./content-projections";
 import { TaskEntity } from "./entities";
-import { taskAccessFilter, taskFilter } from "./security-repository";
+import { taskFilter } from "./security-repository";
 
 function taskRecord(entity: TaskEntity): TaskRecord {
   return {
@@ -37,14 +37,11 @@ function taskRecord(entity: TaskEntity): TaskRecord {
 }
 
 export class MikroOrmTaskRepository implements TaskRepository {
-  constructor(private readonly entityManager: EntityManager, private readonly access?: Access) {}
-
-  /** Without an access the older hidden sign-in still decides. */
-  private async visible() { return this.access ? taskFilter(this.access) : taskAccessFilter(this.entityManager); }
+  constructor(private readonly entityManager: EntityManager, private readonly access: Access) {}
 
   async listContentPage(organizationId: string, limit: number, after?: string) {
     const entities = await this.entityManager.find(TaskEntity, {
-      organizationId, $and: [await this.visible()], ...(after ? { id: { $gt: after } } : {}),
+      organizationId, $and: [taskFilter(this.access)], ...(after ? { id: { $gt: after } } : {}),
     }, { orderBy: { id: "asc" }, limit });
     const records: TaskRecord[] = [];
     for (const entity of entities) records.push(await this.withContent(entity));
@@ -108,7 +105,7 @@ export class MikroOrmTaskRepository implements TaskRepository {
     // Ties on updated_at break by id ascending, so the cursor condition mirrors the ordering exactly.
     const position = after ? [{ $or: [{ updatedAt: { $lt: after.updatedAt } }, { updatedAt: after.updatedAt, id: { $gt: after.id } }] }] : [];
     const narrowing = [...ids, ...position, ...(updatedAfter ? [{ updatedAt: { $gt: updatedAfter } }] : [])];
-    const entities = await this.entityManager.find(TaskEntity, { organizationId, $and: [await this.visible(), ...narrowing], kind: "task", ...(state ? { state } : {}), ...(origin ? { origin } : {}), ...(contextId ? { remoteContextId: contextId } : {}), ...(agentId ? { agentId } : {}), ...(tenant !== undefined ? { tenant } : {}) }, {
+    const entities = await this.entityManager.find(TaskEntity, { organizationId, $and: [taskFilter(this.access), ...narrowing], kind: "task", ...(state ? { state } : {}), ...(origin ? { origin } : {}), ...(contextId ? { remoteContextId: contextId } : {}), ...(agentId ? { agentId } : {}), ...(tenant !== undefined ? { tenant } : {}) }, {
       orderBy: { updatedAt: "desc", id: "asc" }, limit, ...(after ? {} : { offset }),
       fields: ["id", "organizationId", "agentId", "tenant", "remoteTaskId", "remoteContextId", "kind", "skillId", "state", "title", "createdAt", "updatedAt", "version", "origin"],
     });
@@ -123,7 +120,7 @@ export class MikroOrmTaskRepository implements TaskRepository {
   async findById(organizationId: string, id: string, includeContent = true) {
     const entity = await this.entityManager.findOne(TaskEntity, {
       id,
-      organizationId, $and: [await this.visible()],
+      organizationId, $and: [taskFilter(this.access)],
     });
     return entity ? includeContent ? this.withContent(entity) : taskRecord(entity) : undefined;
   }
@@ -134,14 +131,14 @@ export class MikroOrmTaskRepository implements TaskRepository {
     tenant: string;
     remoteTaskId: string;
   }) {
-    const entity = await this.entityManager.findOne(TaskEntity, { ...identity, $and: [await this.visible()] });
+    const entity = await this.entityManager.findOne(TaskEntity, { ...identity, $and: [taskFilter(this.access)] });
     return entity ? this.withContent(entity) : undefined;
   }
 
   async findManyByRemoteIds(identity: { organizationId: string; agentId: string; tenant: string; remoteTaskIds: string[] }) {
     if (!identity.remoteTaskIds.length) return [];
     const rows = await this.entityManager.find(TaskEntity, { organizationId: identity.organizationId, agentId: identity.agentId, tenant: identity.tenant,
-      remoteTaskId: { $in: identity.remoteTaskIds }, $and: [await this.visible()] }, { fields: ["id", "remoteTaskId", "state"] });
+      remoteTaskId: { $in: identity.remoteTaskIds }, $and: [taskFilter(this.access)] }, { fields: ["id", "remoteTaskId", "state"] });
     return rows.map((row) => ({ id: row.id, remoteTaskId: row.remoteTaskId ?? null, state: row.state }));
   }
 

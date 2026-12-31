@@ -11,7 +11,6 @@ import { personActor, systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
 import { OutboxMessageEntity } from "./entities";
-import { withPrincipal } from "../auth/principal-context";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { readInbox } from "../../runtime/inbox";
 import { createWorkflowService, readWorkflow } from "../../runtime/workflow";
@@ -88,9 +87,9 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await needing(admin)).toContain(waiting.localId);
     expect(await needing(skillScoped)).toEqual([]);
     // Tracking is not claiming, and ownership works on a discovered task like any other.
-    expect((await withPrincipal(whole, () => readWorkflow(waiting.localId, { orm })))?.assignment?.assigneeMembershipId ?? null).toBeNull();
-    await withPrincipal(whole, () => createWorkflowService({ orm }).claim(whole, waiting.localId));
-    expect((await withPrincipal(whole, () => readWorkflow(waiting.localId, { orm })))?.assignment?.assigneeMembershipId).toBe(whole.membershipId);
+    expect((await readWorkflow(whole, waiting.localId, { orm }))?.assignment?.assigneeMembershipId ?? null).toBeNull();
+    await createWorkflowService({ orm }).claim(whole, waiting.localId);
+    expect((await readWorkflow(whole, waiting.localId, { orm }))?.assignment?.assigneeMembershipId).toBe(whole.membershipId);
     // Nothing is browsed into the inbox: a task that was never stored does not appear anywhere.
     expect((await needing(whole)).length).toBe((await needing(admin)).length);
   } finally { await orm.close(true); }

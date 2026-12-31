@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { MikroORM } from "@mikro-orm/core";
@@ -8,26 +8,33 @@ import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
 import { personActor, systemActor, type PersonActor } from "../../application/ports/actor";
 import type { OrganizationRole } from "../../application/ports/identity";
 import { DecisionService } from "../../application/services/decisions";
+import { TaskWorkflowService } from "../../application/services/task-workflow";
 import type { JsonValue } from "../../domain/persistence-model";
 import * as agentExtensions from "../../runtime/agent-extensions";
 import * as agUi from "../../runtime/ag-ui";
-import { authorizedArtifact } from "../../runtime/artifacts";
+import * as artifacts from "../../runtime/artifacts";
 import * as audit from "../../runtime/audit";
 import * as commands from "../../runtime/commands";
 import * as decisions from "../../runtime/decisions";
-import { browseRemoteTasks } from "../../runtime/discovery";
+import * as discovery from "../../runtime/discovery";
+import * as discoveryCursors from "../../runtime/discovery-cursors";
+import * as freshness from "../../runtime/freshness";
 import * as inbox from "../../runtime/inbox";
+import * as notificationDelivery from "../../runtime/notification-delivery";
 import * as notifications from "../../runtime/notifications";
+import * as projectionRebuild from "../../runtime/projection-rebuild";
+import * as push from "../../runtime/push";
+import * as reconciliation from "../../runtime/reconciliation";
 import * as subscriptions from "../../runtime/subscriptions";
 import * as taskHistory from "../../runtime/task-history";
 import * as taskPersistence from "../../runtime/task-persistence";
-import { createWorkflowService, listPolicies } from "../../runtime/workflow";
+import * as workflow from "../../runtime/workflow";
 import { accessFor } from "../../runtime/access";
 import { withPrincipal } from "../auth/principal-context";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { DatabaseAgentRegistry } from "./agent-registry";
 import type { DatabaseConfig } from "./config";
-import { ArtifactAccessEntity, DecisionRequestEntity, MembershipEntity, SecurityAuditEntity, TaskCommandEntity, TaskEntity } from "./entities";
+import { ArtifactAccessEntity, DecisionRequestEntity, MembershipEntity, SecurityAuditEntity, TaskAssignmentEventEntity, TaskCommandEntity, TaskEntity } from "./entities";
 import { createGrant } from "./grant-repository";
 import { provisionIdentity } from "./identity-repository";
 import { createDatabaseOrm } from "./orm";
@@ -47,7 +54,7 @@ async function outcome(work: () => unknown): Promise<unknown> {
 
 function suite(open: (directory: string) => DatabaseConfig) {
   let directory: string, orm: MikroORM, store: FilesystemArtifactStore, org: string, agentId: string;
-  let admin: PersonActor, operator: PersonActor, reader: PersonActor, nobody: PersonActor, foreignAdmin: PersonActor, task: { localId: string }, free: { localId: string }, sent: string;
+  let admin: PersonActor, operator: PersonActor, reader: PersonActor, nobody: PersonActor, foreignAdmin: PersonActor, task: { localId: string }, free: { localId: string }, owned: { localId: string }, sent: string;
   const options = () => ({ orm, store });
   const person = async (subject: string, role: OrganizationRole, organizationId = org) =>
     personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, displayName: subject, organizationId, role }), "web");
@@ -56,6 +63,9 @@ function suite(open: (directory: string) => DatabaseConfig) {
   const membership = (who: PersonActor, change: Partial<{ role: string; enabled: boolean }>) => orm.em.fork().nativeUpdate(MembershipEntity, { id: who.membershipId }, change);
   const observe = (event: JsonValue, skillId: string | null = null) => taskPersistence.createTaskObserver({ organizationId: org, agentId, skillId, sessionId: randomUUID(), requestId: randomUUID() }, options())(event);
   const dispatch = (answer: JsonValue) => commands.createCommandDispatcher({ ...options(), gateway: { dispatch: async () => answer } }).runOne();
+  const work = () => workflow.createWorkflowService({ orm });
+  const fact = (key: string) => orm.em.fork().findOneOrFail(SecurityAuditEntity, { eventKey: key });
+  const FILE = "a".repeat(64);
   const command = (id: string) => orm.em.fork().findOneOrFail(TaskCommandEntity, { id });
   const service = () => decisions.createDecisionService(options());
   const request = async (by: PersonActor, taskId: string, extra: object = {}) => (await service().open({ principal: by, taskId, requestKey: randomUUID(), title: "Approve", summary: "", risk: "low",
@@ -83,11 +93,15 @@ function suite(open: (directory: string) => DatabaseConfig) {
     sent = (await commands.acceptCommand(admin, agentId, { text: "Start" }, "started", options())).id;
     await dispatch(working("answer"));
     await request(admin, task.localId);
+    owned = await observe(working("owned"));
+    await work().claim(admin, owned.localId);
+    await orm.em.fork().insert(ArtifactAccessEntity, { id: randomUUID(), organizationId: org, taskId: task.localId, digest: FILE });
   }, 60_000);
   afterAll(async () => { await orm?.close(true); await rm(directory, { recursive: true, force: true }); });
 
   describe("every runtime function", () => {
     const remote = { get: async () => working("shared") };
+    const agent = { list: async () => ({ tasks: [], nextPageToken: "" }), get: async (_agent: unknown, _tenant: string, id: string) => working(id) };
     const body = (key: string) => ({ threadId: "thread", runId: key, messages: [{ id: "m", role: "user", content: "Hi" }] });
     const send = (input: object) => (who: PersonActor) => commands.acceptCommand(who, agentId, input, randomUUID(), options());
     /** What a person gets with no grant, with a read grant, with an operate grant, and as administrator of another organization. */
@@ -119,6 +133,21 @@ function suite(open: (directory: string) => DatabaseConfig) {
       ["markRead", (who) => notifications.markRead(who, { all: true }, { orm }), ["nothing", "nothing", "nothing", "nothing"]],
       ["channelStatus", (who) => notifications.channelStatus(who, { orm }), [403, 403, 403, "answered"]], // Their own organization's.
       ["sendTestNotification", (who) => notifications.sendTestNotification(who, { orm }).then(() => true), [403, 403, 403, "answered"]],
+      ["browseRemoteTasks", (who) => discovery.browseRemoteTasks(who, agentId, {}, { ...options(), gateway: agent }), [404, 403, "answered", 404]],
+      ["trackRemoteTask", (who) => discovery.trackRemoteTask(who, agentId, { taskId: `tracked-by-${who.userId}` }, { ...options(), gateway: agent }), [404, 403, "answered", 404]],
+      ["authorizedArtifact", (who) => artifacts.authorizedArtifact(who, FILE, orm), ["nothing", "answered", "answered", "nothing"]],
+      // It says that something changed and nothing else, so it needs no grant.
+      ["openFreshness", async (who) => { await (await freshness.openFreshness(who, new AbortController().signal, orm)).cancel(); return true; }, ["answered", "answered", "answered", "answered"]],
+      ["readWorkflow", (who) => workflow.readWorkflow(who, task.localId, { orm }), ["nothing", "answered", "answered", "nothing"]],
+      ["createWorkflowService: claim", (who) => work().claim(who, task.localId), [404, 403, "answered", 404]],
+      ["createWorkflowService: assign", (who) => work().assign(who, task.localId, operator.membershipId), [404, 403, "answered", 404]],
+      ["createWorkflowService: setDue", (who) => work().setDue(who, task.localId, new Date(Date.now() + HOUR)), [404, 403, "answered", 404]],
+      ["createWorkflowService: addNote", (who) => work().addNote(who, task.localId, { body: "Note", noteKey: randomUUID() }), [404, 403, "answered", 404]],
+      ["createWorkflowService: release", (who) => work().release(who, task.localId), [404, 403, "answered", 404]],
+      ["createWorkflowService: setPolicy", (who) => work().setPolicy(who, { agentId: null, targetMembershipId: who.membershipId, enabled: false }), [403, 403, 403, "answered"]], // Their own organization's.
+      ["listPolicies", (who) => workflow.listPolicies(who, { orm }), [403, 403, 403, "answered"]],
+      ["workflowTaskIds", (who) => workflow.workflowTaskIds(who, "unassigned", { orm }), ["nothing", "answered", "answered", "nothing"]],
+      ["workflowSummaries", async (who) => [...(await workflow.workflowSummaries(who, [owned.localId], { orm })).keys()], ["nothing", "answered", "answered", "nothing"]],
     ];
 
     it.each(CALLS)("%s answers people by their grants, and nobody who was deactivated", async (_name, call, [none, read, operate, foreign]) => {
@@ -132,13 +161,28 @@ function suite(open: (directory: string) => DatabaseConfig) {
       await membership(former, { enabled: true });
     });
 
+    const COVERED = { "ag-ui": agUi, "agent-extensions": agentExtensions, artifacts, audit, commands, decisions, discovery, "discovery-cursors": discoveryCursors, freshness, inbox, "notification-delivery": notificationDelivery,
+      notifications, "projection-rebuild": projectionRebuild, push, reconciliation, subscriptions, "task-history": taskHistory, "task-persistence": taskPersistence, workflow };
+    const ELSEWHERE = [
+      // Covered by their own tests: people and agents under administration.
+      "access-administration", "agent-discovery", "agent-registry", "agent-settings", "extended-card",
+      // Nobody is known yet, or no person's data is involved.
+      "identity", "sign-in", "rate-limit", "agent-credentials", "approval-policy", "artifact-store", "command-limits", "deployment", "health", "maintenance", "metrics", "push-config", "runtime-config", "schema-wait", "worker-report",
+      // Parts of the functions in the table.
+      "access", "agent-approvals", "reviewers", "shared-ports"];
+    it("belongs to a file that the test below looks at, or that is listed here", async () => {
+      const files = (await readdir("src/server/runtime")).filter((name) => !name.includes(".test.")).map((name) => name.replace(/\.ts$/, ""));
+      expect(files.filter((name) => !(name in COVERED) && !ELSEWHERE.includes(name))).toEqual([]);
+    });
+
     it("is in the table above, or acts for Taskbay itself, or touches no data", () => {
-      const ITSELF = ["createCommandDispatcher", "createSubscriptionWorker", "createTaskObserver"];
+      const ITSELF = ["createCommandDispatcher", "createSubscriptionWorker", "createTaskObserver", "createPushWorker", "receivePush", "createReconciliationWorker", "createProjectionRebuilder", "createFreshnessDispatcher",
+        "startAutomaticDiscovery", "ensureDiscoveryCursorsFor", "ensureAutomaticDiscoveryCursors", "createNotificationFanout", "createNotificationDelivery"];
       // Units of work and ports are covered through the services built on them; the rest are pure.
-      const PARTS = ["decisionPorts", "decisionUnitOfWork", "auditUnitOfWork", "compatibilityCommandKey", "agUiEnabled", "understoodExtensions", "sidebandExtensionUris", "requirePrincipal",
-        "parseBody", "toAction", "requestView", "revisionView", "decisionView", "executionView", "detailView", "parseAuditQuery", "auditView", "auditCsv", "csvCell", "inboxView", "TaskHistoryError"];
-      const exported = [agentExtensions, agUi, audit, commands, decisions, inbox, notifications, subscriptions, taskHistory, taskPersistence]
-        .flatMap((module) => Object.entries(module).filter(([, value]) => typeof value === "function").map(([name]) => name));
+      const PARTS = ["decisionPorts", "decisionUnitOfWork", "auditUnitOfWork", "compatibilityCommandKey", "agUiEnabled", "understoodExtensions", "sidebandExtensionUris",
+        "parseBody", "toAction", "requestView", "revisionView", "decisionView", "executionView", "detailView", "parseAuditQuery", "auditView", "auditCsv", "csvCell", "inboxView", "TaskHistoryError",
+        "workflowUnitOfWork", "parseWorkflowBody", "assignmentView", "eventView", "noteView", "policyView", "discoveryPolicy", "runtimeFreshness", "notificationChannel", "resetNotificationChannelForTests"];
+      const exported = Object.values(COVERED).flatMap((module) => Object.entries(module).filter(([, value]) => typeof value === "function").map(([name]) => name));
       const known = new Set([...CALLS.map(([name]) => name.split(":")[0]), ...ITSELF, ...PARTS]);
       expect([...new Set(exported)].filter((name) => !known.has(name))).toEqual([]);
     });
@@ -154,13 +198,15 @@ function suite(open: (directory: string) => DatabaseConfig) {
     await expect(decisions.decisionUnitOfWork(options()).run(system, (ports) => ports.acceptCommand({ organizationId: org, agentId, tenant: "", skillId: null, idempotencyKey: randomUUID(), messageId: "m",
       taskRemoteId: "shared", contextId: null, text: "Yes", approval: { requestId: pending.id, decisionId: randomUUID(), revision: 1, revisionDigest: "d" } }))).rejects.toMatchObject({ status: 403 });
     expect(await orm.em.fork().count(TaskCommandEntity, {})).toBe(before);
+    await expect(workflow.workflowUnitOfWork({ orm }).run(system, async (ports) => ports.requireOperate(agentId, null))).rejects.toMatchObject({ status: 403 });
+    // @ts-expect-error The same for owning work.
+    expect(await outcome(() => work().claim(system, task.localId))).toBe(403);
   });
 
   it("records who sent a message, how they came in and which task it is about", async () => {
     const throughAgUi = personActor(operator, "ag-ui");
     const reply = await withPrincipal(admin, () => commands.acceptCommand(throughAgUi, agentId, { text: "Hi", taskId: "free" }, randomUUID(), options()));
     expect(await command(reply.id)).toMatchObject({ actorUserId: operator.userId, taskId: free.localId });
-    const fact = (key: string) => orm.em.fork().findOneOrFail(SecurityAuditEntity, { eventKey: key });
     expect(await fact(`command:${reply.id}`)).toMatchObject({ action: "task.send.accepted", actorUserId: operator.userId, surface: "ag-ui", agentId, taskId: free.localId });
 
     const pending = await request(admin, task.localId);
@@ -236,6 +282,18 @@ function suite(open: (directory: string) => DatabaseConfig) {
     expect(await next()).toBeUndefined();
   });
 
+  it("ends an open stream of changes when the person reading it is deactivated", async () => {
+    const watcher = await person("waiting", "viewer");
+    const stream = (await freshness.openFreshness(watcher, new AbortController().signal, orm)).getReader();
+    const next = async () => { const { value } = await stream.read(); return value && /event: (\w+)/.exec(new TextDecoder().decode(value))?.[1]; };
+    expect(await next()).toBe("ready");
+    await freshness.runtimeFreshness().publish(org);
+    expect(await next()).toBe("freshness");
+    await membership(watcher, { enabled: false });
+    await freshness.runtimeFreshness().publish(org);
+    expect(await next()).toBeUndefined();
+  });
+
   it("gives a demoted person only the role they hold now", async () => {
     const demoted = await person("demoted", "admin");
     const assigned = await request(admin, task.localId, { assignedMembershipId: operator.membershipId });
@@ -244,9 +302,13 @@ function suite(open: (directory: string) => DatabaseConfig) {
     await expect(decide(demoted, assigned.id, "approve")).rejects.toMatchObject({ status: 403 });
     await expect(audit.createAuditService({ orm }).page(demoted, { limit: 5 })).rejects.toMatchObject({ status: 403 });
     await expect(notifications.channelStatus(demoted, { orm })).rejects.toMatchObject({ status: 403 });
+    // Nor release or save rules as one.
+    await expect(work().release(demoted, owned.localId)).rejects.toMatchObject({ status: 403 });
+    await expect(work().setPolicy(demoted, { agentId: null, targetMembershipId: demoted.membershipId, enabled: true })).rejects.toMatchObject({ status: 403 });
+    await expect(workflow.listPolicies(demoted, { orm })).rejects.toMatchObject({ status: 403 });
     await membership(demoted, { role: "viewer" });
-    for (const work of [() => commands.acceptCommand(demoted, agentId, { text: "Hi" }, randomUUID(), options()), () => decide(demoted, assigned.id),
-      () => audit.recordCancelRelatedAudit(demoted, task.localId, { runId: randomUUID(), requested: 1, canceled: 1, refused: 0, failed: 0 }, { orm })]) await expect(work()).rejects.toMatchObject({ status: 403 });
+    for (const act of [() => work().claim(demoted, task.localId), () => commands.acceptCommand(demoted, agentId, { text: "Hi" }, randomUUID(), options()), () => decide(demoted, assigned.id),
+      () => audit.recordCancelRelatedAudit(demoted, task.localId, { runId: randomUUID(), requested: 1, canceled: 1, refused: 0, failed: 0 }, { orm })]) await expect(act()).rejects.toMatchObject({ status: 403 });
     expect((await orm.em.fork().findOneOrFail(DecisionRequestEntity, { id: assigned.id })).status).toBe("pending");
   });
 
@@ -283,26 +345,55 @@ function suite(open: (directory: string) => DatabaseConfig) {
     expect(await theirs.tasks.listByOrganization(org, { limit: 5 })).toEqual([]);
   });
 
-  // Known holes, closed by the second half of this work. Each fails as soon as it is closed; turn it into `it` then.
-  describe("still decided by the hidden sign-in", () => {
-    it.fails("workflow notes are hidden from a person without access", async () => {
-      expect(await createWorkflowService({ orm }).detail(nobody, task.localId)).toBeUndefined();
-    });
-    it.fails("a task is claimed with the access of the person who claims it", async () => {
-      await expect(withPrincipal(operator, () => createWorkflowService({ orm }).claim(nobody, task.localId))).rejects.toMatchObject({ status: 404 });
-    });
-    it.fails("only administrators list escalation policies", async () => {
-      await expect(withPrincipal(reader, () => listPolicies({ orm }))).rejects.toMatchObject({ status: 403 });
-    });
-    it.fails("nobody signed in cannot list an agent's tasks", async () => {
-      const gateway = { list: async () => ({ tasks: [], nextPageToken: "" }), get: async () => working("remote") };
-      await expect(browseRemoteTasks(agentId, {}, { ...options(), gateway: gateway as never })).rejects.toMatchObject({ status: 401 });
-    });
-    it.fails("nobody signed in cannot fetch a file", async () => {
-      const digest = "a".repeat(64);
-      await orm.em.fork().upsert(ArtifactAccessEntity, { id: randomUUID(), organizationId: org, taskId: task.localId, digest }, { onConflictFields: ["taskId", "digest"], onConflictAction: "ignore" });
-      expect(await authorizedArtifact(org, digest, orm)).toBe(false);
-    });
+  it("records what a person or Taskbay itself did to a task, with its agent", async () => {
+    const mine = await observe(working("mine"));
+    const events = (kind: string) => orm.em.fork().findOneOrFail(TaskAssignmentEventEntity, { taskId: mine.localId, kind: kind as "claimed" });
+    await work().claim(operator, mine.localId); await work().setDue(operator, mine.localId, new Date(Date.now() + HOUR));
+    const note = await work().addNote(operator, mine.localId, { body: "Secret", noteKey: randomUUID() });
+    const about = { agentId, taskId: mine.localId };
+    expect(await fact(`task-workflow:${(await events("claimed")).id}`)).toMatchObject({ ...about, action: "task.claimed", actorUserId: operator.userId, surface: "web", dataJson: null });
+    expect(await fact(`task-note:${note.id}`)).toMatchObject({ ...about, action: "task.note_added", actorUserId: operator.userId, dataJson: null });
+    const policy = await work().setPolicy(admin, { agentId, targetMembershipId: admin.membershipId, enabled: true });
+    expect(await orm.em.fork().findOneOrFail(SecurityAuditEntity, { targetId: policy.id })).toMatchObject({ action: "escalation.policy_saved", agentId, actorUserId: admin.userId, dataJson: { enabled: true, targetMembershipId: admin.membershipId } });
+    const tomorrow = new TaskWorkflowService(workflow.workflowUnitOfWork({ orm }), { now: () => new Date(Date.now() + 24 * HOUR) });
+    expect(await tomorrow.sweepEscalations()).toBeGreaterThan(0);
+    expect(await fact(`task-workflow:${(await events("escalated")).id}`)).toMatchObject({ ...about, actorType: "system", actorUserId: null, surface: null, dataJson: { reason: "escalation-sweep" } });
+
+    const gateway = { list: async () => ({ tasks: [], nextPageToken: "" }), get: async () => working("found") };
+    const { localId } = await discovery.trackRemoteTask(operator, agentId, { taskId: "found" }, { ...options(), gateway });
+    expect(await fact(`track:${localId}`)).toMatchObject({ action: "task.discovery.tracked", targetId: localId, agentId, taskId: localId, actorUserId: operator.userId, surface: "web" });
+  });
+
+  it("neither shows nor stores what an agent answers after the person lost access", async () => {
+    for (const change of [{ enabled: false, status: 401 }, { role: "viewer", status: 403 }]) {
+      const leaving = await person(`leaving-${change.status}`, "operator"); await grant(leaving, "operate");
+      const leave = async <T>(answer: T) => { const { status, ...rest } = change; void status; await membership(leaving, rest); return answer; };
+      const gateway = { list: () => leave({ tasks: [], nextPageToken: "" }), get: () => leave(working("after")) };
+      await expect(discovery.browseRemoteTasks(leaving, agentId, {}, { ...options(), gateway })).rejects.toMatchObject({ status: change.status });
+      await membership(leaving, { role: "operator", enabled: true });
+      await expect(discovery.trackRemoteTask(leaving, agentId, { taskId: "after" }, { ...options(), gateway })).rejects.toMatchObject({ status: change.status });
+      expect(await orm.em.fork().count(TaskEntity, { remoteTaskId: "after" })).toBe(0);
+    }
+  });
+
+  it("does not store a task for someone who lost access while its files were saved", async () => {
+    const leaving = await person("leaving-late", "operator"); await grant(leaving, "operate");
+    const answer: JsonValue = { task: { id: "with-file", contextId: "ctx", status: { state: "TASK_STATE_WORKING" }, artifacts: [{ artifactId: "file", parts: [{ raw: Buffer.from("content").toString("base64"), mediaType: "text/plain" }] }] } };
+    const put = store.put.bind(store); let saved = 0;
+    const spy = vi.spyOn(store, "put").mockImplementation(async (...file) => { saved += 1; await membership(leaving, { enabled: false }); return put(...file); });
+    const gateway = { list: async () => ({ tasks: [], nextPageToken: "" }), get: async () => answer };
+    try {
+      await expect(discovery.trackRemoteTask(leaving, agentId, { taskId: "with-file" }, { ...options(), gateway })).rejects.toMatchObject({ status: 401 });
+    } finally { spy.mockRestore(); }
+    expect(saved).toBeGreaterThan(0);
+    expect(await orm.em.fork().count(TaskEntity, { remoteTaskId: "with-file" })).toBe(0);
+  });
+
+  it("refuses an escalation rule for an agent the organization does not have", async () => {
+    const rule = (who: PersonActor, id: string) => work().setPolicy(who, { agentId: id, targetMembershipId: who.membershipId, enabled: true });
+    await expect(rule(foreignAdmin, agentId)).rejects.toMatchObject({ status: 404 });
+    await expect(rule(admin, randomUUID())).rejects.toMatchObject({ status: 404 });
+    expect(await orm.em.fork().count(SecurityAuditEntity, { action: "escalation.policy_saved", organizationId: foreignAdmin.organizationId, agentId })).toBe(0);
   });
 }
 

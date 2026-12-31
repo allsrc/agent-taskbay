@@ -9,6 +9,8 @@ import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { randomUUID } from "node:crypto";
 import { ArtifactAccessEntity, TaskEntity } from "../adapters/db/entities";
 import { withJobEntityManager } from "../adapters/db/orm";
+import { systemActor } from "../application/ports/actor";
+import { accessFor } from "./access";
 import { artifactStore } from "./task-persistence";
 import { enqueueTaskFreshness } from "../application/services/task-freshness";
 import { recordTaskLinks } from "../application/services/task-links";
@@ -17,7 +19,7 @@ export function createProjectionRebuilder(options: { orm?: MikroORM; store?: Art
   const store = options.store ?? artifactStore;
   const repository: ProjectionRebuildRepository = {
     capture: (organizationId, taskId) => withJobEntityManager((em) => em.transactional(async (tx) => {
-      const ports = createPersistenceRepositories(tx);
+      const ports = createPersistenceRepositories(tx, await accessFor(tx, systemActor("projection-rebuild")));
       const task = await ports.tasks.findById(organizationId, taskId, false);
       if (!task) return undefined;
       const agent = await ports.agents.findById(organizationId, task.agentId);
@@ -32,7 +34,7 @@ export function createProjectionRebuilder(options: { orm?: MikroORM; store?: Art
       if (!current || current.version !== snapshot.task.version) return false;
       const remoteUpdatedAt = snapshot.events.reduce<Date | null>((latest, row) => row.remoteTimestamp && (!latest || row.remoteTimestamp > latest) ? row.remoteTimestamp : latest, null);
       const terminal = terminalTask(view.state);
-      const ports = createPersistenceRepositories(tx);
+      const ports = createPersistenceRepositories(tx, await accessFor(tx, systemActor("projection-rebuild")));
       await ports.tasks.saveProjection({ ...snapshot.task,
         projectionVersion: TASK_PROJECTOR_VERSION, contentJson: view as unknown as JsonValue,
         state: view.state, title: view.title ?? null, remoteContextId: view.contextId ?? null,

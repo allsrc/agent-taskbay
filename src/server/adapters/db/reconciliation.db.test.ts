@@ -17,6 +17,10 @@ import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { createReconciliationWorker } from "../../runtime/reconciliation";
 import { acceptCommand } from "../../runtime/commands";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const snapshot = (id: string, state = "TASK_STATE_WORKING", extra: Record<string, JsonValue> = {}): JsonValue =>
   ({ task: { id, contextId: "context", status: { state }, ...extra } });
@@ -30,7 +34,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://reconcile.example.test/card");
     const otherAgent = await registry.add("https://other.example.test/card");
-    const ports = () => createPersistenceRepositories(orm.em.fork());
+    const ports = () => createPersistenceRepositories(orm.em.fork(), everything);
     const org = (await ports().organizations.findBySlug("local"))!;
     const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     const observe = (id: string, tenant = "", selected = agent.id, event = snapshot(id)) => createTaskObserver({
@@ -110,7 +114,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(JSON.stringify(await ports().syncCursors.find(org.id, agent.id, "tenant-b", second.localId))).not.toContain("super-secret");
     // A crash expires safely; a former owner cannot advance checkpoint or commit.
     await ready(second.localId, "tenant-b");
-    const crash = await orm.em.fork().transactional((em) => createPersistenceRepositories(em).syncCursors.claim("crashed", new Date(), new Date(Date.now() + 15_000)));
+    const crash = await orm.em.fork().transactional((em) => createPersistenceRepositories(em, everything).syncCursors.claim("crashed", new Date(), new Date(Date.now() + 15_000)));
     await orm.em.fork().nativeUpdate(SyncCursorEntity, { id: crash!.id }, { leaseUntil: new Date(0) });
     await orm.close(true); orm = await createDatabaseOrm(config);
     expect(await ports().syncCursors.renew(crash!, new Date(), new Date(Date.now() + 15_000))).toBe(false);

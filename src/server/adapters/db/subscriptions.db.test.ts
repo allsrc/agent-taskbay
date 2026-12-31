@@ -17,6 +17,10 @@ import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { createSubscriptionWorker } from "../../runtime/subscriptions";
 import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const snapshot = (id: string, state = "TASK_STATE_WORKING"): JsonValue => ({ task: { id, status: { state } } });
 const session = (events: JsonValue[]) => ({ events: (async function* () { yield* events; })(),
@@ -30,11 +34,11 @@ async function contract(config: DatabaseConfig, directory: string) {
     await orm.migrator.up();
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://subscription.example.test/card");
-    const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
+    const org = (await createPersistenceRepositories(orm.em.fork(), everything).organizations.findBySlug("local"))!;
     const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     // This peer sends earlier chunks again on every reopened stream.
-    await createPersistenceRepositories(orm.em.fork()).agents.setStreamReplaysChunks(org.id, agent.id, true, new Date());
-    const ports = () => createPersistenceRepositories(orm.em.fork());
+    await createPersistenceRepositories(orm.em.fork(), everything).agents.setStreamReplaysChunks(org.id, agent.id, true, new Date());
+    const ports = () => createPersistenceRepositories(orm.em.fork(), everything);
     const observe = (remoteId: string, tenant = "") => createTaskObserver({ organizationId: org.id, agentId: agent.id,
       tenant, sessionId: randomUUID(), requestId: randomUUID() }, { orm, store })(snapshot(remoteId));
     // Command response, projection and subscription intent commit atomically.
@@ -73,7 +77,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     // A worker crash releases only through expiry; safe resubscription replays
     // the same chunks without duplicating content after database owner restart.
     await orm.em.fork().nativeUpdate(SubscriptionEntity, { taskId: localId }, { availableAt: new Date(0) });
-    const crashLease = await orm.em.fork().transactional((em) => createPersistenceRepositories(em).subscriptions.claim("crashed", new Date(), new Date(Date.now() + 15_000)));
+    const crashLease = await orm.em.fork().transactional((em) => createPersistenceRepositories(em, everything).subscriptions.claim("crashed", new Date(), new Date(Date.now() + 15_000)));
     await orm.em.fork().nativeUpdate(SubscriptionEntity, { taskId: localId }, { leaseUntil: new Date(0) });
     await orm.close(true); orm = await createDatabaseOrm(config);
     expect(await ports().subscriptions.renew(crashLease!, new Date(), new Date(Date.now() + 15_000))).toBe(false);

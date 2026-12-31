@@ -3,9 +3,10 @@ import type { FreshnessReader } from "../../application/ports/realtime";
 /**
  * Backpressure keeps at most one frame queued; every frame is an invalidation. The default lifetime is
  * jittered (40–55 s) so streams opened together, such as after a rollout, do not reconnect together.
+ * `allowed` is asked before every frame after the first; when it says no, the stream ends without that frame.
  */
 export function freshnessStream(reader: FreshnessReader, organizationId: string, signal: AbortSignal,
-  options: { pollMs?: number; resyncMs?: number; lifetimeMs?: number } = {}) {
+  options: { pollMs?: number; resyncMs?: number; lifetimeMs?: number; allowed?: () => Promise<boolean> } = {}) {
   const encoder = new TextEncoder();
   const stop = new AbortController();
   let closed = false;
@@ -39,6 +40,8 @@ export function freshnessStream(reader: FreshnessReader, organizationId: string,
           const event = !initialized ? "ready" : current !== token ? "freshness" :
             Date.now() - lastFrame >= (options.resyncMs ?? 15_000) ? "resync" : undefined;
           if (event) {
+            if (initialized && options.allowed && !await options.allowed()) return close();
+            if (closed) return;
             initialized = true; token = current; lastFrame = Date.now();
             controller.enqueue(encoder.encode(`retry: 1000\nevent: ${event}\ndata: {}\n\n`));
             return;

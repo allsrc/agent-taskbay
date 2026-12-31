@@ -18,6 +18,10 @@ import { createTaskObserver, withTaskQueries } from "../../runtime/task-persiste
 import { createFreshnessDispatcher } from "../../runtime/freshness";
 import { createProjectionRebuilder } from "../../runtime/projection-rebuild";
 import { FreshnessDispatcher, TASK_FRESHNESS_TOPIC } from "../../application/services/task-freshness";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const snapshot = (id: string, state = "WORKING"): JsonValue => ({ task: { id, contextId: "context", status: { state: `TASK_STATE_${state}` } } });
 
@@ -29,7 +33,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await orm.migrator.up();
     const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://freshness.example.test/card");
-    const ports = () => createPersistenceRepositories(orm.em.fork());
+    const ports = () => createPersistenceRepositories(orm.em.fork(), everything);
     const org = (await ports().organizations.findBySlug("local"))!;
     const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     expect(await orm.migrator.checkSchema()).toBe(false);
@@ -91,7 +95,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await count()).toBe(5);
     await orm.em.fork().nativeDelete(OutboxMessageEntity, { topic: TASK_FRESHNESS_TOPIC, status: "processed" });
     // Expired ownership is safely republished after restart; late acknowledgement is fenced.
-    const lease = await orm.em.fork().transactional((tx) => createPersistenceRepositories(tx).outbox.claim(
+    const lease = await orm.em.fork().transactional((tx) => createPersistenceRepositories(tx, everything).outbox.claim(
       TASK_FRESHNESS_TOPIC, "crashed", new Date(), new Date(Date.now() + 15_000)));
     expect(lease).toBeDefined();
     await orm.em.fork().nativeUpdate(OutboxMessageEntity, { id: lease!.message.id }, { leaseUntil: new Date(0) });
@@ -114,7 +118,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await observe(snapshot("late"));
     let now = new Date();
     const late = new FreshnessDispatcher({ run: (work) => withJobEntityManager((em) => em.transactional((tx) =>
-      work(createPersistenceRepositories(tx).outbox)), orm) }, { publish: async () => { now = new Date(now.getTime() + 16_000); } }, { now: () => now });
+      work(createPersistenceRepositories(tx, everything).outbox)), orm) }, { publish: async () => { now = new Date(now.getTime() + 16_000); } }, { now: () => now });
     await late.runOne();
     expect(await orm.em.fork().count(OutboxMessageEntity, { topic: TASK_FRESHNESS_TOPIC, status: "processing" })).toBe(1);
     await orm.em.fork().nativeUpdate(OutboxMessageEntity, { topic: TASK_FRESHNESS_TOPIC, status: "processing" }, { leaseUntil: new Date(0) });

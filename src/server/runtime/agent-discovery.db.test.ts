@@ -203,7 +203,7 @@ it("asks no token server when it lists an agent with OAuth credentials", async (
   const agent = await add("oauth");
   await checkAgent(admin, agent, options());
   const origin = `https://127.0.0.1:${port(tokens)}`;
-  await new EncryptedDatabaseCredentialVault(orm.em.fork()).store(organizationId, agent.id, { origins: [origin],
+  await new EncryptedDatabaseCredentialVault(orm.em.fork()).store(systemActor("provisioning"), organizationId, agent.id, { origins: [origin],
     credential: { type: "oauthClient", issuer: origin, tokenEndpoint: `${origin}/token`, clientId: "taskbay", clientSecret: "not-a-real-secret" } });
   const listed = await listAgents(admin, options());
   await listed.checks;

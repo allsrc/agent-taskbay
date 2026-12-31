@@ -31,13 +31,13 @@ async function handleGET(request: Request, _context: unknown, actor: PersonActor
     if (afterText !== null && !after) return bad("after is not a valid cursor.");
     if (after && offset !== 0) return bad("after cannot be combined with a non-zero offset.");
     const workflowFilter = ["mine", "overdue", "unassigned"].includes(filter) ? filter as "mine" | "overdue" | "unassigned" : undefined;
-    const ids = workflowFilter ? await workflowTaskIds(workflowFilter) : undefined;
+    const ids = workflowFilter ? await workflowTaskIds(actor, workflowFilter) : undefined;
     const restriction = !workflowFilter ? undefined : workflowFilter === "unassigned" ? { exclude: ids } : { include: ids };
     const page = await withTaskQueries(actor, (queries, organizationId) => queries.listPage(organizationId, {
       limit, offset, filter, restriction, origin: origin ?? undefined, contextId: contextId ?? undefined, agentId: agentId ?? undefined, updatedAfter, after,
     }));
     // Ownership and due time ride along so the list can show who has each task without a request per row.
-    const summaries = await workflowSummaries(page.tasks.map((task) => task.localId));
+    const summaries = await workflowSummaries(actor, page.tasks.map((task) => task.localId));
     const tasks = page.tasks.map((task) => ({ ...task, workflow: summaries.get(task.localId) ?? null }));
     return Response.json({ tasks, next: page.next },{ headers: { "Cache-Control": "no-store" } });
   } catch (error) { return apiError(error, 500); }

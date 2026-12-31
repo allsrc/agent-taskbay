@@ -1,6 +1,7 @@
 import type { AssignmentEventRecord, EscalationPolicyRecord, TaskAssignmentRecord, TaskNoteRecord } from "../../domain/workflow-model";
 import type { TaskRecord } from "../../domain/persistence-model";
-import type { Principal } from "./identity";
+import type { Actor } from "./actor";
+import type { AuditLog } from "./audit-log";
 import type { NotificationEvent } from "../../domain/notification-model";
 
 export type WorkflowFilter = "mine" | "overdue" | "unassigned";
@@ -26,10 +27,17 @@ export interface WorkflowRepository {
   findPolicy(organizationId: string, agentId: string | null): Promise<EscalationPolicyRecord | undefined>;
 }
 
+/** Bound to one actor. Nothing here takes a person as an argument, so no two of them can disagree. */
 export interface WorkflowPorts {
+  /** Who is acting, with the role they hold now rather than the one they came in with. */
+  actor: Actor;
   workflow: WorkflowRepository;
+  /** Only the tasks the actor may read. */
   tasks: { findById(organizationId: string, id: string): Promise<TaskRecord | undefined> };
-  requireOperate(principal: Principal, agentId: string, skillId: string | null): Promise<void>;
+  /** Throws an authorization error unless the actor may operate the agent/skill. */
+  requireOperate(agentId: string, skillId: string | null): void;
+  /** Whether the organization has this agent, disabled or not. */
+  hasAgent(organizationId: string, agentId: string): Promise<boolean>;
   canOperate(organizationId: string, membershipId: string, agentId: string, skillId: string | null): Promise<boolean>;
   /** True when the membership is currently an enabled administrator or operator (agent not considered). */
   isReviewer(organizationId: string, membershipId: string): Promise<boolean>;
@@ -37,9 +45,10 @@ export interface WorkflowPorts {
   names(organizationId: string, userIds: string[], membershipIds: string[]): Promise<Record<string, string>>;
   freshen(organizationId: string, taskId: string): Promise<void>;
   notify(organizationId: string, event: NotificationEvent): Promise<void>;
-  audit(principal: Principal | null, organizationId: string, action: string, targetId: string, eventKey: string): Promise<void>;
+  audit: AuditLog;
 }
 
 export interface WorkflowUnitOfWork {
-  run<T>(work: (ports: WorkflowPorts) => Promise<T>): Promise<T>;
+  /** One transaction. What the actor may do is read inside it. */
+  run<T>(actor: Actor, work: (ports: WorkflowPorts) => Promise<T>): Promise<T>;
 }

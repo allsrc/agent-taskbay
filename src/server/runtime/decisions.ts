@@ -6,10 +6,9 @@ import { DatabaseApprovalGate } from "../adapters/db/approval-gate-repository";
 import { withJobEntityManager } from "../adapters/db/orm";
 import { MikroOrmDecisionRepository } from "../adapters/db/decision-repository";
 import { AgentEntity, MembershipEntity, TaskEntity, UserEntity } from "../adapters/db/entities";
-import { currentPrincipal } from "../adapters/auth/principal-context";
 import type { Access } from "../application/ports/access";
 import { systemActor, type PersonActor } from "../application/ports/actor";
-import { AuthenticationError, AuthorizationError } from "../application/ports/identity";
+import { AuthorizationError } from "../application/ports/identity";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { AcceptCommandService } from "../application/services/accept-command";
@@ -21,7 +20,6 @@ import { selfReviewAllowed } from "./approval-policy";
 import { artifactStore } from "./artifact-store";
 import { DecisionError, DecisionService, loadDecisionDetail } from "../application/services/decisions";
 import type { DecisionPorts, DecisionUnitOfWork } from "../application/ports/decisions";
-import type { Principal } from "../application/ports/identity";
 import type { ProposedAction, DecisionExecutionRecord, DecisionRecord, DecisionRequestRecord, DecisionRevisionRecord } from "../domain/decision-model";
 import { barReason, involvement } from "../domain/review-rule";
 import type { ArtifactStore } from "../application/ports/artifact-store";
@@ -56,13 +54,6 @@ export function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
   const parsed = schema.safeParse(body);
   if (!parsed.success) throw new DecisionError(parsed.error.issues.map((issue) => issue.message).join("; "), 400);
   return parsed.data;
-}
-
-/** For the workflow code, which does not take the actor as an argument yet. */
-export function requirePrincipal(): Principal {
-  const principal = currentPrincipal();
-  if (!principal) throw new AuthenticationError();
-  return principal;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
