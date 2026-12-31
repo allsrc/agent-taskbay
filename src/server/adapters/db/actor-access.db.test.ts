@@ -73,7 +73,11 @@ function suite(open: (directory: string) => DatabaseConfig) {
 
   beforeAll(async () => {
     directory = await mkdtemp(join(tmpdir(), "agent-taskbay-actor-"));
-    orm = await createDatabaseOrm(open(directory));
+    const config = open(directory);
+    // Live updates choose their source from the settings, not from the database handed to them, so both must name the same one.
+    vi.stubEnv("A2A_DATABASE_PROFILE", config.profile);
+    if (config.profile === "postgresql") vi.stubEnv("A2A_DATABASE_URL", config.url);
+    orm = await createDatabaseOrm(config);
     store = new FilesystemArtifactStore(join(directory, "objects"));
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
@@ -96,7 +100,7 @@ function suite(open: (directory: string) => DatabaseConfig) {
     await work().claim(admin, owned.localId);
     await orm.em.fork().insert(ArtifactAccessEntity, { id: randomUUID(), organizationId: org, taskId: task.localId, digest: FILE });
   }, 60_000);
-  afterAll(async () => { await orm?.close(true); await rm(directory, { recursive: true, force: true }); });
+  afterAll(async () => { vi.unstubAllEnvs(); await orm?.close(true); await rm(directory, { recursive: true, force: true }); });
 
   describe("every runtime function", () => {
     const remote = { get: async () => working("shared") };
