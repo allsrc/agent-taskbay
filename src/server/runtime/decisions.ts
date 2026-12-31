@@ -18,7 +18,7 @@ import { accessFor } from "./access";
 import { understoodExtensions } from "./agent-extensions";
 import { selfReviewAllowed } from "./approval-policy";
 import { artifactStore } from "./artifact-store";
-import { DecisionError, DecisionService, loadDecisionDetail } from "../application/services/decisions";
+import { DecisionError, DecisionService, loadDecisionDetail, withRejection } from "../application/services/decisions";
 import type { DecisionPorts, DecisionUnitOfWork } from "../application/ports/decisions";
 import type { ProposedAction, DecisionExecutionRecord, DecisionRecord, DecisionRequestRecord, DecisionRevisionRecord } from "../domain/decision-model";
 import { barReason, involvement } from "../domain/review-rule";
@@ -107,7 +107,7 @@ async function contextFor(em: EntityManagerLike, organizationId: string, request
 
 export function requestView(request: DecisionRequestRecord, context?: RequestContext, viewer?: ReviewerStanding): DecisionRequestView {
   return { ...(context ?? {}), ...(viewer ? { viewer } : {}), id: request.id, requesterUserId: request.requesterUserId, taskId: request.taskId, agentId: request.agentId, tenant: request.tenant, skillId: request.skillId, kind: request.kind,
-    status: request.status, title: request.title, summary: request.summary, risk: request.risk, policy: request.policy,
+    status: request.status, title: request.title, summary: request.summary, risk: request.risk, policy: { ...request.policy, allowedOutcomes: withRejection(request.policy.allowedOutcomes) },
     assignedMembershipId: request.assignedMembershipId, currentRevision: request.currentRevision, expiresAt: request.expiresAt.toISOString(),
     createdAt: request.createdAt.toISOString(), updatedAt: request.updatedAt.toISOString() };
 }

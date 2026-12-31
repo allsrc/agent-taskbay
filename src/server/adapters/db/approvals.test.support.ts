@@ -103,19 +103,21 @@ export async function approvalWorld(config: DatabaseConfig, directory: string) {
     await pause();
     return request;
   };
-  /** Lets a request run out now. Its end is fixed once it is open, so this is done behind the database's back. No worker has closed it yet. */
-  const runOut = async (id: string) => {
+  /** Changes what is fixed once a request is open, behind the database's back. */
+  const rewrite = async (id: string, column: "expires_at" | "policy_json", value: unknown) => {
     await orm.em.fork().transactional(async (tx) => {
       const sql = (text: string, args: unknown[] = []) => tx.getConnection().execute(text, args, "all", tx.getTransactionContext());
       await sql("alter table decision_requests disable trigger user");
-      await sql("update decision_requests set expires_at = ? where id = ?", [new Date(), id]);
+      await sql(`update decision_requests set ${column} = ? where id = ?`, [value, id]);
       await sql("alter table decision_requests enable trigger user");
     });
     await pause();
   };
+  /** Lets a request run out now. No worker has closed it yet. */
+  const runOut = (id: string) => rewrite(id, "expires_at", new Date());
   const expire = async (id: string) => { await runOut(id); await service().expireDue(); await pause(); };
   const enabled = (who: PersonActor, on: boolean) => orm.em.fork().nativeUpdate(MembershipEntity, { id: who.membershipId }, { enabled: on });
-  return { orm, store, options, org, agentId: agent.id, admin, alice, bob, carol, person, operator, grant, enabled, delivered, send, run, observe, task, command, request, latest, start, service, decide, propose, runOut, expire };
+  return { orm, store, options, org, agentId: agent.id, admin, alice, bob, carol, person, operator, grant, enabled, delivered, send, run, observe, task, command, request, latest, start, service, decide, propose, rewrite, runOut, expire };
 }
 export type ApprovalWorld = Awaited<ReturnType<typeof approvalWorld>>;
 

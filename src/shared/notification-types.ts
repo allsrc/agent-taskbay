@@ -1,6 +1,6 @@
 /** Browser-facing shapes returned by /api/notifications. Content-light by design: titles the console already shows. */
 export type NotificationKind =
-  | "approval.requested" | "approval.revised" | "approval.assigned" | "approval.decided" | "approval.expiring" | "approval.expired" | "approval.superseded"
+  | "approval.requested" | "approval.revised" | "approval.assigned" | "approval.decided" | "approval.expiring" | "approval.expired" | "approval.superseded" | "approval.not_sent"
   | "task.assigned" | "task.escalated" | "task.needs_input" | "task.finished" | "task.failed" | "test";
 export interface NotificationView {
   id: string; kind: NotificationKind; title: string; body: string;

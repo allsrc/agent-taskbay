@@ -99,7 +99,7 @@ onEachDatabase("nobody approves work they caused", (open) => {
     const strict = { assignedMembershipId: w.bob.membershipId, policy: { allowedOutcomes: ["approve" as const] } };
     const first = await w.propose(w.alice, "withdraw", "One", strict);
     await expect(w.decide(w.carol, first, "approve")).rejects.toMatchObject({ status: 403 });
-    await expect(w.decide(w.carol, first, "reject")).rejects.toMatchObject({ status: 403, message: "Policy does not allow this outcome." });
+    await expect(w.decide(w.bob, first, "request_changes")).rejects.toMatchObject({ status: 403, message: "Policy does not allow this outcome." });
     expect(await w.decide(w.alice, first, "reject")).toMatchObject({ request: { status: "rejected" } });
     // Also while it waits for a new version, when nobody else can decide it.
     const second = await w.propose(w.alice, "withdraw", "Two"); await w.decide(w.bob, second, "request_changes");
@@ -111,6 +111,19 @@ onEachDatabase("nobody approves work they caused", (open) => {
     const third = await w.propose(w.alice, "withdraw", "Three", { assignedMembershipId: w.bob.membershipId });
     expect(detailView((await readDecision(w.carol, third.id, w.options))!, w.carol).viewer).toMatchObject({ mayDecide: false, mayReject: true, barred: null });
     expect(await w.decide(w.carol, third, "reject")).toMatchObject({ request: { status: "rejected" } });
+  });
+
+  it("lets anyone who may operate the agent reject a request, whatever outcomes it allows, also one stored before that was so", async () => {
+    await w.send(w.carol, "start"); await w.run(working("stuck"));
+    const only = { policy: { allowedOutcomes: ["approve" as const] } };
+    const mine = await w.propose(w.alice, "stuck", "Take it or leave it", only);
+    expect(mine.policy.allowedOutcomes).toEqual(["approve", "reject"]);
+    expect(await w.decide(w.bob, mine, "reject")).toMatchObject({ request: { status: "rejected" } });
+    const older = await w.propose(w.alice, "stuck", "Again", only);
+    await w.rewrite(older.id, "policy_json", JSON.stringify({ allowedOutcomes: ["approve"], separationOfDuties: true }));
+    const { request, viewer } = detailView((await readDecision(w.carol, older.id, w.options))!, w.carol);
+    expect([request.policy.allowedOutcomes, viewer]).toMatchObject([["approve", "reject"], { mayDecide: false, mayReject: true, barred: "starter" }]);
+    expect(await w.decide(w.carol, older, "reject")).toMatchObject({ request: { status: "rejected" } });
   });
 
   it("refuses to hand a request to someone who is barred, and marks them in the list of reviewers", async () => {

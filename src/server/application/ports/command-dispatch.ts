@@ -1,5 +1,5 @@
 import type { AgentRecord, JsonValue, OutboxMessageRecord, TaskCommandRecord } from "../../domain/persistence-model";
-import type { ApprovalGate } from "./approval-gate";
+import type { ApprovalGate, Delivery } from "./approval-gate";
 import type { AuditLog } from "./audit-log";
 import type { AgentRepository, TaskCommandRepository, OutboxRepository } from "./persistence";
 
@@ -26,5 +26,6 @@ export const HELD_KINDS = ["approval_open", "approval_unknown", "sender_not_perm
 export type HeldKind = (typeof HELD_KINDS)[number];
 /** The message must not go out any more. The text is shown to its sender. */
 export class HeldMessage extends Error {
-  constructor(readonly kind: HeldKind, message: string) { super(message); }
+  /** `delivery` when it was an approved text: its reviewer is told. */
+  constructor(readonly kind: HeldKind, message: string, readonly delivery?: Delivery) { super(message); }
 }

@@ -75,5 +75,5 @@ export function reviewerStanding(request: DecisionRequestRecord, reader: { actor
   const barred = barFor(request, reader.part, reader.selfReview);
   const assignedToOther = request.assignedMembershipId !== null && request.assignedMembershipId !== actor.membershipId;
   return { barred, mayDecide: reader.mayOperate && pending && !barred && (!assignedToOther || actor.role === "admin"),
-    mayReject: reader.mayOperate && (withdraws || (pending && request.policy.allowedOutcomes.includes("reject"))) };
+    mayReject: reader.mayOperate && (withdraws || pending) };
 }

@@ -6,6 +6,8 @@ export interface SendTarget { taskId: string | null; contextId: string | null; r
 export interface WaitingApproval { id: string; taskId: string; title: string; status: DecisionRequestStatus; agentId: string; skillId: string | null; expiresAt: Date;
   /** The agent asked for it, not a person. */
   fromAgent: boolean }
+/** The approval that a command brings to the agent. */
+export interface Delivery { requestId: string; reviewerMembershipId: string }
 export interface ApprovalGate {
   /** Open requests in reach; with `since`, also requests that changed after it. */
   blocking(organizationId: string, agentId: string, target: SendTarget, now: Date, since?: Date): Promise<WaitingApproval[]>;
@@ -18,5 +20,5 @@ export interface ApprovalGate {
   /** Who sent a command, also one that the previous release accepted. */
   sender(commandId: string): Promise<string | null>;
   /** Whether a command delivers an approval. Never read this from its key or metadata: callers choose both. */
-  isDelivery(commandId: string): Promise<boolean>;
+  delivery(commandId: string): Promise<Delivery | undefined>;
 }

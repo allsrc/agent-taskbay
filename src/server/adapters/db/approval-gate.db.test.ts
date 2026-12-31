@@ -6,6 +6,8 @@ import type { PersonActor } from "../../application/ports/actor";
 import { startAgUiRun } from "../../runtime/ag-ui";
 import { acceptCommand, waitForCommand } from "../../runtime/commands";
 import { readConversationApprovals, readDecision } from "../../runtime/decisions";
+import { createNotificationFanout } from "../../runtime/notification-delivery";
+import { listInbox } from "../../runtime/notifications";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, saying, working, type ApprovalWorld, type Target } from "./approvals.test.support";
 import { AccessGrantEntity, DecisionExecutionEntity, DecisionRequestEntity, MembershipEntity, OutboxMessageEntity, SecurityAuditEntity, TaskCommandEntity } from "./entities";
@@ -176,6 +178,10 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     await held(execution!.commandId);
     const detail = await readDecision(w.bob, request.id, w.options);
     expect(detail!.executions[0]).toMatchObject({ status: "failed", lastError: expect.stringContaining("Decide its newer request") });
+    // Bob thought it was settled, so he is told, with a link to what the agent asks now.
+    while (await createNotificationFanout(w.options).runOne());
+    expect((await listInbox(w.bob, { unreadOnly: true, limit: 5 }, w.options)).items.find((item) => item.kind === "approval.not_sent"))
+      .toMatchObject({ title: "Approved text was not sent", link: `/approvals/${(await w.latest("overtaken")).id}`, resolved: false });
   });
 
   it.each(["reject", "request_changes", "run out"] as const)("does not deliver it either once somebody answered the newer request with: %s", async (end) => {
@@ -263,7 +269,7 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
   it("tries again when the check itself fails, because nothing was sent", async () => {
     const request = await w.start(w.alice, "check-fails");
     const { execution } = await w.decide(w.bob, request, "approve");
-    const failing = vi.spyOn(DatabaseApprovalGate.prototype, "isDelivery").mockRejectedValue(new Error("Connection terminated"));
+    const failing = vi.spyOn(DatabaseApprovalGate.prototype, "delivery").mockRejectedValue(new Error("Connection terminated"));
     try {
       await w.run(working("check-fails"));
       expect(await w.command(execution!.commandId)).toMatchObject({ status: "pending", lastError: "Taskbay could not prepare the command for dispatch; retry scheduled." });
