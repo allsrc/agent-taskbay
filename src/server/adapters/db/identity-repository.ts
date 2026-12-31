@@ -10,7 +10,7 @@ import { UserEntity, ExternalIdentityEntity, MembershipEntity, UserSessionEntity
 const EXPIRED_LOGIN_KEPT_MS = 3_600_000;
 
 /** One change at a time for an issuer and subject, across replicas, until the transaction ends. */
-async function lockIdentity(em: EntityManager, identity: { issuer: string; subject: string }) {
+export async function lockIdentity(em: EntityManager, identity: { issuer: string; subject: string }) {
   await em.getConnection().execute("select pg_advisory_xact_lock(hashtext(?))", [JSON.stringify([identity.issuer, identity.subject])], "all", em.getTransactionContext());
 }
 
