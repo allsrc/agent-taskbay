@@ -82,6 +82,7 @@ Common statuses:
 | `409` | State conflict: idempotency key reuse with different content, closed or expired approval, task already finished, task already owned. |
 | `422` | Well-formed but not allowed: assignee or delegate cannot operate the agent, an edit that changes nothing. |
 | `429` | Rate limit. `Too many requests. Try again shortly.` |
+| `500` | `Something went wrong on the server. Try again.` An unexpected failure. The text is always this one; the server log says what it was, after `[agent-taskbay] request failed:`. |
 | `502` | Upstream agent error on routes that call the agent directly (for example agent discovery). |
 | `503` | `Identity service unavailable.` (sign-in or database problem). |
 | `504` | A blocking route stopped waiting; the work continues (see `/messages`). |
@@ -290,7 +291,7 @@ Does not store the card. Fails with `400` when there is no answer within 10 seco
 ### `GET /api/agents/{agentId}`
 
 `read`. Asks the agent for its card now and waits up to 10 seconds: `{ "id", "cardUrl", "source", "card", "trust", "report", "extendedCard"? }`. `404` if unknown or not visible. Failures talking to
-the agent surface as `502` (or the status of the underlying error). Either way the outcome is stored, so the next list shows it. A call made during a running check gets the result of that check.
+the agent surface as `502`. Either way the outcome is stored, so the next list shows it. A call made during a running check gets the result of that check.
 
 ### `PATCH /api/agents/{agentId}/settings`
 

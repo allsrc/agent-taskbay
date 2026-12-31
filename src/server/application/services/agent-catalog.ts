@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { ExplainedError } from "../../domain/explained-error";
 
 import type { AgentDiscoverySnapshot, RegisteredAgent, StoredCard } from "../ports/agent-registry";
 import type { Access } from "../ports/access";
@@ -21,14 +22,15 @@ export function legacyAgentIdFromCardUrl(cardUrl: string): string {
 
 export function validateCardUrl(cardUrl: string): string {
   const trimmed = cardUrl.trim();
+  if (!URL.canParse(trimmed)) throw new ExplainedError("Enter a valid absolute agent URL.");
   const url = new URL(trimmed);
   if (!["http:", "https:"].includes(url.protocol)) {
-    throw new Error("Agent Card URL must be http(s).");
+    throw new ExplainedError("Agent Card URL must be http(s).");
   }
   if (url.username || url.password || url.search || url.hash) {
-    throw new Error("Agent Card URL must not contain credentials, query strings or fragments.");
+    throw new ExplainedError("Agent Card URL must not contain credentials, query strings or fragments.");
   }
-  if (trimmed.length > 1024) throw new Error("Agent Card URL exceeds 1024 characters.");
+  if (trimmed.length > 1024) throw new ExplainedError("Agent Card URL exceeds 1024 characters.");
   return trimmed;
 }
 

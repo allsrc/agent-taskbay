@@ -6,13 +6,14 @@ import type { CredentialBinding, CredentialVault } from "../../application/ports
 import { DatabaseAuditLog } from "./audit-log";
 import { credentialBindingSchema } from "./credential-schema";
 import { AgentCredentialEntity, AgentEntity } from "./entities";
+import { ExplainedError } from "../../domain/explained-error";
 
 function keyRing() {
   const raw = JSON.parse(process.env.A2A_VAULT_KEYS ?? "{}") as Record<string, string>;
   if (!raw || typeof raw !== "object" || Array.isArray(raw) || !Object.keys(raw).length ||
-    Object.entries(raw).some(([id, key]) => !/^[a-zA-Z0-9_-]{1,64}$/.test(id) || !/^[0-9a-f]{64}$/i.test(key))) throw new Error("Credential vault unavailable.");
+    Object.entries(raw).some(([id, key]) => !/^[a-zA-Z0-9_-]{1,64}$/.test(id) || !/^[0-9a-f]{64}$/i.test(key))) throw new ExplainedError("Credential vault unavailable.");
   const active = process.env.A2A_VAULT_ACTIVE_KEY;
-  if (!active || !raw[active]) throw new Error("Credential vault unavailable.");
+  if (!active || !raw[active]) throw new ExplainedError("Credential vault unavailable.");
   return { keys: raw, active };
 }
 export class EncryptedDatabaseCredentialVault implements CredentialVault {
@@ -21,7 +22,7 @@ export class EncryptedDatabaseCredentialVault implements CredentialVault {
     const row = await this.em.findOne(AgentCredentialEntity, { organizationId, agentId });
     if (!row) return;
     // Disabled bindings fail closed; they never silently downgrade to anonymous.
-    if (!row.enabled) throw new Error("Agent credentials are disabled.");
+    if (!row.enabled) throw new ExplainedError("Agent credentials are disabled.");
     try {
       const ring = keyRing();
       if (!ring.keys[row.keyId]) throw new Error();
@@ -31,7 +32,7 @@ export class EncryptedDatabaseCredentialVault implements CredentialVault {
       const payload = JSON.parse(new TextDecoder().decode(plaintext));
       if (payload.organizationId !== organizationId || payload.agentId !== agentId) throw new Error();
       return credentialBindingSchema.parse(payload.binding);
-    } catch { throw new Error("Credential vault unavailable."); }
+    } catch { throw new ExplainedError("Credential vault unavailable."); }
   }
   async store(actor: SystemActor, organizationId: string, agentId: string, binding: CredentialBinding) {
     const validated = credentialBindingSchema.parse(binding);

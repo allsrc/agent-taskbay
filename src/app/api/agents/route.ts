@@ -1,8 +1,8 @@
 import { after, NextResponse } from "next/server";
 import type { PersonActor } from "@/server/application/ports/actor";
-import { apiError } from "@/server/http/api-response";
+import { apiError, failureText } from "@/server/http/api-response";
 import { authenticatedRoute } from "@/server/http/authenticated-route";
-import { readJsonRequest } from "@/server/http/request-guard";
+import { readJsonRequest, RequestValidationError } from "@/server/http/request-guard";
 import { checkAgent, listAgents } from "@/server/runtime/agent-discovery";
 import { agentRegistry } from "@/server/runtime/agent-registry";
 
@@ -24,10 +24,10 @@ async function handleGET(_request: Request, _context: unknown, actor: PersonActo
 async function handlePOST(request: Request, _context: unknown, actor: PersonActor) {
   try {
     const body = await readJsonRequest<{ cardUrl?: string; nickname?: string | null }>(request);
-    if (!body.cardUrl?.trim()) throw new Error("cardUrl is required.");
+    if (!body.cardUrl?.trim()) throw new RequestValidationError("cardUrl is required.");
     const agent = await agentRegistry().as(actor).add(body.cardUrl, body.nickname);
     const check = await checkAgent(actor, agent).then(() => ({ reachable: true }),
-      (error: unknown) => ({ reachable: false, message: error instanceof Error ? error.message : "The agent could not be reached." }));
+      (error: unknown) => ({ reachable: false, message: failureText(error) }));
     return NextResponse.json({ agent, check }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return apiError(error, 400);

@@ -35,6 +35,7 @@ import type { DiscoverResponse, OperationAction, OperationResponse } from "./typ
 import { advertisedExtensionUris, negotiateExtensions, requiredExtensionUris, unsupportedRequiredExtensionUris } from "../../../shared/extensions/negotiation";
 import { sidebandExtensionUris, understoodExtensions } from "./extension-config";
 import { extractSidebandEvents } from "../../../shared/extensions/sideband-events";
+import { ExplainedError, isExplained } from "../../domain/explained-error";
 
 const DEFAULT_TIMEOUT = 60_000;
 const MAX_TIMEOUT = 180_000;
@@ -73,7 +74,7 @@ async function readTextWithinLimit(response: Response, limit: number): Promise<s
       total += value.byteLength;
       if (total > limit) {
         await reader.cancel();
-        throw new Error(`Agent Card exceeds the ${Math.floor(limit / 1024 / 1024)} MB safety limit.`);
+        throw new ExplainedError(`Agent Card exceeds the ${Math.floor(limit / 1024 / 1024)} MB safety limit.`);
       }
       chunks.push(value);
     }
@@ -115,11 +116,11 @@ export { selectAdvertisedInterface };
 /** Extended cards are untrusted input, even when fetched with a stored credential. */
 export async function validateExtendedCard(card: AgentCard, cardUrl: string) {
   const json = AgentCard.toJSON(card) as Record<string, unknown>;
-  if (Buffer.byteLength(JSON.stringify(json)) > MAX_CARD_BYTES) throw new Error("Agent Card exceeds the 2 MB safety limit.");
+  if (Buffer.byteLength(JSON.stringify(json)) > MAX_CARD_BYTES) throw new ExplainedError("Agent Card exceeds the 2 MB safety limit.");
   await assertSafeAgentCard(json);
   const trust = await verifyCardTrust(card, new URL(cardUrl).origin);
   if (trust !== "verified" && (trust !== "unsigned" || process.env.A2A_REQUIRE_SIGNED_CARDS === "true"))
-    throw new Error("Agent Card trust policy rejected this connection.");
+    throw new ExplainedError("Agent Card trust policy rejected this connection.");
   return trust;
 }
 
@@ -136,7 +137,8 @@ export async function discoverAgent(config: ConnectionConfig): Promise<Discovery
   for (const candidate of agentCardUrlCandidates(config.cardUrl)) {
     await assertSafeUrl(candidate);
     const response = await fetchImpl(candidate, { headers: { Accept: "application/json", "A2A-Version": "1.0" } });
-    const body = await readTextWithinLimit(response, MAX_CARD_BYTES);
+    // The connection can also break in the middle of the card.
+    const body = await readTextWithinLimit(response, MAX_CARD_BYTES).catch((error: unknown) => { throw isExplained(error) ? error : new ExplainedError("Agent network request failed."); });
     let parsed: unknown;
     try {
       parsed = JSON.parse(body);
@@ -157,7 +159,7 @@ export async function discoverAgent(config: ConnectionConfig): Promise<Discovery
     break;
   }
   if (!rawCard) {
-    throw new Error(`Agent Card discovery failed. Tried: ${attempts.join("; ")}.`);
+    throw new ExplainedError(`Agent Card discovery failed. Tried: ${attempts.join("; ")}.`);
   }
   rawCard = redactSecrets(rawCard, config.secretValues);
   const report = validateAgentCard(rawCard, { understoodExtensions: understoodExtensions() });
@@ -167,7 +169,7 @@ export async function discoverAgent(config: ConnectionConfig): Promise<Discovery
     normalizedCard = AgentCard.fromJSON(AgentCard.toJSON(resolver.normalizeAgentCard(rawCard)));
   } catch (error) {
     const message = error instanceof Error ? error.message : "Card normalization failed";
-    throw new Error(`The card could not be normalized by the official A2A SDK: ${message}`);
+    throw new ExplainedError(`The card could not be normalized by the official A2A SDK: ${message}`);
   }
   await assertSafeAgentCard(AgentCard.toJSON(normalizedCard) as Record<string, unknown>);
   const trust = await verifyCardTrust(normalizedCard, new URL(config.cardUrl).origin);
@@ -193,9 +195,9 @@ export async function discoverAgent(config: ConnectionConfig): Promise<Discovery
 async function createClient(config: ConnectionConfig, maxResponseBytes?: number, tenant?: string, extensions: string[] = [], onCard?: OperationInput["onCard"]): Promise<{ client: Client; telemetry: WireEvent[]; negotiatedExtensions: string[]; supportsExtendedCard: boolean; supportsStreaming: boolean; tenant: string }> {
   const discovery = await discoverAgent(config);
   if (discovery.trust !== "verified" && (discovery.trust !== "unsigned" || process.env.A2A_REQUIRE_SIGNED_CARDS === "true"))
-    throw new Error("Agent Card trust policy rejected this connection.");
+    throw new ExplainedError("Agent Card trust policy rejected this connection.");
   if (config.auth.type === "none" && !config.tls && discovery.normalizedCard.securityRequirements?.length)
-    throw new Error("Agent credentials are required.");
+    throw new ExplainedError("Agent credentials are required.");
   await onCard?.(discovery);
   const fetchImpl = createSafeFetch({ ...config, telemetry: discovery.telemetry, timeoutMs: timeout(config), maxResponseBytes });
   const transports = [
@@ -206,7 +208,7 @@ async function createClient(config: ConnectionConfig, maxResponseBytes?: number,
   const choice = chooseConnectionInterface(card.supportedInterfaces, config, tenant);
   if (choice.selected || choice.pinned || tenant) {
     const selected = choice.selected;
-    if (!selected) throw new Error("No advertised interface matches the tenant and connection settings.");
+    if (!selected) throw new ExplainedError("No advertised interface matches the tenant and connection settings.");
     await assertSafeInterfaceUrl(selected.url, selected.protocolBinding);
     card = { ...card, supportedInterfaces: [selected] };
   }
