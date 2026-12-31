@@ -85,6 +85,7 @@ Each row shows the task's title or ID, its state, how long ago it changed and, i
 **Track** stores that one task and starts following it; the row then says **Tracked** and **Open** takes you to the task. Browsing alone stores nothing: a task you never track does not appear in **Work** or on **Home**.
 
 You need access to the whole agent to browse or track (an administrator, or an `operate` grant that is not limited to one skill). If you do not have it, or task discovery is off for the agent, the page says so. A **Context ID** is looked up when you stop typing.
+If the agent stops answering while you work here, a notice with **Check now** appears above the list; the list and what you typed stay.
 An agent that cannot list tasks shows "This agent does not support listing tasks"; you can still track a task by its ID.
 
 **Add agent** opens the "Connect an agent" dialog (so does `/agents?connect=1`, which Home's first step links to). Only administrators see it. After **Connect agent**, the console opens a new chat with that agent, or its page when it cannot be used yet. The full procedure is in [Connect an agent](connect-an-agent.md).
