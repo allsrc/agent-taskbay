@@ -75,6 +75,14 @@ export class MikroOrmOutboxRepository implements DeliveryQueue {
     return outboxMessageRecord(entity);
   }
 
+  /** For a message whose ID says what it is about, so a repeat of the same request adds nothing. */
+  async enqueueOnce({ payloadJson, ...message }: OutboxMessageRecord) {
+    return (await (this.entityManager as SqlEntityManager).execute(`insert into outbox_messages
+        (id, organization_id, topic, aggregate_type, aggregate_id, ordering_key, payload_json, available_at, attempts, status, created_at)
+      values (?, ?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?) on conflict (id) do nothing returning id`, [message.id, message.organizationId, message.topic, message.aggregateType, message.aggregateId,
+      message.orderingKey ?? null, JSON.stringify(payloadJson), message.availableAt, message.attempts, message.status, message.createdAt])).length > 0;
+  }
+
   async findById(organizationId: string, id: string) {
     const entity = await this.entityManager.findOne(OutboxMessageEntity, {
       id,

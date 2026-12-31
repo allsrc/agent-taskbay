@@ -18,7 +18,7 @@ export function refusedByTheTypeCheck(need: (actor: PersonActor) => void, access
   // @ts-expect-error Taskbay itself is not a person.
   need(systemActor("ingestion"));
   // @ts-expect-error A new way in must be named first.
-  personActor(principal, "slack");
+  personActor(principal, "fax");
   // @ts-expect-error So must a new kind of unattended work.
   systemActor("curiosity");
   const either: Actor = systemActor("push");

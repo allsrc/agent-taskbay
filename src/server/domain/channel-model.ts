@@ -11,6 +11,9 @@ export type ChannelState = "off" | "checking" | "on" | "waiting" | "broken" | "c
 export const PRESSES_COUNT: ReadonlySet<ChannelState> = new Set(["on", "waiting"]);
 export type NotifyChoice = "needs_me" | "all" | "off";
 export type Json = Record<string, JsonValue>;
+/** How presses come in: the platform calls an address of ours, or a worker holds an outbound connection. The setting is `receive` in a channel's config. */
+export type Receives = "address" | "connection";
+export const receivesBy = (config: Json): Receives => config.receive === "connection" ? "connection" : "address";
 /** "22:00", "07:00", "Europe/Berlin" */
 export interface QuietHours { from: string; to: string; timeZone: string }
 export interface Sealed { ciphertext: string; keyId: string }

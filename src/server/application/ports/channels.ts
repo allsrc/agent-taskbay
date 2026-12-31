@@ -1,0 +1,214 @@
+import type { CardFacts, CardView, ClickRefusal } from "../../domain/card-view";
+import type { AccountRecord, Address, ChannelKind, ChannelRecord, ChannelState, DeliveryRecord, Json, MessageRef, NotifyChoice, PersonalChannelKind, QuietHours, ShareAction, WaitReason } from "../../domain/channel-model";
+import type { DecisionOutcome } from "../../domain/decision-model";
+import type { NotificationEvent, NotificationRecord } from "../../domain/notification-model";
+import type { OutboxMessageRecord } from "../../domain/persistence-model";
+import type { PersonActor, Surface } from "./actor";
+import type { AuditLog } from "./audit-log";
+import type { OutboxRepository } from "./persistence";
+
+/** Saved presses, and what else a platform sends us. */
+export const CHANNEL_INBOUND_TOPIC = "channel.inbound";
+
+// ---- one platform
+
+/** Settings and opened secret for one job. Built for the job and dropped after it. */
+export interface OpenChannel {
+  readonly id: string;
+  /** The settings this job works with. A late answer about older ones changes nothing. */
+  readonly version: number;
+  readonly config: Json; readonly secret: Json;
+  /** The address of Taskbay, for people. */
+  readonly origin: string;
+}
+export type Failed =
+  /** The platform asked us to wait. */
+  | { kind: "later"; afterMs: number }
+  /** No answer, or a fault that passes. */
+  | { kind: "retry"; code: string; mayHaveArrived: boolean }
+  /** This person cannot be reached here. */
+  | { kind: "unreachable"; code: string }
+  /** Nobody can: the token, the app or the server. `checkShows`: `check` fails as well while it lasts. */
+  | { kind: "broken"; code: string; checkShows: boolean }
+  /** The conversation is gone: forget the address and ask `locate` again. */
+  | { kind: "moved" }
+  /** This one message, for good. */
+  | { kind: "refused"; code: string };
+/** `message` is null where a message cannot be changed later, as with email. */
+export type Sent = { kind: "sent"; message: MessageRef | null } | Failed;
+
+export interface Notice {
+  id: string; title: string;
+  /** Text from a person or an agent: null unless the agent's switch allows it, and always null for a channel without `chat`. */
+  detail: string | null;
+  facts: ReadonlyArray<readonly [label: string, value: string]>;
+  url: string;
+  /** Draw a button that only sends us a request. */
+  probe?: true;
+}
+export interface Located { kind: "located"; externalId: string; address: Address; label: string }
+export interface SignedRequest { header(name: string): string | null; body: Uint8Array }
+
+/** Translates between Taskbay and one platform. It sees no requests, people or grants, so it cannot decide anything. Codes are at most 64 characters and our own words. */
+export interface ChannelAdapter {
+  readonly kind: PersonalChannelKind;
+  /** Chat 1, email 20. */
+  readonly noticesPerMessage: number;
+  /** The shortest time between two calls that post, and between two that update, for the whole channel. */
+  readonly pace: { readonly postMs: number; readonly updateMs: number };
+  /** Whether the settings work. Also names the workspace or tenant: `config` holds only what the check found. */
+  check(channel: OpenChannel, signal: AbortSignal): Promise<{ kind: "ok"; config: Json } | Failed>;
+  /** Finds an outside account and opens a conversation with it. `who`: what a person typed; for Teams always an Entra object ID. */
+  locate(channel: OpenChannel, who: string, signal: AbortSignal): Promise<Located | Failed>;
+  notify(channel: OpenChannel, address: Address, notices: readonly Notice[], signal: AbortSignal): Promise<Sent>;
+  readonly chat?: ChatAdapter;
+}
+export interface ChatAdapter {
+  /** Whether this text fits in one block of a card and is shown unchanged. */
+  shows(text: string): boolean;
+  post(channel: OpenChannel, address: Address, card: CardView, signal: AbortSignal): Promise<Sent>;
+  update(channel: OpenChannel, message: MessageRef, card: CardView, signal: AbortSignal): Promise<Sent>;
+  /** Proves where a request came from and reads it. Throws `InboundRefused`, also when a value it compares with is empty. */
+  receive(channel: OpenChannel, request: SignedRequest, now: Date): Promise<Inbound>;
+  /** The answer to the platform: "received", never a result. */
+  acknowledge(inbound: Inbound): { status: number; body: Json | null };
+  /**
+   * For a channel that receives over an outbound connection. Holds it until `signal` is aborted (then `retry`, code `stopped`) or it cannot be
+   * kept, and by itself replaces a connection that the platform recycles, without a gap. What arrives is acknowledged only after `received`
+   * has saved it. `up` is told once the platform has greeted us, and again whenever that changes.
+   */
+  listen?(channel: OpenChannel, on: { up(connected: boolean): Promise<void>; received(inbound: Inbound): Promise<void> }, signal: AbortSignal): Promise<Failed>;
+}
+export class InboundRefused extends Error { constructor(readonly status: 400 | 401 | 403) { super("Refused."); } }
+/** What is saved. It never holds a token, a trigger or a reply address. `delivery` is the platform's own name for this request: the same for a repeat, another for a second press. */
+export type Inbound =
+  | { kind: "click"; delivery: string; externalId: string; clickKey: string; revision: number; approve: boolean; reason: string; message: MessageRef }
+  /** Proven, and nothing to do: the button of a test, or something we do not use. */
+  | { kind: "ignored" };
+/** `undefined`: this release, or this installation, does not have it. */
+export type Adapters = Readonly<Record<PersonalChannelKind, ChannelAdapter | undefined>>;
+
+// ---- database
+
+export type NewDelivery = Pick<DeliveryRecord, "organizationId" | "channelId" | "accountId" | "kind" | "notificationId" | "requestId" | "revision" | "availableAt" | "giveUpAt"> & {
+  /** Why `availableAt` is later than now, for the people who look at it. */
+  waits?: WaitReason };
+/** One linked account, as the fan-out needs it. */
+export interface Destination { accountId: string; channelId: string; kind: PersonalChannelKind; membershipId: string; notify: NotifyChoice; quietHours: QuietHours | null }
+/** What one job learned about a whole channel. */
+export interface ChannelNote {
+  /** Of the settings that the job opened. When they changed meanwhile, or the state is not one of `from`, only the pauses below are kept. */
+  version: number;
+  state?: { from: readonly ChannelState[]; to: ChannelState };
+  problem?: string | null; failures?: number; checkAt?: Date;
+  /** No new message, and no update, before this time. The later of this and what is stored wins. */
+  postAfter?: Date; updateAfter?: Date;
+}
+/** What one attempt changes. Written in the order channel, account, row. */
+export interface Settlement {
+  row: { status: "sent" | "pending" | "failed" | "skipped"; shown?: string; message?: MessageRef; availableAt?: Date;
+    /** False: this attempt does not count. */
+    countAttempt?: boolean; errorCode?: string | null };
+  channel?: ChannelNote;
+  account?: { problem?: string | null; address?: Address | null };
+}
+/** `held`: the job still had the row. `noted`: what it learned about the channel was written, so whoever changed the state tells the administrators. */
+export interface Settled { held: boolean; noted: boolean }
+/** What administrators see about one channel, in numbers. */
+export interface ChannelCounts {
+  linked: number;
+  /** Messages and changes that wait to be sent. */
+  waiting: number;
+  notSent: number;
+  /** Cards on the platform that belong to an open approval. */
+  openCards: number;
+}
+export interface ToldRow { name: string; kind: PersonalChannelKind; revision: number; status: DeliveryRecord["status"];
+  /** When it was sent, or when it will be. */
+  at: Date | null; errorCode: string | null }
+export interface NotSentRow { id: string; name: string; what: string; errorCode: string | null; at: Date }
+
+/**
+ * Settings, links and messages. Every method runs in the caller's transaction and locks in one order everywhere: channel, account, then
+ * messages by ID. Plan first and refresh second.
+ */
+export interface ChannelRepository {
+  list(organizationId: string): Promise<ChannelRecord[]>;
+  find(organizationId: string, kind: ChannelKind): Promise<ChannelRecord | undefined>;
+  findById(id: string): Promise<ChannelRecord | undefined>;
+  counts(organizationId: string): Promise<ReadonlyMap<string, ChannelCounts>>;
+  /** A person's change of the settings, or of on and off. `version` 0 is a new channel. Undefined, and nothing is written, when somebody else saved first. */
+  save(channel: ChannelRecord): Promise<ChannelRecord | undefined>;
+  /** What the worker found out. Nothing happens when the settings are not the ones the job opened, or the state is not one of `from`. */
+  setState(channel: Pick<ChannelRecord, "id" | "version">, from: readonly ChannelState[], to: ChannelState, changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; config?: Json }): Promise<boolean>;
+  /** Notes a proven request, at most once a minute. */
+  heard(id: string, now: Date): Promise<void>;
+  /** A channel of one of these kinds whose check is due, for one worker until `leaseUntil`. */
+  claimCheck(kinds: readonly PersonalChannelKind[], now: Date, leaseUntil: Date): Promise<ChannelRecord | undefined>;
+  /** Turning off: wakes every card that is out so it loses its buttons, and gives up what never was sent. Returns how many cards have to change. */
+  withdraw(id: string, now: Date): Promise<number>;
+  /** Forgets settings, secret and links, and every message that is out. Only from `off`. Returns how many links ended, undefined when it was not off. */
+  forget(id: string, now: Date): Promise<number | undefined>;
+
+  /** Takes the one right to listen for a channel that is `on` or `waiting` and receives over an outbound connection. */
+  claimListener(kind: PersonalChannelKind, owner: string, now: Date, leaseUntil: Date): Promise<ChannelRecord | undefined>;
+  /** Keeps that right and notes whether the connection is up. False: stop listening. Somebody else has it, the settings changed, or the channel was turned off. */
+  holdListener(channel: Pick<ChannelRecord, "id" | "version">, owner: string, connected: boolean, now: Date, leaseUntil: Date): Promise<boolean>;
+  releaseListener(id: string, owner: string): Promise<void>;
+
+  /** Locked until the transaction ends, so that saving it again cannot bring back a link that was ended meanwhile. */
+  account(organizationId: string, id: string): Promise<AccountRecord | undefined>;
+  /** Pending and linked ones of these members, unlocked. */
+  accountsOf(organizationId: string, membershipIds: readonly string[]): Promise<AccountRecord[]>;
+  /** What a member chose the last time they were linked here, undefined if never. */
+  lastChoice(channelId: string, membershipId: string): Promise<NotifyChoice | undefined>;
+  saveAccount(account: AccountRecord): Promise<void>;
+  /** Ends the person's present link and makes the pending one the link. "taken": the outside account is linked to somebody else. */
+  link(pendingId: string, found: { externalId: string; address: Address | null; label: string }, now: Date): Promise<"linked" | "taken" | "gone">;
+  /** Ends links and pending ones, and refreshes their cards. Returns how many ended. */
+  endLinks(accountIds: readonly string[], now: Date): Promise<number>;
+  quietHours(organizationId: string, membershipId: string): Promise<QuietHours | null>;
+  setQuietHours(organizationId: string, membershipId: string, quiet: QuietHours | null): Promise<void>;
+  /** Linked accounts of these people on channels that are `on`, `waiting`, `checking` or `broken`, email ones with a problem left out. One query. */
+  destinations(organizationId: string, membershipIds: readonly string[]): Promise<Destination[]>;
+
+  /** Adds messages; an existing one that never was sent and does not wait any more is woken up again. Returns the accounts that had one already. */
+  plan(deliveries: readonly NewDelivery[], now: Date): Promise<ReadonlySet<string>>;
+  /** For each account, when its card number `MAX_CARDS_PER_HOUR` for this agent, counted backwards, was or will be sent. Accounts with fewer are left out. */
+  busyWith(agentId: string, accountIds: readonly string[]): Promise<ReadonlyMap<string, Date>>;
+  /** The cards of a request, or of links, have to be compared with the present again. */
+  refreshRequest(requestId: string, now: Date): Promise<number>;
+  refreshAccounts(accountIds: readonly string[], now: Date): Promise<number>;
+  /** One card that differs from what it should show. */
+  refresh(deliveryId: string, now: Date): Promise<void>;
+  /** Cards that are out, of open requests or changed ones, and that nobody has looked at since `before`. Marks them as looked at. */
+  lookAgain(before: Date, limit: number, now: Date): Promise<DeliveryRecord[]>;
+  /** The next message of a kind that is due, for one worker until `leaseUntil`. More than one only for notices to the same person, up to `notices`. */
+  claim(kind: PersonalChannelKind, owner: string, now: Date, leaseUntil: Date, options: { pace: ChannelAdapter["pace"]; notices: number }): Promise<DeliveryRecord[]>;
+  /** Fenced by the lease owner. After a lost lease only the message reference is kept, and nothing else is written. `sent` goes back to waiting when the card changed meanwhile. */
+  settle(owner: string, delivery: DeliveryRecord, settlement: Settlement, now: Date): Promise<Settled>;
+  byClickKey(channelId: string, clickKey: string): Promise<DeliveryRecord | undefined>;
+  /** After a press: this card first, with the reason if it did not count, and a copy we did not know. */
+  answered(deliveryId: string, reply: ClickRefusal | null, copy: MessageRef | null, now: Date): Promise<void>;
+  told(organizationId: string, requestId: string): Promise<ToldRow[]>;
+  /** What was given up, newest first. */
+  notSent(channelId: string, limit: number): Promise<NotSentRow[]>;
+  deleteOld(before: Date, limit: number): Promise<number>;
+}
+
+/** One transaction. */
+export interface ChannelPorts {
+  channels: ChannelRepository; audit: AuditLog;
+  /** `enqueueOnce`: false, and nothing is written, when a message with this ID is there already. */
+  outbox: OutboxRepository & { enqueueOnce(message: OutboxMessageRecord): Promise<boolean> };
+  /** Read now, with this person's access loaded now. Undefined when the approval is gone. */
+  cardFacts(delivery: DeliveryRecord, now: Date): Promise<CardFacts | undefined>;
+  /** `stillUseful`: this person may read what it is about, and what it asks for is not done. `agent` is null for a notice that is about none. */
+  notice(delivery: DeliveryRecord): Promise<(NotificationRecord & { stillUseful: boolean; agent: { name: string; shareAction: ShareAction } | null }) | undefined>;
+  /** A member as they are now. Undefined when the membership or the user is off. */
+  person(organizationId: string, membershipId: string, surface: Surface): Promise<PersonActor | undefined>;
+  decisionByKey(organizationId: string, idempotencyKey: string): Promise<{ requestId: string; reviewerMembershipId: string; outcome: DecisionOutcome } | undefined>;
+  /** Queues an event for the fan-out. An approval event needs the task too. */
+  notifyEvent(organizationId: string, event: NotificationEvent): Promise<void>;
+}
+export interface ChannelUnitOfWork { run<T>(work: (ports: ChannelPorts) => Promise<T>): Promise<T> }
