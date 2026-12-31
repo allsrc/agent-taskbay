@@ -10,5 +10,8 @@ export function inboxQuery(filters: InboxFilters, limit: number, cursor?: string
   return params.toString();
 }
 
-/** Detail route inside the inbox split view; each kind reuses its existing page. */
-export const inboxHref = (item: Pick<InboxItem, "kind" | "id">) => `/inbox/${item.kind === "approval" ? "approvals" : "tasks"}/${item.id}`;
+/** Where an item opens beside the Home list. An approval has this one address; a task keeps its place in the list instead of opening in Work. */
+export const inboxHref = (item: Pick<InboxItem, "kind" | "id">) => (item.kind === "approval" ? `/approvals/${item.id}` : `/inbox/tasks/${item.id}`);
+
+/** Whether an item waits for the signed-in person. An approval that someone else must decide is listed, but not theirs to settle. */
+export const waitsForYou = (item: Pick<InboxItem, "barred">) => !item.barred;

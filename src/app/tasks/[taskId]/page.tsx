@@ -9,6 +9,11 @@ import { CancelTasksDialog } from "@/components/tasks/cancel-tasks-dialog";
 import { ContextSiblings } from "@/components/tasks/context-siblings";
 import { RelatedTasks } from "@/components/tasks/related-tasks";
 import { DiscoveredTaskNotice } from "@/components/tasks/discovered-task-notice";
+import { attentionOf, TaskAttention, useDelivery } from "@/components/tasks/task-attention";
+import { answeredForm, BubblePart } from "@/components/chat/part-content";
+import { personOf } from "@/components/chat/timeline";
+import { useConversationApprovals } from "@/components/chat/use-conversation-approvals";
+import { useSession } from "@/components/session-context";
 import { Page, PageMessage } from "@/components/console/page";
 import { Callout } from "@/components/patterns/data-display";
 import { Eyebrow, Pill, StatusDot } from "@/components/patterns/status";
@@ -17,19 +22,25 @@ import { TaskApprovals } from "@/components/approvals/task-approvals";
 import { TaskNotes, TaskOwnership } from "@/components/workflow/task-ownership";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { conversationKey } from "@/lib/conversations";
+import { formatDateTime } from "@/lib/format-time";
 import { runResubscribe } from "@/lib/run-message";
 import { isActiveState, referencesOf, STATE_TONE, stateLabel, stateName, taskTitle } from "@/shared/task-view";
 import { useServerResource } from "@/lib/use-server-resource";
+import type { DecisionRequestView } from "@/shared/decision-types";
 import type { DurableTaskView } from "@/shared/task-types";
 import { useTaskStore } from "@/store/task-store";
 import { Identifier, IdentifierList } from "@/components/patterns/identifier";
-
-const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+import { cn } from "@/lib/utils";
 
 export default function TaskDetailPage({ params }: { params: Promise<{ taskId: string }> }) {
   const { taskId } = use(params);
   const resource = useServerResource<{ task: DurableTaskView }>(`/api/tasks/${encodeURIComponent(taskId)}`);
   const task = resource.data?.task;
+  const stored = task && task.kind !== "message" ? task.localId : undefined;
+  const conversation = useConversationApprovals(stored);
+  const requests = useServerResource<{ decisions: DecisionRequestView[] }>(stored ? `/api/decisions?taskId=${encodeURIComponent(stored)}` : null);
+  const delivery = useDelivery(task, requests);
+  const viewer = useSession();
   const upsertTask = useTaskStore((state) => state.upsertTask);
   const [busy, setBusy] = useState<"subscribe" | null>(null);
   const [cancelSelection, setCancelSelection] = useState<"current" | "related" | null>(null);
@@ -49,6 +60,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
 
   const active = task.kind !== "message" && isActiveState(task.state);
   const references = referencesOf(task);
+  const attention = attentionOf(task, conversation.approvals, delivery);
 
   async function subscribe() {
     if (!task) return;
@@ -81,13 +93,13 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
         <>
           <Button variant="outline" onClick={resource.refresh}><RefreshCw /> Refresh</Button>
           {/* Only a running task can be followed live or canceled, so finished tasks don't show dead buttons. */}
-          {active && (
+          {active && task.canOperate && (
             <Button variant="outline" onClick={subscribe} disabled={busy !== null} title="Reconnect to the agent's live updates for this task">
               {busy === "subscribe" ? <Loader2 className="animate-spin" /> : <Radio />} Subscribe
             </Button>
           )}
-          {active && (
-            <Button variant="destructive" onClick={() => setCancelSelection("current")} disabled={!task.canOperate || busy !== null}>
+          {active && task.canOperate && (
+            <Button variant="destructive" onClick={() => setCancelSelection("current")} disabled={busy !== null}>
               <CircleStop /> Cancel task
             </Button>
           )}
@@ -96,6 +108,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
       }
     >
       {resource.error && <Callout tone="danger" className="mb-4">{resource.error}</Callout>}
+      {attention && <TaskAttention attention={attention} onOpen={() => upsertTask(task)} />}
       <DiscoveredTaskNotice task={task} />
       {cancelSelection && <CancelTasksDialog taskId={task.localId} selectRelated={cancelSelection === "related"} onClose={() => { setCancelSelection(null); resource.refresh(); }} onUpdated={(updated) => { upsertTask(updated); resource.refresh(); }} />}
 
@@ -103,15 +116,22 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
         <div className="space-y-4 2xl:col-span-2">
           <InfoCard label="History">
             <ul className="divide-y">
-              {task.messages.map((message) => {
-                const text = message.parts.map((part) => (part.kind === "text" ? String(part.value) : `[${part.kind} · ${part.mediaType}]`)).join(" ");
+              {task.messages.map((message, index) => {
+                const speaker = message.role === "user" ? personOf(message, viewer.userId) : undefined;
+                const form = speaker && answeredForm(task.messages, index);
                 return (
-                  <li key={message.id} className="space-y-1 py-3 first:pt-0 last:pb-0">
-                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5">
-                      <Eyebrow className={message.role === "user" ? "text-brand-text" : undefined}>{message.role === "user" ? "You" : task.agentName}{message.origin === "agent-history" ? " · from the agent's history" : ""}</Eyebrow>
+                  <li key={message.id} className="space-y-1.5 py-3 first:pt-0 last:pb-0">
+                    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs">
+                      <span className="min-w-0 break-words">
+                        <span className={cn("font-medium", speaker && "text-brand-text")}>{speaker?.name ?? task.agentName}</span>
+                        {speaker?.approvalId && <span className="text-muted-foreground"> · <Link href={`/approvals/${speaker.approvalId}`} className="underline underline-offset-2 hover:text-foreground">by approval</Link></span>}
+                        {message.origin === "agent-history" && <span className="text-muted-foreground"> · from the agent&apos;s history</span>}
+                      </span>
                       <Identifier kind="message" value={message.id} head={8} />
                     </div>
-                    <div className="line-clamp-6 text-sm break-words whitespace-pre-wrap">{text}</div>
+                    <div className="flex flex-col gap-2 text-sm break-words">
+                      {message.parts.map((part, position) => <BubblePart key={part.id ?? position} part={part} onUser={Boolean(speaker)} form={form} />)}
+                    </div>
                   </li>
                 );
               })}
@@ -143,20 +163,20 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
         </div>
 
         <div className="space-y-4">
-          {task.kind !== "message" && <TaskOwnership taskId={task.localId} active={active} />}
+          {task.kind !== "message" && <TaskOwnership taskId={task.localId} active={active} canOperate={task.canOperate === true} />}
           <InfoCard label="Status timeline">
             <ol className="space-y-2.5">
               {(task.transitions?.length ? task.transitions : [{ state: task.state, timestamp: task.updatedAt }]).map((item, index) => (
                 <li key={`${item.state}-${index}`} className="flex items-center gap-2.5">
                   <StatusDot tone={STATE_TONE[stateName(item.state)] ?? "neutral"} />
                   <span className="flex-1 text-sm">{stateLabel(item.state)}</span>
-                  <span className="font-mono text-[11px] text-muted-foreground">{time(item.timestamp)}</span>
+                  <span className="font-mono text-[11px] text-muted-foreground">{formatDateTime(item.timestamp)}</span>
                 </li>
               ))}
             </ol>
           </InfoCard>
-          {task.kind !== "message" && <TaskApprovals taskId={task.localId} canRequest={active} />}
-          {task.kind !== "message" && <TaskNotes taskId={task.localId} />}
+          {task.kind !== "message" && <TaskApprovals taskId={task.localId} requests={requests.data?.decisions} error={requests.error} canRequest={active && task.canOperate === true} onChanged={() => { requests.refresh(); conversation.refresh(); }} />}
+          {task.kind !== "message" && <TaskNotes taskId={task.localId} canOperate={task.canOperate === true} />}
           <InfoCard label="Identifiers">
             <p className="text-muted-foreground mb-3 text-xs">
               IDs for this task. Tap the copy icon to copy a whole value. “A2A” IDs come from the protocol and match what the agent logs; “Taskbay only” IDs are Taskbay&apos;s own records.

@@ -7,7 +7,9 @@ import { CommandError } from "@/components/a2a/command-error";
 import { StateChip } from "@/components/a2a/primitives";
 import { ResponsiveDialog } from "@/components/patterns/responsive-dialog";
 import { Button } from "@/components/ui/button";
+import { apiFetch } from "@/lib/api-fetch";
 import { auditRelatedCancels, cancelCandidates, eligibleForCancel, initialCancelSelection, runRelatedCancels, type CancelCandidate, type CancelCounts, type CancelResults, type CancelWire } from "@/lib/cancel-related";
+import { untitledTask } from "@/shared/task-view";
 import type { DurableTaskView } from "@/shared/task-types";
 
 /** Mount on opening so every run starts with current grants and terminal states. */
@@ -27,10 +29,8 @@ export function CancelTasksDialog({ taskId, selectRelated = false, onClose, onUp
 
   useEffect(() => {
     let disposed = false;
-    fetch(`/api/tasks/${encodeURIComponent(taskId)}`, { cache: "no-store" }).then(async (response) => {
-      if (!response.ok) throw new Error("Could not load tasks to cancel. Try loading them again.");
-      const body = await response.json();
-      if (!disposed) { const candidates = cancelCandidates(body.task); setTasks(candidates); setSelected(initialCancelSelection(candidates, selectRelated)); setError(null); }
+    apiFetch<{ task: DurableTaskView }>(`/api/tasks/${encodeURIComponent(taskId)}`).then(({ task }) => {
+      if (!disposed) { const candidates = cancelCandidates(task); setTasks(candidates); setSelected(initialCancelSelection(candidates, selectRelated)); setError(null); }
     }).catch(() => { if (!disposed) setError("Could not load tasks to cancel. Try loading them again."); });
     return () => { disposed = true; };
   }, [taskId, selectRelated, loadingAttempt]);
@@ -73,7 +73,7 @@ export function CancelTasksDialog({ taskId, selectRelated = false, onClose, onUp
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-1 shrink-0 accent-current" checked={selected.has(task.localId)} disabled={running || !!summary || !eligibleForCancel(task)}
                   onChange={(event) => { const checked = event.target.checked; setSelected((previous) => { const next = new Set(previous); if (checked) next.add(task.localId); else next.delete(task.localId); return next; }); }} />
-                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{task.title || `Task ${task.taskId.slice(0, 8)}`}{task.current ? " (this task)" : ""}
+                <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{task.title || untitledTask(task.taskId)}{task.current ? " (this task)" : ""}
                   {!task.canOperate && <span className="block text-xs text-muted-foreground">You can&apos;t cancel this task (needs someone with access)</span>}
                   {task.canOperate && !task.cancelable && <span className="block text-xs text-muted-foreground">This task is finished.</span>}
                 </span>

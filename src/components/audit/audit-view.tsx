@@ -61,9 +61,9 @@ export function AuditView({ taskId, embedded = false }: { taskId?: string; embed
       <div className="mb-4 space-y-3">
         <FilterChips
           label="Filter the audit trail"
-          options={GROUPS.filter((name) => admin || name === "all" || name === "approvals" || name === "ownership").map((name) => ({ value: name, label: GROUP_LABEL[name] }))}
+          options={GROUPS.filter((name) => admin || name !== "access").map((name) => ({ value: name, label: GROUP_LABEL[name] }))}
           value={[group]}
-          onValueChange={(next) => setGroup((next[0] as AuditGroup | undefined) ?? "all")}
+          onValueChange={(next) => setGroup(next[0] as AuditGroup)}
         />
         <div className="grid max-w-md grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5"><Label htmlFor="audit-since">From</Label><Input id="audit-since" type="datetime-local" value={since} onChange={(event) => setSince(event.target.value)} /></div>
@@ -71,9 +71,8 @@ export function AuditView({ taskId, embedded = false }: { taskId?: string; embed
         </div>
       </div>
       <Panel bodyClassName="p-4">
-        <AuditTrail key={`${taskId}|${group}|${since}|${until}`} taskId={taskId} group={group} since={since || undefined} until={until || undefined} />
+        <AuditTrail taskId={taskId} group={group} since={since || undefined} until={until || undefined} />
       </Panel>
     </Page>
   );
 }
-

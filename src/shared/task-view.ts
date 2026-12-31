@@ -35,11 +35,15 @@ export function firstText(messages: ThreadMessage[], role?: ThreadMessage["role"
   return undefined;
 }
 
-/** A task's display title: what the user first asked for. */
-export function taskTitle(task: TrackedTask, max = 60): string {
-  // A task another system started has no message from a person to name it: use what the agent said, then a short ID, never the agent's name.
-  const fallback = task.origin === "discovered" ? firstText(task.messages) ?? `Task ${task.taskId.slice(0, 8)}` : task.agentName;
-  const text = task.title ?? firstText(task.messages, "user") ?? fallback;
+/** Names a task that has no title of its own: "Task" and the start of the ID the agent gave it. */
+export const untitledTask = (taskId: string) => `Task ${taskId.slice(0, 8)}`;
+
+/**
+ * The one name of a task on every screen: its stored title, else what a person first wrote, else a short form of its ID. Never the
+ * agent's words or its name: they would name every task of an agent alike, or change with what it says.
+ */
+export function taskTitle(task: Pick<TrackedTask, "title" | "messages" | "taskId">, max = 60): string {
+  const text = task.title?.trim() || firstText(task.messages, "user") || untitledTask(task.taskId);
   return text.length > max ? `${text.slice(0, max - 1)}…` : text;
 }
 

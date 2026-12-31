@@ -31,6 +31,7 @@ const nextConfig = {
     return [
       { source: "/", destination: "/inbox", permanent: false },
       { source: "/approvals", destination: "/inbox?kind=approval&view=needs-input", permanent: false },
+      { source: "/inbox/approvals/:id", destination: "/approvals/:id", permanent: false },
     ];
   },
   async headers() {

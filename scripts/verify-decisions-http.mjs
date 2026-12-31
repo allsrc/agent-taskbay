@@ -76,6 +76,11 @@ try {
   }, "task observed");
   const taskId = task.localId ?? task.id;
   assert.ok(taskId, JSON.stringify(task));
+  // Addresses that only point at another screen answer with a real redirect, so an old or shared link never shows an empty page.
+  for (const [from, to] of [["/", "/inbox"], ["/approvals", "/inbox?kind=approval&view=needs-input"], [`/inbox/approvals/${taskId}`, `/approvals/${taskId}`]]) {
+    const moved = await fetch(base + from, { redirect: "manual" });
+    assert.deepEqual([moved.status, moved.headers.get("location")], [307, to], from);
+  }
   const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
   const open = { taskId, requestKey: "http-open", title: "Approve cleanup", summary: "Agent wants to delete staging", risk: "high",
     action: { kind: "send_message", text: "Yes, delete staging" }, expiresAt, policy: { separationOfDuties: false } };

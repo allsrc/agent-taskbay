@@ -1,7 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
-import { usePathname, useSearchParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { StateChip } from "@/components/a2a/primitives";
 import { ListPane, ListRow, ListStatus, MasterDetail } from "@/components/console/master-detail";
 import { FilterChips } from "@/components/patterns/filter-chips";
@@ -10,15 +10,16 @@ import Link from "next/link";
 import type { Route } from "next";
 import { MessageSquare, Plus } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { useSession } from "@/components/session-context";
 import { useAgentStore } from "@/store/agent-store";
 import { NativeSelect } from "@/components/ui/native-select";
 import { DecisionStatusChip, RiskChip } from "@/components/approvals/badges";
 import { expiryLabel } from "@/lib/approvals";
-import { inboxHref, inboxQuery, type InboxFilters } from "@/lib/inbox-view";
+import { inboxHref, inboxQuery, waitsForYou, type InboxFilters } from "@/lib/inbox-view";
 import { isActiveState } from "@/shared/task-view";
 import { relativeTime } from "@/lib/format-time";
 import { dueLabel, isOverdue } from "@/lib/workflow";
-import { useServerResource } from "@/lib/use-server-resource";
+import { usePagedResource } from "@/lib/use-paged-resource";
 import type { DecisionStatus } from "@/shared/decision-types";
 import type { InboxKind, InboxPageView, InboxView } from "@/shared/inbox-types";
 
@@ -29,44 +30,35 @@ const VIEWS: Array<{ id: InboxView; label: string }> = [
 const KINDS: Array<{ id: InboxKind | ""; label: string }> = [{ id: "", label: "Everything" }, { id: "task", label: "Tasks" }, { id: "approval", label: "Approvals" }];
 const PAGE = 30;
 
-export default function InboxLayout({ children }: { children: React.ReactNode }) {
-  // The query string seeds the first filters (for example /inbox?kind=approval from the old Approvals link).
-  return <Suspense><InboxShell>{children}</InboxShell></Suspense>;
+/** The Home list, beside every screen it opens: the overview, a waiting task and an approval. It stays as it is while you go from one to the next. */
+export default function HomeLayout({ children }: { children: React.ReactNode }) {
+  return <Suspense><HomeShell>{children}</HomeShell></Suspense>;
 }
 
-function InboxShell({ children }: { children: React.ReactNode }) {
+function HomeShell({ children }: { children: React.ReactNode }) {
+  const { taskId, decisionId } = useParams<{ taskId?: string; decisionId?: string }>();
+  const activeId = decisionId ?? taskId;
   const params = useSearchParams();
-  const segments = (usePathname() ?? "").split("/");
-  const activeId = segments[3];
+  const admin = useSession().role === "admin";
   const agents = useAgentStore((state) => state.agents);
   const agentsStatus = useAgentStore((state) => state.status);
   const noAgents = agentsStatus === "ready" && agents.length === 0;
-  const [view, setView] = useState<InboxView>((VIEWS.find((candidate) => candidate.id === params.get("view"))?.id) ?? "needs-input");
-  const [kind, setKind] = useState<InboxKind | "">(params.get("kind") === "task" || params.get("kind") === "approval" ? (params.get("kind") as InboxKind) : "");
+  const [view, setView] = useState<InboxView>("needs-input");
+  const [kind, setKind] = useState<InboxKind | "">("");
   const [risk, setRisk] = useState<InboxFilters["risk"]>("");
-  const filters: InboxFilters = { view, kind, risk };
-  const first = useServerResource<InboxPageView>(`/api/inbox?${inboxQuery(filters, PAGE)}`);
-  const [older, setOlder] = useState<{ key: string; pages: InboxPageView[] }>({ key: "", pages: [] });
-  const [more, setMore] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  const key = JSON.stringify(filters);
-  const pages = first.data ? [first.data, ...(older.key === key ? older.pages : [])] : [];
-  const seen = new Set<string>();
-  const items = pages.flatMap((page) => page.items).filter((item) => !seen.has(`${item.kind}:${item.id}`) && seen.add(`${item.kind}:${item.id}`));
-  const cursor = pages.at(-1)?.next ?? null;
-
-  async function loadMore() {
-    if (!cursor) return;
-    setMore(true);
-    try {
-      const response = await fetch(`/api/inbox?${inboxQuery(filters, PAGE, cursor)}`, { cache: "no-store" });
-      const body = await response.json();
-      if (!response.ok) throw new Error(body?.error?.message ?? "Could not load more.");
-      setOlder((previous) => ({ key, pages: [...(previous.key === key ? previous.pages : []), body as InboxPageView] }));
-      setProblem(null);
-    } catch (cause) { setProblem(cause instanceof Error ? cause.message : "Could not load more."); }
-    finally { setMore(false); }
+  // A link such as /inbox?kind=approval sets the filters, once. The address of an open item has no query, and Back from there leads to
+  // the same link again: the filters stay as the person left them.
+  const linked = params.toString();
+  const [seen, setSeen] = useState("");
+  if (linked && linked !== seen) {
+    setSeen(linked);
+    const linkedView = VIEWS.find((candidate) => candidate.id === params.get("view")), linkedKind = KINDS.find((candidate) => candidate.id === params.get("kind"));
+    if (linkedView) setView(linkedView.id);
+    if (linkedKind) setKind(linkedKind.id);
   }
+  const list = usePagedResource<InboxPageView>(`/api/inbox?${inboxQuery({ view, kind, risk }, PAGE)}`);
+  const shown = new Set<string>();
+  const items = list.pages.flatMap((page) => page.items).filter((item) => !shown.has(`${item.kind}:${item.id}`) && shown.add(`${item.kind}:${item.id}`));
 
   return (
     <MasterDetail
@@ -81,7 +73,7 @@ function InboxShell({ children }: { children: React.ReactNode }) {
                 label="Home view"
                 options={VIEWS.map((candidate) => ({ value: candidate.id, label: candidate.label }))}
                 value={[view]}
-                onValueChange={(next) => setView((next[0] as InboxView | undefined) ?? "all")}
+                onValueChange={(next) => setView(next[0] as InboxView)}
               />
               <div className="grid grid-cols-2 gap-2">
                 <label className="space-y-1 text-xs text-muted-foreground">Show
@@ -97,18 +89,18 @@ function InboxShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
           }
-          footer={<><span /><Button variant="ghost" size="sm" onClick={first.refresh}>Refresh</Button></>}
+          footer={<><span /><Button variant="ghost" size="sm" onClick={list.refresh}>Refresh</Button></>}
         >
           <ListStatus
-            loading={first.loading}
-            loadingLabel="Loading inbox"
-            error={problem ?? first.error}
-            onRetry={first.refresh}
+            loading={list.loading}
+            loadingLabel="Loading what needs you"
+            error={list.error}
+            onRetry={list.refresh}
             empty={items.length === 0}
             emptyText={view !== "needs-input" ? "Nothing in this view." : noAgents ? (
               <span className="flex flex-col items-start gap-3">
-                Connect an agent to get started. Its approvals and questions will show up here.
-                <Link href={"/agents?connect=1" as Route} className={buttonVariants({ size: "sm" })}><Plus /> Connect agent</Link>
+                {admin ? "Connect an agent to get started." : "No agent is shared with you yet. Ask an administrator."} Approvals and questions from agents show up here.
+                {admin && <Link href={"/agents?connect=1" as Route} className={buttonVariants({ size: "sm" })}><Plus /> Connect agent</Link>}
               </span>
             ) : (
               <span className="flex flex-col items-start gap-3">
@@ -133,10 +125,11 @@ function InboxShell({ children }: { children: React.ReactNode }) {
                 {item.kind === "task" && item.dueAt && isActiveState(item.status) && (
                   <span className={isOverdue(item.dueAt) ? "text-danger" : undefined}>{dueLabel(item.dueAt)}</span>)}
                 {item.escalationLevel > 0 && <span className="text-info">escalated</span>}
+                {!waitsForYou(item) && <span>Someone else must decide</span>}
               </div>
             </ListRow>
           ))}
-          {cursor && <div className="p-3"><Button variant="outline" size="sm" className="w-full" onClick={loadMore} disabled={more}>{more ? "Loading…" : "Load more"}</Button></div>}
+          {list.hasMore && <div className="p-3"><Button variant="outline" size="sm" className="w-full" onClick={list.loadMore} disabled={list.loadingMore}>{list.loadingMore ? "Loading…" : "Load more"}</Button></div>}
         </ListPane>
       }
     >
