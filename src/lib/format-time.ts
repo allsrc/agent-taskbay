@@ -25,3 +25,10 @@ export function relativeTime(iso: string, now = Date.now()): string {
   if (hours < 24) return `${hours}h`;
   return `${Math.round(hours / 24)}d`;
 }
+
+/** The same inside a sentence: "just now", "5m ago". */
+export function ago(iso: string, now?: number): string {
+  const age = relativeTime(iso, now);
+  if (age === UNKNOWN) return "at an unknown time";
+  return age === "now" ? "just now" : `${age} ago`;
+}

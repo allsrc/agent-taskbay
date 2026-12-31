@@ -54,7 +54,7 @@ the checks are described in [Identity and access](../../concepts/identity-and-ac
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| `403 This agent does not support bounded skill routing.` | The stored card does not list the skill id, or does not advertise this URI | Advertise the URI and list the skill; load the catalog to refresh the stored card |
+| `403 This agent does not support bounded skill routing.` | The stored card does not list the skill id, or does not advertise this URI | Advertise the URI and list the skill; then choose **Refresh Agent Card** on the agent's page, or call `GET /api/agents/{agentId}` |
 | `403 This action is not permitted.` on a send | The person's grant is skill-scoped and the send named no skill, or a different one | Send with the granted `skillId`, or grant the whole agent |
 | `403 A skill-scoped send must start a new context.` | A `contextId` was supplied without a task | Omit `contextId`, or continue an existing task by `taskId` |
 | The agent answers outside the skill | The agent does not enforce the route | This is the agent's responsibility; do not rely on the grant until it does |

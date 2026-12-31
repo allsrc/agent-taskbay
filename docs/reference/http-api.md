@@ -112,14 +112,14 @@ When a limit is hit the route answers `429`. The webhook, extended card refresh,
 | `GET /api/health/live` | public | Operations | The process answers |
 | `GET /api/health/ready` | public | Operations | Configuration, database and schema are ready to serve |
 | `GET /api/metrics` | metrics token | Operations | Prometheus metrics; off unless `A2A_METRICS_TOKEN` is set |
-| `GET /api/agents` | read | Integration | Catalog with discovered cards |
-| `PATCH /api/agents/{agentId}/settings` | administer | Console | Change an agent's settings (extension override, stream replay) |
+| `GET /api/agents` | read | Integration | The agents you can see, with their last known cards |
+| `PATCH /api/agents/{agentId}/settings` | administer | Console | Change an agent's settings (nickname, extension override, stream replay, task discovery) |
 | `GET /api/agents/{agentId}/discovery` | read | Console | How task discovery is set for the agent and what it has done |
 | `GET /api/agents/{agentId}/remote-tasks` | operate | Console | Browse the agent's tasks now (nothing is stored) |
 | `POST /api/agents/{agentId}/remote-tasks/track` | operate | Console | Store one of the agent's tasks and follow it |
 | `POST /api/agents` | administer | Integration | Register an agent by Agent Card URL |
 | `POST /api/agents/preview` | administer | Console | Fetch and validate a card without registering |
-| `GET /api/agents/{agentId}` | read | Integration | One agent with its card and trust status |
+| `GET /api/agents/{agentId}` | read | Integration | Ask one agent for its card now |
 | `POST /api/agents/{agentId}/extended-card/refresh` | administer | Console | Fetch and store the extended card |
 | `DELETE /api/agents/{agentId}` | administer | Integration | Remove a managed agent |
 | `POST /api/agents/{agentId}/commands` | operate | Integration | Send a message or cancel (durable, returns `202`) |
@@ -242,12 +242,28 @@ Prometheus text format, `Content-Type: text/plain; version=0.0.4; charset=utf-8`
 
 ### `GET /api/agents`
 
-`read`. Fetches every visible agent's Agent Card (this makes outbound requests and records a card snapshot per agent) and returns
-`{ "agents": [ ... ] }`. Each entry has `id`, `cardUrl`, `source` (`env` or `managed`) and either `name`, `description`, `skills`, `card`, `trust` or, when discovery
-failed, `error`. A failing agent stays in the list. `trust` is `unsigned`, `verified`, `untrusted` or `invalid`. Non-administrators receive a reduced card for agents
-they only partly hold (see [Authentication and roles](#authentication-and-roles)). Each entry also has `extensions`: `{ "required": [...], "unsupportedRequired": [...], "override": false }`, the extensions the card marks required, which of them Taskbay does not support, and whether an administrator allowed sending anyway.
+`read`. Returns `{ "agents": [ ... ] }` from the stored Agent Cards. **It never waits for an agent**, so one that does not answer slows nobody down. After the response, Taskbay
+asks every agent again whose last check is 60 seconds old or missing: one check per agent at a time in each server process, and at most 10 seconds each. Poll while an entry has `checking: true`, or
+use [`GET /api/agents/{agentId}`](#get-apiagentsagentid) to wait for one agent.
 
-Calling this route is also what stores the card snapshot that [extension](extensions/README.md) negotiation reads; see the note there.
+Each entry has `id`, `cardUrl`, `source` (`env` or `managed`), `nickname` when set, `streamReplaysChunks`, and:
+
+| Field | Meaning |
+| --- | --- |
+| `checkedAt` | When the agent was last asked for its card; `null` before the first check. |
+| `reachedAt` | When it last answered with a card; `null` when it never did. |
+| `reachable` | Whether the last check succeeded; `null` before the first one. |
+| `checking` | A check is running now. |
+| `canOperate` | Whether you may send to it, or to at least one of its skills. |
+| `name`, `description`, `skills`, `card`, `trust`, `connection`, `extensions` | From the last card, also while the agent is unreachable. Absent until there is one. |
+| `extendedCard` | See [below](#post-apiagentsagentidextended-cardrefresh). |
+| `error` | Only for an agent that was asked and never gave a card. |
+
+An agent can be used when `reachable` is `true` and `connection.binding` is not `null`. A `null` binding means that the card offers no interface Taskbay can use, for example only gRPC.
+`trust` is `unsigned`, `verified`, `untrusted` or `invalid`. Non-administrators receive a reduced card for agents
+they only partly hold (see [Authentication and roles](#authentication-and-roles)). `extensions` is `{ "required": [...], "unsupportedRequired": [...], "override": false }`, the extensions the card marks required, which of them Taskbay does not support, and whether an administrator allowed sending anyway.
+
+A check stores the card that [extension](extensions/README.md) negotiation reads. It adds a row only when the card, its trust or its compliance report changed.
 
 ### `POST /api/agents/{agentId}/extended-card/refresh`
 
@@ -259,28 +275,28 @@ After a successful fetch, the catalog and individual-agent reads include `extend
 
 ### `POST /api/agents`
 
-`administer`. Body `{ "cardUrl": "<string>", "nickname": "<string> | null" }` (`nickname` optional; see the settings route for its rules). Registers the agent; it does not fetch the card. Response `201 { "agent": { "id", "cardUrl", "source": "managed", "nickname"? } }`. A nickname another enabled agent has is `400`. `GET /api/agents` entries carry `nickname` beside the card's `name`.
-Registering the same URL again returns the same agent (and re-enables it if it was removed). `400` for a missing `cardUrl`, a URL that is not `http(s)`, or one with credentials, a query string or a fragment. The network policy (origin allowlist, private addresses) is applied when the card is first fetched, not at registration. The audit trail records `agent.registered`.
+`administer`. Body `{ "cardUrl": "<string>", "nickname": "<string> | null" }` (`nickname` optional; see the settings route for its rules). Registers the agent and asks it for its card once, for up to 10 seconds. Response `201 { "agent": { "id", "cardUrl", "source": "managed", "nickname"? }, "check": { "reachable": true } }`. The agent is registered whether or not it answered; when it did not, `check` is `{ "reachable": false, "message": "<why>" }`. A nickname another enabled agent has is `400`. `GET /api/agents` entries carry `nickname` beside the card's `name`.
+Registering the same URL again returns the same agent (and re-enables it if it was removed). `400` for a missing `cardUrl`, a URL that is not `http(s)`, or one with credentials, a query string or a fragment. The network policy (origin allowlist, private addresses) is applied when the card is fetched, so a refused address is registered and reported in `check`. The audit trail records `agent.registered`.
 
-Observed: `{"agent":{"id":"e6e890ae-...","cardUrl":"http://127.0.0.1:4011/showcase/card.json","source":"managed"}}`.
+Observed: `{"agent":{"id":"c00eabc9-...","cardUrl":"http://127.0.0.1:8110/showcase/card.json","source":"managed"},"check":{"reachable":true}}`.
 
 ### `POST /api/agents/preview`
 
 `administer`. Body `{ "cardUrl": "<string>" }`. Fetches and validates a card without credentials and without registering it. Response
-`{ "card", "resolvedCardUrl", "report" }` where `report` is the compliance report (`version` `1.0`, `0.3` or `unknown`, a score and a list of issues).
-Does not record a snapshot. The card URL may be the card itself (a path ending in `.json`) or a base URL, in which case `/.well-known/agent-card.json` is tried.
+`{ "card", "resolvedCardUrl", "report", "connection" }` where `connection` says what Taskbay would use, as in the list, and `report` is the compliance report (`version` `1.0`, `0.3` or `unknown`, a score and a list of issues).
+Does not store the card. Fails with `400` when there is no answer within 10 seconds. The card URL may be the card itself (a path ending in `.json`) or a base URL, in which case `/.well-known/agent-card.json` is tried.
 
 ### `GET /api/agents/{agentId}`
 
-`read`. `{ "id", "cardUrl", "source", "card", "trust", "report" }`. `404` if unknown or not visible. Failures talking to the agent surface as `502` (or the
-status of the underlying error). Records a card snapshot.
+`read`. Asks the agent for its card now and waits up to 10 seconds: `{ "id", "cardUrl", "source", "card", "trust", "report", "extendedCard"? }`. `404` if unknown or not visible. Failures talking to
+the agent surface as `502` (or the status of the underlying error). Either way the outcome is stored, so the next list shows it. A call made during a running check gets the result of that check.
 
 ### `PATCH /api/agents/{agentId}/settings`
 
 `administer`. `{ "streamReplaysChunks": true | false }` says whether the agent sends earlier chunks again on a reopened stream (default `false`; audited as `agent.stream_replay.enabled` or `agent.stream_replay.disabled`; see [Chunked artifacts](../concepts/durable-tasks.md#chunked-artifacts)). Body `{ "extensionOverride": true | false }`; unknown fields and an empty body are `400`. `true` allows sending to an agent whose card requires an extension
 Taskbay does not support; `false` blocks again. Response `200 { "agentId", "extensionOverride" }`.
 
-The same route also takes `nickname`: a string of at most 100 characters (whitespace is trimmed and collapsed; control characters are `400`), or an empty string or `null` to clear it. It replaces the card name in every view, and must be unique among the organization's enabled agents, ignoring case (`409` with `error.kind` `nickname_taken`). Audited as `agent.nickname.set` or `agent.nickname.cleared`. It also takes `taskDiscovery` (`off`, `browse` or `auto`) and `taskDiscoveryHistoryDays` (a whole number from 0 to 90, used by automatic discovery). A mode above the deployment's `A2A_TASK_DISCOVERY` is `409` with `error.kind` `discovery_capped`. Switching a mode to `auto` starts the worker's sweep for the agent. A change of mode is audited as `task.discovery.mode_changed.<mode>`. `404` for an unknown agent. Audited as `agent.extension.override` or
+The same route also takes `nickname`: a string of at most 100 characters (whitespace is trimmed and collapsed; control characters are `400`), or an empty string or `null` to clear it. It replaces the card name in every view, and must be unique among the organization's enabled agents, ignoring case (`409` with `error.kind` `nickname_taken`). Audited as `agent.nickname.set` or `agent.nickname.cleared`. It also takes `taskDiscovery` (`off`, `browse` or `auto`) and `taskDiscoveryHistoryDays` (a whole number from 0 to 90, used by automatic discovery). A mode above the deployment's `A2A_TASK_DISCOVERY` is `409` with `error.kind` `discovery_capped`. Switching a mode to `auto` starts the worker's sweep for the agent. A change of mode is audited as `task.discovery.mode_changed`. Every entry names the agent and, for a nickname or a mode, the new value. `404` for an unknown agent. Audited as `agent.extension.override` or
 `agent.extension.override.removed`. See [Required extensions](../guides/connect-an-agent.md#required-extensions).
 
 ### `GET /api/agents/{agentId}/discovery`
