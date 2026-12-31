@@ -66,17 +66,17 @@ export function AgentDetail({ agent }: { agent: CatalogAgent }) {
       eyebrow={<div className="flex flex-wrap items-center gap-2"><AgentStatusPill agent={agent} />{view && !agent.canOperate && <Pill>Read only for you</Pill>}</div>}
       actions={
         <>
-          {admin && agent.source === "managed" && (
-            <Button variant="outline" onClick={remove} disabled={removing}>
-              {removing ? <Loader2 className="animate-spin" /> : <Trash2 />} Remove
-            </Button>
-          )}
+          {ready && agent.canOperate && <Link href={`/chat?agent=${agent.id}`} className={buttonVariants()}><MessageSquare /> Start chat</Link>}
           {ready && (
             <Button variant="outline" disabled={checking} onClick={async () => { if (await check()) toast.success("Agent Card refreshed"); }}>
               {checking ? <Loader2 className="animate-spin" /> : <RefreshCw />} Refresh Agent Card
             </Button>
           )}
-          {ready && agent.canOperate && <Link href={`/chat?agent=${agent.id}`} className={buttonVariants()}><MessageSquare /> Start chat</Link>}
+          {admin && agent.source === "managed" && (
+            <Button variant="outline" onClick={remove} disabled={removing}>
+              {removing ? <Loader2 className="animate-spin" /> : <Trash2 />} Remove
+            </Button>
+          )}
         </>
       }
     >
@@ -87,72 +87,72 @@ export function AgentDetail({ agent }: { agent: CatalogAgent }) {
           <RequiredExtensionsNotice agentId={agent.id} unsupported={agent.extensions.unsupportedRequired} override={agent.extensions.override} admin={admin} onChanged={refresh} />
         </div>
       )}
-      <div className="grid gap-4 xl:grid-cols-2">
-        {admin && <AgentNicknameCard agentId={agent.id} nickname={agent.nickname} cardName={agent.cardName} onChanged={refresh} />}
-        {view && discovery.data && <TaskDiscoveryCard agentId={agent.id} status={discovery.data} admin={admin} onChanged={discovery.refresh} onBrowse={ready ? () => router.push(`/discover?agent=${agent.id}` as Route) : undefined} />}
-        {view && discovery.loading && !discovery.data && <InfoCard label="Task discovery"><div role="status" aria-label="Loading task discovery" className="space-y-3"><Skeleton className="h-4 w-1/3" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-4/5" /></div></InfoCard>}
-        {admin && view?.streaming && <StreamReplayCard agentId={agent.id} enabled={agent.streamReplaysChunks ?? false} onChanged={refresh} />}
+      {/* What the agent can do comes first, then how Taskbay reaches it, then what an administrator can change. */}
+      <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
         {view && (
-          <>
-          <InfoCard label="Capabilities">
-            <ul className="divide-y">
-              {[
-                ["Streaming", view.streaming],
-                ["Push notifications", view.pushNotifications],
-              ].map(([key, on]) => (
-                <li key={String(key)} className="flex items-center justify-between py-2 text-sm first:pt-0 last:pb-0">
-                  <span>{String(key)}</span>
-                  <Pill tone={on ? "success" : "neutral"}>{on ? "Yes" : "No"}</Pill>
-                </li>
-              ))}
-              <ExtendedCardRow agentId={agent.id} advertised={view.extendedCard} admin={admin}
-                card={agent.extendedCard} onChanged={refresh} />
-            </ul>
-            {agent.extendedCard && <p className="mt-3 text-sm text-muted-foreground">
-              Authenticated capabilities: streaming {agent.extendedCard.capabilities.streaming ? "yes" : "no"}, push notifications {agent.extendedCard.capabilities.pushNotifications ? "yes" : "no"}. Used for display only.
-            </p>}
-            {view.extensions.length > 0 && (
-              <div className="mt-4 space-y-1.5">
-                <Eyebrow>Extensions</Eyebrow>
-                {view.extensions.map((uri) => (
-                  <span key={uri} className="block font-mono text-xs break-all text-muted-foreground">{uri}</span>
+          <div className="min-w-0 space-y-4">
+            <InfoCard label="Skills">
+              {skills.length === 0 && <p className="text-sm text-muted-foreground">No skills advertised.</p>}
+              <ul className="divide-y">
+                {skills.map((skill) => (
+                  <li key={skill.id} className="py-2.5 first:pt-0 last:pb-0">
+                    <div className="flex flex-wrap items-center gap-2 text-sm font-medium">{skill.name}{skill.authenticated && <Pill tone="info">Authenticated</Pill>}</div>
+                    <div className="text-sm text-muted-foreground">{skill.description}</div>
+                  </li>
                 ))}
+              </ul>
+            </InfoCard>
+            <InfoCard label="Capabilities">
+              <ul className="divide-y">
+                {[
+                  ["Streaming", view.streaming],
+                  ["Push notifications", view.pushNotifications],
+                ].map(([key, on]) => (
+                  <li key={String(key)} className="flex items-center justify-between py-2 text-sm first:pt-0 last:pb-0">
+                    <span>{String(key)}</span>
+                    <Pill tone={on ? "success" : "neutral"}>{on ? "Yes" : "No"}</Pill>
+                  </li>
+                ))}
+                <ExtendedCardRow agentId={agent.id} advertised={view.extendedCard} admin={admin}
+                  card={agent.extendedCard} onChanged={refresh} />
+              </ul>
+              {agent.extendedCard && <p className="mt-3 text-sm text-muted-foreground">
+                Authenticated capabilities: streaming {agent.extendedCard.capabilities.streaming ? "yes" : "no"}, push notifications {agent.extendedCard.capabilities.pushNotifications ? "yes" : "no"}. Used for display only.
+              </p>}
+              {view.extensions.length > 0 && (
+                <div className="mt-4 space-y-1.5">
+                  <Eyebrow>Extensions</Eyebrow>
+                  {view.extensions.map((uri) => (
+                    <span key={uri} className="block font-mono text-xs break-all text-muted-foreground">{uri}</span>
+                  ))}
+                </div>
+              )}
+            </InfoCard>
+            <InfoCard label="Security">
+              <DefinitionList
+                items={[
+                  { label: "Card signature", value: agent.trust ?? "unknown" },
+                  { label: "Authentication", value: view.security.length ? view.security.join(", ") : "None advertised" },
+                ]}
+              />
+              <div className="mt-4 space-y-1.5">
+                <Eyebrow>Default input modes</Eyebrow>
+                <div className="flex flex-wrap gap-1.5">{view.inputModes.map((mode) => <Chip key={mode}>{mode}</Chip>)}</div>
               </div>
-            )}
-          </InfoCard>
-
-          {agent.connection && <ConnectionCard connection={agent.connection} bindings={view.bindings} />}
-
-          <InfoCard label="Skills">
-            {skills.length === 0 && <p className="text-sm text-muted-foreground">No skills advertised.</p>}
-            <ul className="divide-y">
-              {skills.map((skill) => (
-                <li key={skill.id} className="py-2.5 first:pt-0 last:pb-0">
-                  <div className="flex flex-wrap items-center gap-2 text-sm font-medium">{skill.name}{skill.authenticated && <Pill tone="info">Authenticated</Pill>}</div>
-                  <div className="text-sm text-muted-foreground">{skill.description}</div>
-                </li>
-              ))}
-            </ul>
-          </InfoCard>
-
-          <InfoCard label="Security">
-            <DefinitionList
-              items={[
-                { label: "Card signature", value: agent.trust ?? "unknown" },
-                { label: "Authentication", value: view.security.length ? view.security.join(", ") : "None advertised" },
-              ]}
-            />
-            <div className="mt-4 space-y-1.5">
-              <Eyebrow>Default input modes</Eyebrow>
-              <div className="flex flex-wrap gap-1.5">{view.inputModes.map((mode) => <Chip key={mode}>{mode}</Chip>)}</div>
-            </div>
-            <div className="mt-4 space-y-1.5">
-              <Eyebrow>Default output modes</Eyebrow>
-              <div className="flex flex-wrap gap-1.5">{view.outputModes.map((mode) => <Chip key={mode}>{mode}</Chip>)}</div>
-            </div>
-          </InfoCard>
-          </>
+              <div className="mt-4 space-y-1.5">
+                <Eyebrow>Default output modes</Eyebrow>
+                <div className="flex flex-wrap gap-1.5">{view.outputModes.map((mode) => <Chip key={mode}>{mode}</Chip>)}</div>
+              </div>
+            </InfoCard>
+          </div>
         )}
+        <div className="min-w-0 space-y-4">
+          {view && agent.connection && <ConnectionCard connection={agent.connection} bindings={view.bindings} />}
+          {view && discovery.data && <TaskDiscoveryCard agentId={agent.id} status={discovery.data} admin={admin} onChanged={discovery.refresh} onBrowse={ready ? () => router.push(`/discover?agent=${agent.id}` as Route) : undefined} />}
+          {view && discovery.loading && !discovery.data && <InfoCard label="Task discovery"><div role="status" aria-label="Loading task discovery" className="space-y-3"><Skeleton className="h-4 w-1/3" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-4/5" /></div></InfoCard>}
+          {admin && <AgentNicknameCard agentId={agent.id} nickname={agent.nickname} cardName={agent.cardName} onChanged={refresh} />}
+          {admin && view?.streaming && <StreamReplayCard agentId={agent.id} enabled={agent.streamReplaysChunks ?? false} onChanged={refresh} />}
+        </div>
       </div>
     </Page>
   );

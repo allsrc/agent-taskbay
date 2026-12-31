@@ -69,7 +69,8 @@ function HomeShell({ children }: { children: React.ReactNode }) {
           controls={
             <div className="space-y-3">
               <FilterChips
-                className="md:flex-wrap md:overflow-x-visible"
+                className="md:flex-wrap md:gap-1 md:overflow-x-visible"
+                size="sm"
                 label="Home view"
                 options={VIEWS.map((candidate) => ({ value: candidate.id, label: candidate.label }))}
                 value={[view]}
@@ -119,7 +120,7 @@ function HomeShell({ children }: { children: React.ReactNode }) {
                 <Tag>{item.kind === "approval" ? "Approval" : "Task"}</Tag>
                 {item.risk && <RiskChip risk={item.risk} />}
                 <span className="truncate">{item.agentName} · {relativeTime(item.updatedAt)}</span>
-                {item.assigneeName && <span>→ {item.assigneeName}</span>}
+                {item.assigneeName && <span>Assigned to {item.assigneeName}</span>}
                 {item.kind === "approval" && item.open && item.expiresAt && (
                   <span className={isOverdue(item.expiresAt) ? "text-danger" : undefined}>{expiryLabel(item.expiresAt)}</span>)}
                 {item.kind === "task" && item.dueAt && isActiveState(item.status) && (

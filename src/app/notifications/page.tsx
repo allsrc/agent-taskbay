@@ -73,10 +73,10 @@ export default function NotificationsPage() {
                   <div className="min-w-0 flex-1 space-y-0.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={cn("min-w-0 text-sm break-words", item.readAt ? "font-normal" : "font-medium")}>{item.title}</span>
-                      {ask === "action" && <Pill tone="warning">Action</Pill>}
+                      {ask && <Pill tone={ask === "action" ? "warning" : "neutral"}>{ask === "action" ? "To do" : "Done"}</Pill>}
                     </div>
                     <div className="text-sm break-words text-muted-foreground">{item.body}</div>
-                    <div className="text-xs text-subtle-foreground">{KIND_LABEL[item.kind]} · {ago(item.createdAt)}{ask === "done" && " · done"}</div>
+                    <div className="text-xs text-subtle-foreground">{KIND_LABEL[item.kind]} · {ago(item.createdAt)}</div>
                   </div>
                 </Link>
               </li>

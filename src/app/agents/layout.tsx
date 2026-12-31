@@ -105,12 +105,11 @@ function AgentRow({ agent, active }: { agent: CatalogAgent; active: boolean }) {
       <AgentAvatar name={name} id={agent.id} />
       <div className="min-w-0 flex-1">
         <div className="truncate text-sm font-medium">{name}</div>
-        {advertisedName(agent) && <div className="truncate text-[11px] text-muted-foreground" title="Name on the agent's card">{advertisedName(agent)}</div>}
-        <div className="truncate font-mono text-[11px] text-muted-foreground">
-          {status === "ready" && agent.view ? `v${agent.view.version} · ${agent.view.security[0] ?? "no auth"}`
-            : <span className={cn(toneText[AGENT_STATUS[status].tone])}>{AGENT_STATUS[status].label}</span>}
+        <div className="flex min-w-0 items-center gap-x-2 text-xs text-muted-foreground">
+          {status !== "ready" && <span className={cn("shrink-0 font-medium", toneText[AGENT_STATUS[status].tone])}>{AGENT_STATUS[status].label}</span>}
+          {advertisedName(agent) && <span className="min-w-0 truncate" title="Name on the agent's card">{advertisedName(agent)}</span>}
+          {name !== host && <span className="min-w-0 shrink-0 font-mono text-[11px]" title={agent.cardUrl}>{host}</span>}
         </div>
-        {name !== host && <div className="truncate font-mono text-[11px] text-muted-foreground" title={agent.cardUrl}>{host}</div>}
       </div>
       <AgentStatusDot agent={agent} />
     </ListRow>

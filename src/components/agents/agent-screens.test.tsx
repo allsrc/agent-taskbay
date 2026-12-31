@@ -111,7 +111,7 @@ describe("the agent page", () => {
 
   it("offers someone else only what the server allows them", async () => {
     await page("operator", entry("fine"));
-    expect(actions()).toEqual(["Refresh Agent Card", "Start chat", "Browse tasks"]);
+    expect(actions()).toEqual(["Start chat", "Refresh Agent Card", "Browse tasks"]);
     expect(text()).not.toMatch(/Nickname|Stream replay|Read only/);
     await page("viewer", entry("fine", { canOperate: false }));
     expect(actions()).not.toContain("Start chat");
