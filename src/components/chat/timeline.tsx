@@ -9,7 +9,7 @@ import { motion } from "motion/react";
 import { BubblePart } from "@/components/chat/part-content";
 import { AgentAvatar, StateChip } from "@/components/a2a/primitives";
 import { Pill } from "@/components/patterns/status";
-import { stateName, taskTitle, isActiveState } from "@/shared/task-view";
+import { stateLabel, stateName, taskTitle, isActiveState } from "@/shared/task-view";
 import type { AssembledArtifact, NormalizedPart } from "@/shared/parts";
 import type { DecisionRequestView } from "@/shared/decision-types";
 import type { ThreadMessage, TrackedTask } from "@/shared/task-types";
@@ -155,7 +155,7 @@ function stepsFor(task: TrackedTask): Array<{ label: string; status: "done" | "a
   order.push(end);
   const currentIndex = order.indexOf(current);
   return order.map((state, index) => {
-    const label = state.toLowerCase().replaceAll("_", " ");
+    const label = stateLabel(state);
     if (index === currentIndex) {
       if (state === "COMPLETED") return { label, status: "done" as const };
       if (["FAILED", "CANCELED", "REJECTED"].includes(state)) return { label, status: "failed" as const };
@@ -350,7 +350,7 @@ export function TaskCard({ task, approvals, onDecided, onCancel }: {
             <span className={cn("flex w-4 justify-center", step.status === "active" && "animate-pulse-soft")}>
               {step.status === "done" ? <Check className="size-3.5" /> : step.status === "failed" ? <X className="size-3.5" /> : step.status === "blocked" ? <span className="font-mono">!</span> : step.status === "active" ? <span className="text-[10px]">●</span> : <Circle className="size-3" />}
             </span>
-            <span className="capitalize">{step.label}</span>
+            <span>{step.label}</span>
           </li>
         ))}
       </ol>

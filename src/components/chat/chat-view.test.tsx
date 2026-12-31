@@ -169,7 +169,7 @@ describe("a new chat", () => {
   it("leaves the address alone once the person has gone to another screen", async () => {
     await start();
     const replace = vi.spyOn(window.history, "replaceState").mockImplementation(() => undefined);
-    let finish = (_: Response) => undefined as void;
+    let finish: (reply: Response) => void = () => undefined;
     const reply = new Promise<Response>((resolve) => { finish = resolve; });
     vi.mocked(fetch).mockImplementation(async (url) => (String(url).endsWith("/stream") ? reply : Response.json({ decisions: [], block: null, agents })));
     await write("Start one");
