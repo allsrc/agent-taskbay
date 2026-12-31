@@ -56,7 +56,7 @@ export interface AccessAdministrationPorts {
   administrators: readonly string[];
   people: PeopleRepository; teams: TeamRepository; grants: GrantRepository; audit: AuditLog;
 }
-/** Runs one change in a transaction that holds the organization's administrators, so changes to one organization follow each other. */
+/** Runs one change in a transaction that locks the organization, so changes to one organization follow each other. */
 export interface AccessAdministrationUnitOfWork {
   run<T>(actor: Actor, organizationId: string, work: (ports: AccessAdministrationPorts) => Promise<T>): Promise<T>;
 }

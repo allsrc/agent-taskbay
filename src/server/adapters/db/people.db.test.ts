@@ -145,6 +145,16 @@ async function lastAdministrator({ orm, people, organization, person, member, fa
     expect(outcomes.map(({ status }) => status).sort()).toEqual(["fulfilled", "rejected"]);
     expect(await administrators(both)).toBe(1);
   }
+
+  // Several runs of the command line at once, where the administrators change while the last changes still wait.
+  for (let round = 0; round < 10; round++) {
+    const many = await organization(`many-${round}`);
+    const first = await person(many, `x-${round}`, "admin"), a = await person(many, `a-${round}`, "viewer"), b = await person(many, `b-${round}`, "viewer");
+    const change = (who: Principal, role: OrganizationRole) => people.changeRole(system, many, who.membershipId, role);
+    const outcomes = await Promise.allSettled([change(a, "admin"), change(b, "admin"), change(first, "viewer"), change(a, "viewer"), change(b, "viewer")]);
+    for (const outcome of outcomes) if (outcome.status === "rejected") expect(outcome.reason).toMatchObject(refusal("last_administrator"));
+    expect(await administrators(many)).toBeGreaterThan(0);
+  }
 }
 
 async function temporary(run: (directory: string) => Promise<void>) {
@@ -166,10 +176,10 @@ function provision(directory: string, role: string) {
 describe("people management (PGlite)", () => {
   it("adds, changes, deactivates and reactivates people with guards and audit", async () => {
     await temporary((directory) => using({ profile: "pglite", dataDir: join(directory, "db") }, contract));
-  });
+  }, 90_000);
   it("never loses the last administrator", async () => {
     await temporary((directory) => using({ profile: "pglite", dataDir: join(directory, "db") }, lastAdministrator));
-  });
+  }, 90_000);
   it("holds the command line to the same rules", async () => {
     await temporary(async (directory) => {
       const dataDir = join(directory, "db"), config = { profile: "pglite", dataDir } as const;

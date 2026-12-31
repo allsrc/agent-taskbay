@@ -4,7 +4,7 @@ import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { AccessGrantEntity, AgentCredentialEntity, MembershipEntity, TeamEntity, TeamMembershipEntity, UserEntity } from "../adapters/db/entities";
 import { DatabaseGrantRepository } from "../adapters/db/grant-repository";
 import { withJobEntityManager } from "../adapters/db/orm";
-import { DatabasePeopleRepository, DatabaseTeamRepository, lockAdministrators } from "../adapters/db/people-repository";
+import { DatabasePeopleRepository, DatabaseTeamRepository, lockOrganization } from "../adapters/db/people-repository";
 import type { PersonActor } from "../application/ports/actor";
 import { AccessAdminError, type AccessAdministrationUnitOfWork } from "../application/ports/people";
 import { GrantService } from "../application/services/grants";
@@ -18,7 +18,7 @@ type Options = { orm?: MikroORM };
 
 function unitOfWork({ orm }: Options): AccessAdministrationUnitOfWork {
   return { run: (actor, organizationId, work) => withJobEntityManager((em) => em.transactional(async (tx) => {
-    const administrators = await lockAdministrators(tx, organizationId);
+    const administrators = await lockOrganization(tx, organizationId);
     // Read after the lock, so an administrator who was demoted a moment ago no longer counts as one.
     const { actor: current } = await accessFor(tx, actor);
     return work({ actor: current, administrators, people: new DatabasePeopleRepository(tx), teams: new DatabaseTeamRepository(tx),

@@ -6,14 +6,14 @@ import { ExternalIdentityEntity, MembershipEntity, TeamEntity, TeamMembershipEnt
 import { lockIdentity } from "./identity-repository";
 
 /**
- * The memberships that can administer an organization. Their rows stay locked until the transaction ends, always in the order of
- * their IDs, so two changes never each count on an administrator that the other one is taking away.
+ * Locks an organization's people, teams and grants until the transaction ends, then reads the memberships that can administer it.
+ * The lock is on the organization itself: administrators come and go, so a lock on their rows could end up holding nothing.
  */
-export async function lockAdministrators(em: EntityManager, organizationId: string): Promise<string[]> {
+export async function lockOrganization(em: EntityManager, organizationId: string): Promise<string[]> {
   const run = async (sql: string): Promise<Array<{ id: string }>> => em.getConnection().execute(sql, [organizationId], "all", em.getTransactionContext());
-  // "no key update" does not hold up a sign-in or any other row that only refers to a membership.
-  await run(`select "id" from "memberships" where "organization_id" = ? and "role" = 'admin' and "enabled" order by "id" for no key update`);
-  // Read again: whoever held the rows may have made someone else an administrator while this transaction waited.
+  // "no key update" does not hold up new rows that only refer to the organization, such as tasks.
+  await run(`select "id" from "organizations" where "id" = ? for no key update`);
+  // A statement of its own, so it sees what the transaction that held the lock before has committed.
   return (await run(`select m."id" from "memberships" m join "users" u on u."id" = m."user_id"
     where m."organization_id" = ? and m."role" = 'admin' and m."enabled" and u."enabled" order by m."id"`)).map((row) => row.id);
 }
