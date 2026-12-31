@@ -60,6 +60,9 @@ async function askAndRecord(actor: PersonActor, agent: RegisteredAgent, { regist
       displayName: typeof card.name === "string" ? card.name.slice(0, 300) : null,
       description: typeof card.description === "string" ? card.description : null,
       protocolSnapshotVersion: discovery.report.version,
+    }).catch((cause: unknown) => {
+      // Whoever asked reads this message, so it must not be the database's. It happens when a card holds text a database cannot store.
+      throw new Error("The agent answered, but its card could not be stored.", { cause });
     });
     // An agent in automatic discovery needs list cursors; the first card is what tells us its tenants. Best effort: the worker also does this at start.
     await ensureDiscoveryCursorsFor(agent.id, orm).catch(() => undefined);

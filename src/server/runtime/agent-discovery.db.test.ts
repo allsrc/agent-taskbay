@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type RequestListener, type Server } from "node:http";
 import { createServer as createSocketServer, type AddressInfo, type Server as SocketServer, type Socket } from "node:net";
@@ -6,14 +7,20 @@ import { join } from "node:path";
 import type { MikroORM } from "@mikro-orm/core";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { agentStatus } from "../../shared/agent-status";
+import { APPROVAL_REQUEST_EXTENSION_URI } from "../../shared/extensions/uris";
+import type { DurableTaskView } from "../../shared/task-types";
+import { FilesystemArtifactStore } from "../adapters/blob/filesystem-artifact-store";
 import { EncryptedDatabaseCredentialVault } from "../adapters/db/credential-vault";
-import { AgentCardSnapshotEntity, AgentEntity, MembershipEntity } from "../adapters/db/entities";
+import { AgentCardSnapshotEntity, AgentEntity, DecisionRequestEntity, MembershipEntity } from "../adapters/db/entities";
 import { createGrant } from "../adapters/db/grant-repository";
 import { provisionIdentity } from "../adapters/db/identity-repository";
 import { createDatabaseOrm } from "../adapters/db/orm";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { personActor, systemActor, type PersonActor } from "../application/ports/actor";
 import type { OrganizationRole } from "../application/ports/identity";
+import { SystemAccess } from "../application/services/access-policy";
+import { APPROVAL_REQUEST_MEDIA_TYPE } from "../application/services/agent-approval";
+import { openAgentApprovalIfRequested } from "./agent-approvals";
 import { checkAgent, listAgents } from "./agent-discovery";
 import { DatabaseAgentRegistry } from "./agent-registry";
 
@@ -167,6 +174,28 @@ it("stores the facts of a check without a credential or the exchange with the ag
   expect(stored).toMatchObject({ kind: "public", resolvedCardUrl: url("facts"), signatureStatus: "unsigned", rawCardJson: card("facts"), complianceJson: { version: "1.0" } });
   expect(JSON.stringify(stored)).not.toMatch(/telemetry|durationMs/);
   expect(await orm.em.fork().findOneOrFail(AgentEntity, { id: agent.id })).toMatchObject({ displayName: "facts", description: "facts does things", protocolSnapshotVersion: "1.0" });
+  await removeAll();
+});
+
+it("says that a card could not be stored, without the database's own words", async () => {
+  cards.set("unstorable", card("unstorable", { description: "a\u0000b" }));
+  const agent = await add("unstorable");
+  await expect(checkAgent(admin, agent, options())).rejects.toThrow(/^The agent answered, but its card could not be stored\.$/);
+  expect((await listAgents(admin, options())).agents[0]).toMatchObject({ reachable: false, checking: false });
+  await removeAll();
+});
+
+it("opens the first approval request of a new agent that nobody has listed yet", async () => {
+  cards.set("approver", card("approver", { capabilities: { extensions: [{ uri: APPROVAL_REQUEST_EXTENSION_URI }] } }));
+  const agent = await add("approver");
+  await checkAgent(admin, agent, options()); // What registering does.
+  const taskId = randomUUID();
+  await orm.em.fork().getConnection().execute(`insert into tasks (id, organization_id, agent_id, tenant, remote_task_id, remote_context_id, kind, state, created_at, updated_at)
+    values (?, ?, ?, '', 'remote-1', 'ctx', 'task', 'TASK_STATE_INPUT_REQUIRED', now(), now())`, [taskId, organizationId, agent.id]);
+  const view = { localId: taskId, taskId: "remote-1", tenant: "", agentId: agent.id, agentName: "approver", kind: "task", state: "TASK_STATE_INPUT_REQUIRED", createdAt: "", updatedAt: "", artifacts: [], referenceLinks: {},
+    messages: [{ id: "m1", role: "agent", fromStatus: true, timestamp: "", parts: [{ id: "p", kind: "data", mediaType: APPROVAL_REQUEST_MEDIA_TYPE, value: { title: "Delete staging", action: { kind: "send_message", text: "Yes" } } }] }] } as DurableTaskView;
+  await orm.em.fork().transactional((tx) => openAgentApprovalIfRequested(tx, new SystemAccess(systemActor("ingestion")), organizationId, view, new FilesystemArtifactStore(join(directory, "artifacts"))));
+  expect(await orm.em.fork().find(DecisionRequestEntity, { taskId })).toMatchObject([{ status: "pending", title: "Delete staging" }]);
   await removeAll();
 });
 
