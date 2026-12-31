@@ -14,7 +14,7 @@ This page covers Taskbay's outgoing webhook; for agents pushing task updates int
 
 ## What you are told
 
-Open **Notifications**, at the bottom of the sidebar (or under **You** on a phone). It shows an unread count, capped at "99+". Items that ask you to act show an **Action** tag until that is done, by you or by someone else; then they say "done". Opening one marks it read and goes to the task or approval.
+Open **Notifications**, at the bottom of the sidebar (or under **You** on a phone). It shows an unread count, capped at "99+". Items that ask you to act show a **To do** tag, and **Done** once that is done, by you or by someone else. Opening one marks it read and goes to the task or approval.
 
 | Event | Title | Who is told |
 | --- | --- | --- |
@@ -159,7 +159,7 @@ The 300-second window is a suggestion; the console does not define one.
 | The card says "Not configured" | `A2A_NOTIFY_WEBHOOK_URL` is empty, or was rejected at startup | Set it, and read the console log for the reason |
 | "On" never appears, log shows `A2A_NOTIFY_WEBHOOK_SECRET must be at least 32 characters` | Short or missing secret | Use 32 or more characters |
 | "Configured for another organization" | `A2A_NOTIFY_WEBHOOK_ORGANIZATION` does not match your organization slug | Set the right slug |
-| Log shows "Agent target is not in the configured origin allowlist." or an HTTPS or address error | Webhook origin is not allowed under the same rules as agents | Add the origin to `A2A_ALLOWED_AGENT_ORIGINS`; use HTTPS; allow private networks if the receiver is internal |
+| Log shows "Agent target is not in the configured origin allowlist (A2A_ALLOWED_AGENT_ORIGINS)." or an HTTPS or address error | Webhook origin is not allowed under the same rules as agents | Add the origin to `A2A_ALLOWED_AGENT_ORIGINS`; use HTTPS; allow private networks if the receiver is internal |
 | "Gave up" count grows; last failure is "Webhook responded with 401." | Your receiver rejects the signature | Check you hash the raw body, `timestamp.body`, and the same secret |
 | Last failure is "Webhook request failed." | Network error, timeout (10 s), TLS problem or a redirect | Test the URL from the console host |
 | Receiver gets duplicates | At-least-once delivery | Deduplicate on `X-Agent-Taskbay-Delivery` |

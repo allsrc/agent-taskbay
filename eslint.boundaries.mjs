@@ -70,7 +70,8 @@ const boundaries = [
     { ignores: ["src/app/api/**"], packages: ORM, syntax: [CLIENT_SERVER, ...FORMS], globals: [FETCH] }),
   layer("ui", [`components/${CODE}`, `hooks/${CODE}`, `store/${CODE}`], UI, "Browser code never imports src/server. Shared types and pure helpers live in src/shared.", { packages: SERVER_PACKAGES, syntax: FORMS, globals: [FETCH] }),
   layer("lib", [`lib/${CODE}`], ["lib", "shared"], "src/lib holds browser helpers; it imports src/lib and src/shared.", { packages: SERVER_PACKAGES }),
-  layer("entry", ["*.ts"], ["server/runtime", "server/workers"], "Process entry points start runtime and workers."),
+  layer("entry", ["*.ts"], ["server/runtime", "server/workers"], "Process entry points start runtime and workers.", { ignores: ["src/instrumentation-client.ts"] }),
+  layer("browser-entry", ["instrumentation-client.ts"], ["lib"], "It runs in the browser before the console and only connects src/lib to Next.js.", { packages: SERVER_PACKAGES }),
 ];
 
 export default boundaries;

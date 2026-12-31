@@ -55,6 +55,14 @@ describe("usePagedResource", () => {
     expect(requests.at(-1)).toBe("/api/plain?cursor=5");
   });
 
+  it("keeps the rows without an error when the session ends, because the shell says so", async () => {
+    await show("/api/ended");
+    failure = 401; await act(async () => list.refresh());
+    expect(items()).toEqual([6, 5]); expect(list.error).toBeUndefined();
+    failure = 503; await act(async () => list.refresh());
+    expect(list.error).toBe("The database is down.");
+  });
+
   it("leaves no row out when new rows push others onto the next page", async () => {
     await show("/api/moving"); await act(async () => list.loadMore());
     expect(items()).toEqual([6, 5, 4, 3]);

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Route } from "next";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -9,6 +9,7 @@ import { Logo } from "@/components/brand/logo";
 import { MobileTopBar } from "@/components/navigation/mobile-top-bar";
 import { LateTitleAnnouncer, ScreenTitle } from "@/components/navigation/screen-title";
 import { SessionEnded, useSessionEnded } from "@/components/navigation/session-ended";
+import { SkipLink } from "@/components/navigation/skip-link";
 import { TabBar, type TabBarItem } from "@/components/navigation/tab-bar";
 import { ResponsiveDialog } from "@/components/patterns/responsive-dialog";
 import { ListGroup, ListItem } from "@/components/patterns/collections";
@@ -68,6 +69,7 @@ export function AppShell({ children, identity }: { children: React.ReactNode; id
   const active = activeNavItem(nav, path);
   const phone = phoneTabs(nav, path);
   const [moreOpen, setMoreOpen] = useState(false);
+  const main = useRef<HTMLElement>(null);
   const unreadResource = useServerResource<InboxPage>("/api/notifications?limit=1&unread=true");
   const unread = unreadResource.data?.unread ?? 0;
   const refreshUnread = unreadResource.refresh;
@@ -123,6 +125,7 @@ export function AppShell({ children, identity }: { children: React.ReactNode; id
 
   return (
     <div className="bg-background text-foreground flex min-h-dvh md:h-dvh md:overflow-hidden">
+      <SkipLink onSkip={() => main.current?.focus()}>Skip to the content</SkipLink>
       <DurableTaskSync />
       <LateTitleAnnouncer path={path} />
       <aside className="bg-sidebar border-sidebar-border hidden w-16 shrink-0 flex-col border-r md:flex lg:w-60" data-chrome style={{ viewTransitionName: "side-bar" }}>
@@ -158,13 +161,13 @@ export function AppShell({ children, identity }: { children: React.ReactNode; id
           parentOf={parentOf}
         />
 
-        <main className="flex min-w-0 flex-1 flex-col md:min-h-0">
+        <main ref={main} tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none md:min-h-0">
           {/* The name of a screen that does not give its own. */}
           {active && <ScreenTitle title={active.label} level="shell" />}
           {/* Without a session every other read fails too; one message is enough. */}
           {sessionEnded ? <SessionEnded /> : taskError && (
             <p role="alert" className="border-danger/30 bg-danger/10 text-danger border-b px-4 py-2.5 text-sm">
-              {taskError} Retrying server sync…
+              Your tasks may be out of date. Taskbay keeps trying to load them.
             </p>
           )}
           <SessionProvider session={identity}>{children}</SessionProvider>

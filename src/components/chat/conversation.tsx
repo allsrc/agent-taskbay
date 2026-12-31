@@ -17,11 +17,8 @@ export function Conversation({ agentId }: { agentId?: string }) {
   if (key === undefined || has) return <ChatView key={visit} conversationKey={key} agentId={agentId} onAdopt={adopt} />;
   if (has === undefined) return <><ScreenTitle title="Conversation" /><PageMessage>Loading conversation…</PageMessage></>;
   return (
-    <>
-      <ScreenTitle title="Conversation not found" />
-      <EmptyState icon={MessageSquare} heading="h1" title="Conversation not found" action={<Link href="/chat" className={buttonVariants({ variant: "outline" })}>Back to chat</Link>}>
-        It may have been removed, or it belongs to an agent you can&apos;t see.
-      </EmptyState>
-    </>
+    <EmptyState icon={MessageSquare} heading="h1" title="Conversation not found" action={<Link href="/chat" className={buttonVariants({ variant: "outline" })}>Back to chat</Link>}>
+      It may have been removed, or it belongs to an agent you can&apos;t see.
+    </EmptyState>
   );
 }

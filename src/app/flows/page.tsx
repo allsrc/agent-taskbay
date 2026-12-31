@@ -9,11 +9,12 @@ import { EmptyState, StateChip } from "@/components/a2a/primitives";
 import { Page, PageMessage } from "@/components/console/page";
 import { Identifier } from "@/components/patterns/identifier";
 import { cardSurface } from "@/components/patterns/card-surface";
-import { FilterChips } from "@/components/patterns/filter-chips";
 import { Panel } from "@/components/patterns/layout";
 import { Eyebrow } from "@/components/patterns/status";
 import { buttonVariants } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
 import { groupConversations } from "@/lib/conversations";
+import { relativeTime } from "@/lib/format-time";
 import { referencesOf, taskTitle } from "@/shared/task-view";
 import { useTaskStore } from "@/store/task-store";
 import type { TrackedTask } from "@/shared/task-types";
@@ -29,7 +30,7 @@ function TaskNode({ task, accent, refs }: { task: TrackedTask; accent?: "brand";
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{taskTitle(task, 40)}</span>
         <StateChip state={task.state} />
       </div>
-      <span className="font-mono text-[11px] text-muted-foreground">Task {task.taskId.slice(0, 8)} · {task.agentName}</span>
+      <span className="text-xs text-muted-foreground">{task.agentName} · {relativeTime(task.updatedAt)}</span>
       {refs && refs.length > 0 && (
         <div className="mt-2 space-y-1.5">
           <Eyebrow>Builds on</Eyebrow>
@@ -40,13 +41,16 @@ function TaskNode({ task, accent, refs }: { task: TrackedTask; accent?: "brand";
   );
 }
 
+/** The tasks of a conversation without the direct replies. */
+const tasksOf = ({ tasks }: { tasks: TrackedTask[] }) => tasks.filter((task) => task.kind !== "message");
+
 const TITLE = "How tasks connect";
 const DESCRIPTION = "The tasks of one conversation, with an arrow from the earlier tasks to the ones that build on them.";
 
 export default function FlowsPage() {
   const tasks = useTaskStore(useShallow((state) => Object.values(state.tasks)));
   const conversations = useMemo(
-    () => groupConversations(tasks).filter((conversation) => conversation.tasks.some((task) => task.kind !== "message")),
+    () => groupConversations(tasks).filter((conversation) => tasksOf(conversation).length > 0),
     [tasks],
   );
   const loaded = useTaskStore((state) => state.loaded);
@@ -66,7 +70,7 @@ export default function FlowsPage() {
   }
 
   const contextId = conversation.tasks.find((task) => task.contextId)?.contextId;
-  const real = conversation.tasks.filter((task) => task.kind !== "message");
+  const real = tasksOf(conversation);
   const titles = new Map(real.map((task) => [task.taskId, taskTitle(task, 60)]));
   const refsOf = (task: TrackedTask) => referencesOf(task).flatMap((id) => titles.get(id) ?? []);
   const dependents = real.filter((task) => refsOf(task).length > 0);
@@ -81,13 +85,14 @@ export default function FlowsPage() {
       actions={<Link href={`/chat/${conversation.key}` as Route} className={buttonVariants({ variant: "outline" })}><MessageSquare /> Open chat</Link>}
       headerChildren={
         conversations.length > 1 ? (
-          <FilterChips
-            label="Conversation"
-            className="pt-1"
-            options={conversations.map((item) => ({ value: item.key, label: item.title }))}
-            value={[conversation.key]}
-            onValueChange={(next) => next[0] && setPicked(next[0])}
-          />
+          <label className="flex max-w-xl flex-col gap-1 pt-1 text-xs text-muted-foreground">Conversation
+            <NativeSelect value={conversation.key} onChange={(event) => setPicked(event.target.value)} className="text-foreground">
+              {([["With several tasks", (count: number) => count > 1], ["With one task", (count: number) => count === 1]] as const).map(([label, fits]) => {
+                const some = conversations.filter((item) => fits(tasksOf(item).length));
+                return some.length > 0 && <optgroup key={label} label={label}>{some.map((item) => <option key={item.key} value={item.key}>{item.title} · {item.agentName}</option>)}</optgroup>;
+              })}
+            </NativeSelect>
+          </label>
         ) : undefined
       }
     >

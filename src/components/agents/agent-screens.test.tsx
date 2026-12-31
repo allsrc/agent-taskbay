@@ -91,7 +91,7 @@ describe("the agent list", () => {
     await act(async () => { await useAgentStore.getState().refresh(); });
     expect(text()).toContain("This list may be out of date. The database is down.");
     expect(text()).toContain("fine");
-    expect(actions()).toContain("Retry");
+    expect(actions()).toContain("Try again");
   });
 });
 
@@ -111,11 +111,11 @@ describe("the agent page", () => {
 
   it("offers someone else only what the server allows them", async () => {
     await page("operator", entry("fine"));
-    expect(actions()).toEqual(["Refresh Agent Card", "Start chat", "Browse tasks"]);
-    expect(text()).not.toMatch(/Nickname|Stream replay|Read only/);
+    expect(actions()).toEqual(["Start chat", "Refresh Agent Card", "Browse tasks"]);
+    expect(text()).not.toMatch(/Nickname|Stream replay|cannot send/);
     await page("viewer", entry("fine", { canOperate: false }));
     expect(actions()).not.toContain("Start chat");
-    expect(text()).toContain("Read only for you");
+    expect(text()).toContain("You cannot send to this agent"); expect(text()).toContain("needs operate access to the whole agent");
   });
 
   it("offers no chat with an agent it cannot use, and says why", async () => {

@@ -115,7 +115,7 @@ This exchange was checked against a running server through the HTTP API (`POST /
 
 1. Open **Home**. The default view, "Needs you", lists the approval once (the task waiting on it is not listed separately). The sidebar badge on Home shows how many items need you. You can also approve from the chat, on the **Needs your approval** card under the task. Notifications also appear under **Notifications**.
 2. Open the approval. It shows the proposed action, a content digest and revision number, and a note that the agent opened it and cannot decide it.
-3. Choose **Approve**. A confirmation shows the exact content that will be sent; choose **Approve and send**. A rationale is optional for approve and required for every other outcome.
+3. Choose **Approve…**. A confirmation shows the exact content that will be sent; choose **Approve and send**. A rationale is optional for approve and required for every other outcome.
 
 Approving sends exactly the displayed content to the agent, once. Against a running server, the approval becomes `approved`, an execution record reaches `succeeded`, and the task moves to `TASK_STATE_COMPLETED`. The approval page's **Result** card then reads "Delivered to the agent; task is now" followed by the state name.
 

@@ -12,7 +12,7 @@ import { buttonVariants } from "@/components/ui/button";
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   if (useSession().role !== "admin") {
     return (
-      <EmptyState icon={ShieldCheck} title="Administrators only" action={<Link href="/settings" className={buttonVariants({ variant: "outline" })}>Back to settings</Link>}>
+      <EmptyState icon={ShieldCheck} heading="h1" title="Administrators only" action={<Link href="/inbox" className={buttonVariants({ variant: "outline" })}>Go to Home</Link>}>
         Managing people, teams and agent access is limited to administrators.
       </EmptyState>
     );

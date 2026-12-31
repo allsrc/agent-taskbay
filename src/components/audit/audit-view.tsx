@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { Download, ScrollText } from "lucide-react";
 import { AuditTrail } from "@/components/audit/audit-trail";
 import { EmptyState } from "@/components/a2a/primitives";
-import { Page, PageMessage } from "@/components/console/page";
+import { Page, PageMessage, ScreenFailed } from "@/components/console/page";
 import { FilterChips } from "@/components/patterns/filter-chips";
 import { Panel } from "@/components/patterns/layout";
 import { buttonVariants } from "@/components/ui/button";
@@ -35,11 +35,14 @@ export function AuditView({ taskId, embedded = false }: { taskId?: string; embed
   useEffect(() => { if (!embedded && !taskId && admin) router.replace("/admin/audit" as Route); }, [embedded, taskId, admin, router]);
 
   if (probe.loading) return <PageMessage>Loading audit trail…</PageMessage>;
+  if (!probe.data && probe.status !== 403 && probe.status !== 404) return <ScreenFailed title="The audit trail could not be loaded" error={probe.error} onRetry={probe.refresh} />;
   if (!probe.data) {
+    const title = taskId ? "Task not found" : "Administrators only";
     return (
       <EmptyState
         icon={ScrollText}
-        title={taskId ? "Task not found" : "Administrators only"}
+        heading="h1"
+        title={title}
         action={<Link href="/tasks" className={buttonVariants({ variant: "outline" })}>Back to Work</Link>}
       >
         {taskId ? "This task is not available to you." : "The organization-wide audit trail is limited to administrators. Open a task to see its own trail."}

@@ -188,7 +188,7 @@ multi-replica operation as unproven.
 | `Invalid database configuration: A2A_DATABASE_URL: A2A_DATABASE_URL is required for the postgresql profile` | Profile set, URL missing | Set the URL. |
 | Messages are accepted but never reach the agent | No worker running, with `A2A_COMMAND_WORKER_MODE=external` | Start `npm run worker:tasks`. |
 | A page works but data is empty after an upgrade | Migrations not applied | `npm run db:migration:pending`, then `npm run db:migrate`. |
-| Agent calls fail with `Agent target is not in the configured origin allowlist.` | Origin missing from `A2A_ALLOWED_AGENT_ORIGINS` | Add the exact origin. |
+| Agent calls fail with `Agent target is not in the configured origin allowlist (A2A_ALLOWED_AGENT_ORIGINS).` | Origin missing from `A2A_ALLOWED_AGENT_ORIGINS` | Add the exact origin. |
 
 More symptoms and messages: [Troubleshooting](../operations/troubleshooting.md).
 

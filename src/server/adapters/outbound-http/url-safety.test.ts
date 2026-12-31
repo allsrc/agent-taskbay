@@ -14,7 +14,7 @@ function production(env: Record<string, string>) {
 // OPS-003: the local launcher runs a production build in explicit demo mode and must be able to add any agent.
 it("requires an origin allowlist for production targets", () => {
   production({});
-  expect(() => validateTargetUrl("https://agent.example.com/")).toThrow("origin allowlist");
+  expect(() => validateTargetUrl("https://agent.example.com/")).toThrow("Agent target is not in the configured origin allowlist (A2A_ALLOWED_AGENT_ORIGINS).");
 });
 
 it("lets explicit demo mode reach any origin, over HTTP, until an allowlist is configured", () => {

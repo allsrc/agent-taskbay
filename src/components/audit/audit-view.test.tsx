@@ -41,13 +41,17 @@ it("names a task without a title like every other screen", async () => {
   const contexts = [{ title: " ", taskId: "7f3a9c21-5b1e", agentName: "Deployer", state: "" }, { title: null, taskId: null, agentName: "Deployer", state: "" }];
   for (const [context, name] of [[contexts[0], "Task 7f3a9c21"], [contexts[1], "Task 0a1b2c3d"], [undefined, "Open the task"]] as const) {
     vi.stubGlobal("fetch", vi.fn(async () => Response.json(page([entry("1", { taskId: "0a1b2c3d-0000" })], null, { context: context ? { "0a1b2c3d-0000": context } : {} }))));
-    await show();
+    await act(async () => root.render(<AuditView embedded />));
     expect(container.querySelector('li a[href="/tasks/0a1b2c3d-0000"]')!.textContent).toBe(name);
     await act(async () => root.unmount()); root = createRoot(container);
   }
 });
-it("names the people and agents of every page that is open, and links the task visibly", async () => {
+it("does not repeat the task on every line of its own trail", async () => {
   await show();
+  expect(container.querySelector('li a[href="/tasks/t"]')).toBeNull();
+});
+it("names the people and agents of every page that is open, and links the task visibly", async () => {
+  await act(async () => root.render(<AuditView embedded />));
   await press("Show older entries");
   expect([...container.querySelectorAll("li")].map((item) => item.querySelector("span")!.textContent)).toEqual(["You sent a message to Deployer", "Bob sent a message to Deployer"]);
   const link = container.querySelector('li a[href="/tasks/t"]')!;

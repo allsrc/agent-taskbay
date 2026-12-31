@@ -23,27 +23,29 @@ export function BrowseTaskRow({ row, busy, failure, onTrack, now }: {
   const label = row.title ?? `Task ${row.taskId.slice(0, 8)}`;
   return (
     <li className="space-y-1.5 px-1 py-3">
-      <div className="flex items-start gap-2">
-        <span className="min-w-0 flex-1 truncate text-sm font-medium">{label}</span>
-        <StateChip state={row.state} />
-      </div>
-      <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
-        <Identifier kind="task" value={row.taskId} />
-        {row.contextId && <Identifier kind="context" value={row.contextId} />}
-        {row.updatedAt && <span className="font-mono">updated {ago(row.updatedAt, now)}</span>}
-      </div>
-      <div className="flex items-center gap-3">
-        <p className="text-muted-foreground min-w-0 flex-1 text-sm">{row.snippet ? <>“{row.snippet}”</> : null}</p>
-        {row.tracked && row.localId ? (
-          <>
-            <span className="text-muted-foreground text-xs">Tracked</span>
-            <Link href={`/tasks/${row.localId}`} className={buttonVariants({ variant: "outline", size: "sm" })} aria-label={`Open ${label}`}>Open</Link>
-          </>
-        ) : (
-          <Button size="sm" variant="outline" disabled={busy || !onTrack} onClick={onTrack} aria-label={`Track ${label}`}>
-            {busy && <Loader2 className="animate-spin" />} Track
-          </Button>
-        )}
+      <div className="flex flex-wrap items-start gap-x-4 gap-y-2">
+        <div className="min-w-0 flex-1 basis-60 space-y-1">
+          <p className="truncate text-sm font-medium">{label}</p>
+          {row.snippet && <p className="text-muted-foreground text-sm">“{row.snippet}”</p>}
+          <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px]">
+            <Identifier kind="task" value={row.taskId} />
+            {row.contextId && <Identifier kind="context" value={row.contextId} />}
+            {row.updatedAt && <span>updated {ago(row.updatedAt, now)}</span>}
+          </div>
+        </div>
+        <div className="flex items-center gap-3">
+          <StateChip state={row.state} />
+          {row.tracked && row.localId ? (
+            <>
+              <span className="text-muted-foreground text-xs">Tracked</span>
+              <Link href={`/tasks/${row.localId}`} className={buttonVariants({ variant: "outline", size: "sm" })} aria-label={`Open ${label}`}>Open</Link>
+            </>
+          ) : (
+            <Button size="sm" variant="outline" disabled={busy || !onTrack} onClick={onTrack} aria-label={`Track ${label}`}>
+              {busy && <Loader2 className="animate-spin" />} Track
+            </Button>
+          )}
+        </div>
       </div>
       {failure && <CommandError failure={failure} onRetry={onTrack} />}
     </li>

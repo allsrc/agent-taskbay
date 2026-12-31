@@ -26,8 +26,8 @@ describe("conditional JSON reads", () => {
       () => new Response(JSON.stringify({ n: 1 }), { headers: { ETag: 'W/"v1"' } }),
     ];
     vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => { calls.push(init); return responses.shift()!(); }));
-    expect(await fetchJson("/api/held")).toEqual({ ok: true, body: { n: 1 }, unchanged: false });
-    expect(await fetchJson("/api/held")).toEqual({ ok: true, body: { n: 1 }, unchanged: true });
+    expect(await fetchJson("/api/held")).toMatchObject({ ok: true, body: { n: 1 }, unchanged: false });
+    expect(await fetchJson("/api/held")).toMatchObject({ ok: true, body: { n: 1 }, unchanged: true });
     expect(calls[1]).toMatchObject({ cache: "no-store", headers: { "If-None-Match": 'W/"v1"' } });
     expect((await fetchJson("/api/held")).ok).toBe(false);
     await fetchJson("/api/held");

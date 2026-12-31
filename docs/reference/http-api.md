@@ -630,7 +630,7 @@ What waits for a person who can't be you is listed with `needsYou: false` and `b
 | `blocked` | Meaning |
 | --- | --- |
 | `read_only` | You may read it but not operate the agent. |
-| `barred` | You had a part in the work; `barred` says which. |
+| `barred` | You had a part in the work; `barred` says which. Not while a request waits for a new version (`changes_requested`): everyone who may operate the agent may write it, so it counts as theirs. |
 | `assigned` | The approval is assigned to someone else, and you are not an administrator. |
 | `approval_open`, `approval_unanswered`, `approval_unknown` | A message from you would be [refused](#messages-that-wait-for-an-approval) with this `error.kind`. |
 

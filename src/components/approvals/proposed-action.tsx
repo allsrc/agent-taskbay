@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { Textarea } from "@/components/ui/textarea";
 import { FormFields } from "@/components/chat/structured-form";
+import { valueInWords } from "@/lib/form-values";
 import { parseFormDefinition, validateForm, type FormValues } from "@/shared/structured-form";
 import type { ProposedAction } from "@/shared/decision-types";
 
@@ -19,7 +20,7 @@ interface ActionRenderer<K extends ProposedAction["kind"] = ProposedAction["kind
 }
 
 const sendMessage: ActionRenderer<"send_message"> = {
-  label: "Reply sent to the agent",
+  label: "Reply to the agent",
   view: (action) => (
     <>
       <p className="whitespace-pre-wrap break-words text-[14px]" data-testid="proposed-text">{action.text}</p>
@@ -34,22 +35,24 @@ const sendMessage: ActionRenderer<"send_message"> = {
   ),
   isValid: (action) => action.text.trim().length > 0 && action.text.length <= 20_000,
 };
-const shown = (value: string | number | boolean | undefined) => (value === undefined || value === "" ? "—" : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value));
-
 /** Structured reply (ADR 0015 addendum): the pinned form gives each value its label; only the values are editable. */
 const sendData: ActionRenderer<"send_data"> = {
-  label: "Form data sent to the agent",
+  label: "Filled-in form for the agent",
   view: (action) => {
     const form = parseFormDefinition(action.form);
     return (
       <div data-testid="proposed-data">
         {form && <p className="mb-1.5 text-[13px] font-medium">{form.title}</p>}
         <dl className="grid grid-cols-[minmax(0,40%)_minmax(0,1fr)] gap-x-3 gap-y-1 text-[13px]">
-          {(form?.fields ?? Object.keys(action.values).map((key) => ({ key, label: key }))).map((field) => (
-            <div key={field.key} className="contents"><dt className="text-muted-foreground">{field.label}</dt><dd className="break-words">{shown(action.values[field.key])}</dd></div>
-          ))}
+          {(form?.fields.map((field) => field.key) ?? Object.keys(action.values)).map((key) => {
+            // A field left empty is shown too: the reviewer approves that it stays empty.
+            const value = action.values[key], field = form?.fields.find((candidate) => candidate.key === key);
+            return (
+              <div key={key} className="contents"><dt className="text-muted-foreground">{field?.label ?? key}</dt>
+                <dd className="break-words">{value === undefined || value === "" ? "—" : valueInWords(value, field)}</dd></div>
+            );
+          })}
         </dl>
-        <p className="text-muted-foreground mt-2 font-mono text-[11px]">Sent as one JSON data part.</p>
       </div>
     );
   },

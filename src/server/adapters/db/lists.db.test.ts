@@ -82,8 +82,10 @@ onEachDatabase("what Home and the notifications say about work that waits", (ope
     const assigned = await w.start(w.alice, "handed-on");
     await w.decide(w.bob, assigned, "delegate", { delegateMembershipId: w.carol.membershipId });
     expect(await says(assigned.id)).toEqual({ admin: "you", alice: "barred", bob: "assigned", carol: "you", ...reads });
-    // Sent back, it waits for a new version, which anyone else may write.
+    // Sent back, it waits for a new version, which everyone who may operate the agent may write. Whoever caused the work knows best what to say.
     const sentBack = await w.start(w.alice, "sent-back"); await w.decide(w.bob, sentBack, "request_changes");
+    expect(await says(sentBack.id)).toEqual({ admin: "you", alice: "you", bob: "you", carol: "you", ...reads });
+    await w.service().revise({ principal: w.alice, requestId: sentBack.id, action: { kind: "send_message", text: "Only the old ones" }, expectedRevision: 1 });
     expect(await says(sentBack.id)).toEqual({ admin: "you", alice: "barred", bob: "you", carol: "you", ...reads });
     // One that ran out waits for nobody.
     const late = await w.start(w.alice, "over"); await w.runOut(late.id);

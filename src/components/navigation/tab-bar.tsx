@@ -48,8 +48,9 @@ function Tabs({ items }: { items: TabBarItem[] }) {
                 <span
                   role="img"
                   className={cn(
-                    "absolute top-0.5 right-3 flex items-center justify-center rounded-full bg-brand-strong font-mono text-[10px] leading-none font-semibold text-brand-foreground",
-                    item.badge === true ? "size-2" : "h-4 min-w-4 px-1"
+                    "absolute top-0 flex items-center justify-center rounded-full bg-brand-strong font-mono text-[10px] leading-none font-semibold text-brand-foreground",
+                    // A count grows to the right, so it never covers the icon.
+                    item.badge === true ? "right-3 size-2" : "left-[calc(50%+4px)] h-4 min-w-4 px-1"
                   )}
                   aria-label={typeof item.badge === "number" ? `${item.badge} ${item.badgeLabel ?? "new"}` : "New"}
                 >

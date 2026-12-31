@@ -14,7 +14,7 @@ const open = (standings: Record<string, Partial<ReviewerStanding>>, hidden = 0):
   decisions: Object.entries(standings).map(([id, viewer]) => ({ id, viewer: { mayDecide: false, mayReject: false, barred: null, ...viewer } }) as DecisionRequestView),
 });
 const unanswered = (status: ApprovalBlock["requests"][number]["status"]): ConversationApprovals => ({ decisions: [], block: { kind: "approval_unanswered", requests: [waiting("a", status)], hidden: 0 } });
-const facts: ComposerFacts = { agent: "ready", canOperate: true, approvals: { decisions: [], block: null }, target: undefined, extensions: [], a2ui: false };
+const facts: ComposerFacts = { agent: "ready", canOperate: true, approvals: { decisions: [], block: null }, last: null, target: undefined, extensions: [], a2ui: false };
 const lock = (extra: Partial<ComposerFacts>) => {
   const state = composerState({ ...facts, ...extra });
   if (state.mode !== "locked") throw new Error(`expected a lock, got ${state.mode}`);
@@ -78,6 +78,34 @@ describe("the message box without a block", () => {
   });
 });
 
+describe("the message box after an approval that is closed", () => {
+  const target = asks(APPROVAL_REQUEST_MEDIA_TYPE, {}), last = { id: "a", title: "Delete it" };
+  const box = (extra: Partial<ComposerFacts>) => composerState({ ...facts, target, ...extra });
+  it("says that an approved answer is on its way, so nobody sends a second one unknowingly", () => {
+    for (const delivery of ["pending", "dispatching"] as const)
+      expect(box({ last: { ...last, status: "approved", delivery } })).toEqual({ mode: "open", hint: "Add something to the approved answer…",
+        notice: { approvalId: "a", text: "The approved answer is on its way to the agent. Write only if you have something to add." } });
+    // Also when a person asked for the approval of an ordinary reply.
+    expect(box({ target: asks("application/json", { question: "Which?" }), last: { ...last, status: "approved", delivery: "pending" } })).toHaveProperty("notice");
+  });
+  it("waits until it is known what became of the approval", () => {
+    expect(box({ last: undefined }).mode).toBe("wait");
+    expect(box({ last: undefined, target: asks("application/json", { question: "Which?" }) }).mode, "an ordinary question").toBe("open");
+  });
+  it("says why the agent still waits", () => {
+    const text = (extra: Partial<ComposerFacts>) => { const state = box(extra); return state.mode === "open" ? state.notice?.text : state.mode; };
+    expect(text({ last: { ...last, status: "rejected" } })).toBe("“Delete it”: The approval was rejected. You can answer the agent here.");
+    expect(text({ last: { ...last, status: "approved", delivery: "failed" } })).toContain("could not be delivered");
+    expect(text({ last: { ...last, status: "approved", delivery: "uncertain" } })).toContain("can't tell whether");
+    expect(text({ last: { ...last, status: "approved", delivery: "succeeded" } }), "the agent asked again").toBeUndefined();
+    expect(text({ target: asks("application/json", { question: "Which?" }), last: { ...last, status: "rejected" } }), "the question is the agent's own").toBeUndefined();
+    expect(text({ last: null })).toBeUndefined();
+  });
+  it("leaves the word to the lock while the person may not answer", () => {
+    expect(lock({ target, last: { ...last, status: "rejected" }, approvals: unanswered("rejected") }).kind).toBe("approval_unanswered");
+  });
+});
+
 describe("the hint", () => {
   const extensions = [STRUCTURED_FORM_EXTENSION_URI];
   it.each([
@@ -109,5 +137,6 @@ describe("a restart", () => {
     expect(restartHeld(block, { localId: "task-b" })).toBe(true);
     expect(restartHeld(open({}, 1).block, { localId: "task-a" })).toBe(true);
     expect(restartHeld(null, { localId: "task-a" })).toBe(false);
+    expect(restartHeld({ kind: "approval_unknown", requests: [], hidden: 0 }, { localId: "task-a" })).toBe(true);
   });
 });

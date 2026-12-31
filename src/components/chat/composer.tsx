@@ -162,9 +162,7 @@ export function Composer({
     await onSend(out);
   }
 
-  const note = `Card accepts ${inputModes.length ? inputModes.join(", ") : "any media type"}. ${
-    anyOutside ? "Amber parts are outside the card; sending anyway." : current.key === preferred ? "Using the preferred type." : "Text type overridden."
-  }`;
+  const note = `The agent accepts ${inputModes.length ? inputModes.join(", ") : "any media type"}.${anyOutside ? " Amber parts are not on its list; they are sent anyway." : ""}`;
 
   return (
     <div className="shrink-0">
@@ -184,12 +182,12 @@ export function Composer({
               )}
             >
               {type.label}
-              {type.key === preferred && <span className="text-brand-text"> ★</span>}
+              {type.key === preferred && <span className="text-brand-text" title="Preferred by the agent"> ★</span>}
             </button>
           );
         })}
+        <p className={cn("ml-2 hidden min-w-0 truncate text-xs md:block", anyOutside ? "text-warning" : "text-muted-foreground")} title={note}>{note}</p>
       </div>
-      <p className="hidden px-4 py-1 font-mono text-[11px] text-muted-foreground md:block md:px-6">{note}</p>
 
       <AnimatePresence initial={false}>
         {parts.length > 0 && (
@@ -249,9 +247,9 @@ export function Composer({
           >
             {menu === "menu" && (
               <>
-                <MenuItem icon={<FileUp className="size-4" />} title="Upload file" desc="raw · base64, with filename + mediaType" onClick={() => fileInput.current?.click()} />
-                <MenuItem icon={<Link2 className="size-4" />} title="Add file URL" desc="url · reference, agent fetches it" onClick={() => setMenu("url")} />
-                <MenuItem icon={<Braces className="size-4" />} title="Add structured data" desc="data · JSON the agent can read directly" onClick={() => setMenu("data")} />
+                <MenuItem icon={<FileUp className="size-4" />} title="Upload file" desc="Sent inside the message" onClick={() => fileInput.current?.click()} />
+                <MenuItem icon={<Link2 className="size-4" />} title="Add file URL" desc="Only the address is sent; the agent opens it" onClick={() => setMenu("url")} />
+                <MenuItem icon={<Braces className="size-4" />} title="Add structured data" desc="JSON that the agent reads directly" onClick={() => setMenu("data")} />
               </>
             )}
             {menu === "url" && (
@@ -322,7 +320,7 @@ function MenuItem({ icon, title, desc, onClick }: { icon: React.ReactNode; title
       <span className="text-brand-text mt-0.5">{icon}</span>
       <span>
         <span className="block font-medium">{title}</span>
-        <span className="text-muted-foreground block font-mono text-[11px]">{desc}</span>
+        <span className="text-muted-foreground block text-xs">{desc}</span>
       </span>
     </button>
   );

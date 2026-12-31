@@ -58,7 +58,7 @@ export default function SettingsPage() {
           </InfoCard>
 
           <InfoCard label="Extensions">
-            <p className="mb-3 text-xs text-muted-foreground">Extension URIs activated on every request, in addition to any the gateway negotiates itself.</p>
+            <p className="mb-3 text-xs text-muted-foreground">Extension URIs activated on every request, in addition to the ones Taskbay uses itself.</p>
             <div className="divide-y">
               {settings.extensions.map((item) => (
                 <div key={item.uri} className="flex items-center gap-1 py-2.5 first:pt-0">

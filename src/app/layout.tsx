@@ -44,7 +44,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
         <ThemeProvider>
           <TooltipProvider delay={300}>
             <IdentityBoundary>{children}</IdentityBoundary>
-            <Toaster position="bottom-right" />
+            {/* At the bottom it would cover the message box of a chat and the tab bar of a phone. */}
+            <Toaster position="top-center" />
           </TooltipProvider>
         </ThemeProvider>
       </body>

@@ -46,7 +46,10 @@ function TeamPanel({ view, team }: { view: SecurityView; team: Team }) {
             <li key={member.id} className="flex items-center gap-2 py-1.5 text-sm first:pt-0">
               <span className="min-w-0 flex-1 truncate">{member.name} <span className="text-muted-foreground text-xs">{member.role ?? "deactivated"}</span></span>
               <Button variant="ghost" size="icon-sm" disabled={busy} aria-label={`Remove ${member.name} from ${team.name}`}
-                onClick={() => void change({ action: "removeTeamMember", teamId: team.id, membershipId: member.membershipId })}><X /></Button>
+                onClick={async () => {
+                  if (await confirm({ title: `Remove ${member.name} from “${team.name}”?`, description: "They lose the access that the team gives them now.", confirmLabel: "Remove", destructive: true }))
+                    void change({ action: "removeTeamMember", teamId: team.id, membershipId: member.membershipId });
+                }}><X /></Button>
             </li>
           ))}
         </ul>

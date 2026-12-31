@@ -7,7 +7,10 @@ import { ChatLanding } from "@/components/chat/chat-landing";
 import type { ConversationApprovals } from "@/components/chat/composer-state";
 import { SessionProvider } from "@/components/session-context";
 import { conversationKey } from "@/lib/conversations";
+import { navigationStarted } from "@/lib/pending-navigation";
+import { APPROVAL_REQUEST_MEDIA_TYPE } from "@/lib/chat-activity";
 import type { CatalogEntry } from "@/shared/agent-types";
+import type { DecisionRequestView, ExecutionStatus } from "@/shared/decision-types";
 import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE } from "@/shared/structured-form";
 import type { DurableTaskView, ThreadMessage } from "@/shared/task-types";
 import { useAgentStore } from "@/store/agent-store";
@@ -37,15 +40,19 @@ const held: ConversationApprovals = { block: { kind: "approval_open", hidden: 0,
 let container: HTMLDivElement, root: Root, approvals: ConversationApprovals, agents: CatalogEntry[], sent: Array<Record<string, unknown>>, answer: () => Response;
 /** What a task's own page adds to it, by local ID. */
 let details: Record<string, Partial<DurableTaskView>>;
+/** The approvals of a waiting task, and how far the text of the newest one got. */
+let closed: Array<Partial<DecisionRequestView>>, delivery: ExecutionStatus;
 beforeEach(() => {
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
-  approvals = { decisions: [], block: null }; agents = [agent()]; details = {}; sent = []; answer = () => new Response("event: end\ndata: {}\n\n"); router.push.mockClear();
+  approvals = { decisions: [], block: null }; agents = [agent()]; details = {}; closed = []; delivery = "pending"; sent = []; answer = () => new Response("event: end\ndata: {}\n\n"); router.push.mockClear();
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   Element.prototype.scrollTo = () => undefined; window.scrollTo = () => undefined;
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (url === "/api/agents") return Response.json({ agents });
     if (url.startsWith("/api/decisions?conversationOf=")) return Response.json(approvals);
+    if (url.startsWith("/api/decisions?taskId=")) return Response.json({ decisions: closed });
+    if (url.startsWith("/api/decisions/")) return Response.json({ executions: [{ status: delivery }] });
     if (url.endsWith("/stream")) { sent.push(JSON.parse(String(init?.body))); return answer(); }
     return Response.json({ task: details[url.replace("/api/tasks/", "")] ?? {} });
   }));
@@ -68,10 +75,12 @@ describe("an answer", () => {
   const newer = task("two", 2, form);
   it("goes to the task that asked, not to the one chosen under Send to", async () => {
     await show([older, newer]);
-    expect(container.querySelector("input[name=reply-target]:checked")!.parentElement!.textContent).toContain("Task two");
+    expect(container.querySelector("input[name=reply-target]:checked")!.parentElement!.textContent).toContain("Start two");
     await press("Staging");
     expect(sent[0]).toMatchObject({ taskId: "one", parts: [{ text: "Staging" }] });
-    await act(async () => container.querySelector<HTMLInputElement>("input[name=reply-target]")!.click());
+    // The newest comes first.
+    await act(async () => container.querySelectorAll<HTMLInputElement>("input[name=reply-target]")[1].click());
+    expect(container.querySelector("input[name=reply-target]:checked")!.parentElement!.textContent).toContain("Start one");
     await press("Deploy now");
     expect(sent[1]).toMatchObject({ taskId: "two", parts: [{ data: { env: "staging" } }] });
   });
@@ -105,6 +114,19 @@ describe("while an approval is open", () => {
     await act(async () => { window.dispatchEvent(new Event("focus")); });
     expect(box().closest("[hidden]")).toBeNull();
     expect(box().value).toBe("Half a sentence");
+  });
+  it("says that the approved answer is on its way when the box comes back, until it arrived", async () => {
+    approvals = held;
+    const asks = { ...data({ title: "Delete it" }), mediaType: APPROVAL_REQUEST_MEDIA_TYPE };
+    await show([task("one", 1, asks)]);
+    const notice = () => container.querySelector("[data-testid=composer-notice]")?.textContent;
+    const decided = async (status: ExecutionStatus) => { approvals = { decisions: [], block: null }; closed = [{ id: "ap", title: "Delete it", status: "approved" }]; delivery = status; await act(async () => { window.dispatchEvent(new Event("focus")); }); };
+    expect(notice()).toBeUndefined();
+    await decided("pending");
+    await act(async () => { await vi.waitFor(() => expect(notice()).toContain("The approved answer is on its way to the agent.")); });
+    expect(box().disabled).toBe(false);
+    await decided("failed");
+    await act(async () => { await vi.waitFor(() => expect(notice()).toContain("could not be delivered")); });
   });
   it("keeps a message the server refused on screen and locks the box", async () => {
     await show([task("one", 1, data({ question: "Which?" }))]);
@@ -168,7 +190,7 @@ describe("someone who may only read", () => {
     await show([working("one", 1, { skillId: "alpha" }), working("two", 2)]);
     expect(container.querySelector("[data-lock]")).toBeNull();
     const targets = [...container.querySelectorAll("input[name=reply-target]")].map((input) => input.parentElement!.textContent);
-    expect(targets).toEqual([expect.stringContaining("Task one")]);
+    expect(targets).toEqual([expect.stringContaining("Start one")]);
     expect([...container.querySelectorAll("button")].filter((item) => item.textContent?.trim() === "Cancel")).toHaveLength(1);
     // A new task would not be let into this conversation, so stopping the old one for it would only lose work.
     expect(button("Stop and restart with this")).toBeUndefined();
@@ -279,6 +301,17 @@ describe("a new chat", () => {
     expect(container.querySelector("h1")!.textContent).toBe("New chat with Deployer");
     path = address; await again();
     expect(container.querySelector("h1")!.textContent).toBe("Start one");
+    replace.mockRestore();
+  });
+  it("leaves the address alone while the screen that the person opened is still loading", async () => {
+    await start();
+    const replace = vi.spyOn(window.history, "replaceState").mockImplementation(() => undefined);
+    answer = () => { navigationStarted("/tasks"); return new Response(`event: snapshot\ndata: ${JSON.stringify(task("one", 1, data({})))}\n\nevent: end\ndata: {}\n\n`); };
+    await write("Start one");
+    await press("Send");
+    await act(async () => { await vi.waitFor(() => expect(useTaskStore.getState().tasks["local-one"]).toBeDefined()); });
+    expect(replace).not.toHaveBeenCalled();
+    navigationStarted(window.location.href);
     replace.mockRestore();
   });
   it("leaves the address alone once the person has gone to another screen", async () => {

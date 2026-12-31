@@ -76,10 +76,12 @@ export const barFor = (request: DecisionRequestRecord, part: BarReason | null, s
 /** Why someone cannot settle a request that is open and has not run out: decide it, or write the new version that a reviewer asked for. */
 export function requestBlock(request: DecisionRequestRecord, { access, barred }: { access: Access; barred: BarReason | null }): Extract<InboxBlock, "read_only" | "barred" | "assigned"> | null {
   if (!access.allows(request.agentId, "operate", request.skillId)) return "read_only";
+  // Everyone who may operate the agent may write the new version, whoever caused the work included. Someone else then decides it.
+  if (request.status === "changes_requested") return null;
   if (barred) return "barred";
   const { actor } = access;
   const assignedToOther = request.assignedMembershipId !== null && !(actor.kind === "person" && (actor.membershipId === request.assignedMembershipId || actor.role === "admin"));
-  return request.status === "pending" && assignedToOther ? "assigned" : null;
+  return assignedToOther ? "assigned" : null;
 }
 
 /** What a person may do with a request now. `decide` enforces the same rules. */

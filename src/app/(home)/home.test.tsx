@@ -1,18 +1,19 @@
 // @vitest-environment jsdom
-import { act, Suspense, type ReactNode } from "react";
+import { act, Suspense, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionProvider } from "@/components/session-context";
 import { BAR_TEXT } from "@/shared/bar-text";
 import type { DecisionDetail, ReviewerOption, ReviewerStanding } from "@/shared/decision-types";
 import type { InboxBlock, InboxItem } from "@/shared/inbox-types";
+import { useAgentStore } from "@/store/agent-store";
 import ApprovalPage from "./approvals/[decisionId]/page";
 import HomeOverview from "./inbox/page";
 import HomeLayout from "./layout";
 
 let params: Record<string, string> = {}, search = "";
-vi.mock("next/navigation", () => ({ useParams: () => params, useSearchParams: () => new URLSearchParams(search), useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("next/link", () => ({ default: ({ children, href, className, "aria-current": current }: { children: ReactNode; href: string; className?: string; "aria-current"?: "true" }) => <a href={href} className={className} aria-current={current}>{children}</a> }));
+vi.mock("next/navigation", () => ({ usePathname: () => (params.decisionId ? `/approvals/${params.decisionId}` : "/inbox"), useParams: () => params, useSearchParams: () => new URLSearchParams(search), useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/link", () => ({ default: ({ children, href, className, onClick, ref, "aria-current": current }: ComponentProps<"a"> & { href: string }) => <a ref={ref} href={href} className={className} onClick={onClick} aria-current={current}>{children}</a> }));
 vi.mock("@/lib/task-freshness", () => ({ subscribeTaskFreshness: () => () => undefined }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
@@ -30,6 +31,7 @@ const detail = (viewer: ReviewerStanding, extra: { request?: Partial<DecisionDet
 let container: HTMLDivElement, root: Root, inbox: InboxItem[], approval: DecisionDetail, reviewers: ReviewerOption[], reads: string[], posts: Array<{ url: string; body: Record<string, unknown>; key: string | null }>, answer: () => Response;
 beforeEach(() => {
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
+  useAgentStore.setState({ agents: [{ id: "a", cardUrl: "https://agent.test/card.json", source: "managed", canOperate: true }], status: "ready" });
   params = {}; search = ""; inbox = []; reviewers = [{ membershipId: "m-ada", displayName: "Ada", role: "operator", self: true, barred: null }]; reads = []; posts = []; answer = () => Response.json({});
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
@@ -86,12 +88,35 @@ describe("the Home list", () => {
     await render(<HomeLayout>overview</HomeLayout>);
     expect(show.value, "another link sets them again").toBe("task");
   });
+  it("brings the row of an item that was opened from a link into view", async () => {
+    const scrolled: Array<string | null> = [];
+    Element.prototype.scrollIntoView = function () { scrolled.push(this.getAttribute("href")); };
+    inbox = [item({}), item({ id: "ap2" })]; params = { decisionId: "ap2" };
+    await render(<HomeLayout>detail</HomeLayout>);
+    expect(scrolled).toEqual(["/approvals/ap2"]);
+  });
+  it("lets the keyboard follow into the item it opens and come back, and leaves the pointer alone", async () => {
+    inbox = [item({}), item({ id: "ap2" })];
+    await render(<HomeLayout>overview</HomeLayout>);
+    const row = (id: string) => container.querySelector<HTMLElement>(`a[href="/approvals/${id}"]`)!, detail = container.querySelector("section[aria-label=Detail]");
+    const open = async (id: string, pointer: number) => { row(id).focus(); row(id).dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, detail: pointer })); params = { decisionId: id }; await render(<HomeLayout>detail</HomeLayout>); };
+    await open("ap", 1);
+    expect(document.activeElement).toBe(row("ap"));
+    await open("ap2", 0);
+    expect(document.activeElement).toBe(detail);
+    await press("Back to the list");
+    expect(document.activeElement).toBe(row("ap2"));
+  });
   it("says why an item waits for someone else", async () => {
-    const notes = { barred: "Someone else must decide", assigned: "Someone else must decide", read_only: "You can only read this", approval_open: "An approval must be decided first", approval_unanswered: "Someone else must answer" };
+    const notes = { barred: "Someone else must decide", assigned: "Someone else must decide", read_only: "You can only read this", approval_open: "An approval must be decided first", approval_unanswered: "Someone else must answer", approval_unknown: "The agent's last answer was lost" };
     inbox = [item({ id: "ap2" }), ...Object.keys(notes).map((blocked) => item({ id: blocked, needsYou: false, blocked: blocked as InboxBlock }))];
     await render(<HomeLayout>overview</HomeLayout>);
     const texts = [...container.querySelectorAll("a")].map((link) => link.textContent!);
     expect(texts.map((text) => Object.values(notes).find((note) => text.includes(note)))).toEqual([undefined, ...Object.values(notes)]);
+    inbox = [item({ barred: "starter", status: "changes_requested" })];
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    expect(container.querySelector("a")!.textContent, "whoever started the work may write it").toContain("Needs a new version");
+    expect(container.querySelector("a")!.textContent).not.toContain("Someone else must decide");
   });
   it("does not count an item that waits for someone else as needing you", async () => {
     inbox = [item({ needsYou: false, blocked: "barred", barred: "starter" })];
@@ -101,21 +126,47 @@ describe("the Home list", () => {
     inbox = [item({ needsYou: false, blocked: "read_only" }), item({ id: "ap2" })];
     await act(async () => root.unmount()); root = createRoot(container);
     await render(<HomeOverview />);
-    expect(container.textContent).toContain("Pick an item to review it");
+    expect(container.textContent).toContain("1 item needs you");
   });
 });
 
+it("does not tell someone to connect a first agent when the agents could not be loaded", async () => {
+  useAgentStore.setState({ agents: [], status: "error", error: "The server did not answer." });
+  await render(<HomeOverview />);
+  expect(container.textContent).not.toContain("Get started");
+  expect(container.textContent).toContain("The server did not answer.");
+});
+
+it("does not say that nothing waits when the server could not tell", async () => {
+  vi.mocked(fetch).mockImplementation(async () => Response.json({ error: { message: "Something went wrong on the server. Try again." } }, { status: 500 }));
+  await render(<HomeOverview />);
+  expect(container.textContent).not.toContain("caught up");
+  expect(container.textContent).toContain("What needs you could not be loaded");
+});
+
 describe("the approval page", () => {
+  it("tells an approval that is not there from a server that fails", async () => {
+    const answers = async (status: number, message: string) => {
+      vi.mocked(fetch).mockImplementation(async () => Response.json({ error: { message } }, { status }));
+      const id = Promise.resolve({ decisionId: "ap" }); await act(async () => { await id; }); await render(<ApprovalPage params={id} />);
+      const heading = container.querySelector("h1")!.textContent;
+      await act(async () => root.unmount()); root = createRoot(container);
+      return heading;
+    };
+    expect(await answers(404, "Approval request not found.")).toBe("Approval not found");
+    expect(await answers(500, "Something went wrong on the server. Try again.")).toBe("The approval could not be loaded");
+  });
   const show = async (next: DecisionDetail) => { approval = next; const id = Promise.resolve({ decisionId: "ap" }); await act(async () => { await id; }); await render(<ApprovalPage params={id} />); };
   it("offers every outcome to someone who may decide, and sends what the confirmation showed", async () => {
     await show(detail(standing({ mayDecide: true })));
-    for (const label of ["Approve", "Edit…", "Request changes", "Delegate…", "Reject"]) expect(button(label), label).toBeDefined();
+    for (const label of ["Approve…", "Edit…", "Request changes", "Delegate…", "Reject"]) expect(button(label), label).toBeDefined();
     expect(container.querySelector("[data-testid=origin]")!.textContent).toContain("Bob started this task.");
-    await press("Approve");
+    await press("Approve…");
     expect(document.querySelector("[role=dialog]")!.textContent).toContain("Yes, delete it");
     expect(posts).toHaveLength(0);
     await press("Approve and send");
     expect(posts).toMatchObject([{ url: "/api/decisions/ap/decisions", body: { outcome: "approve", expectedRevision: 1, rationale: "" } }]);
+    expect(document.activeElement!.textContent, "the focus is on the outcome, not lost with the button").toContain("High risk");
   });
   it("keeps the key of a decision without a clear answer, so trying again cannot decide twice", async () => {
     await show(detail(standing({ mayDecide: true })));
@@ -143,7 +194,7 @@ describe("the approval page", () => {
     for (const barred of ["starter", "sender", "author"] as const) {
       await show(detail(standing({ barred })));
       expect(container.querySelector("[data-testid=blocked-reason]")!.textContent).toBe(BAR_TEXT[barred]);
-      for (const label of ["Approve", "Edit…", "Request changes", "Delegate…", "Withdraw"]) expect(button(label), label).toBeUndefined();
+      for (const label of ["Approve…", "Edit…", "Request changes", "Delegate…", "Withdraw"]) expect(button(label), label).toBeUndefined();
       expect(button("Reject")).toBeDefined();
       await act(async () => root.unmount()); root = createRoot(container);
     }
@@ -160,6 +211,29 @@ describe("the approval page", () => {
     expect(container.querySelector("[data-testid=blocked-reason]")!.textContent).toBe("This approval is assigned to Bob.");
     expect(container.querySelector("#rationale")).toBeNull();
     expect(button("Reject")).toBeUndefined();
+  });
+  it("does not ask for the reviewers for someone who may only read the agent", async () => {
+    useAgentStore.setState({ agents: [{ id: "a", cardUrl: "https://agent.test/card.json", source: "managed", canOperate: false }] });
+    await show(detail(standing({ mayReject: false })));
+    expect(reads.some((url) => url.startsWith("/api/reviewers"))).toBe(false);
+  });
+  it("tells an administrator who it is assigned to", async () => {
+    await show(detail(standing({ mayDecide: true }), { request: { assignedMembershipId: "m-bob" } }));
+    expect(container.querySelector("[data-testid=assigned-to]")!.textContent).toContain("assigned to Bob");
+  });
+  it("shows what the reviewer wants changed beside the new version", async () => {
+    const made = (id: string, outcome: "request_changes" | "delegate", rationale: string, at: string) => ({ id, requestId: "ap", revisionId: "r1", revisionDigest: "d".repeat(64), outcome, rationale, reviewerUserId: "bob",
+      reviewerMembershipId: "m-bob", delegateMembershipId: null, createdAt: at, selfReview: false });
+    await show(detail(standing({ mayReject: false }), { request: { status: "changes_requested" }, rest: { decisions: [made("1", "request_changes", "Older", "2026-01-01T00:00:00Z"), made("2", "request_changes", "One region first", "2026-01-02T00:00:00Z"), made("3", "delegate", "For Ada", "2026-01-03T00:00:00Z")] } }));
+    expect(container.querySelector("[data-testid=wanted-changes]")!.textContent).toBe("One region firstBob");
+  });
+  it("says that an expired request is over, also after the server closed it", async () => {
+    for (const status of ["pending", "expired"] as const) {
+      await show(detail(standing(), { request: { status, expiresAt: "2026-01-01T00:00:00Z" } }));
+      expect(container.textContent, status).toContain("passed its deadline");
+      expect(container.textContent, status).toContain("Closed without a decision.");
+      await act(async () => root.unmount()); root = createRoot(container);
+    }
   });
   it("offers a new version only to someone who may operate the agent", async () => {
     const sentBack = detail(standing({ mayReject: false }), { request: { status: "changes_requested" } });
@@ -184,7 +258,7 @@ describe("the approval page", () => {
       expect(container.querySelector("[data-testid=outdated-draft]")!.textContent, field).toBe("My draft");
       if (field === "#revision") await press("Edit…");
       expect(editor("#edited-action"), field).toBe("Delete only staging-old");
-      expect(button("Approve edited version")!.disabled, field).toBe(true);
+      expect(button("Approve edited version")!.getAttribute("aria-disabled"), field).toBe("true");
       await press("Discard my text");
       expect(container.querySelector("[data-testid=outdated-draft]"), field).toBeNull();
       await act(async () => root.unmount()); root = createRoot(container);
