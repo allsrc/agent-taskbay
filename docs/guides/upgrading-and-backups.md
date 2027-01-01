@@ -18,7 +18,7 @@ The project is stable (1.0.0). Read the upgrade instructions for every release; 
 |---|---|---|
 | Database | PostgreSQL, or the PGlite directory (`A2A_PGLITE_DATA_DIR`, default `.data/pglite`; launcher: `pglite/` in its data directory) | Tasks, protocol event ledger, projections, audit log, grants, sessions, encrypted credentials. |
 | Artifact directory | `A2A_ARTIFACT_DATA_DIR` (default `.data/artifacts`; launcher: `artifacts/`), or the bucket or container of `A2A_ARTIFACT_STORE` | Binary artifacts and the archived original protocol events. A projection rebuild reads these archives; without them a task with binary content cannot be rebuilt. |
-| Vault keys | `A2A_VAULT_KEYS` and `A2A_VAULT_ACTIVE_KEY` (launcher: `secrets.json`) | Without the keys the encrypted credentials in the database cannot be read. Store this backup **apart** from the database backup. |
+| Vault keys | `A2A_VAULT_KEYS` and `A2A_VAULT_ACTIVE_KEY` (launcher: `secrets.json`) | Without the keys the encrypted credentials and channel secrets in the database cannot be read. Store this backup **apart** from the database backup. |
 | Other server secrets | `A2A_AUTH_FLOW_KEY`, `A2A_OIDC_CLIENT_SECRET`, `A2A_PUSH_SIGNING_KEY`, `A2A_NOTIFY_WEBHOOK_SECRET` | They live only in your environment. The flow key can be regenerated (pending logins are lost). Changing the push signing key invalidates existing push callbacks. |
 
 Take the database dump and the artifact copy at the same time, and do not restore one without the other. The store writes artifact bytes before the database transaction commits, so a newer artifact
@@ -102,6 +102,13 @@ migrations table is rewritten to the single baseline. It is shown as schema v0 i
 `agent-taskbay@0.2.0`, then start the new version.
 
 **Extended-card snapshots (schema version 7).** The new `kind` column defaults existing cards to `public`. Upgrade every web and worker instance before anyone uses **Fetch** for an extended card. Earlier code reads the latest snapshot without checking its kind and could mistake an extended card for the public one. Use the stop, migrate, then restart order above; mixed-version operation after the first extended fetch is unsupported.
+
+**Channels (schema version 15).** The migration adds the tables `channels`, `channel_accounts` and `channel_deliveries`, two columns to `agents` (`approval_team_id`, `share_action`) and two to `memberships` (`quiet_hours_json`, `signed_in_at`). Nothing is sent to Slack or by email until you set [`A2A_CHANNELS`](../reference/configuration.md#notifications) and an administrator sets a channel up.
+
+- The supported order stays: stop the workers and the web process, migrate, start both.
+- If your installation rolls instead (Helm), migrate, replace the web and worker processes, and only **then** turn a channel on. A worker of the previous release tells people in the console only and ignores presses.
+- `signed_in_at` is filled from the sessions that are still stored. Everybody else has to sign in once before they can decide in a chat.
+- To go back, turn the channels off in the browser first, so that cards which are out lose their buttons. Reverting the migration deletes the settings, the links and the presses that were saved and not handled yet.
 
 **Command authors (schema version 14).** The migration adds nullable columns to `task_commands` (`actor_user_id`, `task_id`) and `security_audit_events` (`agent_id`, `task_id`, `surface`, `data_json`), and fills the two on `task_commands` from what is already stored. Audit rows are never changed.
 

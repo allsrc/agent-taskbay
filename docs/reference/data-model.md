@@ -7,6 +7,9 @@ is not a public interface: tables and columns can change in any release (run mig
 
 The same schema runs on embedded PGlite and on PostgreSQL. Table names are lower-case snake_case; the ORM is MikroORM and migrations are tracked in `agent_taskbay_migrations`.
 
+**On this page:** [Identity rules](#identity-rules) · [Entities](#entities) · [Invariants the database enforces](#invariants-the-database-enforces) · [Outside the database](#outside-the-database) ·
+[Projections and rebuild](#projections-and-rebuild) · [Migrations](#migrations) · [Limits](#limits)
+
 ## Identity rules
 
 | Rule | Detail |
@@ -29,7 +32,7 @@ Different agents or tenants can use the same remote task ID without colliding, b
 | Table | Purpose | Notable columns and constraints |
 | --- | --- | --- |
 | `organizations` | Tenancy root | `slug` unique, `name`. A bootstrap organization with slug `local` and name `Local` is created automatically; the catalog's environment seeds, development identity and legacy import belong to it. |
-| `agents` | An agent registered by Agent Card URL | `card_url`, `source` (`env` or `managed`), `enabled`, `display_name`, `description`, `protocol_snapshot_version`, `last_discovery_at` (the last check), `last_healthy_at` (the last check that brought a card; older than `last_discovery_at` means unreachable), `extension_override` (an administrator allowed sending although the card requires an unsupported extension; default false), `task_discovery` (`off`, `browse` or `auto`; default `browse`), `task_discovery_history_days` (0 to 90; default 7), `task_discovery_paused_reason`. Unique `(organization_id, card_url)`. |
+| `agents` | An agent registered by Agent Card URL | `card_url`, `source` (`env` or `managed`), `enabled`, `display_name`, `description`, `protocol_snapshot_version`, `last_discovery_at` (the last check), `last_healthy_at` (the last check that brought a card; older than `last_discovery_at` means unreachable), `extension_override` (an administrator allowed sending although the card requires an unsupported extension; default false), `task_discovery` (`off`, `browse` or `auto`; default `browse`), `task_discovery_history_days` (0 to 90; default 7), `task_discovery_paused_reason`, `approval_team_id` (the team that is told first about its approvals; null: everyone who may review), `share_action` (when the titles and exact actions of its approvals may be shown in Slack and Teams, with buttons: `never`, the default; `stated`, if the agent says that the risk is low or medium; `unstated`, also if it does not say). Unique `(organization_id, card_url)`. |
 | `agent_card_snapshots` | History of an agent's cards: a public row for each change, an extended row for each fetch | `raw_card_json`, `normalized_card_json`, `compliance_json`, `signature_status` (`unsigned`, `verified`, `untrusted`, `invalid`), `digest`, `fetched_at`, `resolved_card_url`. `kind` is `public` (default, including upgraded rows) or `extended`. Only the latest public snapshot decides which [extensions](extensions/README.md) are honored or which skills can be routed or granted. Extended snapshots are read separately through their agent's organization and grants. |
 | `agent_credentials` | Encrypted credential binding for one agent | `kind`, `ciphertext` (compact JWE, AES-256-GCM), `key_id`, `enabled`, `revision`. Unique `(organization_id, agent_id)`. The ciphertext authenticates the organization and agent. No plaintext is stored. |
 
@@ -55,7 +58,7 @@ Raw events that contain inline binary parts keep their complete original JSON in
 | Table | Purpose | Notable columns and constraints |
 | --- | --- | --- |
 | `task_commands` | Durable intent to send or cancel | `action` (`send`, `cancelTask`), `idempotency_key`, `message_id`, `payload_digest`, `payload_object_key`, `status` (`pending`, `dispatching`, `succeeded`, `failed`, `uncertain`, `rejected`), `result_json`, `last_error`, `error_kind` (why an agent refused a `rejected` command), `skill_id`, `actor_user_id` (the person who sent it) and `task_id` (the task it belongs to; no foreign key, so inserting a command never locks the task row). Both are null when an older release left no trace of them. Unique `(organization_id, idempotency_key)`; indexes `(task_id, created_at)` and `(agent_id, message_id)`. |
-| `outbox_messages` | Transactional outbox for background work | `topic`, `aggregate_type`, `aggregate_id`, `status` (`pending`, `processing`, `processed`, `failed`), `attempts`, `available_at`, `ordering_key` (rows sharing one are claimed one at a time, oldest first; for messages it stands for the agent and the conversation, and is the only place that names the conversation of a message whose answer was lost), `lease_owner`, `lease_until`, `last_error`. Written in the same transaction as the state that needs the side effect. Finished rows are deleted 7 days after they were processed, or 30 days after they failed. |
+| `outbox_messages` | Transactional outbox for background work | `topic`, `aggregate_type`, `aggregate_id`, `status` (`pending`, `processing`, `processed`, `failed`), `attempts`, `available_at`, `ordering_key` (rows sharing one are claimed one at a time, oldest first; for messages it stands for the agent and the conversation, and is the only place that names the conversation of a message whose answer was lost; for presses of a button in a chat it is the key of the card), `lease_owner`, `lease_until`, `last_error`. Written in the same transaction as the state that needs the side effect. Finished rows are deleted 7 days after they were processed, or 30 days after they failed. |
 | `task_subscriptions` | Worker-owned stream observation per open task | `status` (`pending`, `streaming`, `stopped`), lease fields. Unique per task. |
 | `task_push_registrations` | Push-notification registration per task | `status` (`pending`, `registering`, `active`, `deleting`, `deleted`, `failed`), `desired`, lease fields, a per-registration rate window. Unique per task. No credentials are stored; tokens are derived from the signing key. |
 | `sync_cursors` | Polling reconciliation | `resource_key` empty for a ListTasks sweep or a local task ID for GetTask, `page_token`, `status` (`pending`, `syncing`, `stopped`, `unsupported`), `last_full_sweep_at` (when the whole agent was last listed without a time filter), and for a sweep in progress `sweep_started_at`, `sweep_found` and `sweep_after` (the time filter it uses; null means it lists everything), and `final_read_requested_at` (when the one read of a finished, chunked task was scheduled). `agents.stream_replays_chunks` marks an agent that resends chunks on a reopened stream. Unique `(organization_id, agent_id, tenant, resource_key)`. |
@@ -66,13 +69,13 @@ Raw events that contain inline binary parts keep their complete original JSON in
 | --- | --- |
 | `users` | A person: `display_name`, `enabled`. |
 | `external_identities` | `(issuer, subject)` to user, unique. The subject is the Object ID for Microsoft Entra ID, and `sub` for other providers. A person may have both. |
-| `memberships` | A user in an organization with `role` (`admin`, `operator`, `viewer`) and `enabled`. Unique `(organization_id, user_id)`. |
+| `memberships` | A user in an organization with `role` (`admin`, `operator`, `viewer`) and `enabled`, `quiet_hours_json` (`{from, to, timeZone}`; messages outside Taskbay wait until they end) and `signed_in_at` (the last sign-in; a decision in a chat needs one within 14 days). Unique `(organization_id, user_id)`. |
 | `user_sessions` | Only the SHA-256 of the random opaque cookie value is stored (`token_hash`), with `expires_at`. Role and enabled state are read on every request, so revocation and demotion take effect immediately. |
 | `login_attempts` | Login state, encrypted; valid for ten minutes and consumed once. An expired row stays for up to an hour, so that a late sign-in still leads to the page that was asked for. No provider token is stored. |
 | `teams`, `team_memberships` | Groups of people for grants. |
 | `access_grants` | `subject_type` (`organization`, `membership`, `team`), `subject_id`, `agent_id`, optional `skill_id`, `permission` (`read`, `operate`), `enabled`. |
-| `security_rate_buckets` | Fixed-window counters for rate limits; expire after 60 seconds. |
-| `security_audit_events` | Append-only audit facts: `action`, `actor_type`, `actor_user_id` (null for the system or an agent), `target_id`, unique `event_key`, and what the fact is about: `agent_id`, `task_id`, `surface` (how the person reached Taskbay, `web` or `ag-ui`) and `data_json` (fixed facts, never request bodies). These four are null on rows of an older release; they have no foreign keys, so the trail outlives what it describes. Taskbay itself also stores why it acted in `data_json.reason`, for example `registry-import` when agents from an older `agents.json` are added. Actions include `access.granted`, `agent.extension.override`, `agent.extension.override.removed` and `task.discovery.mode_changed` (the new mode is in `data_json.mode`; older releases put it at the end of the action), `task.discovery.found` (a sweep stored tasks) and `task.discovery.paused` (the lifetime limit was reached), both with the agent as target and the system as actor, `task.discovery.tracked` (target: the task's local ID), and `push.cleanup` (the push worker deleted leftover push configurations from the agent; `data_json.removed` holds how many; target: the agent, system actor; older rows carry the number in the name, `push.cleanup.<count>`). `task.cancel.related` stores a fixed JSON `target_id` containing the source `taskId` and browser-reported `requested`, `canceled`, `refused`, `failed` counts; its event key scopes the run UUID by organization, membership and source task. Audit reads expose the source task as subject and the counts as data. |
+| `security_rate_buckets` | Fixed-window counters for rate limits; a window is a minute, or an hour for codes that link an account. |
+| `security_audit_events` | Append-only audit facts: `action`, `actor_type`, `actor_user_id` (null for the system or an agent), `target_id`, unique `event_key`, and what the fact is about: `agent_id`, `task_id`, `surface` (how the person reached Taskbay: `web`, `ag-ui`, `slack` or `teams`) and `data_json` (fixed facts, never request bodies). These four are null on rows of an older release; they have no foreign keys, so the trail outlives what it describes. Taskbay itself also stores why it acted in `data_json.reason`, for example `registry-import` when agents from an older `agents.json` are added. Actions include `access.granted`, `agent.extension.override`, `agent.extension.override.removed` and `task.discovery.mode_changed` (the new mode is in `data_json.mode`; older releases put it at the end of the action), `task.discovery.found` (a sweep stored tasks) and `task.discovery.paused` (the lifetime limit was reached), both with the agent as target and the system as actor, `task.discovery.tracked` (target: the task's local ID), and `push.cleanup` (the push worker deleted leftover push configurations from the agent; `data_json.removed` holds how many; target: the agent, system actor; older rows carry the number in the name, `push.cleanup.<count>`). `task.cancel.related` stores a fixed JSON `target_id` containing the source `taskId` and browser-reported `requested`, `canceled`, `refused`, `failed` counts; its event key scopes the run UUID by organization, membership and source task. Audit reads expose the source task as subject and the counts as data. |
 
 ### Approvals
 
@@ -95,6 +98,27 @@ Raw events that contain inline binary parts keep their complete original JSON in
 | `notification_recipients` | One row per person told; only `read_at` can change. Unique `(notification_id, membership_id)`. |
 
 External webhook deliveries are outbox rows with topic `notification.webhook`; they are retried and end in a visible `failed` state.
+
+### Channels
+
+Slack, Teams, email and a webhook that an administrator set up in the browser. The tables are empty unless the operator allows channels with [`A2A_CHANNELS`](configuration.md#notifications).
+
+| Table | Purpose | Notable columns and constraints |
+| --- | --- | --- |
+| `channels` | The settings of one kind of channel | `kind` (`webhook`, `slack`, `teams`, `email`), `state` (below), `config_json` (shown to administrators, never a secret), `secret_ciphertext` and `secret_key_id` (compact JWE, AES-256-GCM, sealed to this row), `problem` (a short code of Taskbay, never text from a platform), `heard_at` (the last request that the platform provably sent; without one, cards have no buttons), `checked_at`, `check_at` (the next check, and the lease of the worker that does it), `failures` (rounds without an answer), `post_after` and `update_after` (no new message, no change of one, before this time), `listener_owner`, `listener_until` and `listening_since` (the one worker that holds an outbound connection, and since when it is up), `version` (rises when a person changes the settings). Unique `(organization_id, kind)`. |
+| `channel_accounts` | The link of a person to an account on a channel, one row for its whole life | `state` (`pending`, `linked`, `ended`), `external_id` (set only while linked), `label`, `address_json` (where to write), `notify` (`needs_me`, `all`, `off`), `problem`, `pending_json` (what was typed and who was found; it proves nothing), `code_sent_at`, `code_attempts`. At most one linked and one pending row per person and channel; `(channel_id, external_id)` is unique, so an account belongs to one person. |
+| `channel_deliveries` | One message to one person on one channel: what it should show, and what it shows | `kind` (`card` for an approval, `notice`, `code`), `status` (`pending`, `sending`, `sent`, `failed`, `skipped`), `request_id` and `revision` (of a card; no foreign key), `notification_id` (of a notice), `click_key` (random, only on that card), `wanted` (rises with every change), `shown` (digest of what was sent last), `messages_json` (every known copy on the platform), `reply` (why the last press did not count), `priority`, `available_at`, `give_up_at`, `attempts`, lease fields, `error_code` (why it was not sent, or why it waits), `sent_at`. One card per link, request and version; one notice per link and notification. |
+
+| State of a channel | Meaning |
+| --- | --- |
+| `off` | Not set up completely, or turned off. |
+| `checking` | Saved; a worker is about to check it. |
+| `on` | It works. |
+| `waiting` | The platform does not answer. Nothing is sent, and presses count. |
+| `broken` | Only a repair helps, for example a new token. |
+| `closing` | Turned off. Cards that are out are still being updated. |
+
+Presses wait as outbox rows with topic `channel.inbound`. The lasting record of a decision made in a chat is the audit trail: `surface`, and in `data_json` the press (`clickId`), the channel (`channelId`) and the outside account (`externalId`).
 
 ## Invariants the database enforces
 
@@ -119,7 +143,7 @@ Because audit and decision rows cannot be deleted, removing a person's transcrip
 | Data | Where | Notes |
 | --- | --- | --- |
 | Binary artifacts, inline event bytes, command payloads and original event archives | The artifact store: a directory, an S3 bucket or an Azure Blob container ([`A2A_ARTIFACT_STORE`](configuration.md#database-and-storage)) | One file per `(organization, SHA-256)`, named `<organization id>/<sha256>` in every store. Content-addressed, written atomically, at most 16 MiB per object. Back it up with the database. |
-| Vault keys | Environment (`A2A_VAULT_KEYS`) | Without the key that encrypted a credential, the credential is unrecoverable. |
+| Vault keys | Environment (`A2A_VAULT_KEYS`) | Without the key that encrypted an agent credential or the secret of a channel, it is unrecoverable. |
 | Launcher secrets | `<data-dir>/secrets.json` | Generated vault key for local mode. |
 
 ## Projections and rebuild

@@ -12,7 +12,7 @@ This page explains the model. To do the work in the console (find items in the i
 | --- | --- | --- |
 | Input required | The agent's task is in `INPUT_REQUIRED` and asks a question. | Reply in the task chat, or fill in a structured form if the agent offers one. Anyone with `operate` access can answer, unless [an approval](#an-open-approval-holds-the-conversation) stands in the way. |
 | Auth required | The task is in `AUTH_REQUIRED`. | Authorize outside Taskbay, then reply to resume. There is no dedicated authorization handoff or completion action; credentials never travel in messages. |
-| Approval | A reviewer must authorize a specific proposed action. | A decision on an exact revision of that action, with a recorded rationale. |
+| Approval | A reviewer must authorize a specific proposed action. | A decision on an exact revision of that action, recorded with the reason if one was given. |
 
 Input and auth requests land in the inbox. An approval is a separate object with a stricter lifecycle. `AUTH_REQUIRED` is never treated as an approval.
 
@@ -59,7 +59,7 @@ Rules that make this safe:
 
 - **The action is typed and immutable.** A request carries a proposed action: `send_message` (a text reply, optionally with data) or `send_data` (values for a pinned form). Its digest is the SHA-256 of the canonical action. A new proposal or a reviewer's edit makes a new revision. Old revisions never change.
 - **The reviewer states the revision they read** (`expectedRevision`). If a newer one exists, the decision fails with `409`, so approval cannot apply to content the reviewer did not see.
-- **Outcomes** are `approve`, `reject`, `edit` (a new revision, approved in the same step), `request_changes` (sends it back to the proposer), and `delegate` (reassigns without closing). Anything except `approve` needs a rationale of up to 4000 characters.
+- **Outcomes** are `approve`, `reject`, `edit` (a new revision, approved in the same step), `request_changes` (sends it back to the proposer), and `delegate` (reassigns without closing). `edit`, `request_changes` and `delegate` need a rationale, because they leave somebody else with work. `approve` and `reject` can have one: saying no should never be hard, and it authorizes nothing. A rationale has up to 4000 characters.
 - **Edits are bounded.** An edit cannot change the kind of action, and for a form action it can change the values but not the form. An edit that changes nothing is refused.
 - **Authority is the console's, not the card's.** Deciding needs the `operator` or `admin` role, an `operate` grant for the agent and skill, and, if the request is assigned, being the assignee (admins excepted). Nobody approves work they caused ([below](#nobody-approves-work-they-caused)). A reviewer without read access gets a 404.
 - **Approval and execution happen together.** The decision, the execution record and an ordinary command with its outbox row commit in one transaction. The command key is `decision:<decisionId>`, so a replay cannot dispatch twice. The command goes through the same grant and skill checks as any operator send. Uncertain-outcome handling is inherited, so nothing resends it automatically.

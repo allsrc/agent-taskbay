@@ -677,7 +677,7 @@ Observed (development sign-in): a minimal body (`taskId`, `title`, `expiresAt`, 
 ### `GET /api/decisions/{decisionId}`
 
 `read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer", "origin" }`. `viewer` is `{ userId, membershipId, role, mayDecide, mayReject, barred }`. `origin` is `{ startedByUserId, outside }`: who started the task, or `outside: true` when it was started outside Taskbay by someone Taskbay does not know. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
-Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer and delegate IDs, and `selfReview`: whether the reviewer had a part in the work (`false` on decisions made before this was recorded). Executions correlate each approval with the command it produced
+Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer and delegate IDs, and `selfReview`: whether the reviewer had a part in the work (`false` on decisions made before this was recorded). A decision made in a chat also has `via`: `{ surface, account }`, with `slack` or `teams` and the outside account. Executions correlate each approval with the command it produced
 (`status`, `observedTaskState`). Reading refreshes execution status from the task. A non-UUID or invisible ID is `404 Decision request not found.`
 
 ### `POST /api/decisions/{decisionId}/revisions`
@@ -687,13 +687,13 @@ Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer
 
 ### `POST /api/decisions/{decisionId}/decisions`
 
-`operate`. Records one decision. **Requires** `Idempotency-Key`. Body:
+`operate`. Records one decision. **Requires** `Idempotency-Key`. A key that starts with `click:` is refused (`400`): those belong to buttons in a chat. Body:
 
 | Field | Required | Notes |
 | --- | --- | --- |
 | `outcome` | yes | `approve`, `reject`, `edit`, `request_changes`, `delegate`. |
 | `expectedRevision` | yes | Must equal the request's current revision (`409 A newer revision exists; review it before deciding.`). |
-| `rationale` | required except for `approve` | At most 4000 characters. |
+| `rationale` | with `edit`, `request_changes` and `delegate` | At most 4000 characters. Optional for `approve` and `reject`. |
 | `edit` | with `edit` only | The edited action. May change values but not the form; must differ from the current proposal (`422`). |
 | `delegateMembershipId` | with `delegate` only | Not yourself; must be able to operate the agent and have had no part in the work (`422`). |
 
@@ -704,7 +704,7 @@ revision to the agent once, as a command with `metadata.approval` (`requestId`, 
 Approving a request whose task has finished, or deciding after expiry, closes it (`superseded` or `expired`) and answers `409 This request is <reason> and can no longer authorize an action.`
 
 Response `201 { "decision", "request", "execution", "replay": false }`; a replay of the same key returns `200` with `"replay": true`. A key reused with a
-different decision is `409`. Observed: a `reject` without a rationale returned `400 A rationale is required for this decision.`
+different decision is `409`. An outcome that needs a rationale and has none is `400 A rationale is required for this decision.`
 
 ### `GET /api/reviewers`
 
@@ -746,7 +746,7 @@ Response `{ entries: [ { key, at, kind, actorUserId, taskId, agentId, surface, s
 | `kind` | What happened, such as `decision.approve`, `task.send.accepted` or `team.member_added`. Names that older releases stored are answered under today's name: `push.cleanup.<count>` as `push.cleanup` with `data.removed`, `task.discovery.mode_changed.<mode>` as `task.discovery.mode_changed` with `data.mode`. |
 | `actorUserId` | The person who did it. `null` for Taskbay itself and for an agent. `data.actorType` (`user`, `system`, `agent`), where present, tells them apart. |
 | `agentId` | The agent it is about, or `null`. `agents` holds the names: `{ "<agentId>": { "name" } }`, removed agents included. Entries of older releases about grants (`access.*`) have none. |
-| `surface` | How the person reached Taskbay: `web` or `ag-ui`. `null` for Taskbay itself, an agent, entries of an older release, and entries about approvals, ownership and notes. |
+| `surface` | How the person reached Taskbay: `web`, `ag-ui`, `slack` or `teams`. `null` for Taskbay itself, an agent, entries of an older release, entries about ownership and notes, and approvals that were opened or decided in Taskbay. |
 | `subjectId` | What it is about. For entries that start with `member.` or `identity.` it is a membership, and `people` has its name. |
 | `data.reason` | Why Taskbay itself acted, such as `registry-import`, `provisioning` (the command line) or `command-dispatch`. |
 

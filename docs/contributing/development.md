@@ -131,7 +131,7 @@ The database must exist, have `test` in its name, and be disposable: the script 
 
 ### Test and verification variables
 
-These are read by the repository's tests and verification scripts, not by the application, so they are not in the [configuration reference](../reference/configuration.md).
+These are for the repository's tests and verification scripts, so they are not in the [configuration reference](../reference/configuration.md).
 
 | Variable | Used by |
 | --- | --- |
@@ -140,6 +140,7 @@ These are read by the repository's tests and verification scripts, not by the ap
 | `A2A_HTTP_TEST_PROFILE`, `A2A_IDENTITY_HTTP_TEST_PROFILE`, `A2A_HTTP_TEST_KEEP_SERVER` | `scripts/verify-*-http.mjs` |
 | `A2A_*_HTTP_TEST_PORT` (`A2A_HTTP_TEST_PORT`, `A2A_AGUI_HTTP_TEST_PORT`, `A2A_A2UI_HTTP_TEST_PORT`, `A2A_FORMS_HTTP_TEST_PORT`, `A2A_DECISIONS_HTTP_TEST_PORT`, `A2A_IDENTITY_HTTP_TEST_PORT`, `A2A_WORKFLOW_HTTP_TEST_PORT`, `A2A_NOTIFICATIONS_HTTP_TEST_PORT`, `A2A_AGENT_APPROVALS_HTTP_TEST_PORT`, `A2A_PHASE6_EXIT_HTTP_TEST_PORT`, `A2A_DISCOVERY_HTTP_TEST_PORT`, `A2A_STEERING_HTTP_TEST_PORT`, `A2A_EXTENDED_CARD_HTTP_TEST_PORT`, `A2A_PYTHON_SDK_HTTP_TEST_PORT`) | Port overrides for the matching script. `verify-python-sdk-http.mjs` also needs Python 3.10 or newer on `PATH` (`PYTHON` to choose the interpreter). |
 | `A2A_KEYCLOAK_ISSUER`, `A2A_KEYCLOAK_HTTP_TEST_PORT` | `scripts/verify-keycloak-http.mjs`: the realm URL (required) and the console's port. |
+| `A2A_CHANNEL_TEST_ORIGIN` | The application, for tests only: one address on this computer that stands in for Slack and every other platform. It and `A2A_AUTH_ORIGIN` must be loopback addresses, or the process does not start. A production build also needs `A2A_ALLOW_PRIVATE_NETWORKS=true` to reach it. |
 | `A2A_SERVICE_FIXTURE_DIR` | `scripts/verify-service-security.mjs` |
 | `A2A_PACKAGE_TARBALL` | `scripts/verify-package.mjs`: reuse an existing tarball. |
 
