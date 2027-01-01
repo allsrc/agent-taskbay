@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cardView, oneLine, type CardFacts, type CardView } from "../../domain/card-view";
-import type { Address, Json, MessageRef, ProblemCode } from "../../domain/channel-model";
+import { FOUND_NAMES, type Address, type Json, type MessageRef, type ProblemCode } from "../../domain/channel-model";
 import { InboundRefused, type Accepted, type ChannelAdapter, type Failed, type Inbound, type Located, type Notice, type OpenChannel, type Sent, type SignedRequest } from "../../application/ports/channels";
 
 /**
@@ -116,6 +116,8 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     it("1. says which workspace it works for, that it is not the stored one, and that a login was refused", async () => {
       const found = await h.adapter.check(h.channel, signal());
       if (found.kind !== "ok") throw new Error(`Does not work: ${JSON.stringify(found)}`);
+      // Any other name would be stored, and refused when a form sends the settings back.
+      expect(FOUND_NAMES[h.adapter.kind]).toEqual(expect.arrayContaining(Object.keys(found.config)));
       if (h.workspace) {
         const { [h.workspace]: stored, ...others } = h.channel.config;
         expect([typeof stored, found.config[h.workspace]], "the workspace").toEqual(["string", stored]);

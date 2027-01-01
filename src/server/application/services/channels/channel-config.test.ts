@@ -14,9 +14,15 @@ describe("the settings of a channel", () => {
     expect(parse("webhook", { url: "https://hooks.example.com/x" }, { key: "k".repeat(32) }).secret).toEqual({ key: "k".repeat(32) });
     expect(parse("teams", { tenantId: "0F8FAD5B-D9CB-469F-A165-70867728950E", appId: "0f8fad5b-d9cb-469f-a165-70867728950e" }).config.tenantId).toBe("0f8fad5b-d9cb-469f-a165-70867728950e");
   });
+  it("takes back what a form was given: what the check found is left out, and so is an optional field that is empty", () => {
+    const stored = { receive: "connection", teamId: "T1", teamName: "Acme", appId: "A1", botUserId: "U1", extraScopes: "im:history" };
+    expect(parse("slack", { ...stored, publicOrigin: "https://hooks.example.com" }).config).toEqual({ receive: "connection", publicOrigin: "https://hooks.example.com" });
+    for (const empty of ["", null, undefined]) expect([parse("slack", { publicOrigin: empty, receive: empty }).config, parse("email", { ...email, user: empty }).config.user]).toEqual([{ receive: "address" }, null]);
+    expect(parse("teams", { tenantId: "0f8fad5b-d9cb-469f-a165-70867728950e", appId: "0f8fad5b-d9cb-469f-a165-70867728950e", publicOrigin: "", teamsAppId: "x" }).config).toEqual({ tenantId: "0f8fad5b-d9cb-469f-a165-70867728950e", appId: "0f8fad5b-d9cb-469f-a165-70867728950e" });
+  });
   it("leaves a secret alone when its field is empty", () => { expect(parse("slack", {}, { botToken: "", signingSecret: signing }).secret).toEqual({ signingSecret: signing }); });
   it.each<[string, ChannelKind, unknown, unknown?]>([
-    ["what only the check may find", "slack", { teamId: "T1" }], ["a user token", "slack", {}, { botToken: "xoxp-1-abc" }], ["a short signing secret", "slack", {}, { signingSecret: "short" }],
+    ["a name that nobody knows", "slack", { teamId: "T1", colour: "red" }], ["a name that only another kind has", "email", { ...email, teamId: "T1" }], ["an empty field that is needed", "email", { ...email, from: "" }], ["a user token", "slack", {}, { botToken: "xoxp-1-abc" }], ["a short signing secret", "slack", {}, { signingSecret: "short" }],
     ["an address with a path", "slack", { publicOrigin: "https://example.com/hooks" }], ["an address without HTTPS", "slack", { publicOrigin: "http://example.com" }], ["another way in", "slack", { receive: "pigeon" }],
     ["a mail server the operator did not name", "email", { ...email, host: "10.0.0.1" }], ["another port", "email", { ...email, port: 25 }], ["no domain", "email", { ...email, domains: [] }],
     ["a sender name with a line break", "email", { ...email, fromName: "Taskbay\r\nBcc: a@b.c" }], ["a webhook that is no web address", "webhook", { url: "file:///etc/passwd" }], ["a webhook that is no address at all", "webhook", { url: "hooks" }], ["a webhook with a user name", "webhook", { url: "https://user@a.test/x" }],

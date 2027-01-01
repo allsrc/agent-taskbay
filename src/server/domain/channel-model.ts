@@ -13,6 +13,8 @@ export type Json = Record<string, JsonValue>;
 /** How presses come in: the platform calls an address of ours, or a worker holds an outbound connection. The setting is `receive` in a channel's config. */
 export type Receives = "address" | "connection";
 export const receivesBy = (config: Json): Receives => config.receive === "connection" ? "connection" : "address";
+/** The names in `config` that Taskbay writes: found by `check`, or made here. Every other one was typed by an administrator. A save keeps them. */
+export const FOUND_NAMES: Readonly<Record<ChannelKind, readonly string[]>> = { webhook: [], slack: ["teamId", "teamName", "appId", "botUserId", "extraScopes"], teams: ["teamsAppId"], email: [] };
 /** "22:00", "07:00", "Europe/Berlin" */
 export interface QuietHours { from: string; to: string; timeZone: string }
 export interface Sealed { ciphertext: string; keyId: string }

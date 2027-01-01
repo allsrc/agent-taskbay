@@ -88,5 +88,8 @@ export interface ToldView {
 /** Who would be told now about a new approval of this agent. */
 export interface ApprovalAudienceView {
   why: "team" | "everyone" | "nobody";
+  /** The people who are told at once, `total` of them, and how many of these are reached outside Taskbay. */
   people: Array<{ name: string; channels: PersonalChannelKind[] }>; total: number; outside: number;
+  /** How many more may review, and hear of it only later. Together with `total` more than `MAX_OUTSIDE`: in Taskbay only. 0 when nobody is left. */
+  others: number;
 }
