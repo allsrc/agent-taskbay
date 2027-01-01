@@ -116,7 +116,8 @@ try {
   const decideUrl = `/api/decisions/${id}/decisions`;
   const approve = { outcome: "approve", expectedRevision: 1 };
   assert.equal((await call(decideUrl, { method: "POST", body: JSON.stringify(approve) })).status, 400, "An idempotency key is required.");
-  assert.equal((await call(decideUrl, { method: "POST", headers: { "Idempotency-Key": "r" }, body: JSON.stringify({ outcome: "reject", expectedRevision: 1 }) })).status, 400);
+  assert.equal((await call(decideUrl, { method: "POST", headers: { "Idempotency-Key": "r" }, body: JSON.stringify({ outcome: "request_changes", expectedRevision: 1 }) })).status, 400, "Who has to write the new version needs a reason.");
+  assert.equal((await call(decideUrl, { method: "POST", headers: { "Idempotency-Key": "click:1" }, body: JSON.stringify(approve) })).status, 400, "That key belongs to a button in a chat.");
   assert.equal((await call(decideUrl, { method: "POST", headers: { "Idempotency-Key": "s" }, body: JSON.stringify({ ...approve, expectedRevision: 9 }) })).status, 409);
   assert.equal(received.length, 1);
 

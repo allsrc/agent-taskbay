@@ -97,8 +97,8 @@ try {
   assert.deepEqual(conversation.decisions[0].viewer, { mayDecide: true, mayReject: true, barred: null });
   assert.equal((await call("/api/decisions?conversationOf=00000000-0000-4000-a000-000000000000")).status, 404);
 
-  // A rejection sends nothing and frees the conversation. The agent asks again, in a request of its own.
-  assert.equal((await post(`/api/decisions/${request.id}/decisions`, "reject-first", { outcome: "reject", expectedRevision: 1, rationale: "Not yet" })).status, 201);
+  // A rejection needs no reason, sends nothing and frees the conversation. The agent asks again, in a request of its own.
+  assert.equal((await post(`/api/decisions/${request.id}/decisions`, "reject-first", { outcome: "reject", expectedRevision: 1 })).status, 201);
   assert.equal((await call(`/api/decisions?conversationOf=${task.localId}`)).body.block, null, "someone who works alone may answer the agent after a rejection");
   await send(agents.approver.id, "ask-again", again);
   const second = await until(async () => (await decisions(task.localId)).find((candidate) => candidate.status === "pending" && candidate.id !== request.id), "second request");
