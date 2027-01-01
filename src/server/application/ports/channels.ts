@@ -100,9 +100,10 @@ export interface ChatAdapter {
   /**
    * For a channel that receives over an outbound connection. Holds it until `signal` is aborted (then `retry`, code `stopped`) or it cannot be
    * kept, and by itself replaces a connection that the platform recycles, without a gap. A login that is refused ends it at once, as `broken`.
-   * `received` gets everything that `receive` would read, also what is `ignored`, because it proves the way in. Only what it answers `saved` is
-   * acknowledged, nothing else and nothing before that. `up` is told once the platform has greeted us, not when the connection opens, and again
-   * whenever that changes: `false` when the connection is lost, also if the adapter makes another by itself. Replacing one changes nothing.
+   * `received` gets everything that `receive` would read, also what is `ignored`, because it proves the way in. Each of
+   * these is acknowledged only after the answer `saved`, and never after `prove_again` or an error. `up` is told once the platform has greeted us,
+   * not when the connection opens, and again whenever that changes: `false` when the connection is lost, also if the adapter makes another by
+   * itself. Replacing one changes nothing.
    */
   listen?(channel: OpenChannel, on: { up(connected: boolean): Promise<void>; received(inbound: Inbound): Promise<Accepted> }, signal: AbortSignal): Promise<Failed>;
 }
