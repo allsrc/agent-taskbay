@@ -160,43 +160,60 @@ export class DatabaseApprovalGate implements ApprovalGate {
 
   async unconfirmed(organizationId: string, agentId: string, { taskId, contextId, referenceTaskIds }: SendTarget, userId: string) {
     const named = [taskId ?? "", ...referenceTaskIds];
-    return (await this.lost(`select '' as key, ?::uuid as agent_id, ${contextSql("?")} as context, null as task
-      union select '', t.agent_id, ${contextSql("t.remote_context_id")}, t.remote_task_id from tasks t where t.organization_id = ? and t.agent_id = ? and t.remote_task_id in (${marks(named.length)})`,
-    [agentId, contextId ?? "", organizationId, agentId, ...named], organizationId, userId)).get("");
+    return (await this.lost(`select '' as key, ?::uuid as agent_id, ${contextSql("?")} as context, null::uuid as task_id
+      union select '', t.agent_id, ${contextSql("t.remote_context_id")}, t.id from tasks t where t.organization_id = ? and t.agent_id = ? and t.remote_task_id in (${marks(named.length)})`,
+    [agentId, contextId ?? "", organizationId, agentId, ...named], userId)).get("");
   }
 
   async unconfirmedTasks(organizationId: string, taskIds: readonly string[], userId: string) {
-    return taskIds.length ? this.lost(`select t.id::text as key, t.agent_id, ${contextSql("t.remote_context_id")} as context, t.remote_task_id as task
-      from tasks t where t.organization_id = ? and t.id in (${marks(taskIds.length)})`, [organizationId, ...taskIds], organizationId, userId) : new Map<string, LostAnswer>();
+    return taskIds.length ? this.lost(`select t.id::text as key, t.agent_id, ${contextSql("t.remote_context_id")} as context, t.id as task_id
+      from tasks t where t.organization_id = ? and t.id in (${marks(taskIds.length)})`, [organizationId, ...taskIds], userId) : new Map<string, LostAnswer>();
   }
 
   /**
-   * The keys in `scope` where an answer of the agent to this person was lost, and nothing was learned since.
-   * - The message named a task: that one is known again once it is finished, or was read, and the read began after the loss.
-   * - It named only the conversation, so it may have started a task. Then it takes a task there that is newer than the message or shows it, or
-   *   somebody else's later message there that was answered.
-   * `read_again`: each of these messages named a task that is still read.
+   * The keys in `scope` where an answer of the agent to this person was lost, and nothing was learned since. A `place` is a conversation, or a
+   * task that has none.
+   *
+   * `lost` finds the messages of this person whose answer was lost. They are in a place when they named
+   * - 1 the task itself,
+   * - 2 a task of the conversation, whenever that became known,
+   * - 3 only the conversation. Then the queue alone says which.
+   *
+   * `unclear` keeps those about which nothing was learned. What they asked for is known again
+   * - a if the message named a task: once that one is finished, or a read of it that began after the loss taught something;
+   * - b if it named only the conversation, so that it may have started a task, by something there:
+   *   - 1 a task that was stored after the message was sent, unless it is older, as far as the agent says. If it says nothing, a task that
+   *     this person tracked does not count, because they may have picked it;
+   *   - 2 a task that shows the message, unless it was finished before the message was sent, by the time it was stored here or the agent's own;
+   *   - 3 a message of somebody else that was accepted later and answered.
+   *
+   * The agent's own time may be in whole seconds. `read_again`: each of these messages named a task that is still read.
    */
-  private async lost(scope: string, args: unknown[], organizationId: string, userId: string) {
-    const rows = await this.query<{ key: string; read_again: boolean }>(`with scope as (select s.*, ${laneSql("s.agent_id", "coalesce(s.context, s.task)")} as lane from (${scope}) s), lost as (
-        select s.lane, s.agent_id, s.context, c.task_id, c.message_id, c.created_at, c.updated_at, coalesce(c.dispatched_at, c.updated_at) as sent_at
-        from (select distinct lane, agent_id, context from scope) s join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = s.lane
-          join task_commands c on c.id = q.aggregate_id and c.status = 'uncertain'
-        where ${TYPED} and ${SENDER} = ?
-      ), unclear as materialized ( -- asked once for each conversation, because a great many tasks can share one
-        select l.lane, bool_and(exists (select 1 from tasks t join sync_cursors y on ${CURSOR} where t.id = l.task_id and y.status <> 'stopped')) as read_again
-        from lost l where case when l.task_id is not null then not exists (
+  private async lost(scope: string, args: unknown[], userId: string) {
+    const rows = await this.query<{ key: string; read_again: boolean }>(`
+      with scope as (
+        select s.*, coalesce(${laneSql("s.agent_id", "s.context")}, s.task_id::text) as place from (${scope}) s
+      ), lost as (
+        select p.place, p.agent_id, p.context, c.task_id, c.message_id, c.created_at, c.updated_at, coalesce(c.dispatched_at, c.updated_at) as sent_at
+        from (select distinct place, agent_id, context, case when context is null then task_id end as task_id from scope) p cross join lateral (
+          select c.id from task_commands c where c.task_id = p.task_id -- 1
+          union all select c.id from tasks n join task_commands c on c.task_id = n.id where n.agent_id = p.agent_id and ${contextSql("n.remote_context_id")} = p.context -- 2
+          union all select c.id from outbox_messages q join task_commands c on c.id = q.aggregate_id and c.task_id is null where q.topic = ${LANE_TOPIC} and q.ordering_key = p.place -- 3
+        ) m join task_commands c on c.id = m.id
+        where c.status = 'uncertain' and ${TYPED} and ${SENDER} = ?
+      ), unclear as materialized ( -- asked once for each place, because a great many tasks can share one
+        select l.place, bool_and(exists (select 1 from tasks t join sync_cursors y on ${CURSOR} where t.id = l.task_id and y.status <> 'stopped')) as read_again
+        from lost l where case when l.task_id is not null then not exists ( -- a
             select 1 from tasks t where t.id = l.task_id and (t.terminal_at is not null or t.state in ${TERMINAL_STATES_SQL} or exists (select 1 from sync_cursors y where ${CURSOR} and y.last_synced_at > l.updated_at)))
-          else not exists (
-            select 1 from tasks t where t.organization_id = ? and t.agent_id = l.agent_id and ${contextSql("t.remote_context_id")} = l.context and (
-              -- An old task can be found only now. The agent says how old it is, maybe in whole seconds. If it does not, the sender may have picked the task.
-              t.kind = 'task' and t.created_at > l.sent_at and case when t.remote_updated_at is null then t.tracked_by_user_id is distinct from ? else t.remote_updated_at >= date_trunc('second', l.sent_at) end
-              or exists (select 1 from message_projections m where m.task_id = t.id and m.remote_message_id = l.message_id and m.content_json->>'role' = 'user')
-              or exists (select 1 from task_commands o where o.task_id = t.id and o.action = 'send' and o.status = 'succeeded' and o.created_at > l.created_at and o.actor_user_id <> ?))) end
-        group by l.lane
+          else not exists ( -- b
+            select 1 from tasks t where t.agent_id = l.agent_id and ${contextSql("t.remote_context_id")} = l.context and (
+              t.kind = 'task' and t.created_at > l.sent_at and case when t.remote_updated_at is null then t.tracked_by_user_id is distinct from ? else t.remote_updated_at >= date_trunc('second', l.sent_at) end -- 1
+              or (t.terminal_at is null or t.terminal_at > l.sent_at and coalesce(t.remote_updated_at >= date_trunc('second', l.sent_at), true)) -- 2
+                and exists (select 1 from message_projections m where m.task_id = t.id and m.remote_message_id = l.message_id and m.content_json->>'role' = 'user')
+              or exists (select 1 from task_commands o where o.task_id = t.id and o.action = 'send' and o.status = 'succeeded' and o.created_at > l.created_at and o.actor_user_id <> ?))) end -- 3
+        group by l.place
       )
-      select s.key, bool_and(u.read_again) as read_again from scope s join unclear u on u.lane = s.lane group by s.key`,
-    [...args, userId, organizationId, userId, userId]);
+      select s.key, bool_and(u.read_again) as read_again from scope s join unclear u on u.place = s.place group by s.key`, [...args, userId, userId, userId]);
     return new Map(rows.map((row): [string, LostAnswer] => [row.key, { readAgain: row.read_again }]));
   }
 

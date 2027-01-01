@@ -11,8 +11,10 @@ import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { trackRemoteTask } from "../../runtime/discovery";
 import { readInbox } from "../../runtime/inbox";
 import { createReconciliationWorker } from "../../runtime/reconciliation";
+import { createTaskObserver } from "../../runtime/task-persistence";
+import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, pause, saying, working, type ApprovalWorld, type Target } from "./approvals.test.support";
-import { SyncCursorEntity, TaskCommandEntity, TaskEntity } from "./entities";
+import { MessageProjectionEntity, SyncCursorEntity, TaskCommandEntity, TaskEntity } from "./entities";
 
 /** An answer that Taskbay loses is a question that nobody was asked. So it stores what it gets, and where it cannot, it does not guess. */
 onEachDatabase("an answer that did not get through", (open) => {
@@ -240,6 +242,58 @@ onEachDatabase("an answer that did not get through", (open) => {
     expect(await refused(w.alice, { contextId: "ctx-shows" })).toBe("approval_unknown");
     await w.observe(showing("ROLE_USER"));
     expect(await refused(w.alice, { contextId: "ctx-shows" })).toBeUndefined(); await w.run(working("shows"));
+  });
+
+  it("does not take a task for news that was finished before the message was sent, whatever it shows", async () => {
+    await w.send(w.bob, "start", { contextId: "ctx-finished" }); await w.run(working("finished", "ctx-finished", "TASK_STATE_COMPLETED"));
+    await lose(w.alice, { contextId: "ctx-finished" }); const { messageId, dispatchedAt } = await lastSent();
+    // This agent returns the whole conversation with each task.
+    const showing = (id: string, timestamp?: Date): JsonValue => ({ task: { id, contextId: "ctx-finished", history: [{ messageId, role: "ROLE_USER", parts: [{ text: "delete everything" }] }],
+      status: { state: "TASK_STATE_COMPLETED", ...(timestamp ? { timestamp: timestamp.toISOString() } : {}) } } });
+    await createTaskObserver({ organizationId: w.org, agentId: w.agentId, sessionId: randomUUID(), requestId: randomUUID(), source: "reconcile", historyRefresh: true }, w.options)(showing("finished")); await pause();
+    // One that is stored only now was finished before too, as the agent says.
+    await w.observe(showing("finished-elsewhere", new Date(dispatchedAt!.getTime() - 60_000)), { origin: "discovered" });
+    expect(await w.orm.em.fork().count(MessageProjectionEntity, { remoteMessageId: messageId })).toBe(2);
+    expect(await refused(w.alice, { contextId: "ctx-finished" })).toBe("approval_unknown");
+    // Her own one was finished later.
+    await w.observe(showing("finished-hers", dispatchedAt!), { origin: "discovered" });
+    expect(await refused(w.alice, { contextId: "ctx-finished" })).toBeUndefined(); await w.run(working("finished-next", "ctx-finished"));
+    // So was one that was known before, and took her message.
+    await lose(w.bob, { contextId: "ctx-finished" }); const his = (await lastSent()).messageId;
+    await w.observe({ task: { id: "finished-next", contextId: "ctx-finished", history: [{ messageId: his, role: "ROLE_USER", parts: [{ text: "delete everything" }] }], status: { state: "TASK_STATE_COMPLETED" } } });
+    expect(await refused(w.bob, { contextId: "ctx-finished" })).toBeUndefined(); await w.run(working("finished-last", "ctx-finished"));
+  });
+
+  it("finds a lost message to a task whose conversation became known only later, and none of a conversation with the number of the task", async () => {
+    await w.send(w.bob, "start"); await w.run({ task: { id: "12", status: { state: "TASK_STATE_WORKING" } } });
+    await lose(w.alice, { taskId: "12" }); expect(await refused(w.alice, { taskId: "12" })).toBe("approval_unknown");
+    // This one only has the same number as the task.
+    expect(await refused(w.alice, { contextId: "12" })).toBeUndefined(); await w.run(working("12-too", "12"));
+    await w.observe({ statusUpdate: { taskId: "12", contextId: "ctx-late", status: { state: "TASK_STATE_WORKING" } } });
+    for (const to of [{ taskId: "12" }, { contextId: "ctx-late" }, { config: { referenceTaskIds: ["12"] } }]) expect(await refused(w.alice, to)).toBe("approval_unknown");
+    await w.observe({ task: { id: "13", contextId: "ctx-late", status: { state: "TASK_STATE_INPUT_REQUIRED" } } }); expect(await told(w.alice, "13")).toMatchObject({ readAgain: true });
+    await read("12", working("12", "ctx-late")); expect(await refused(w.alice, { taskId: "12" })).toBeUndefined(); await w.run(working("12", "ctx-late"));
+    await w.observe({ task: { id: "14", status: { state: "TASK_STATE_WORKING" } } }); await lose(w.alice, { contextId: "14" });
+    expect(await refused(w.alice, { taskId: "14" })).toBeUndefined(); await w.run({ task: { id: "14", status: { state: "TASK_STATE_WORKING" } } });
+  });
+
+  it("does not hold somebody at one agent for an answer that another agent lost in a conversation with the same ID", async () => {
+    const other = await new DatabaseAgentRegistry({ orm: w.orm, legacyFilePath: "absent", environmentUrls: () => [] }).as(w.admin).add("https://second.test/card");
+    await createTaskObserver({ organizationId: w.org, agentId: other.id, sessionId: randomUUID(), requestId: randomUUID(), source: "reconcile" }, w.options)(working("namesake", "ctx-namesake")); await w.observe(working("namesake-here", "ctx-namesake"));
+    for (const to of [{ taskId: "namesake" }, { contextId: "ctx-namesake" }]) {
+      vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "allow"); await acceptCommand(w.admin, other.id, { text: "delete everything", ...to }, randomUUID(), w.options); await w.run(new Error("broken")); expect((await lastSent()).status).toBe("uncertain");
+    }
+    vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "deny");
+    await expect(acceptCommand(w.admin, other.id, { text: "go on", contextId: "ctx-namesake" }, randomUUID(), w.options)).rejects.toMatchObject({ kind: "approval_unknown" });
+    expect(await refused(w.admin, { contextId: "ctx-namesake" })).toBeUndefined(); await w.run(working("namesake-here", "ctx-namesake"));
+  });
+
+  it("looks up the tasks of a conversation by the agent and the ID alone", async () => {
+    // With the organization beside them a database without statistics takes another index, and reads every task of the agent.
+    const em = w.orm.em.fork(), execute = vi.spyOn(em.getConnection(), "execute");
+    await new DatabaseApprovalGate(em).unconfirmed(w.org, w.agentId, { taskId: null, contextId: "ctx-planned", referenceTaskIds: [] }, w.alice.userId);
+    const sql = String(execute.mock.calls.at(-1)![0]); execute.mockRestore();
+    expect([...sql.matchAll(/from tasks \w (?:join .*? )?where (.*?) and nullif\(/g)].map(([, condition]) => condition)).toEqual(["n.agent_id = p.agent_id", "t.agent_id = l.agent_id"]);
   });
 
   it("lets the sender go on once somebody else got an answer there, but not for an earlier one or one of her own", async () => {
