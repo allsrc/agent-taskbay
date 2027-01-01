@@ -125,10 +125,11 @@ export const executionView = (execution: DecisionExecutionRecord) => ({ id: exec
   status: execution.status, observedTaskState: execution.observedTaskState, observedAt: execution.observedAt?.toISOString() ?? null,
   error: execution.lastError, updatedAt: execution.updatedAt.toISOString() });
 
-/** What the person these ports are bound to may do with each request, and who caused the work. Two queries for a whole page. */
-export async function standings({ actor, gate, decisions, mayOperate }: DecisionPorts, organizationId: string, requests: readonly DecisionRequestRecord[]) {
-  if (actor.kind !== "person") throw new AuthorizationError();
-  const involved = await loadInvolvement({ gate, requests: decisions }, organizationId, requests);
+/** What the person these ports are bound to may do with each request of their own organization, and who caused the work. Two queries for a whole page. */
+export async function standings({ actor, gate, decisions, mayOperate }: DecisionPorts, requests: readonly DecisionRequestRecord[]) {
+  // An administrator needs no grant, so nothing below would notice a request of another organization.
+  if (actor.kind !== "person" || requests.some((request) => request.organizationId !== actor.organizationId)) throw new AuthorizationError();
+  const involved = await loadInvolvement({ gate, requests: decisions }, actor.organizationId, requests);
   const selfReview = selfReviewAllowed(), now = new Date();
   return { contributors: involved.contributors, of: (request: DecisionRequestRecord) => reviewerStanding(request,
     { actor, now, selfReview, mayOperate: mayOperate(request.agentId, request.skillId), part: involved.part(request, actor.userId) }) };
@@ -143,7 +144,7 @@ export async function listDecisions(actor: PersonActor, filter: { status?: Decis
     const requests = await ports.decisions.listRequests(actor.organizationId,
       { status: filter.status, taskId: filter.taskId, assignedMembershipId: filter.mine ? actor.membershipId : undefined, scope: scope === "all" ? undefined : scope }, 100);
     const context = await contextFor(em, actor.organizationId, requests);
-    const viewer = filter.taskId ? await standings(ports, actor.organizationId, requests) : undefined;
+    const viewer = filter.taskId ? await standings(ports, requests) : undefined;
     return requests.map((request) => requestView(request, context.get(request.id), viewer?.of(request)));
   }, options.orm);
 }
@@ -163,7 +164,7 @@ export async function readConversationApprovals(actor: PersonActor, taskId: stri
     const block = await sendBlock({ gate: ports.gate, access }, selfReviewAllowed(), task.agentId, target, new Date());
     const open = block?.kind === "approval_open" ? await ports.decisions.listRequests(actor.organizationId, { ids: block.requests.map((request) => request.id) }, 100) : [];
     const context = await contextFor(em, actor.organizationId, open);
-    const viewer = await standings(ports, actor.organizationId, open);
+    const viewer = await standings(ports, open);
     return { block, decisions: open.map((request) => requestView(request, context.get(request.id), viewer.of(request))) };
   }, options.orm);
 }
@@ -174,7 +175,7 @@ export async function readDecision(actor: PersonActor, id: string, options: { or
   const load = () => decisionUnitOfWork(options).run(actor, async (ports) => {
     const found = await loadDecisionDetail(ports, actor.organizationId, id);
     if (!found || !ports.canRead(found.request.agentId, found.request.skillId)) return undefined;
-    const viewer = await standings(ports, actor.organizationId, [found.request]);
+    const viewer = await standings(ports, [found.request]);
     const contributors = viewer.contributors(found.request.taskId);
     const startedByUserId = contributors.find((contributor) => contributor.started)?.userId ?? null;
     const task = await ports.facts.task(actor.organizationId, found.request.taskId);

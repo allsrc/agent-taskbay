@@ -46,7 +46,7 @@ export function channelPorts(em: EntityManager): ChannelPorts {
   type Reader = NonNullable<NonNullable<Awaited<ReturnType<typeof open>>>["reader"]>;
   /** Why this person may not decide it in a chat, in one sentence. The first that applies, by the rule that the approval page uses too. */
   const whyNot = async ({ actor, ports }: Reader, request: DecisionRequestRecord, signedInAt: Awaited<ReturnType<DecisionPorts["chat"]>>["signedInAt"], now: Date) => {
-    const standing = (await standings(ports, request.organizationId, [request])).of(request);
+    const standing = (await standings(ports, [request])).of(request);
     if (standing.barred) return BAR_TEXT[standing.barred];
     if (standing.mayDecide) return signInTooOld(signedInAt, now) ? SIGN_IN_TEXT : null;
     return request.assignedMembershipId && request.assignedMembershipId !== actor.membershipId && actor.role !== "admin" ? "This is assigned to someone else." : "You can read this, but not decide it.";

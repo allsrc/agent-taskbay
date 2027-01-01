@@ -9,11 +9,14 @@ import { personActor, systemActor, type PersonActor } from "../../application/po
 import type { OrganizationRole } from "../../application/ports/identity";
 import { DecisionService } from "../../application/services/decisions";
 import { TaskWorkflowService } from "../../application/services/task-workflow";
+import type { DeliveryRecord } from "../../domain/channel-model";
 import type { JsonValue } from "../../domain/persistence-model";
 import * as agentExtensions from "../../runtime/agent-extensions";
 import * as agUi from "../../runtime/ag-ui";
 import * as artifacts from "../../runtime/artifacts";
 import * as audit from "../../runtime/audit";
+import * as channelsPorts from "../../runtime/channels/ports";
+import * as channelsWiring from "../../runtime/channels/wiring";
 import * as commands from "../../runtime/commands";
 import * as decisions from "../../runtime/decisions";
 import * as discovery from "../../runtime/discovery";
@@ -32,6 +35,7 @@ import * as workflow from "../../runtime/workflow";
 import { accessFor } from "../../runtime/access";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { channelStore } from "./channels.test.support";
 import type { DatabaseConfig } from "./config";
 import { ArtifactAccessEntity, DecisionRequestEntity, MembershipEntity, SecurityAuditEntity, TaskAssignmentEventEntity, TaskCommandEntity, TaskEntity } from "./entities";
 import { createGrant } from "./grant-repository";
@@ -125,6 +129,8 @@ function suite(open: (directory: string) => DatabaseConfig) {
       ["readConversationApprovals", async (who) => (await decisions.readConversationApprovals(who, task.localId, { orm }))?.decisions, ["nothing", "answered", "answered", "nothing"]],
       ["readDecision", async (who) => decisions.readDecision(who, (await request(admin, task.localId)).id, options()), ["nothing", "answered", "answered", "nothing"]],
       ["listEligibleReviewers", (who) => decisions.listEligibleReviewers(who, task.localId, { orm }), ["nothing", "answered", "answered", "nothing"]],
+      // A building block: what the person behind the ports may do with a request of their own organization.
+      ["standings", async (who) => { const open = await request(admin, task.localId), em = orm.em.fork(); return (await decisions.standings(decisions.decisionPorts(em, await accessFor(em, who)), [open])).of(open).mayDecide; }, ["nothing", "nothing", "answered", 403]],
       ["createDecisionService: open", (who) => request(who, task.localId), [404, 403, "answered", 404]],
       ["createDecisionService: decide", async (who) => decide(who, (await request(admin, task.localId)).id), [404, 403, "answered", 404]],
       ["createDecisionService: revise", async (who) => service().revise({ principal: who, requestId: (await request(admin, task.localId)).id, expectedRevision: 1, action: { kind: "send_message", text: "Other" } }), [404, 403, "answered", 404]],
@@ -163,31 +169,49 @@ function suite(open: (directory: string) => DatabaseConfig) {
       await membership(former, { enabled: true });
     });
 
-    const COVERED = { "ag-ui": agUi, "agent-extensions": agentExtensions, artifacts, audit, commands, decisions, discovery, "discovery-cursors": discoveryCursors, freshness, inbox, "notification-delivery": notificationDelivery,
+    const COVERED = { "ag-ui": agUi, "agent-extensions": agentExtensions, artifacts, audit, "channels/ports": channelsPorts, "channels/wiring": channelsWiring, commands, decisions, discovery, "discovery-cursors": discoveryCursors, freshness, inbox, "notification-delivery": notificationDelivery,
       notifications, "projection-rebuild": projectionRebuild, push, reconciliation, subscriptions, "task-history": taskHistory, "task-persistence": taskPersistence, workflow };
     const ELSEWHERE = [
       // Covered by their own tests: people and agents under administration.
       "access-administration", "agent-discovery", "agent-registry", "agent-settings", "extended-card",
       // Nobody is known yet, or no person's data is involved.
-      "identity", "sign-in", "rate-limit", "agent-credentials", "approval-policy", "artifact-store", "command-limits", "deployment", "health", "maintenance", "metrics", "push-config", "runtime-config", "schema-wait", "worker-report",
+      "identity", "sign-in", "rate-limit", "channels/config", "agent-credentials", "approval-policy", "artifact-store", "command-limits", "deployment", "health", "maintenance", "metrics", "push-config", "runtime-config", "schema-wait", "worker-report",
       // Parts of the functions in the table.
       "access", "agent-approvals", "reviewers", "shared-ports"];
     it("belongs to a file that the test below looks at, or that is listed here", async () => {
-      const files = (await readdir("src/server/runtime")).filter((name) => !name.includes(".test.")).map((name) => name.replace(/\.ts$/, ""));
+      const files = (await readdir("src/server/runtime", { recursive: true })).filter((name) => name.endsWith(".ts") && !name.includes(".test.")).map((name) => name.replaceAll("\\", "/").replace(/\.ts$/, ""));
       expect(files.filter((name) => !(name in COVERED) && !ELSEWHERE.includes(name))).toEqual([]);
     });
 
     it("is in the table above, or acts for Taskbay itself, or touches no data", () => {
       const ITSELF = ["createCommandDispatcher", "createSubscriptionWorker", "createTaskObserver", "createPushWorker", "receivePush", "createReconciliationWorker", "createProjectionRebuilder", "createFreshnessDispatcher",
-        "startAutomaticDiscovery", "ensureDiscoveryCursorsFor", "ensureAutomaticDiscoveryCursors", "createNotificationFanout", "createNotificationDelivery"];
+        "startAutomaticDiscovery", "ensureDiscoveryCursorsFor", "ensureAutomaticDiscoveryCursors", "createNotificationFanout", "createNotificationDelivery", "channelWiring"];
+      // Act for the person a link belongs to; see the test below.
+      const BY_LINK = ["channelPorts", "channelUnitOfWork"];
       // Units of work and ports are covered through the services built on them; the rest are pure.
       const PARTS = ["decisionPorts", "decisionUnitOfWork", "auditUnitOfWork", "compatibilityCommandKey", "agUiEnabled", "understoodExtensions", "sidebandExtensionUris",
         "parseBody", "toAction", "requestView", "revisionView", "decisionView", "executionView", "detailView", "parseAuditQuery", "auditView", "auditCsv", "csvCell", "inboxView", "TaskHistoryError",
-        "workflowUnitOfWork", "parseWorkflowBody", "assignmentView", "eventView", "noteView", "policyView", "discoveryPolicy", "runtimeFreshness", "notificationChannel", "resetNotificationChannelForTests"];
+        "workflowUnitOfWork", "parseWorkflowBody", "assignmentView", "eventView", "noteView", "policyView", "discoveryPolicy", "runtimeFreshness", "notificationChannel", "resetNotificationChannelForTests", "channelAdapters"];
       const exported = Object.values(COVERED).flatMap((module) => Object.entries(module).filter(([, value]) => typeof value === "function").map(([name]) => name));
-      const known = new Set([...CALLS.map(([name]) => name.split(":")[0]), ...ITSELF, ...PARTS]);
+      const known = new Set([...CALLS.map(([name]) => name.split(":")[0]), ...ITSELF, ...BY_LINK, ...PARTS]);
       expect([...new Set(exported)].filter((name) => !known.has(name))).toEqual([]);
     });
+  });
+
+  it("reads a card for the person its link belongs to, as they are now, and makes nobody else act", async () => {
+    const store = channelStore(orm, org), slack = await store.channel("slack"), open = await request(admin, task.localId), former = await person("unlinked", "admin"), now = new Date();
+    const seenBy = async (who: PersonActor) => {
+      const to = { channelId: slack.id, accountId: await store.linked(slack.id, who.membershipId, `U-${who.membershipId}`) };
+      if (who === former) await membership(former, { enabled: false });
+      const delivery: DeliveryRecord = { ...store.card(to, open.id), id: randomUUID(), clickKey: randomUUID(), status: "pending", priority: 1, wanted: 1, shown: null, messages: [], reply: null, attempts: 0, errorCode: null, sentAt: null, createdAt: now, updatedAt: now };
+      return channelsPorts.channelUnitOfWork({ orm }).run(async (ports) => ({ card: await ports.cardFacts(delivery, now), acts: await ports.person(org, who.membershipId, "slack") }));
+    };
+    expect(await seenBy(operator)).toMatchObject({ card: { person: { why: null }, agent: { name: "Agent" } }, acts: { membershipId: operator.membershipId, userId: operator.userId, role: "operator", surface: "slack" } });
+    expect(await seenBy(reader)).toMatchObject({ card: { person: { why: "You can read this, but not decide it." } } });
+    // Nothing about the request, not even the name of the agent.
+    const others = [await seenBy(nobody), await seenBy(former), await seenBy(foreignAdmin)];
+    for (const { card } of others) expect(card).toMatchObject({ person: null, agent: { name: "", shareAction: "never" }, decided: null });
+    expect(others.map(({ acts }) => acts?.membershipId)).toEqual([nobody.membershipId, undefined, undefined]);
   });
 
   it("lets Taskbay itself neither send, decide nor read an inbox", async () => {
@@ -197,6 +221,7 @@ function suite(open: (directory: string) => DatabaseConfig) {
     expect(await outcome(() => commands.acceptCommand(system, agentId, { text: "Hi" }, randomUUID(), options()))).toBe(403);
     const pending = await request(admin, task.localId);
     await expect(decisions.decisionUnitOfWork(options()).run(system, async (ports) => ports.requireOperate(agentId, null))).rejects.toMatchObject({ status: 403 });
+    await expect(decisions.decisionUnitOfWork(options()).run(system, (ports) => decisions.standings(ports, [pending]))).rejects.toMatchObject({ status: 403 });
     await expect(decisions.decisionUnitOfWork(options()).run(system, (ports) => ports.acceptCommand({ organizationId: org, agentId, tenant: "", skillId: null, idempotencyKey: randomUUID(), messageId: "m",
       taskRemoteId: "shared", contextId: null, text: "Yes", approval: { requestId: pending.id, decisionId: randomUUID(), revision: 1, revisionDigest: "d" } }))).rejects.toMatchObject({ status: 403 });
     expect(await orm.em.fork().count(TaskCommandEntity, {})).toBe(before);

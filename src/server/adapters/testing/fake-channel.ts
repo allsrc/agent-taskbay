@@ -1,6 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { CardView } from "../../domain/card-view";
-import type { Json, MessageRef, PersonalChannelKind } from "../../domain/channel-model";
+import type { MessageRef, PersonalChannelKind } from "../../domain/channel-model";
 import { InboundRefused, type ChannelAdapter, type ChatAdapter, type Failed, type Inbound, type Notice, type OpenChannel, type SignedRequest } from "../../application/ports/channels";
 import { PLATFORM_TEXT, WAIT_MS, type AdapterHarness, type Button, type Fault } from "./channel-contract";
 

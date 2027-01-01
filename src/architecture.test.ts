@@ -139,6 +139,12 @@ describe("architecture", () => {
     const scripts = list("scripts", /\.(ts|mjs)$/).filter((file) => !file.startsWith("scripts/verify-"));
     expect([...scripts, ...files].filter((file) => takes(names, readFileSync(join(ROOT, file), "utf8"), file)).sort()).toEqual([...expected].sort());
   });
+  it("lets only the channels turn a link into the person behind it", () => {
+    const folder = "src/server/runtime/channels/";
+    const users = files.filter((file) => takes(["channelPorts", "channelUnitOfWork", "channelWiring"], readFileSync(join(ROOT, file), "utf8"), file));
+    expect(users).toContain(`${folder}wiring.ts`);
+    expect(users.filter((file) => !file.startsWith(folder))).toEqual([]);
+  });
   it.each([
     [true, 'import { systemActor } from "./actor";'], [true, 'import { type Actor, systemActor as me } from "./actor";'], [true, 'export { systemActor } from "./actor";'],
     [true, 'import * as actors from "./actor"; actors.systemActor("push");'], [true, 'const { systemActor } = await import("./actor");'],
