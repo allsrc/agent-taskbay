@@ -66,10 +66,10 @@ export interface ComposerFacts {
 
 const NOT_GIVEN: Record<DecisionStatus, string> = {
   pending: "", rejected: "The approval was rejected.", expired: "The approval expired.", superseded: "The approval was replaced.",
-  changes_requested: "The approval was sent back for changes.", approved: "The approved answer has not reached the agent yet.",
+  changes_requested: "The approval was sent back for changes.", approved: "It is not certain yet that the approved answer reached the agent.",
 };
 
-function approvalLock({ decisions, block }: ConversationApprovals): ComposerLock | null {
+function approvalLock({ decisions, block }: ConversationApprovals, last: LastApproval | null | undefined): ComposerLock | null {
   if (!block) return null;
   if (block.kind === "approval_unknown") return { kind: block.kind, title: "The agent's answer to your last message was lost",
     text: `It may have asked for an approval. ${block.readAgain ? "You can go on here once Taskbay has read the task again, usually within a minute." : NOTHING_TO_READ}` };
@@ -79,7 +79,7 @@ function approvalLock({ decisions, block }: ConversationApprovals): ComposerLock
     const others = block.requests.length + block.hidden - 1;
     return {
       kind: block.kind, title: "Someone else must answer the agent",
-      text: `You had a part in this work.${first ? ` “${first.title}”: ${NOT_GIVEN[first.status]}` : ""}${first && others > 0 ? ` ${others} more ${others === 1 ? "task waits" : "tasks wait"} here in the same way.` : ""}`,
+      text: `You had a part in this work.${first ? ` ${whatBecameOf(first.id === last?.id ? last : first)}` : ""}${first && others > 0 ? ` ${others} more ${others === 1 ? "task waits" : "tasks wait"} here in the same way.` : ""}`,
       // A request that was sent back is still the agent's own: a new version of it is the only proposal the server takes.
       ...(first ? { approval: { label: "Open approval", approvalId: first.id, primary: false }, taskId: first.taskId, canPropose: first.status !== "changes_requested" } : {}),
     };
@@ -99,7 +99,7 @@ function approvalLock({ decisions, block }: ConversationApprovals): ComposerLock
 }
 
 /** What became of an approval that the agent has no use of, in one sentence. */
-export const whatBecameOf = ({ title, status, delivery }: LastApproval) => `“${title}”: ${delivery === "failed" ? "The approved answer could not be delivered."
+export const whatBecameOf = ({ title, status, delivery }: Omit<LastApproval, "id">) => `“${title}”: ${delivery === "failed" ? "The approved answer could not be delivered."
   : delivery === "uncertain" ? "Taskbay can't tell whether the approved answer arrived." : NOT_GIVEN[status]}`;
 
 /** A person who may answer can do so also after an approval, so they read what became of it first. */
@@ -116,7 +116,7 @@ export function composerState({ agent, canOperate, approvals, last, target, exte
   if (agent === "gone") return { mode: "locked", lock: { kind: "agent_gone", title: "This agent is no longer available", text: "It was removed, or you lost access to it. You can still read the conversation." } };
   if (canOperate === false) return { mode: "locked", lock: { kind: "read_only", title: "You can read here, but not send", text: "Sending here needs operate access to the agent. An administrator can grant it." } };
   if (agent === "no_supported_interface") return { mode: "locked", lock: { kind: "agent_unsupported", title: "Taskbay cannot talk to this agent", text: "" } };
-  const lock = approvals && approvalLock(approvals);
+  const lock = approvals && approvalLock(approvals, last);
   if (lock) return { mode: "locked", lock };
   if (agent === "checking") return { mode: "wait", hint: "Waiting for the agent's card…" };
   const asked = target && askedFor(target, extensions, a2ui);

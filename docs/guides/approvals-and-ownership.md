@@ -111,7 +111,7 @@ The embedded worker does these sweeps in the same process as the console. With a
 | Message or symptom | Cause | Fix |
 | --- | --- | --- |
 | "This conversation is waiting for an approval." | An approval in the conversation is open | Decide or reject it, cancel the task, or start a new conversation |
-| "The agent asked for an approval and did not get one." | You had a part in the work, so your message would stand in for the approval | Ask someone else to answer, or propose the reply with **Request approval**. If the request was sent back, submit a revised proposal on the approval's page |
+| "The agent asked for an approval and still waits for an answer." | You had a part in the work, so your message would stand in for the approval | Ask someone else to answer, or propose the reply with **Request approval**. If the request was sent back, submit a revised proposal on the approval's page |
 | "The agent's answer to your last message was lost" | The connection broke, so the agent may have asked for an approval | Do what the message says. If Taskbay reads the task again, wait a minute. Otherwise start a new conversation, or have someone else write there |
 | "Not sent: after this was approved, the agent asked for something else." | A newer request replaced the question that you approved an answer to | Decide the newer request. If it is closed, use **Request approval** for what the agent should be told |
 | "Not sent: the agent now asks something else than what this was approved for." | The agent's question changed after its request opened, or after you approved a person's proposal | Read the new question, then answer it in the chat or use **Request approval** for the answer |

@@ -34,7 +34,7 @@ export const COMMAND_ERROR_COPY: Record<string, Copy> = {
   uncertain: { tone: "warning", text: "Taskbay can't tell whether the agent received this. It will not resend automatically. Check the task before trying again." },
   // In the past tense: the words stay on screen after the approval was decided.
   approval_open: { tone: "warning", text: "Not sent. An approval was open in this conversation." },
-  approval_unanswered: { tone: "warning", text: "Not sent. The agent asked for an approval and did not get one. You had a part in this work, so someone else had to answer." },
+  approval_unanswered: { tone: "warning", text: "Not sent. The agent asked for an approval and still waited for an answer. You had a part in this work, so someone else had to answer." },
   approval_unknown: { tone: "warning", text: `${ANSWER_LOST} ${NOTHING_TO_READ}` },
   sender_not_permitted: { tone: "danger", text: "Not sent. The sender no longer has access to this agent." },
   // The server's own words speak of IDs and keys, which nobody chooses in the console.

@@ -21,7 +21,7 @@ export function sendTarget(params: Record<string, JsonValue>): SendTarget {
 
 const BLOCK_TEXT: Record<ApprovalBlock["kind"], string> = {
   approval_open: "This conversation is waiting for an approval. Decide or reject it, cancel the task, or start a new conversation.",
-  approval_unanswered: "The agent asked for an approval and did not get one. You had a part in this work, so someone else must answer.",
+  approval_unanswered: "The agent asked for an approval and still waits for an answer. You had a part in this work, so someone else must answer.",
   approval_unknown: "Taskbay did not get the agent's answer to your last message here, so it cannot tell whether the agent asked for an approval.",
 };
 const whatHelps = (readAgain?: boolean) => (readAgain ? "Look again in a minute, ask someone else to look, or start a new conversation." : NOTHING_TO_READ);

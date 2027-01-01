@@ -45,6 +45,7 @@ describe("what a task waits for", () => {
           .toEqual({ title: "Approved", text: "The approved answer is on its way to the agent.", yours: false, action: { label: "Open approval", href: "/approvals/ap" } });
     }
     expect(attentionOf(task(), unanswered, given("failed"))).toMatchObject({ propose: true, text: "You had a part in this work, and the approved answer did not reach the agent. You can propose a reply that someone else approves." });
+    expect(attentionOf(task(), unanswered, given("uncertain"))).toMatchObject({ propose: true, text: expect.stringContaining("Taskbay can't tell whether the approved answer reached the agent") });
     expect(attentionOf(task(), none, given("succeeded")), "the agent asked something new").toMatchObject({ title: "Waiting for your input", text: "Which region?" });
     expect(attentionOf(task(), open("own", mine), given("pending")), "an open approval comes first").toMatchObject({ title: "Waiting for your approval" });
   });

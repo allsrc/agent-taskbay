@@ -108,6 +108,9 @@ describe("the message box after an approval that is closed", () => {
   });
   it("leaves the word to the lock while the person may not answer", () => {
     expect(lock({ target, last: { ...last, status: "rejected" }, approvals: unanswered("rejected") }).kind).toBe("approval_unanswered");
+    for (const [delivery, text] of [["failed", "could not be delivered"], ["uncertain", "can't tell whether the approved answer arrived"]] as const)
+      expect(lock({ target, last: { ...last, status: "approved", delivery }, approvals: unanswered("approved") }).text).toContain(text);
+    expect(lock({ last: { ...last, id: "b", status: "approved", delivery: "failed" }, approvals: unanswered("approved") }).text, "another approval").toContain("not certain yet");
   });
 });
 

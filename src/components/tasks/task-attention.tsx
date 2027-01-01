@@ -42,7 +42,7 @@ export function attentionOf(task: DurableTaskView, approvals: ConversationApprov
     const action = held && { label: "Open approval", href: `/approvals/${held.id}` };
     return block.kind === "approval_unanswered"
       // The agent's own request, once sent back, takes a new version; otherwise a reply can be proposed.
-      ? { title: "Someone else must answer the agent", text: `You had a part in this work, and ${held?.status === "approved" ? "the approved answer did not reach the agent" : "the agent did not get the approval it asked for"}. ${held?.status === "changes_requested" ? "You can submit a new version of its request." : "You can propose a reply that someone else approves."}`, yours: false, action, propose: held?.status !== "changes_requested" }
+      ? { title: "Someone else must answer the agent", text: `You had a part in this work, and ${held?.status !== "approved" ? "the agent did not get the approval it asked for" : last?.id === held.id && last.delivery === "failed" ? "the approved answer did not reach the agent" : "Taskbay can't tell whether the approved answer reached the agent"}. ${held?.status === "changes_requested" ? "You can submit a new version of its request." : "You can propose a reply that someone else approves."}`, yours: false, action, propose: held?.status !== "changes_requested" }
       : { title, text: "Another approval in this conversation has to be decided first.", yours: false, action };
   }
   const answer = { label: "Answer in chat", href: `/chat/${conversationKey(task)}` };
