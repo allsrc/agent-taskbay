@@ -266,6 +266,9 @@ export interface ChannelRepository {
    */
   claim(kind: PersonalChannelKind, owner: string, now: Date, leaseUntil: Date, options: { pace: ChannelAdapter["pace"]; notices: number }): Promise<DeliveryRecord[]>;
   /**
+   * Once for each claim, after the calls for all copies of the card. A second call finds that the row is not held any more: it counts as a lost
+   * lease and sends the card again, for ever if the loop does so each time.
+   *
    * Fenced by the lease owner. `sent` goes back to waiting when the card changed meanwhile. What never was sent is given up when the channel was
    * turned off meanwhile. After a lost lease the message reference is kept and the card is sent once more, because nobody knows which of two
    * calls reached the platform last. Nothing else is written then, and nothing at all when the channel was forgotten.

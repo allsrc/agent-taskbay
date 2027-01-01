@@ -16,7 +16,7 @@ import { channelAllowed } from "../../application/services/channels/channel-conf
 import { ChannelInbox } from "../../application/services/channels/inbox";
 import { openChannel } from "../../application/services/channels/wiring";
 import { cardView } from "../../domain/card-view";
-import { kindAllowed, type ChannelKind, type ChannelRecord, type Json, type ShareAction } from "../../domain/channel-model";
+import { kindAllowed, type ChannelKind, type ChannelRecord, type Json, type MessageRef, type ShareAction } from "../../domain/channel-model";
 import type { JsonValue } from "../../domain/persistence-model";
 import { createDecisionService } from "../decisions";
 import { reportRefusedRequest } from "../worker-report";
@@ -57,19 +57,24 @@ onEachDatabase("one approval through a channel", (open) => {
     const links = await channels.destinations(w.org, people.map((person) => person.membershipId));
     return channels.plan(links.map(({ channelId, accountId }) => store.card({ channelId, accountId }, requestId, { revision })), new Date());
   });
-  /** What the delivery loop does: take one, read everything again, call, settle. */
-  const deliver = async () => {
+  /** What the delivery loop does: take one, read everything again, call for every copy, settle once. `settles` false: the worker goes away after its first call. */
+  const deliver = async (settles = true) => {
     for (let at = now(), sent = 0; ; at = now(), sent++) {
+      if (sent > 20) throw new Error("The same cards are sent again and again.");
       const [taken] = await work(({ channels }) => channels.claim("slack", "worker", at, new Date(at.getTime() + 60_000), { pace: fake.adapter.pace, notices: 1 }));
       if (!taken) return sent;
       const { facts, channel } = await work(async (ports) => ({ facts: (await ports.cardFacts(taken, new Date()))!, channel: (await ports.channels.findById(taken.channelId))! }));
       const { adapter } = fake, opened = await opening(channel);
       const card = cardView(facts, { shows: adapter.chat!.shows, origin: opened.origin, now: new Date() }), signal = new AbortController().signal;
       const address = (await work(({ channels }) => channels.findAccount(w.org, taken.accountId)))!.address!;
-      for (const result of taken.messages.length ? await Promise.all(taken.messages.map((message) => adapter.chat!.update(opened, message, card, signal))) : [await adapter.chat!.post(opened, address, card, signal)]) {
+      let message: MessageRef | null = null;
+      for (const result of taken.messages.length ? await Promise.all(taken.messages.map((copy) => adapter.chat!.update(opened, copy, card, signal))) : [await adapter.chat!.post(opened, address, card, signal)]) {
         if (result.kind !== "sent") throw new Error(result.kind);
-        await work(({ channels }) => channels.settle("worker", taken, { row: { status: "sent", shown: eventDigest(card as unknown as JsonValue), message: result.message! } }, at));
+        message = result.message;
       }
+      if (!settles) { clock += 60_000; return sent; }
+      // Once for the row, and not for each copy: with the first one the claim is over.
+      await work(({ channels }) => channels.settle("worker", taken, { row: { status: "sent", shown: eventDigest(card as unknown as JsonValue), message: message! } }, at));
     }
   };
   const card = (person: string) => fake.platform.messages().findLast(({ ref }) => ref.conversation === `D-${person}`)!;
@@ -93,7 +98,7 @@ onEachDatabase("one approval through a channel", (open) => {
     expect(account.externalId).toBe(press.externalId);
     const answer = await createDecisionService(w.options).decide({ principal: person!, requestId: delivery.requestId!, outcome: press.approve ? "approve" : "reject", rationale: press.reason, expectedRevision: press.revision,
       idempotencyKey: `click:${clickId}`, evidence: { clickId, channelId: slack.id, externalId: press.externalId } }).then((result) => result.kind, refusalOf);
-    await work(async ({ channels, outbox }) => { await channels.answered(delivery.id, null, press.message, new Date()); await channels.refreshRequest(w.org, delivery.requestId!, new Date());
+    await work(async ({ channels, outbox }) => { await channels.refreshRequest(w.org, delivery.requestId!, new Date()); await channels.answered(delivery.id, null, press.message, new Date());
       await outbox.finish(clickId, w.org, "worker", new Date(), { status: "processed", availableAt: at, processedAt: new Date(), lastError: null }); });
     return answer;
   };
@@ -119,6 +124,21 @@ onEachDatabase("one approval through a channel", (open) => {
     await work(({ channels }) => channels.refreshRequest(w.org, request.id, new Date()));
     await deliver();
     expect(card("U-CAROL").text).toContain("The agent may not have received this.");
+  });
+
+  it("corrects both copies of a card that was sent twice, and then comes to rest", async () => {
+    await store.linked(slack.id, w.bob.membershipId, "U-BOB");
+    const request = await asked();
+    await plan(request.id, [w.bob]);
+    await deliver(false);
+    expect(await deliver(), "the next worker knows nothing of the first card").toBe(1);
+    const copies = () => fake.platform.messages();
+    expect(copies().map(({ buttons }) => buttons.length)).toEqual([3, 3]);
+    await receive(fake.platform.press(copies()[0]!.ref, "approve"));
+    expect(await act()).toBe("decided");
+    expect([await deliver(), await deliver()]).toEqual([1, 0]);
+    for (const copy of [0, 1]) expect(copies()[copy], `copy ${copy}`).toMatchObject({ buttons: ["open"], text: expect.stringMatching(/^Approved\n/) });
+    expect(copies().length).toBe(2);
   });
 
   it("does not count a press that somebody was faster than, and sends a new card for a new version", async () => {
