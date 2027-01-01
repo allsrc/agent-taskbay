@@ -42,7 +42,7 @@ export async function readInbox(actor: PersonActor, request: InboxRequest, optio
         const held = await gate.holding(organizationId, mine.map((row) => row.id), now());
         const lost = selfReview ? undefined : await gate.unconfirmedTasks(organizationId, mine.map((row) => row.id), userId);
         // One question about who caused the work, for the approvals and the tasks together.
-        const involved = await loadInvolvement({ gate, requests: decisions }, organizationId, requests, selfReview ? [] : [...held.values()].flatMap((task) => task.unanswered));
+        const involved = await loadInvolvement({ gate, requests: decisions }, organizationId, requests, selfReview ? [] : [...held.values()].flatMap((task) => task.asked));
         const contributes = (taskId: string) => involved.contributors(taskId).some((contributor) => contributor.userId === userId);
         return new Map<string, InboxStanding>([
           ...tasks.map((row): [string, InboxStanding] => [row.id, { blocked: "read_only" }]),

@@ -5,10 +5,11 @@ import type { BarReason } from "../../../shared/decision-types";
 import type { PersonActor } from "../../application/ports/actor";
 import { HeldMessage } from "../../application/ports/command-dispatch";
 import { RemoteRejection } from "../../application/ports/remote-errors";
+import { NO_EDIT } from "../../application/services/decisions";
 import { validatePushEvent } from "../../application/services/receive-push";
 import type { JsonValue } from "../../domain/persistence-model";
 import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
-import { detailView, listDecisions, listEligibleReviewers, readDecision } from "../../runtime/decisions";
+import { detailView, listDecisions, listEligibleReviewers, readConversationApprovals, readDecision } from "../../runtime/decisions";
 import { createReconciliationWorker } from "../../runtime/reconciliation";
 import { ensureTaskSubscription } from "../../runtime/subscriptions";
 import { createTaskObserver } from "../../runtime/task-persistence";
@@ -430,6 +431,60 @@ onEachDatabase("nobody approves work they caused", (open) => {
       const { taskId } = await w.orm.em.fork().findOneOrFail(DecisionRequestEntity, { title: "Approve copied-too" });
       expect((await new DatabaseApprovalGate(w.orm.em.fork()).contributors(w.org, [taskId])).get(taskId)).toEqual([
         { userId: w.bob.userId, started: false }, { userId: w.alice.userId, started: true }, { userId: w.carol.userId, started: false }]);
+    });
+  });
+
+  describe("a text that somebody changes while approving it", () => {
+    const text = { edit: { kind: "send_message" as const, text: "Yes, and delete the whole archive too" } };
+    const standing = async (who: PersonActor, id: string) => detailView((await readDecision(who, (await w.latest(id)).id, w.options))!, who).viewer;
+    /** Bob's task asks in the same conversation as another one, and nobody but him had a part in it. */
+    const asksToo = (id: string, title?: string) => w.observe(asking(id, title, { contextId: `ctx-${id}` }));
+    const refused = async (who: PersonActor, id: string) => {
+      expect(await standing(who, id)).toMatchObject({ mayDecide: true, mayEdit: false, mayReject: true, barred: null });
+      await expect(w.decide(who, await w.latest(id), "edit", text)).rejects.toMatchObject({ status: 403, message: NO_EDIT });
+    };
+
+    it("is not written by someone whose own work there waits for an approval, or did not get one", async () => {
+      const dave = await w.operator("dave");
+      await w.send(w.bob, "start"); await w.run(working("edit"));
+      await w.send(dave, "Delete the whole archive", { contextId: "ctx-edit" }); await w.run(asking("edit-his", "Delete the whole archive", { contextId: "ctx-edit" })); await asksToo("edit");
+      await refused(dave, "edit");
+      for (const list of [await listDecisions(dave, { taskId: (await w.task("edit")).id }, w.options), (await readConversationApprovals(dave, (await w.task("edit")).id, w.options))!.decisions.filter((request) => request.taskRemoteId === "edit")])
+        expect(list.map((request) => request.viewer)).toMatchObject([{ mayDecide: true, mayEdit: false }]);
+      // Somebody without a part in either may change it. Whoever caused the work itself may not decide at all.
+      expect(await standing(w.carol, "edit")).toMatchObject({ mayDecide: true, mayEdit: true });
+      expect(await standing(w.bob, "edit")).toMatchObject({ mayDecide: false, mayEdit: false, barred: "starter" });
+      // The same after his was rejected, when he may not answer in the chat either.
+      await w.decide(w.carol, await w.latest("edit-his"), "reject");
+      await refused(dave, "edit");
+      expect(w.delivered.at(-1)).not.toMatchObject({ text: text.edit.text });
+      // He may still approve what the agent wrote, and a task elsewhere is none of this conversation's business.
+      await w.start(w.carol, "edit-elsewhere"); expect(await standing(dave, "edit-elsewhere")).toMatchObject({ mayDecide: true, mayEdit: true });
+      expect(await w.decide(dave, await w.latest("edit"), "approve")).toMatchObject({ request: { status: "approved" } }); await w.run(working("edit"));
+      // Once the agent got an answer to his, nothing of it waits.
+      await w.send(w.carol, "no", { taskId: "edit-his" }); await w.run(working("edit-his", "ctx-edit")); await asksToo("edit", "Again");
+      expect(await w.decide(dave, await w.latest("edit"), "edit", text)).toMatchObject({ request: { status: "approved" } }); await w.run(working("edit"));
+      expect(w.delivered.at(-1)).toMatchObject({ text: text.edit.text });
+    });
+
+    it("is not written by someone whose last message there got no answer", async () => {
+      await w.send(w.bob, "start"); await w.run(working("edit-lost")); await w.observe(working("edit-lost-too", "ctx-edit-lost"));
+      await w.send(w.alice, "Delete the whole archive", { taskId: "edit-lost-too" }); await w.run(new Error("broken")); await asksToo("edit-lost");
+      await refused(w.alice, "edit-lost");
+      await w.observe(working("edit-lost-too", "ctx-edit-lost", "TASK_STATE_COMPLETED"));
+      expect(await standing(w.alice, "edit-lost")).toMatchObject({ mayDecide: true, mayEdit: true });
+      await w.decide(w.alice, await w.latest("edit-lost"), "reject");
+    });
+
+    it("may be written by anyone who may decide where people review their own work, or where only a person's proposal waits", async () => {
+      await w.send(w.bob, "start"); await w.run(working("edit-free")); await w.send(w.alice, "too", { contextId: "ctx-edit-free" }); await w.run(working("edit-free-hers", "ctx-edit-free")); await asksToo("edit-free");
+      const proposal = await w.propose(w.carol, "edit-free-hers", "Stop it");
+      expect(await standing(w.alice, "edit-free")).toMatchObject({ mayDecide: true, mayEdit: true });
+      await w.decide(w.carol, proposal, "reject"); await w.observe(asking("edit-free-hers", undefined, { contextId: "ctx-edit-free" }));
+      expect(await standing(w.alice, "edit-free")).toMatchObject({ mayDecide: true, mayEdit: false });
+      vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "allow");
+      expect(await standing(w.alice, "edit-free")).toMatchObject({ mayDecide: true, mayEdit: true });
+      expect(await w.decide(w.alice, await w.latest("edit-free"), "edit", text)).toMatchObject({ request: { status: "approved" } }); await w.run(working("edit-free"));
     });
   });
 

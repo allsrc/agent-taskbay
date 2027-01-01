@@ -74,18 +74,19 @@ export class DatabaseApprovalGate implements ApprovalGate {
   async holding(organizationId: string, taskIds: readonly string[], now: Date) {
     const found = new Map<string, HeldTask>();
     if (!taskIds.length) return found;
-    const holder = (condition: string) => `select distinct t.id, t.agent_id, t.remote_task_id, ${contextSql("t.remote_context_id")} as context
+    // An agent belongs to one organization. Naming it again here makes a database without statistics read all its tasks.
+    const holder = (condition: string) => `select t.id, t.agent_id, t.remote_task_id, ${contextSql("t.remote_context_id")} as context, r.requester_user_id is null as from_agent
       from decision_requests r join tasks t on t.id = r.task_id
-      where r.organization_id = ? and t.organization_id = ? and t.agent_id in (select agent_id from target) and t.terminal_at is null and t.state not in ${TERMINAL_STATES_SQL} and ${condition}`;
-    const rows = await this.query<{ id: string; holder_id: string; open: boolean }>(`
-      with target as (select id, agent_id, remote_task_id, ${contextSql("remote_context_id")} as context from tasks where organization_id = ? and id in (${marks(taskIds.length)})),
-      open as (${holder(OPEN)}), unanswered as (${holder(UNANSWERED)}),
-      holders as (select *, true as open from open union all select *, false from unanswered)
-      select x.id, h.id as holder_id, h.open from target x join holders h on h.agent_id = x.agent_id and (h.remote_task_id = x.remote_task_id or h.context = x.context)
-      order by x.id, h.id`, [organizationId, ...taskIds, organizationId, organizationId, now, organizationId, organizationId]);
+      where r.organization_id = ? and t.agent_id in (select agent_id from target) and t.terminal_at is null and t.state not in ${TERMINAL_STATES_SQL} and ${condition}`;
+    const rows = await this.query<{ id: string; holder_id: string; open: boolean; asked: boolean }>(`
+      with target as materialized (select id, agent_id, remote_task_id, ${contextSql("remote_context_id")} as context from tasks where organization_id = ? and id in (${marks(taskIds.length)})),
+      holders as materialized (select h.*, true as open from (${holder(OPEN)}) h union all select h.*, false from (${holder(UNANSWERED)}) h)
+      select x.id, h.id as holder_id, bool_or(h.open) as open, bool_or(h.from_agent) as asked from target x join holders h on h.agent_id = x.agent_id and (h.remote_task_id = x.remote_task_id or h.context = x.context)
+      group by x.id, h.id order by x.id, h.id`, [organizationId, ...taskIds, organizationId, now, organizationId]);
     for (const row of rows) {
-      const held = found.get(row.id) ?? { open: false, unanswered: [] };
-      if (row.open) held.open = true; else held.unanswered.push(row.holder_id);
+      const held = found.get(row.id) ?? { open: false, asked: [] };
+      if (row.open) held.open = true;
+      if (row.asked) held.asked.push(row.holder_id);
       found.set(row.id, held);
     }
     return found;

@@ -60,7 +60,7 @@ Rules that make this safe:
 - **The action is typed and immutable.** A request carries a proposed action: `send_message` (a text reply, optionally with data) or `send_data` (values for a pinned form). Its digest is the SHA-256 of the canonical action. A new proposal or a reviewer's edit makes a new revision. Old revisions never change.
 - **The reviewer states the revision they read** (`expectedRevision`). If a newer one exists, the decision fails with `409`, so approval cannot apply to content the reviewer did not see.
 - **Outcomes** are `approve`, `reject`, `edit` (a new revision, approved in the same step), `request_changes` (sends it back to the proposer), and `delegate` (reassigns without closing). Anything except `approve` needs a rationale of up to 4000 characters.
-- **Edits are bounded.** An edit cannot change the kind of action, and for a form action it can change the values but not the form. An edit that changes nothing is refused.
+- **Edits are bounded.** An edit cannot change the kind of action, and for a form action it can change the values but not the form. An edit that changes nothing is refused. Not everyone who may decide may also edit ([below](#nobody-approves-work-they-caused)).
 - **Authority is the console's, not the card's.** Deciding needs the `operator` or `admin` role, an `operate` grant for the agent and skill, and, if the request is assigned, being the assignee (admins excepted). Nobody approves work they caused ([below](#nobody-approves-work-they-caused)). A reviewer without read access gets a 404.
 - **Approval and execution happen together.** The decision, the execution record and an ordinary command with its outbox row commit in one transaction. The command key is `decision:<decisionId>`, so a replay cannot dispatch twice. The command goes through the same grant and skill checks as any operator send. Uncertain-outcome handling is inherited, so nothing resends it automatically.
 - **Approved messages carry identity.** Each approved message has `metadata.approval` with the request ID, decision ID, revision and revision digest. A cooperating agent can verify it and echo it back. The console proves what was approved and sent. It cannot prove what the agent then executed.
@@ -100,6 +100,8 @@ Approve, edit, request changes and delegate are refused (`403`) for:
 - everyone whose message reached the agent since the last approval of the task that was delivered, and everyone who wrote a version of the request that was approved then, except the person who decided it.
 
 This holds for administrators too. They can all still **reject** it, and the person who opened a request can always withdraw it that way. A rejection clears nobody, and neither does an approval whose delivery is `uncertain`. A reviewer who used **Edit** is not barred from the next request: the edit was itself a decision.
+
+**Edit** takes more than the right to decide, because the new text goes to the whole conversation, as a chat message does. Nobody may edit (`403`) while the agent waits in that conversation for an approval of other work that they caused, whether the approval is still open or was not given, or while the answer to their own last message there is lost. They can approve the text unchanged, reject it, or ask for changes.
 
 A message belongs to what answered it:
 

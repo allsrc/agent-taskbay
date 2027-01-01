@@ -21,7 +21,7 @@ Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const later = new Date(Date.now() + 3_600_000).toISOString();
 const item = (extra: Partial<InboxItem>): InboxItem => ({ kind: "approval", id: "ap", taskId: "t", agentId: "a", agentName: "Deployer", skillId: null, status: "pending", open: true, needsYou: true, title: "Delete staging", risk: "high",
   assigneeMembershipId: null, assigneeName: null, dueAt: null, expiresAt: later, escalationLevel: 0, updatedAt: "2026-01-01T00:00:00Z", ...extra });
-const standing = (extra: Partial<ReviewerStanding> = {}): ReviewerStanding => ({ mayDecide: false, mayReject: true, barred: null, ...extra });
+const standing = (extra: Partial<ReviewerStanding> = {}): ReviewerStanding => ({ mayDecide: false, mayEdit: extra.mayDecide ?? false, mayReject: true, barred: null, ...extra });
 const detail = (viewer: ReviewerStanding, extra: { request?: Partial<DecisionDetail["request"]>; rest?: Partial<DecisionDetail> } = {}): DecisionDetail => ({
   request: { id: "ap", taskId: "t", agentId: "a", tenant: "", skillId: null, kind: "send_message", status: "pending", title: "Delete staging", summary: "", risk: "high", policy: { allowedOutcomes: ["approve", "reject", "edit", "request_changes", "delegate"], separationOfDuties: true },
     requesterUserId: null, assignedMembershipId: null, currentRevision: 1, expiresAt: later, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", agentName: "Deployer", ...extra.request },

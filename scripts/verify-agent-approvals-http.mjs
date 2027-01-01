@@ -94,7 +94,7 @@ try {
   assert.equal(fixture.received.length, untouched, "nothing reached the agent");
   const conversation = (await call(`/api/decisions?conversationOf=${task.localId}`)).body;
   assert.deepEqual([conversation.decisions.map((held) => held.id), conversation.block.kind], [[request.id], "approval_open"]);
-  assert.deepEqual(conversation.decisions[0].viewer, { mayDecide: true, mayReject: true, barred: null });
+  assert.deepEqual(conversation.decisions[0].viewer, { mayDecide: true, mayEdit: true, mayReject: true, barred: null });
   assert.equal((await call("/api/decisions?conversationOf=00000000-0000-4000-a000-000000000000")).status, 404);
 
   // A rejection sends nothing and frees the conversation. The agent asks again, in a request of its own.

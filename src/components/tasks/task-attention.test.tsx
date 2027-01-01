@@ -13,7 +13,7 @@ const open = (taskId: string, viewer: ReviewerStanding): ConversationApprovals =
   block: { kind: "approval_open", hidden: 0, requests: [{ id: "ap", taskId, title: "Delete it", status: "pending", expiresAt: "" }] } });
 const none: ConversationApprovals = { decisions: [], block: null };
 const given = (delivery: ExecutionStatus): LastApproval => ({ id: "ap", title: "Delete it", status: "approved", delivery });
-const mine: ReviewerStanding = { mayDecide: true, mayReject: true, barred: null }, barred: ReviewerStanding = { mayDecide: false, mayReject: true, barred: "starter" };
+const mine: ReviewerStanding = { mayDecide: true, mayEdit: true, mayReject: true, barred: null }, barred: ReviewerStanding = { mayDecide: false, mayEdit: false, mayReject: true, barred: "starter" };
 
 describe("what a task waits for", () => {
   it("is an approval, for the person who may decide it and for the one who may not", () => {
