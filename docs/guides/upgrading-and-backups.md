@@ -107,6 +107,7 @@ migrations table is rewritten to the single baseline. It is shown as schema v0 i
 
 - The supported order stays: stop the workers and the web process, migrate, start both.
 - If your installation rolls instead (Helm), replace the workers first. After the migration, web pods of the previous release report not ready (`schema: ahead`).
+- PostgreSQL must store the database in `UTF8`, which is the default almost everywhere (`show server_encoding`). In any other encoding the migration stops with an error and changes nothing.
 - Agents keep the address they were registered with. If one agent is registered twice in two spellings of its address, both stay, each with approvals of its own: remove one of them.
 - Until the last process of the previous release is gone, people can still decide their own work there, and its workers send messages without checking for an open approval.
 - The updates and the three index builds run in one transaction and block writes to `task_commands` and `tasks` until they finish. The third index, on `tasks`, finds a conversation however its ID is spelled. Plan for that on a large installation: 100,000 commands took about 5 seconds on embedded PGlite; PostgreSQL was not timed.

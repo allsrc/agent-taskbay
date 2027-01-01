@@ -1,13 +1,13 @@
 import type { AgentRecord, JsonValue, OutboxMessageRecord, TaskCommandRecord } from "../../domain/persistence-model";
 import type { ApprovalGate, Delivery } from "./approval-gate";
 import type { AuditLog } from "./audit-log";
-import type { AgentRepository, TaskCommandRepository, OutboxRepository } from "./persistence";
+import type { AgentRepository, TaskCommandRepository, OutboxRepository, TaskEventRepository, TaskRepository } from "./persistence";
 
 /** The queue of messages on their way to an agent. */
 export const COMMAND_TOPIC = "a2a.command.dispatch";
 
 export interface CommandUnitOfWork {
-  run<T>(work: (ports: { agents: AgentRepository; commands: TaskCommandRepository; outbox: OutboxRepository; gate: ApprovalGate; audit: AuditLog;
+  run<T>(work: (ports: { agents: AgentRepository; commands: TaskCommandRepository; outbox: OutboxRepository; tasks: TaskRepository; taskEvents: TaskEventRepository; gate: ApprovalGate; audit: AuditLog;
     /** Whether this person may operate the agent (or skill) now. */
     mayOperate(organizationId: string, userId: string, target: { agentId: string; skillId: string | null }): Promise<boolean> }) => Promise<T>): Promise<T>;
 }

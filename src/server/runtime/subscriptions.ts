@@ -11,6 +11,7 @@ import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { DatabaseTaskPeople } from "../adapters/db/task-people-repository";
 import { withJobEntityManager, withRequestEntityManager } from "../adapters/db/orm";
 import { createTaskObserver } from "./task-persistence";
+import { findNamedTask } from "../application/services/stored-task";
 import { CommandError } from "../application/services/task-command";
 import { TaskQueryService } from "../application/services/task-query";
 import { systemActor, type PersonActor } from "../application/ports/actor";
@@ -46,7 +47,7 @@ export async function ensureTaskSubscription(actor: PersonActor, agentId: string
   return withRequestEntityManager((em) => em.transactional(async (transaction) => {
     const access = await accessFor(transaction, actor);
     const ports = createPersistenceRepositories(transaction, access);
-    const task = await ports.tasks.findByRemoteIdentity({ organizationId: actor.organizationId, agentId, tenant, remoteTaskId });
+    const task = await findNamedTask(ports, { organizationId: actor.organizationId, agentId, tenant, remoteTaskId });
     if (!task) throw new CommandError("No observed task in this agent and tenant scope.", 404);
     access.require(task.agentId, "operate", task.skillId ?? null);
     // Use the same task -> subscription lock order as ingestion.

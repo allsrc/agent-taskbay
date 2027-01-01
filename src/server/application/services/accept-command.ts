@@ -18,6 +18,7 @@ import { BLOCK_TEXT, sendBlock, sendTarget } from "./approval-gate";
 import { authorize } from "./authorization";
 import { eventDigest } from "./event-identity";
 import { inlineBinary } from "./protocol-archive";
+import { findNamedTask } from "./stored-task";
 import { COMMAND_TOPIC, CommandError } from "./task-command";
 
 /** The marks of a real approval (D16). Only `DecisionService` sets them, on a text that someone approved. */
@@ -52,7 +53,7 @@ export function parseCommandRequest(agentId: string, body: unknown): CommandRequ
 export interface AcceptCommandPorts {
   access: PersonAccess;
   agents: AgentRepository;
-  tasks: Pick<TaskRepository, "findByRemoteIdentity">;
+  tasks: Pick<TaskRepository, "findById" | "findByRemoteIdentity" | "findManyByRemoteIds" | "findUnderOtherTenant">;
   commands: TaskCommandRepository;
   outbox: OutboxRepository;
   objects: ObjectCatalog;
@@ -115,7 +116,8 @@ export class AcceptCommandService {
 
     const agent = await ports.agents.findById(organizationId, agentId);
     if (!agent?.enabled) throw new CommandError("Unknown agent.", 404);
-    const task = request.taskId ? await ports.tasks.findByRemoteIdentity({ organizationId, agentId, tenant, remoteTaskId: request.taskId }) : undefined;
+    const named = (remoteTaskId: string) => findNamedTask(ports, { organizationId, agentId, tenant, remoteTaskId });
+    const task = request.taskId ? await named(request.taskId) : undefined;
     if (request.taskId && !task) throw new CommandError("Task not found.", 404);
     const skillId = (task ? task.skillId : request.skillId) ?? null;
     access.require(agentId, "operate", skillId);
@@ -126,7 +128,7 @@ export class AcceptCommandService {
       if (terminalTask(task.state)) throw new CommandError("This task is finished. Start a new task in the same conversation.", 409, "task_terminal");
     } else if (request.contextId && !access.allows(agentId, "operate")) throw new CommandError("A skill-scoped send must start a new context.", 403);
     for (const remoteTaskId of request.config?.referenceTaskIds ?? []) {
-      if (!await ports.tasks.findByRemoteIdentity({ organizationId, agentId, tenant, remoteTaskId })) throw new CommandError("Referenced task not found.", 404);
+      if (!await named(remoteTaskId)) throw new CommandError("Referenced task not found.", 404);
     }
     const card = (await ports.agents.findLatestCardSnapshot(agentId))?.normalizedCardJson as
       { skills?: Array<{ id?: string }>; capabilities?: { extensions?: Array<{ uri?: string }> } } | undefined;
@@ -144,8 +146,14 @@ export class AcceptCommandService {
     if (action === "send" && !delivery) {
       const block = await sendBlock(ports, this.options.selfReview ?? false, agentId, sendTarget(params), now);
       if (block) throw new CommandError(BLOCK_TEXT[block.kind], 409, block.kind, { ...block });
-      if (request.messageId && await this.taken(ports, request, idempotencyKey, task))
-        throw new CommandError("Another message with this ID was already sent to the agent, or is on its way. Send this one with a new message ID.", 409, "message_id_used");
+      if (request.messageId) {
+        const sent = await ports.commands.lockMessageId(organizationId, agentId, request.messageId);
+        // The same request, accepted a moment ago. Its message may be stored by now, and that one is not another message.
+        const same = sent.find(({ command }) => command.idempotencyKey === idempotencyKey);
+        if (same) return this.repeated(access, request, same.command);
+        if (await this.taken(ports, request, sent, task))
+          throw new CommandError("This conversation already has a message with this ID, or one is on its way to the agent. Send this one with a new message ID.", 409, "message_id_used");
+      }
     }
     const messageId = request.messageId ?? randomUUID();
     const bytes = Buffer.from(JSON.stringify({ ...params, tenant, messageId }));
@@ -165,15 +173,15 @@ export class AcceptCommandService {
   }
 
   /**
-   * Whether another command already brought this message ID to the agent in the same conversation. A message is recognized by its ID, so a
-   * second one would hide the sender of the first. Many clients number their messages, so the ID may be used again in a conversation that is
-   * known to be another one. A message without a conversation starts one.
+   * Whether the conversation already has a message with this ID, whoever wrote it, or a command is bringing one there. A message is recognized
+   * by its ID, so a second one would take the place of the first in the record, or hide who sent it. Agents and clients may number their
+   * messages, so the ID may be used again in a conversation that is known to be another one. A message without a conversation starts one.
    */
-  private async taken(ports: AcceptCommandPorts, { agentId, messageId, contextId }: CommandRequest, idempotencyKey: string, task: TaskRecord | undefined) {
+  private async taken(ports: AcceptCommandPorts, { agentId, messageId, contextId }: CommandRequest, sent: Awaited<ReturnType<TaskCommandRepository["lockMessageId"]>>, task: TaskRecord | undefined) {
     const { organizationId } = ports.access.actor;
     const target = (task ? task.remoteContextId : contextId) || null;
-    for (const { command, contextIds } of await ports.commands.lockMessageId(organizationId, agentId, messageId!)) {
-      if (command.idempotencyKey === idempotencyKey) continue; // The same request, accepted a moment ago.
+    if (await ports.commands.messageStored(organizationId, agentId, messageId!, { taskId: task?.id ?? null, contextId: target })) return true;
+    for (const { command, contextIds } of sent) {
       const known = contextIds.length ? contextIds : await this.namedContext(command);
       const elsewhere = known.length > 0 && (target ? !known.some((contextId) => sameConversation(contextId, target)) : !task);
       if (!elsewhere) return true;

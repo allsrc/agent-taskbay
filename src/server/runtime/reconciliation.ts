@@ -79,6 +79,7 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
             const card = (await ports.agents.findLatestCardSnapshot(cursor.agentId))?.normalizedCardJson;
             const remoteTaskId = eventSubject(event).remoteTaskId;
             const identity = { organizationId: cursor.organizationId, agentId: cursor.agentId, tenant: cursor.tenant, remoteTaskId };
+            await ports.tasks.lockRemoteTask(cursor.agentId, remoteTaskId);
             if (cursor.tenant && cardDefaultTenant(card) === cursor.tenant && remoteTaskId && await ports.tasks.findByRemoteIdentity({ ...identity, tenant: "" }) ||
               remoteTaskId && await ports.tasks.findUnderOtherTenant(identity, advertisedTenants(cardInterfaces(card))))
               throw new StoredUnderOtherTenant();

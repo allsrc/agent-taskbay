@@ -8,6 +8,8 @@ export interface WaitingApproval { id: string; taskId: string; title: string; st
   fromAgent: boolean }
 /** The approval that a command brings to the agent. */
 export interface Delivery { requestId: string; reviewerMembershipId: string }
+/** The question that an approved text answers: what the agent asked in this task at this moment. */
+export interface ApprovedQuestion { taskId: string; askedAt: Date }
 /** What stands in the way of an answer to a task: an open request in its conversation, and the tasks there whose agent got no approval. */
 export interface HeldTask { open: boolean; unanswered: string[] }
 export interface ApprovalGate {
@@ -27,4 +29,6 @@ export interface ApprovalGate {
   sender(commandId: string): Promise<string | null>;
   /** Whether a command delivers an approval. Never read this from its key or metadata: callers choose both. */
   delivery(commandId: string): Promise<Delivery | undefined>;
+  /** What the approval that a command delivers was given for. A request of the agent is its question from when it opened; a person's proposal is about the question that stood there when it was approved. */
+  approvedQuestion(commandId: string): Promise<ApprovedQuestion | undefined>;
 }

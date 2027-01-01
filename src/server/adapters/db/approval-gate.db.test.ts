@@ -3,14 +3,19 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { SafeDispatchRetry } from "../../application/ports/command-dispatch";
 import { RemoteRejection } from "../../application/ports/remote-errors";
 import type { PersonActor } from "../../application/ports/actor";
+import type { JsonValue } from "../../domain/persistence-model";
 import { startAgUiRun } from "../../runtime/ag-ui";
 import { acceptCommand, waitForCommand } from "../../runtime/commands";
 import { readConversationApprovals, readDecision } from "../../runtime/decisions";
 import { createAuditService } from "../../runtime/audit";
 import { createNotificationFanout } from "../../runtime/notification-delivery";
 import { listInbox } from "../../runtime/notifications";
+import { eventDigest } from "../../application/services/event-identity";
+import { IGNORED_AT_ENDS_ESCAPED, conversationKey } from "../../domain/conversation";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, saying, working, type ApprovalWorld, type Target } from "./approvals.test.support";
+import { contextSql, laneSql } from "./conversation-sql";
+import { Migration0014_CommandAuthorship } from "./migrations/Migration0014_CommandAuthorship";
 import { AccessGrantEntity, DecisionExecutionEntity, DecisionRequestEntity, MembershipEntity, OutboxMessageEntity, SecurityAuditEntity, TaskCommandEntity } from "./entities";
 
 onEachDatabase("an open approval holds its conversation", (open, postgres) => {
@@ -50,6 +55,40 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     // A finished task holds nothing any more, even before a worker closes its request.
     expect(await refused(w.alice, { contextId: "ctx-open" })).toBeUndefined();
     await w.run(saying("ok"));
+  });
+
+  it("refuses them whatever surrounds the ID of the conversation", async () => {
+    const request = await w.start(w.alice, "spelled", "Team-Chat");
+    for (const character of [..." \t\r\n\f\v\u0001\u001f\u0085\u00a0\u1680\u180e\u2007\u200b\u2028\u2029\u202f\u205f\u3000\ufeff"]) for (const contextId of [`${character}team-chat`, `TEAM-CHAT${character}`, `{${character} team-chat}`])
+      expect(await refused(w.bob, { contextId }), JSON.stringify(contextId)).toBe("409 approval_open");
+    await w.decide(w.admin, request, "reject"); await w.observe(working("spelled", "Team-Chat", "TASK_STATE_CANCELED"));
+  });
+
+  it("gives every ID the same key in SQL as in TypeScript, and its messages the same place in the queue", async () => {
+    const pieces = [...JSON.parse(`"${IGNORED_AT_ENDS_ESCAPED}"`) as string, "A", "z", "Ä", "İ", "ß", "\u212a", "\"", "\\", "/", "<", "?", "'", "&", "-", "0", "\u007f", "\u200c", "\u2060", "\ue000", "😀"];
+    let seed = 1;
+    const next = (below: number) => { seed = seed * 48271 % 2147483647; return seed % below; };
+    const ids = Array.from({ length: 4000 }, () => Array.from({ length: 1 + next(7) }, () => pieces[next(pieces.length)]).join(""));
+    const rows = await w.orm.em.fork().getConnection().execute<Array<{ place: number; key: string | null; lane: string | null }>>(`select place::int, ${contextSql("id")} as key, ${laneSql("'agent'", contextSql("id"))} as lane
+      from jsonb_array_elements_text(?::jsonb) with ordinality as x(id, place) order by place`, [JSON.stringify(ids)]);
+    expect(rows).toHaveLength(ids.length);
+    for (const [index, { key, lane }] of rows.entries()) {
+      const expected = conversationKey(ids[index]);
+      expect({ key, lane }, JSON.stringify(ids[index])).toEqual(expected ? { key: expected, lane: `agent:${eventDigest({ scope: expected })}` } : { key: null, lane: null });
+    }
+  });
+
+  it("finds the tasks of a conversation through their index", async () => {
+    const statements: string[] = [];
+    await Migration0014_CommandAuthorship.prototype.up.call({ addSql: (statement: string) => { statements.push(statement); } } as never);
+    expect(statements.filter((statement) => statement.includes("idx_tasks_conversation"))).toEqual([`create index "idx_tasks_conversation" on "tasks" ("agent_id", (${contextSql('"remote_context_id"')}));`]);
+    const plan = await w.orm.em.fork().transactional(async (tx) => {
+      const run = (statement: string, args: unknown[] = []) => tx.getConnection().execute<Array<Record<string, string>>>(statement, args, "all", tx.getTransactionContext());
+      await run("set local enable_seqscan = off");
+      return (await run(`explain select id from tasks t where t.agent_id = ? and ${contextSql("t.remote_context_id")} = ${contextSql("?")}`, [w.agentId, "team-chat"])).map((row: Record<string, string>) => row["QUERY PLAN"]).join("\n");
+    });
+    // The condition on the ID is answered by the index too, not only the one on the agent.
+    expect(plan).toMatch(/idx_tasks_conversation[^]*Index Cond: .*btrim/);
   });
 
   it("holds messages also where people may review their own work", async () => {
@@ -199,6 +238,67 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     const { execution } = await w.decide(w.bob, await w.start(w.alice, "taken-back"), "approve");
     await w.decide(w.alice, await w.propose(w.alice, "taken-back", "Or this?"), "reject");
     await w.run(working("taken-back"));
+    expect((await w.command(execution!.commandId)).status).toBe("succeeded");
+  });
+
+  /** A plain question of the agent. Like some agents, it makes a new message ID whenever it is read, unless it is given one. */
+  const question = (id: string, text: string, messageId: string = randomUUID(), state = "TASK_STATE_INPUT_REQUIRED"): JsonValue =>
+    ({ task: { id, contextId: `ctx-${id}`, status: { state, message: { messageId, role: "ROLE_AGENT", parts: [{ text }], metadata: { readAt: randomUUID() } } } } });
+  const OTHER = "Not sent: the agent now asks something else than what this was approved for.";
+
+  it("does not deliver an approved text as the answer to a question that the agent asked later", async () => {
+    const { request, execution } = await w.decide(w.bob, await w.start(w.alice, "other-question"), "approve");
+    await w.observe(question("other-question", "Delete the backups too?"));
+    const before = w.delivered.length; await w.run(working("other-question")); expect(w.delivered).toHaveLength(before);
+    expect((await held(execution!.commandId)).lastError).toContain(OTHER);
+    // The reviewer is told, and the approval's page says it.
+    const fanout = createNotificationFanout({ orm: w.orm }); while (await fanout.runOne()) { /* All of them. */ }
+    expect((await listInbox(w.bob, { unreadOnly: true, limit: 5 }, w.options)).items.find((item) => item.kind === "approval.not_sent" && item.link === `/approvals/${request.id}`)).toBeDefined();
+    expect((await readDecision(w.bob, request.id, w.options))!.executions[0]).toMatchObject({ status: "failed", lastError: expect.stringContaining(OTHER) });
+  });
+
+  it("does not deliver it either when the question changed just before it leaves, or before the reviewer decided", async () => {
+    const late = await w.decide(w.bob, await w.start(w.alice, "late-question"), "approve");
+    await w.run(working("late-question"), () => w.observe(question("late-question", "Delete the backups too?")));
+    expect((await held(late.execution!.commandId)).lastError).toContain(OTHER);
+    const request = await w.start(w.alice, "early-question");
+    await w.observe(question("early-question", "Delete the backups too?"));
+    const early = await w.decide(w.bob, request, "approve"); await w.run(working("early-question"));
+    expect((await held(early.execution!.commandId)).lastError).toContain(OTHER);
+  });
+
+  it("notices new words also under the message ID of the question that was approved", async () => {
+    const ask = (text: string) => { const event = asking("same-id", "Delete it", { messageId: "the-question" }) as { task: { status: { message: { parts: JsonValue[] } } } }; event.task.status.message.parts[0] = { text }; return event as unknown as JsonValue; };
+    await w.send(w.alice, "start"); await w.run(ask("Delete the copy?"));
+    const request = await w.latest("same-id");
+    await w.observe(ask("Delete the original?"));
+    expect((await w.latest("same-id")).id).toBe(request.id); // The action is the same, so it is still the same request.
+    const { execution } = await w.decide(w.bob, request, "approve"); await w.run(working("same-id"));
+    expect((await held(execution!.commandId)).lastError).toContain(OTHER);
+  });
+
+  it("delivers a person's proposal for the question that stood there when it was approved, however often the agent repeats it", async () => {
+    await w.observe(question("stood", "Which folder?"));
+    const first = await w.propose(w.alice, "stood", "The first one");
+    // The question changed before the reviewer decided. They saw the new one.
+    await w.observe(question("stood", "Which drive?"));
+    const { execution } = await w.decide(w.bob, first, "approve");
+    await w.observe(question("stood", "Which drive?")); await w.run(working("stood"), () => w.observe(question("stood", "Which drive?")));
+    expect((await w.command(execution!.commandId)).status).toBe("succeeded");
+    for (const [id, before, after] of [["stood-changed", question("stood-changed", "Which folder?"), question("stood-changed", "Which drive?")],
+      // When it was approved the agent asked nothing. Its first question is not what the text was meant for, and neither is a sign-in.
+      ["stood-idle", question("stood-idle", "Looking around", undefined, "TASK_STATE_WORKING"), question("stood-idle", "Which drive?")],
+      ["stood-sign-in", question("stood-sign-in", "Which folder?"), question("stood-sign-in", "Which folder?", undefined, "TASK_STATE_AUTH_REQUIRED")]] as const) {
+      await w.observe(before);
+      const proposal = await w.decide(w.bob, await w.propose(w.alice, id, "The first one"), "approve");
+      await w.observe(after); await w.run(working(id));
+      expect((await held(proposal.execution!.commandId)).lastError, id).toContain(OTHER);
+    }
+  });
+
+  it("delivers an approved text to an agent that does not wait for an answer, whatever it said meanwhile", async () => {
+    const { execution } = await w.decide(w.bob, await w.start(w.alice, "went-on"), "approve");
+    await w.observe(question("went-on", "I went on without you", undefined, "TASK_STATE_WORKING")); await w.run(working("went-on"));
     expect((await w.command(execution!.commandId)).status).toBe("succeeded");
   });
 

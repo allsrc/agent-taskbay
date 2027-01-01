@@ -17,7 +17,7 @@
 While your request is open, Agent Taskbay sends nothing else to its conversation: ordinary messages are refused, and only an approved message can arrive. Agent Taskbay cannot stop an agent from
 acting without approval, though, and nothing forces an agent to ask ([#16](https://github.com/allsrc/agent-taskbay/issues/16) tracks an optional "approval required" policy).
 
-**Use a context ID of its own for each conversation.** An open request holds every task with the same `contextId`. An agent that uses one fixed context ID for all its work is held everywhere by one request. IDs that differ only in capital letters or surrounding spaces or braces count as one.
+**Use a context ID of its own for each conversation.** An open request holds every task with the same `contextId`. An agent that uses one fixed context ID for all its work is held everywhere by one request. IDs that differ only in capital letters, or in braces, spaces or invisible characters around them, count as one.
 
 **Keep IDs to 512 characters.** Agent Taskbay stores longer task, context, message and artifact IDs in a short form. It then shows the task and holds its conversation, but cannot address the task when it sends.
 
@@ -96,7 +96,8 @@ Agent Taskbay records an execution for each approval and shows the task state it
 | Task not `INPUT_REQUIRED`, or the part is in an older message | No request |
 | Task finished before a decision | The request becomes `superseded`; a decision attempt answers `409` and authorizes nothing |
 | Not decided before `expiresAt` | The request becomes `expired`; deciding answers `409` |
-| Agent sends a new request | The old one is `superseded`. An approved text that was still queued is not sent (`A newer approval request opened first.`) |
+| Agent sends a new request | The old one is `superseded`. An approved text that was still queued is not sent (`Not sent: after this was approved, the agent asked for something else. …`) |
+| Agent asks another question without a request | The request stays open. If it is approved while the agent waits for the answer to the other question, the text is not sent (`Not sent: the agent now asks something else than what this was approved for. …`) |
 | Reviewer sets a different action | The approved revision is the edited one; its digest differs from what the agent proposed |
 
 - One live approval per task; there is no queue of requests per task.

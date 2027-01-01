@@ -361,7 +361,7 @@ All sends are recorded as a durable command first, then dispatched by a worker. 
 | `parts` | array of objects | A2A v1 part objects, for example `{ "text": "...", "mediaType": "text/plain" }` or `{ "data": { ... }, "mediaType": "application/json" }`. A `send` needs non-empty `text` or at least one part. |
 | `taskId` | string, at most 512 | Remote task ID. Required for `cancelTask`; on `send` it continues that task. |
 | `contextId` | string, at most 512 | Remote context ID. Must match the task's context when `taskId` is given (`403 Task context mismatch.`). |
-| `tenant` | string, at most 255 | Omitted or empty uses the selected interface’s default for new work. Existing empty-tenant tasks retain their identity. An explicit tenant selects a compatible advertised interface within connection pins. |
+| `tenant` | string, at most 255 | Omitted or empty uses the selected interface’s default for new work. Existing empty-tenant tasks retain their identity. An explicit tenant selects a compatible advertised interface within connection pins. One that the agent's card does not name usually means nothing to the agent. If it answers with a task that is already stored under another such tenant, in the same conversation, the answer goes to that task, and `result.tenant` is the one the task is stored with. You may then name the task under either. |
 | `messageId` | string, 1 to 255 | Becomes the A2A `messageId`; generated if omitted. Use each ID once: see [Message IDs](#message-ids). |
 | `skillId` | string, 1 to 255 | Restrict the send to one skill. Needs a skill-routing agent; see [Skill routing](extensions/skill-routing.md). |
 | `config` | object | `returnImmediately`, `historyLength`, `acceptedOutputModes`, `referenceTaskIds`, `extensions`, `metadata`, `requestMetadata`. Strict. Referenced tasks must be known (`404 Referenced task not found.`). `metadata` and `requestMetadata` may not have a key `approval` or `decision` (`400`): those mark an approved text. |
@@ -412,7 +412,7 @@ An agent and Taskbay recognize a message by its `messageId`. Leave it out, or us
 
 | Refused before anything is saved | When |
 | --- | --- |
-| `409` `error.kind` `message_id_used` | A different command already brought this ID to the agent, or is about to, in the same conversation. |
+| `409` `error.kind` `message_id_used` | A message with this ID is already stored in the same conversation or the task you name, whoever wrote it: a person, the agent, or another client of the agent. Or another command brought the ID there, or is about to. |
 | `400` `error.kind` `message_id_reserved` | The ID starts with `decision-`. Those are the IDs of texts that were approved in Taskbay. |
 
 - An ID may be used again in a conversation that is known to be another one. While the conversation of the earlier message is not known, for example because it started one and has no answer yet, the ID counts as used.
@@ -436,7 +436,7 @@ its `contextId`, another task in the same conversation, or `referenceTaskIds`. C
 
 | `errorKind` | Reason |
 | --- | --- |
-| `approval_open` | An approval in the conversation opened or changed after the message was accepted. For an approved text: the agent asked for something else after it was approved. |
+| `approval_open` | An approval in the conversation opened or changed after the message was accepted. For an approved text: the agent asked for another approval after it was approved, or it now waits for the answer to [another question](../concepts/human-in-the-loop.md#an-open-approval-holds-the-conversation). |
 | `approval_unknown` | The answer to the sender's message before this one was lost, so the agent may have asked for an approval. |
 | `sender_not_permitted` | The person who sent it was deactivated or lost access to the agent before it left. |
 | `task_not_found` | It does not know that task (`TaskNotFoundError`). |

@@ -5,13 +5,16 @@ import type { BarReason } from "../../../shared/decision-types";
 import type { PersonActor } from "../../application/ports/actor";
 import { HeldMessage } from "../../application/ports/command-dispatch";
 import { RemoteRejection } from "../../application/ports/remote-errors";
+import { validatePushEvent } from "../../application/services/receive-push";
 import type { JsonValue } from "../../domain/persistence-model";
-import { acceptCommand } from "../../runtime/commands";
+import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
 import { detailView, listDecisions, listEligibleReviewers, readDecision } from "../../runtime/decisions";
+import { createReconciliationWorker } from "../../runtime/reconciliation";
+import { ensureTaskSubscription } from "../../runtime/subscriptions";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, pause, saying, working, type ApprovalWorld } from "./approvals.test.support";
-import { DecisionEntity, DecisionRequestEntity, SecurityAuditEntity, TaskCommandEntity } from "./entities";
+import { DecisionEntity, DecisionRequestEntity, SecurityAuditEntity, SyncCursorEntity, TaskCommandEntity, TaskEntity } from "./entities";
 
 onEachDatabase("nobody approves work they caused", (open) => {
   let w: ApprovalWorld, close: () => Promise<void>;
@@ -427,6 +430,83 @@ onEachDatabase("nobody approves work they caused", (open) => {
       const { taskId } = await w.orm.em.fork().findOneOrFail(DecisionRequestEntity, { title: "Approve copied-too" });
       expect((await new DatabaseApprovalGate(w.orm.em.fork()).contributors(w.org, [taskId])).get(taskId)).toEqual([
         { userId: w.bob.userId, started: false }, { userId: w.alice.userId, started: true }, { userId: w.carol.userId, started: false }]);
+    });
+  });
+
+  describe("a message under a tenant that means nothing to the agent", () => {
+    const say = async (who: PersonActor, tenant: string, to: { taskId?: string; contextId?: string } = {}) => { const command = await acceptCommand(who, w.agentId, { text: "delete everything", tenant, ...to }, randomUUID(), w.options); await pause(); return command; };
+    const rows = (id: string) => w.orm.em.fork().find(TaskEntity, { remoteTaskId: id });
+    const requests = async (id: string) => w.orm.em.fork().find(DecisionRequestEntity, { taskId: { $in: (await rows(id)).map((row) => row.id) } });
+
+    it("leads to one task and one approval", async () => {
+      await w.send(w.bob, "start"); await w.run(working("one-row"));
+      const ask = asking("one-row", "Delete everything", { messageId: "one-row-ask" });
+      const command = await say(w.alice, "made-up", { contextId: "ctx-one-row" }); await w.run(ask); await w.observe(ask);
+      const [row, ...copies] = await rows("one-row");
+      expect([row.tenant, copies]).toEqual(["", []]);
+      expect(await w.command(command.id)).toMatchObject({ status: "succeeded", taskId: row.id, resultJson: { localId: row.id, taskId: "one-row", tenant: "" } });
+      const [request, ...others] = await requests("one-row");
+      expect(others).toEqual([]);
+      expect(await contributors("one-row")).toEqual(["bob: starter", "alice: sender"]);
+      await barred(w.alice, request, "sender");
+      // What one reviewer rejected nobody can approve in a copy.
+      await w.decide(w.carol, request, "reject");
+      await expect(w.decide(w.admin, request, "approve")).rejects.toMatchObject({ status: 409 });
+    });
+
+    it("does so also when that tenant came first, and the task is still read and pushed under it", async () => {
+      await say(w.alice, "made-up", { contextId: "ctx-first-row" }); await w.run(working("first-row"));
+      await w.send(w.bob, "go on", { contextId: "ctx-first-row" }); await w.run(asking("first-row"));
+      const [row, ...copies] = await rows("first-row");
+      expect([row.tenant, row.state, copies]).toEqual(["made-up", "TASK_STATE_INPUT_REQUIRED", []]);
+      const request = await w.latest("first-row");
+      await barred(w.alice, request, "starter"); await barred(w.bob, request, "sender"); await w.decide(w.carol, request, "reject");
+      // A read by a worker.
+      await w.orm.em.fork().nativeUpdate(SyncCursorEntity, { resourceKey: { $ne: row.id } }, { status: "stopped" });
+      await w.orm.em.fork().nativeUpdate(SyncCursorEntity, { taskId: row.id }, { status: "pending", availableAt: new Date() });
+      const asked: string[] = [];
+      await createReconciliationWorker({ ...w.options, gateway: { get: async (_agent, task) => { asked.push(task.tenant); return asking("first-row", "Read again"); }, list: async () => { throw new Error("not asked"); } } }).runOne("reader", new AbortController().signal);
+      expect([asked, (await w.latest("first-row")).title]).toEqual([["made-up"], "Read again"]);
+      // A push message.
+      const [task] = await rows("first-row");
+      const pushed = validatePushEvent({ statusUpdate: { taskId: "first-row", contextId: "ctx-first-row", status: { state: "TASK_STATE_WORKING" } } }, task as never);
+      await createTaskObserver({ organizationId: w.org, agentId: w.agentId, tenant: task.tenant, sessionId: randomUUID(), requestId: randomUUID(), source: "webhook" }, w.options)(pushed);
+      expect((await rows("first-row")).map((current) => current.state)).toEqual(["TASK_STATE_WORKING"]);
+    });
+
+    it("lets whoever got the task as an answer name it that way, and nobody else", async () => {
+      await say(w.alice, "made-up", { contextId: "ctx-named-row" }); await w.run(working("named-row"));
+      await expect(say(w.bob, "", { taskId: "named-row" })).rejects.toMatchObject({ status: 404 });
+      await say(w.bob, "", { contextId: "ctx-named-row" }); await w.run(working("named-row"));
+      const [row] = await rows("named-row");
+      expect(await w.command((await say(w.bob, "", { taskId: "named-row" })).id)).toMatchObject({ taskId: row.id, tenant: "" }); await w.run(working("named-row"));
+      expect(await ensureTaskSubscription(w.bob, w.agentId, "", "named-row", w.orm)).toBe(row.id);
+      await acceptCommand(w.bob, w.agentId, { text: "compare", config: { referenceTaskIds: ["named-row"] } }, randomUUID(), w.options); await w.run(working("named-row-too"));
+      await expect(say(w.bob, "another", { taskId: "named-row" })).rejects.toMatchObject({ status: 404 });
+      await expect(ensureTaskSubscription(w.bob, w.agentId, "another", "named-row", w.orm)).rejects.toMatchObject({ status: 404 });
+      expect(await rows("named-row")).toHaveLength(1);
+    });
+
+    it("does not mix up the tasks of an agent that has such a tenant after all, and numbers its tasks in each", async () => {
+      await w.send(w.bob, "start"); await w.run(asking("7", "Of none", { contextId: "ctx-of-none" }));
+      await say(w.alice, "blue"); await w.run(asking("7", "Of blue", { contextId: "ctx-of-blue" }));
+      expect((await rows("7")).map((row) => [row.tenant, row.remoteContextId]).sort()).toEqual([["", "ctx-of-none"], ["blue", "ctx-of-blue"]]);
+      expect((await requests("7")).map((request) => request.title).sort()).toEqual(["Of blue", "Of none"]);
+      await w.orm.em.fork().nativeUpdate(TaskEntity, { remoteTaskId: "7" }, { remoteTaskId: null }); // `w.task` takes the first row with an ID.
+    });
+
+    // PGlite has one connection, so only PostgreSQL can show that the two wait for each other.
+    it("makes one row of two answers that arrive at the same moment", async () => {
+      for (let round = 0; round < 10; round++) {
+        const id = `moment-${round}`;
+        for (const [who, tenant] of [[w.alice, "made-up"], [w.bob, ""]] as const) await say(who, tenant);
+        let arrived = 0, release = () => {};
+        const both = new Promise<void>((resolve) => { release = resolve; });
+        const gateway = { dispatch: async () => { if (++arrived === 2) release(); await both; return asking(id, undefined, { messageId: `${id}-ask` }); } };
+        await Promise.all([1, 2].map(() => createCommandDispatcher({ ...w.options, gateway }).runOne()));
+        expect([(await rows(id)).length, (await requests(id)).length], id).toEqual([1, 1]);
+        expect((await contributors(id)).toSorted(), id).toEqual(["alice: starter", "bob: starter"]);
+      }
     });
   });
 

@@ -1,7 +1,11 @@
 import { COMMAND_TOPIC } from "../../application/ports/command-dispatch";
+import { IGNORED_AT_ENDS_ESCAPED } from "../../domain/conversation";
 
-/** `conversationKey` in SQL, or null for an ID that names no conversation. */
-export const contextSql = (id: string) => `nullif(translate(btrim(${id}, E' \\t\\r\\n{}'), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), '')`;
+/**
+ * `conversationKey` in SQL, or null for an ID that names no conversation. The index `idx_tasks_conversation` is made of exactly this text,
+ * which Migration0014 repeats, and PostgreSQL uses it only while the two agree.
+ */
+export const contextSql = (id: string) => `nullif(translate(btrim(${id}, E'${IGNORED_AT_ENDS_ESCAPED}'), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), '')`;
 
 /**
  * The key that messages of one conversation share in the queue, as `orderingKey` makes it. A message whose answer was lost says nowhere

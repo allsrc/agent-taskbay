@@ -148,6 +148,11 @@ export class MikroOrmTaskRepository implements TaskRepository {
     return row?.id;
   }
 
+  async lockRemoteTask(agentId: string, remoteTaskId: string) {
+    // Two rows of one task under different tenants have nothing in common that could make one writer wait for the other.
+    await this.entityManager.getConnection().execute("select pg_advisory_xact_lock(hashtext(?))", [`task:${agentId}:${remoteTaskId}`], "all", this.entityManager.getTransactionContext());
+  }
+
   async countDiscovered(organizationId: string, agentId: string) {
     return this.entityManager.count(TaskEntity, { organizationId, agentId, origin: "discovered", $and: [taskFilter(this.access)] });
   }
