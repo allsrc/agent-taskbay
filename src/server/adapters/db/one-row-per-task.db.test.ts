@@ -26,7 +26,7 @@ onEachDatabase("a task that is found or tracked", (open, postgres) => {
   const requests = (title: string) => w.orm.em.fork().count(DecisionRequestEntity, { title });
   /** Automatic discovery: the worker lists the tasks of the agent, under no tenant. */
   const sweep = async (...events: JsonValue[]) => {
-    const em = () => w.orm.em.fork(), timestamp = new Date().toISOString(), list = { resourceKey: "", tenant: "" };
+    const em = () => w.orm.em.fork(), timestamp = new Date().toISOString(), list = { agentId: w.agentId, resourceKey: "", tenant: "" };
     const tasks = (events as Array<{ task: { status: object } }>).map(({ task }) => ({ task: { ...task, status: { ...task.status, timestamp } } }) as JsonValue);
     await em().nativeUpdate(SyncCursorEntity, {}, { status: "stopped" }); await em().nativeUpdate(SyncCursorEntity, list, { status: "pending", availableAt: new Date() });
     await createReconciliationWorker({ ...w.options, gateway: { get: async () => { throw new Error("not asked"); }, list: async () => ({ tasks, nextPageToken: "" }) } }).runOne("sweep", new AbortController().signal);
@@ -65,13 +65,15 @@ onEachDatabase("a task that is found or tracked", (open, postgres) => {
   ])("gets no second approval when it is %s at the moment in which the answer to a message arrives", async (way, store) => {
     const id = `moment-${way.split(" ")[0]}`, title = `Delete ${id}`, ask = asking(id, title, { messageId: `${id}-ask` });
     await w.send(w.alice, "start", { tenant: "made-up" });
-    // Nothing can be stored until both have looked for the task, or one of them waits for the other.
     const em = w.orm.em.fork(), sql = (text: string) => em.getConnection().execute<unknown[]>(text, [], "all", em.getTransactionContext());
+    await Promise.all([1, 2, 3].map(() => sql("select pg_sleep(0.1)"))); // Opens the connections, which can take longer than what follows.
+    // Nothing can be stored until both have looked for the task, or one of them waits for the other.
     await em.begin(); await sql("lock table tasks in share mode");
-    const both = Promise.all([w.run(ask), store(id, ask)]);
+    let stored: Promise<unknown> | undefined;
+    const answered = w.run(ask, async () => { stored = store(id, ask); }); // The agent has the task as soon as it has the message.
     const waiting = () => sql("select distinct pid from pg_locks where not granted and database = (select oid from pg_database where datname = current_database())");
-    try { await vi.waitFor(async () => expect(await waiting()).toHaveLength(2), { timeout: 10_000, interval: 20 }); } finally { await em.rollback(); }
-    await both;
+    try { await vi.waitFor(async () => expect(await waiting()).toHaveLength(2), { timeout: 20_000, interval: 20 }); } finally { await em.rollback(); }
+    await answered; await stored;
     expect([(await rows(id)).length, await requests(title), await w.contributors(id)]).toEqual([1, 1, ["alice: starter"]]);
-  });
+  }, 60_000);
 });
