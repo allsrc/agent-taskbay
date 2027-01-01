@@ -103,7 +103,7 @@ migrations table is rewritten to the single baseline. It is shown as schema v0 i
 
 **Extended-card snapshots (schema version 7).** The new `kind` column defaults existing cards to `public`. Upgrade every web and worker instance before anyone uses **Fetch** for an extended card. Earlier code reads the latest snapshot without checking its kind and could mistake an extended card for the public one. Use the stop, migrate, then restart order above; mixed-version operation after the first extended fetch is unsupported.
 
-**Command authors (schema version 14).** The migration adds nullable columns to `task_commands` (`actor_user_id`, `task_id`) and `security_audit_events` (`agent_id`, `task_id`, `surface`, `data_json`), and fills the two on `task_commands` from what is already stored. Audit rows are never changed.
+**Command authors (schema version 14).** The migration adds nullable columns to `task_commands` (`actor_user_id`, `task_id`, `dispatched_at`) and `security_audit_events` (`agent_id`, `task_id`, `surface`, `data_json`), and fills the first two on `task_commands` from what is already stored. Audit rows are never changed.
 
 - The supported order stays: stop the workers and the web process, migrate, start both.
 - If your installation rolls instead (Helm), replace the workers first. After the migration, web pods of the previous release report not ready (`schema: ahead`).

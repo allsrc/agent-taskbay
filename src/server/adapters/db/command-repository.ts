@@ -45,7 +45,7 @@ export class MikroOrmTaskCommandRepository implements TaskCommandRepository {
     const contexts = new Map(rows.map((row) => [row.id, [row.named, row.answered].filter((id): id is string => Boolean(id))]));
     return commands.map((command) => ({ command: this.record(command), contextIds: contexts.get(command.id)! }));
   }
-  async update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt" | "errorKind" | "taskId">) {
+  async update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt" | "errorKind" | "taskId" | "dispatchedAt">) {
     await this.entityManager.nativeUpdate(TaskCommandEntity, { organizationId, id }, changes);
   }
   private record(entity: TaskCommandEntity): TaskCommandRecord {
@@ -53,6 +53,6 @@ export class MikroOrmTaskCommandRepository implements TaskCommandRepository {
       action: entity.action, idempotencyKey: entity.idempotencyKey, messageId: entity.messageId,
       payloadDigest: entity.payloadDigest, payloadObjectKey: entity.payloadObjectKey, status: entity.status,
       resultJson: entity.resultJson ?? null, lastError: entity.lastError ?? null, errorKind: entity.errorKind ?? null,
-      actorUserId: entity.actorUserId ?? null, taskId: entity.taskId ?? null, createdAt: entity.createdAt, updatedAt: entity.updatedAt };
+      actorUserId: entity.actorUserId ?? null, taskId: entity.taskId ?? null, dispatchedAt: entity.dispatchedAt ?? null, createdAt: entity.createdAt, updatedAt: entity.updatedAt };
   }
 }

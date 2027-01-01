@@ -160,6 +160,8 @@ export interface TaskCommandRecord {
   actorUserId?: string | null;
   /** The task it belongs to, by local ID: the one the message named, else the one that answered. */
   taskId?: string | null;
+  /** When it was last handed over to be sent: it can wait in the queue for a while first. Null until then, and for commands of an older release. */
+  dispatchedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
