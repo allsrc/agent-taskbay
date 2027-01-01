@@ -679,7 +679,7 @@ Observed (development sign-in): a minimal body (`taskId`, `title`, `expiresAt`, 
 
 ### `GET /api/decisions/{decisionId}`
 
-`read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer", "origin" }`. `viewer` is `{ userId, membershipId, role, mayDecide, mayReject, barred }`. `origin` is `{ startedByUserId, outside }`: who started the task, or `outside: true` when it was started outside Taskbay by someone Taskbay does not know. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
+`read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer", "origin" }`. `viewer` is `{ userId, membershipId, role, mayDecide, mayEdit, mayReject, barred }`, as [above](#get-apidecisions). `origin` is `{ startedByUserId, outside }`: who started the task, or `outside: true` when it was started outside Taskbay by someone Taskbay does not know. `likely: true` is added when this person may have started it and nobody is known for certain. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
 Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer and delegate IDs, and `selfReview`: whether the reviewer had a part in the work (`false` on decisions made before this was recorded). Executions correlate each approval with the command it produced
 (`status`, `observedTaskState`). Reading refreshes execution status from the task. A non-UUID or invisible ID is `404 Decision request not found.`
 

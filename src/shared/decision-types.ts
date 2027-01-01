@@ -44,6 +44,6 @@ export interface DecisionDetail { request: DecisionRequestView; revisions: Decis
   people: Record<string, string>;
   /** The signed-in reviewer, so the page can explain why a decision is unavailable. */
   viewer: { userId: string; membershipId: string; role: string } & ReviewerStanding;
-  /** Who started the task. `outside`: it was started outside Taskbay, by someone Taskbay does not know. */
-  origin: { startedByUserId: string | null; outside: boolean } }
+  /** Who started the task. `likely`: only that they may have; nobody is known for certain. `outside`: it was started outside Taskbay, by someone Taskbay does not know. */
+  origin: { startedByUserId: string | null; likely?: true; outside: boolean } }
 export interface ReviewerOption { membershipId: string; displayName: string; role: string; self: boolean; barred: BarReason | null }
