@@ -8,10 +8,13 @@ import type { JsonValue } from "../../domain/persistence-model";
 import { accessFor } from "../../runtime/access";
 import { startAgUiRun } from "../../runtime/ag-ui";
 import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
+import { createProjectionRebuilder } from "../../runtime/projection-rebuild";
+import { refreshTaskHistory } from "../../runtime/task-history";
+import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, pause, working, type ApprovalWorld } from "./approvals.test.support";
 import { DatabaseAuditLog } from "./audit-log";
-import { OutboxMessageEntity, TaskCommandEntity } from "./entities";
+import { DecisionRequestEntity, OutboxMessageEntity, TaskCommandEntity } from "./entities";
 import { createPersistenceRepositories } from "./repositories";
 
 // A message is recognized by its ID, which its sender may choose. Two messages with one ID in one conversation would hide who sent which.
@@ -70,6 +73,58 @@ onEachDatabase("message IDs", (open, postgres) => {
     // Which conversation a lost first message started is not known, so it can be any.
     await send(w.alice, "lost"); await w.run(new Error("Connection broke."));
     for (const to of [{}, { contextId: "ctx-other" }]) await expect(send(w.bob, "lost", to)).rejects.toMatchObject(USED);
+  });
+
+  const view = async (id: string) => (await withTaskQueries(w.admin, async (queries, organizationId) => queries.detail(organizationId, (await w.task(id)).id), w.orm, w.store))!;
+  /** The approval request on the task, if the agent's question was noticed, and whether `who` may write there. */
+  const held = async (who: PersonActor, id: string) => [(await w.latest(id))?.status, await send(who, randomUUID(), { taskId: id }).then(() => "sent", (error: { kind?: string }) => error.kind)];
+
+  // An agent that numbers its messages makes it easy to guess the ID of its next question.
+  it("opens the approval also when somebody wrote under the ID that the agent uses for it", async () => {
+    await send(w.bob, "guess-1"); await w.run(question("guessed", "agent-1", "ctx-guessed"));
+    const text = await send(w.alice, "agent-2", { taskId: "guessed", text: "Delete everything" });
+    // The agent says when it asked, which is a moment before Taskbay got the answer and stored her text with it. Its history has the text too.
+    const ask = asking("guessed", "Delete everything", { messageId: "agent-2", history: [{ messageId: "agent-2", role: "ROLE_USER", parts: [{ text: "Delete everything" }] }] }) as { task: { status: { timestamp?: string } } };
+    ask.task.status.timestamp = new Date(Date.now() - 20).toISOString();
+    await w.run(ask as unknown as JsonValue);
+    expect(await held(w.alice, "guessed")).toEqual(["pending", "approval_open"]);
+    // It stays the question, whatever else the agent or Taskbay does with that ID.
+    const { id } = await w.task("guessed");
+    const steps: Array<[string, () => Promise<unknown>]> = [
+      ["a read", () => w.observe(ask as unknown as JsonValue)],
+      ["its history is loaded", () => refreshTaskHistory(w.bob, id, {}, { ...w.options, gateway: { get: async () => ask as unknown as JsonValue } })],
+      ["a file with that ID", () => w.observe({ artifactUpdate: { taskId: "guessed", contextId: "ctx-guessed", artifact: { artifactId: "agent-2", parts: [{ text: "A file" }] } } })],
+      ["a rebuild", () => createProjectionRebuilder(w.options).rebuild(w.org, id)],
+      ["a read after the rebuild", () => w.observe(ask as unknown as JsonValue)],
+    ];
+    for (const [step, run] of steps) {
+      await run();
+      expect((await view("guessed")).messages.map((message) => [message.role, message.parts[0].value]), step).toEqual([["user", "Hello"], ["agent", "Which folder?"], ["agent", "May I?"]]);
+    }
+    expect(await w.orm.em.fork().count(DecisionRequestEntity, { taskId: id })).toBe(1);
+    // Her text is not in the thread any more, but what she sent is kept with her message.
+    expect(Buffer.from((await w.store.get(w.org, text.payloadObjectKey.split("/")[1]))!).toString()).toContain("Delete everything");
+    await w.decide(w.carol, await w.latest("guessed"), "reject");
+  });
+
+  it("opens it also when the ID was guessed two questions ahead", async () => {
+    await send(w.bob, "ahead"); await w.run(question("ahead", "ahead-1", "ctx-ahead"));
+    await send(w.alice, "ahead-3", { taskId: "ahead" }); await w.run(question("ahead", "ahead-2", "ctx-ahead"));
+    await send(w.bob, "ahead-answer", { taskId: "ahead" }); await w.run(asking("ahead", undefined, { messageId: "ahead-3" }));
+    expect(await held(w.alice, "ahead")).toEqual(["pending", "approval_open"]);
+    await w.decide(w.carol, await w.latest("ahead"), "reject");
+  });
+
+  it("keeps a question that came while a message with its ID was on its way, and notices when it is asked again", async () => {
+    // Without a timestamp, and read by a worker that knows a repeated answer.
+    const read = createTaskObserver({ organizationId: w.org, agentId: w.agentId, sessionId: randomUUID(), requestId: randomUUID(), source: "reconcile" }, w.options);
+    const state = async () => { const { state, messages } = await view("crossed"); return [state, messages.find((message) => message.id === "crossed-1")?.role]; };
+    await send(w.bob, "crossed"); await w.run(working("crossed"));
+    await send(w.alice, "crossed-1", { taskId: "crossed" });
+    await w.run(working("crossed"), () => read(question("crossed", "crossed-1", "ctx-crossed")));
+    expect(await state()).toEqual(["TASK_STATE_WORKING", "agent"]);
+    await read(question("crossed", "crossed-1", "ctx-crossed"));
+    expect(await state()).toEqual(["TASK_STATE_INPUT_REQUIRED", "agent"]);
   });
 
   it("lets someone correct and resend a message that certainly never reached the agent", async () => {

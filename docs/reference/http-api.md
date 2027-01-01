@@ -417,6 +417,7 @@ An agent and Taskbay recognize a message by its `messageId`. Leave it out, or us
 
 - An ID may be used again in a conversation that is known to be another one. While the conversation of the earlier message is not known, for example because it started one and has no answer yet, the ID counts as used.
 - You may correct a message and send it again with the same ID when the first one certainly never reached the agent: its command is `failed`, or `rejected` with `errorKind` `approval_open`, `approval_unknown` or `sender_not_permitted`. A message that the agent refused counts as used, because the agent may have kept it.
+- If the agent asks something under the ID of your message, the thread shows its question in place of your text. Taskbay keeps what you sent with the command.
 - A retry with the same idempotency key is not a second message. It returns the first command.
 
 #### Messages that wait for an approval

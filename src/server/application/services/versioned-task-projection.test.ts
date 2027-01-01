@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { JsonValue, TaskEventRecord, TaskRecord } from "../../domain/persistence-model";
 import { taskTitle } from "../../../shared/task-view";
 import { eventDigest } from "./event-identity";
-import { reduceTaskLedger } from "./versioned-task-projection";
+import { reduceTaskLedger, replayTaskLedger } from "./versioned-task-projection";
 
 const task: TaskRecord = {
   id: "local", organizationId: "org", agentId: "agent", tenant: "tenant", remoteTaskId: "remote", remoteContextId: null,
@@ -142,5 +142,45 @@ describe("messages that only the agent's loaded history carries", () => {
   it("does not label the status message of the task, which the agent is saying now", () => {
     const current: JsonValue = { task: { id: "remote", status: { state: "TASK_STATE_INPUT_REQUIRED", message: msg("ask") }, history: [msg("a1")] } };
     expect(origins(reduceTaskLedger(task, "Agent", [loaded(1, current)]))).toEqual({ a1: "agent-history", ask: "received" });
+  });
+});
+
+// People choose the IDs of their messages, and an agent that numbers its own makes it easy to guess the next one.
+describe("a person's message with the ID of a question of the agent", () => {
+  const person = (id: string) => ({ messageId: id, role: "ROLE_USER", parts: [{ text: `text ${id}` }], metadata: { tone: "calm" } });
+  const agent = (id: string, text = `question ${id}`) => ({ messageId: id, role: "ROLE_AGENT", parts: [{ text }] });
+  const sent = (id: string): JsonValue => ({ message: { ...person(id), taskId: "remote" } });
+  const asks = (id: string, options: { text?: string; history?: JsonValue[]; second?: number } = {}): JsonValue => ({ task: { id: "remote", history: options.history ?? [],
+    status: { state: "TASK_STATE_INPUT_REQUIRED", message: agent(id, options.text), ...(options.second === undefined ? {} : { timestamp: new Date(options.second * 1000).toISOString() }) } } });
+  const ledger = (...events: JsonValue[]) => events.map((event, index) => row(index + 1, event));
+  /** The thread in order. A star marks what the agent asks. */
+  const thread = (...events: JsonValue[]) => reduceTaskLedger(task, "Agent", ledger(...events)).messages.map((message) => `${message.fromStatus ? "*" : ""}${String(message.parts[0].value)}`);
+
+  it("gives way to the question, whatever the clocks say, and the question stands last", () => {
+    expect(thread(sent("1"), sent("2"), asks("2", { second: 1.5 }))).toEqual(["text 1", "*question 2"]);
+    // The agent may ask under the same ID again, and its history may have both.
+    expect(thread(sent("1"), sent("2"), asks("2", { second: 1.5 }), asks("2", { second: 1.6, text: "another question" }))).toEqual(["text 1", "*another question"]);
+    const history = [person("1"), person("2")];
+    expect(thread(sent("1"), sent("2"), asks("2", { second: 1.5, history }), asks("2", { second: 1.5, history }))).toEqual(["text 1", "*question 2"]);
+    // An ID two questions ahead: the first question does not come after the second.
+    expect(thread(sent("1"), asks("q1"), sent("q3"), asks("q2"), sent("2"), asks("q3"))).toEqual(["text 1", "*question q1", "*question q2", "text 2", "*question q3"]);
+    const question = reduceTaskLedger(task, "Agent", ledger(sent("2"), asks("2"))).messages[0];
+    expect([question.metadata, question.timestamp]).toEqual([undefined, new Date(2000).toISOString()]);
+  });
+
+  it("does not take the place of a question that is there already, and still begins a turn", () => {
+    expect(thread(sent("1"), asks("2"), sent("2"))).toEqual(["text 1", "*question 2"]);
+    expect(replayTaskLedger(task, "Agent", ledger(sent("1"), asks("2"), sent("2"))).state.lastUser).toBe("2");
+  });
+
+  it("does not bring back an old question that arrives late", () => {
+    const late: JsonValue = { statusUpdate: { taskId: "remote", status: { state: "TASK_STATE_INPUT_REQUIRED", timestamp: new Date(2000).toISOString(), message: agent("2") } } };
+    expect(thread(sent("1"), sent("2"), asks("3", { second: 3 }), late)).toEqual(["text 1", "text 2", "*question 3"]);
+  });
+
+  it("leaves the order alone where both sides number their messages", () => {
+    const history = ["1", "2"].flatMap((id) => [person(id), agent(id)]);
+    const read = (...more: JsonValue[]): JsonValue => ({ task: { id: "remote", status: { state: "TASK_STATE_WORKING" }, history: [...history, ...more] } });
+    expect(thread(read(), sent("3"), read(person("3")), read(person("3")))).toEqual(["question 1", "question 2", "text 3"]);
   });
 });

@@ -94,16 +94,29 @@ export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: Task
 
   // Clocks are settled for the whole event before any message is projected.
   const prompt = object(status.message);
+  // Where one event has two messages under one ID, of a person and of the agent, the later one is meant.
+  const byUser = new Map(messages.map(({ id, message }) => [id, isUser(message.role)]));
   const current = messages.flatMap(({ id, message }) => {
-    const clock = stamp === -Infinity ? row.receivedAt.getTime() : stamp;
-    if (!work.tick(id, clock)) return [];
-    if (isUser(message.role)) work.state.turn = id;
+    const user = isUser(message.role), known = work.message(id);
+    if (user !== byUser.get(id)) return [];
+    // People choose the IDs of their messages, also one that the agent uses for its next question. That question must be seen all the same:
+    // it takes the place of their text whatever the clocks say, and no text of theirs takes its place. A status that arrives late asks nothing.
+    if (user && known?.role === "agent" && known.fromStatus) {
+      if (kind === "message") work.state.lastUser = id; // It begins a turn. Without one, an agent that asks the same again would seem to repeat itself.
+      return [];
+    }
+    const overText = !user && known?.role === "user";
+    if (overText && stale) return [];
     const fromStatus = prompt.messageId ? prompt.messageId === id : Boolean(status.message) && contentIdentity(prompt) === contentIdentity(message);
-    return [{ id, message: { ...message, role: isUser(message.role) ? "ROLE_USER" : "ROLE_AGENT", messageId: id }, fromStatus }];
+    const clock = stamp === -Infinity ? row.receivedAt.getTime() : stamp;
+    if (!work.tick(id, clock, overText && fromStatus)) return [];
+    if (user) work.state.turn = id;
+    return [{ id, message: { ...message, role: user ? "ROLE_USER" : "ROLE_AGENT", messageId: id }, fromStatus }];
   });
   for (const { id, message, fromStatus } of current) {
-    const seen = work.message(id) !== undefined;
-    const next = projectTaskEvent(work.viewOf([id], []), json({ message }), receivedAt, id, false);
+    // What is stored of another author's message with this ID is not a part of this one.
+    const seen = work.message(id)?.role === (isUser(message.role) ? "user" : "agent");
+    const next = projectTaskEvent(work.viewOf(seen ? [id] : [], []), json({ message }), receivedAt, id, false);
     const projected = next.messages.find((item) => item.id === id)!;
     // A message that only the agent's loaded history carries is labelled so. One Taskbay already had keeps its provenance, and one
     // that later arrives on a stream, push or command reply was received live after all. Taskbay's own re-reads do not count as live.
