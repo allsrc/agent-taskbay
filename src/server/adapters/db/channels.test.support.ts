@@ -11,7 +11,7 @@ export function channelStore(orm: MikroORM, organizationId: string) {
   const sql = <Row = Record<string, unknown>>(text: string, args: unknown[] = []) => orm.em.fork().getConnection().execute(text, args) as unknown as Promise<Row[]>;
   /** A channel that works, unless `over` says otherwise. */
   const newChannel = (kind: ChannelKind, over: Partial<ChannelRecord> = {}): ChannelRecord => { const now = new Date(); return { id: randomUUID(), organizationId, kind, state: "on", config: {}, secret: null, problem: null,
-    heardAt: now, checkedAt: null, checkAt: null, failures: 0, listeningSince: null, listenerUntil: null, createdAt: now, updatedAt: now, version: 0, ...over }; };
+    heardAt: now, checkedAt: null, checkAt: null, failures: 0, listeningSince: null, listenerUntil: null, stateSince: now, createdAt: now, updatedAt: now, version: 0, ...over }; };
   const channel = async (kind: ChannelKind, over: Partial<ChannelRecord> = {}) => (await run((channels) => channels.save(newChannel(kind, over))))!;
   const newAccount = (channelId: string, membershipId: string, over: Partial<AccountRecord> = {}): AccountRecord => { const now = new Date(); return { id: randomUUID(), organizationId, channelId, membershipId, state: "pending", externalId: null,
     label: null, address: null, notify: "needs_me", problem: null, pending: null, codeSentAt: null, codeAttempts: 0, createdAt: now, updatedAt: now, ...over }; };

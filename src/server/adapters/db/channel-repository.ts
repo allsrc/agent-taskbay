@@ -2,14 +2,14 @@ import { randomUUID } from "node:crypto";
 import type { EntityManager } from "@mikro-orm/core";
 import type { ChannelAdapter, ChannelCounts, ChannelNote, ChannelRepository, Destination, NewDelivery, NotSentRow, Settlement, ToldRow } from "../../application/ports/channels";
 import type { ClickRefusal } from "../../domain/card-view";
-import { MAX_CARDS_PER_HOUR, type AccountRecord, type Address, type ChannelKind, type ChannelRecord, type ChannelState, type DeliveryRecord, type Json, type MessageRef, type NotifyChoice, type PersonalChannelKind, type QuietHours } from "../../domain/channel-model";
+import { MAX_CARDS_PER_HOUR, type AccountRecord, type Address, type ChannelKind, type ChannelRecord, type ChannelState, type DeliveryRecord, type Json, type MessageRef, type NotifyChoice, type PersonalChannelKind, type QuietHours, type Sealed } from "../../domain/channel-model";
 import { cut, storable } from "../../../shared/storable";
 import { ChannelAccountEntity, ChannelDeliveryEntity, ChannelEntity, MembershipEntity } from "./entities";
 
 const channelRecord = (row: ChannelEntity): ChannelRecord => ({ id: row.id, organizationId: row.organizationId, kind: row.kind, state: row.state, config: row.configJson,
   secret: row.secretCiphertext && row.secretKeyId ? { ciphertext: row.secretCiphertext, keyId: row.secretKeyId } : null, problem: row.problem ?? null, heardAt: row.heardAt ?? null,
   checkedAt: row.checkedAt ?? null, checkAt: row.checkAt ?? null, failures: row.failures ?? 0, listeningSince: row.listeningSince ?? null, listenerUntil: row.listenerUntil ?? null,
-  createdAt: row.createdAt, updatedAt: row.updatedAt, version: row.version ?? 1 });
+  stateSince: row.stateSince, createdAt: row.createdAt, updatedAt: row.updatedAt, version: row.version ?? 1 });
 const accountRecord = (row: ChannelAccountEntity): AccountRecord => ({ id: row.id, organizationId: row.organizationId, channelId: row.channelId, membershipId: row.membershipId, state: row.state,
   externalId: row.externalId ?? null, label: row.label ?? null, address: row.addressJson ?? null, notify: row.notify, problem: row.problem ?? null, pending: row.pendingJson ?? null,
   codeSentAt: row.codeSentAt ?? null, codeAttempts: row.codeAttempts ?? 0, createdAt: row.createdAt, updatedAt: row.updatedAt });
@@ -31,6 +31,10 @@ const UNSENT = "messages_json = '[]'::jsonb";
 const OPEN = "request_id in (select id from decision_requests where status in ('pending', 'changes_requested'))";
 /** Everything a link held about the outside account. */
 const ENDED = "state = 'ended', external_id = null, label = null, address_json = null, problem = null, pending_json = null, updated_at = ?";
+/** When the present state began: before now if it stays the same. The first argument is the state, the second is now. */
+const STATE_SINCE = "state_since = case when state = ? then state_since else ?::timestamptz end";
+/** Turned off: nothing new goes out. */
+const TURNED_OFF: ReadonlySet<ChannelState> = new Set(["closing", "off"]);
 /** Adds the copy that the first argument names, unless it is known. The second argument is the same copy. */
 const WITH_COPY = "case when messages_json @> ?::jsonb then messages_json else messages_json || ?::jsonb end";
 
@@ -63,13 +67,19 @@ export class DatabaseChannelRepository implements ChannelRepository {
   async find(organizationId: string, kind: ChannelKind) { const row = await this.em.findOne(ChannelEntity, { organizationId, kind }, { refresh: true }); return row ? channelRecord(row) : undefined; }
   async findById(id: string) { const row = await this.em.findOne(ChannelEntity, { id }, { refresh: true }); return row ? channelRecord(row) : undefined; }
 
-  async counts(organizationId: string) {
+  async lockChannel(organizationId: string, kind: ChannelKind) {
+    await this.lockChannels("organization_id = ?", [organizationId]);
+    return this.find(organizationId, kind);
+  }
+
+  async counts(organizationId: string, now: Date) {
     const rows = await this.query<{ id: string } & ChannelCounts>(`select c.id, (select count(*)::int from channel_accounts a where a.channel_id = c.id and a.state = 'linked') as linked,
-        (select count(*)::int from channel_deliveries d where d.channel_id = c.id and d.status in ('pending', 'sending')) as waiting,
+        (select count(*)::int from channel_deliveries d where d.channel_id = c.id and ((d.status = 'sending' and d.lease_until > ?) or (d.status in ('pending', 'sending')
+          and (c.state not in ('closing', 'off') or (c.state = 'closing' and d.messages_json <> '[]'::jsonb))))) as waiting,
         (select count(*)::int from channel_deliveries d where d.channel_id = c.id and d.status = 'failed' and d.${UNSENT}) as "notSent",
         (select count(*)::int from decision_requests r join channel_deliveries d on d.request_id = r.id where r.organization_id = c.organization_id and r.status = 'pending'
           and d.channel_id = c.id and d.messages_json <> '[]'::jsonb) as "openCards"
-      from channels c where c.organization_id = ?`, [organizationId]);
+      from channels c where c.organization_id = ?`, [now, organizationId]);
     return new Map(rows.map(({ id, ...counts }) => [id, counts]));
   }
 
@@ -77,32 +87,41 @@ export class DatabaseChannelRepository implements ChannelRepository {
     await this.lockChannels("organization_id = ?", [channel.organizationId]);
     const values = [channel.state, JSON.stringify(channel.config), channel.secret?.ciphertext ?? null, channel.secret?.keyId ?? null, channel.problem, channel.heardAt, channel.checkedAt, channel.checkAt, channel.failures, channel.updatedAt];
     const [saved] = channel.version === 0
-      ? await this.query(`insert into channels (state, config_json, secret_ciphertext, secret_key_id, problem, heard_at, checked_at, check_at, failures, updated_at, id, organization_id, kind, created_at, version)
-          values (?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1) on conflict (organization_id, kind) do nothing returning id`, [...values, channel.id, channel.organizationId, channel.kind, channel.createdAt])
+      ? await this.query(`insert into channels (state, config_json, secret_ciphertext, secret_key_id, problem, heard_at, checked_at, check_at, failures, updated_at, state_since, id, organization_id, kind, created_at, version)
+          values (?, ?::jsonb, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1) on conflict (organization_id, kind) do nothing returning id`, [...values, channel.updatedAt, channel.id, channel.organizationId, channel.kind, channel.createdAt])
       : await this.query(`update channels set state = ?, config_json = ?::jsonb, secret_ciphertext = ?, secret_key_id = ?, problem = ?, heard_at = ?, checked_at = ?, check_at = ?, failures = ?, updated_at = ?,
-          version = version + 1 where id = ? and organization_id = ? and version = ? returning id`, [...values, channel.id, channel.organizationId, channel.version]);
+          ${STATE_SINCE}, version = version + 1 where id = ? and organization_id = ? and version = ? returning id`, [...values, channel.state, channel.updatedAt, channel.id, channel.organizationId, channel.version]);
     return saved && this.findById(saved.id);
   }
 
-  async setState(channel: Pick<ChannelRecord, "id" | "version">, from: readonly ChannelState[], to: ChannelState,
-    changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }) {
-    const { checkedAt, found, ...note } = changes;
+  async reseal(id: string, from: Sealed, to: Sealed) {
+    await this.lockChannels(OF_CHANNEL, [id]);
+    return (await this.query("update channels set secret_ciphertext = ?, secret_key_id = ? where id = ? and secret_ciphertext = ? and secret_key_id = ? returning id", [to.ciphertext, to.keyId, id, from.ciphertext, from.keyId])).length > 0;
+  }
+
+  async setState(channel: Pick<ChannelRecord, "id" | "version">, from: readonly ChannelState[], to: Exclude<ChannelState, "off">,
+    changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }, now: Date) {
     await this.lockChannels(OF_CHANNEL, [channel.id]);
-    return this.note(channel.id, { version: channel.version, state: { from, to } }, { ...note, ...(checkedAt ? { checkedAt } : {}), ...(found ? { found } : {}) });
+    return this.note(channel.id, { version: channel.version, state: { from, to } }, changes, now);
   }
 
   /** Writes what a worker learned, if the settings and the state are still the ones it worked with. The version stays. */
-  private async note(id: string, { version, state }: Pick<ChannelNote, "version" | "state">, changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }) {
+  private async note(id: string, { version, state }: Pick<ChannelNote, "version" | "state">, changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }, now: Date) {
     const sets: string[] = [], args: unknown[] = [];
     const set = (column: string, value: unknown, mark = "?") => { if (value !== undefined) { sets.push(`${column} = ${mark}`); args.push(value); } };
     set("state", state?.to); set("problem", changes.problem); set("failures", changes.failures); set("check_at", changes.checkAt); set("checked_at", changes.checkedAt);
     set("config_json", changes.found && JSON.stringify(storable(changes.found)), "config_json || ?::jsonb");
+    if (state) { sets.push(STATE_SINCE); args.push(state.to, now); }
     if (!sets.length) return false;
     return (await this.query(`update channels set ${sets.join(", ")} where id = ? and version = ?${state ? ` and state in (${marks(state.from)})` : ""} returning id`,
       [...args, id, version, ...state?.from ?? []])).length > 0;
   }
 
-  async heard(id: string, now: Date) { await this.query("update channels set heard_at = ? where id = ? and (heard_at is null or heard_at < ?)", [now, id, after(now, -MINUTE)]); }
+  async heard({ id, version }: Pick<ChannelRecord, "id" | "version">, now: Date) {
+    // The first request gives the cards their buttons, so writing it may wait. Every later one only tells how long ago the last was: if somebody holds the channel, that is left to the next.
+    await this.query(`update channels set heard_at = ? where id = ? and version = ? and (heard_at is null
+      or (heard_at < ? and exists (select 1 from channels where id = ? for no key update skip locked)))`, [now, id, version, after(now, -MINUTE), id]);
+  }
 
   async claimCheck(kinds: readonly PersonalChannelKind[], now: Date, leaseUntil: Date) {
     if (!kinds.length) return undefined;
@@ -115,6 +134,14 @@ export class DatabaseChannelRepository implements ChannelRepository {
     await this.lockChannels(OF_CHANNEL, [id]);
     await this.query(`update channel_deliveries set status = 'skipped', error_code = null, updated_at = ? where channel_id = ? and status = 'pending' and ${UNSENT}`, [now, id]);
     return this.touch("channel_id = ? and request_id in (select id from decision_requests where status = 'pending')", [id], now);
+  }
+
+  async endClosing({ id, version }: Pick<ChannelRecord, "id" | "version">, now: Date) {
+    await this.lockChannels(OF_CHANNEL, [id]);
+    if (!(await this.query("update channels set state = 'off', state_since = ?, check_at = null where id = ? and version = ? and state = 'closing' returning id", [now, id, version])).length) return false;
+    await this.query(`update channel_deliveries set status = 'skipped', error_code = null, lease_owner = null, lease_until = null, updated_at = ?
+      where channel_id = ? and ${UNSENT} and (status = 'pending' or (status = 'sending' and lease_until <= ?))`, [now, id, now]);
+    return true;
   }
 
   async forget(id: string, now: Date) {
@@ -212,8 +239,9 @@ export class DatabaseChannelRepository implements ChannelRepository {
     const known = new Set<string>();
     if (!deliveries.length) return known;
     const organizations = [...new Set(deliveries.map(({ organizationId }) => organizationId))];
-    await this.lockChannels(`organization_id in (${marks(organizations)})`, organizations);
-    for (const next of deliveries) {
+    // Whoever turned a channel off meanwhile has given up already what was not sent.
+    const working = new Set((await this.lockChannels(`organization_id in (${marks(organizations)})`, organizations)).filter(({ state }) => !TURNED_OFF.has(state)).map(({ id }) => id));
+    for (const next of deliveries.filter(({ channelId }) => working.has(channelId))) {
       const written = await this.query(`insert into channel_deliveries as d (id, organization_id, channel_id, account_id, kind, notification_id, request_id, revision, click_key, status, priority, messages_json, available_at, give_up_at, error_code, created_at, updated_at)
         values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 1, '[]'::jsonb, ?, ?, ?, ?, ?)
         on conflict (${next.kind === "card" ? "account_id, request_id, revision" : next.kind === "notice" ? "account_id, notification_id" : "id"}) do update set status = 'pending', priority = 1, attempts = 0, reply = null,
@@ -299,7 +327,7 @@ export class DatabaseChannelRepository implements ChannelRepository {
   }
 
   async settle(owner: string, delivery: DeliveryRecord, { row, channel, account }: Settlement, now: Date) {
-    await this.lockChannels("organization_id = ?", [delivery.organizationId]);
+    const locked = await this.lockChannels("organization_id = ?", [delivery.organizationId]);
     const [stored] = await this.query<{ held: boolean; forgotten: boolean }>("select status = 'sending' and lease_owner = ? as held, wanted = 0 as forgotten from channel_deliveries where id = ?", [owner, delivery.id]);
     const copy = row.message && JSON.stringify([row.message]);
     if (!stored?.held) {
@@ -310,7 +338,7 @@ export class DatabaseChannelRepository implements ChannelRepository {
     if (channel) {
       const { version, state, postAfter, updateAfter, ...changes } = channel;
       if (postAfter || updateAfter) await this.query("update channels set post_after = greatest(post_after, ?::timestamptz), update_after = greatest(update_after, ?::timestamptz) where id = ?", [postAfter ?? null, updateAfter ?? null, delivery.channelId]);
-      noted = await this.note(delivery.channelId, { version, state }, changes);
+      noted = await this.note(delivery.channelId, { version, state }, changes, now);
     }
     if (account) {
       const { problem, address } = account;
@@ -326,6 +354,8 @@ export class DatabaseChannelRepository implements ChannelRepository {
     else if (row.status === "pending") await this.query(`update channel_deliveries set status = 'pending', available_at = ?, attempts = attempts - ?, error_code = ${row.errorCode === undefined ? "error_code" : "?"}, ${free} where id = ?`,
       [row.availableAt ?? now, row.countAttempt === false ? 1 : 0, ...(row.errorCode === undefined ? [] : [row.errorCode]), ...freeArgs, delivery.id]);
     else await this.query(`update channel_deliveries set status = ?, error_code = ?, ${free} where id = ?`, [row.status, row.errorCode ?? null, ...freeArgs, delivery.id]);
+    // Nobody will take a message again that never was sent, once its channel was turned off.
+    if (TURNED_OFF.has(locked.find(({ id }) => id === delivery.channelId)!.state)) await this.query(`update channel_deliveries set status = 'skipped', error_code = null where id = ? and status = 'pending' and ${UNSENT}`, [delivery.id]);
     return { held: true, noted };
   }
 
@@ -343,11 +373,16 @@ export class DatabaseChannelRepository implements ChannelRepository {
   }
 
   async told(organizationId: string, requestId: string) {
-    const rows = await this.query<Omit<ToldRow, "at"> & { at: string | Date | null }>(`select u.display_name as name, c.kind, d.revision, d.status, d.error_code as "errorCode",
-        case when d.sent_at is not null then d.sent_at when d.status in ('pending', 'sending') then d.available_at end as at
-      from channel_deliveries d join channels c on c.id = d.channel_id join channel_accounts a on a.id = d.account_id join memberships m on m.id = a.membership_id join users u on u.id = m.user_id
-      where d.organization_id = ? and d.request_id = ? order by d.revision, d.created_at, u.display_name, d.id`, [organizationId, requestId]);
-    return rows.map((row) => ({ ...row, at: date(row.at) }));
+    // A notice counts only where a person has no card. Of several, the first that went out says since when they know of it, else one still waits, else the last was given up.
+    const rows = await this.query<Omit<ToldRow, "sentAt" | "dueAt"> & { sentAt: string | Date | null; dueAt: string | Date | null }>(`select u.display_name as name, c.kind, d.revision, d.status, d.error_code as "errorCode", d.sent_at as "sentAt",
+        case when d.status in ('pending', 'sending') and c.state <> 'off' then d.available_at end as "dueAt"
+      from (select d.*, a.membership_id from channel_deliveries d join channel_accounts a on a.id = d.account_id where d.request_id = ?
+        union all select * from (select distinct on (a.membership_id, d.channel_id) d.*, a.membership_id from notifications n join channel_deliveries d on d.notification_id = n.id join channel_accounts a on a.id = d.account_id
+          where n.organization_id = ? and n.subject_id = ? and not exists (select 1 from channel_deliveries k join channel_accounts o on o.id = k.account_id where k.request_id = n.subject_id and k.channel_id = d.channel_id and o.membership_id = a.membership_id)
+          order by a.membership_id, d.channel_id, d.sent_at, d.status in ('pending', 'sending') desc, d.created_at desc) notice) d
+        join channels c on c.id = d.channel_id join memberships m on m.id = d.membership_id join users u on u.id = m.user_id
+      where d.organization_id = ? order by d.revision nulls last, d.created_at, u.display_name, d.id`, [requestId, organizationId, requestId, organizationId]);
+    return rows.map((row) => ({ ...row, sentAt: date(row.sentAt), dueAt: date(row.dueAt) }));
   }
   async notSent(channelId: string, limit: number) {
     const rows = await this.query<Omit<NotSentRow, "at"> & { at: string | Date }>(`select d.id, u.display_name as name, coalesce(r.title, n.title, 'Link code') as what, d.error_code as "errorCode", d.updated_at as at

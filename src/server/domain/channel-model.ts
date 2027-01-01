@@ -49,7 +49,10 @@ export interface ChannelRecord { id: string; organizationId: string; kind: Chann
   failures: number;
   /** Only while a worker holds an outbound connection: since when it is up, and how long that is known. */
   listeningSince: Date | null; listenerUntil: Date | null;
-  createdAt: Date; updatedAt: Date;
+  /** When the present state began. The database keeps it: `save` reads only the state. */
+  stateSince: Date; createdAt: Date;
+  /** When a person last changed the settings, or turned the channel on or off. */
+  updatedAt: Date;
   /** Rises with every change of the settings; what a worker notes leaves it alone. 0: not stored yet. */
   version: number }
 

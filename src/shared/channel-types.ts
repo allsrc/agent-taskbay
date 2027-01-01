@@ -31,6 +31,8 @@ export interface ChannelSettingsView {
   /** Every secret that these settings need is stored. */
   hasSecret: boolean;
   problem: string | null;
+  /** When the settings were saved last, and since when `state` holds. Null until they are saved once. */
+  savedAt: string | null; stateSince: string | null;
   /** The last request that the platform provably sent. Without one, cards have no buttons. */
   heardAt: string | null; checkedAt: string | null;
   /** For a channel that receives over an outbound connection: since when it is up, null while it is down. Null for one that receives at an address. */
@@ -65,8 +67,11 @@ export interface MyNotificationSettingsView { channels: MyChannelView[]; quietHo
 // ---- an approval, and the agent page
 
 export interface ToldView {
-  /** `errorCode` also says why a message waits. */
-  sent: Array<{ name: string; channel: PersonalChannelKind; version: number; state: "waiting" | "sent" | "not_needed" | "not_sent"; at: string | null; errorCode: string | null }>;
+  /**
+   * `version` is null for a notice, as by email. `sentAt`: when it first went out, null if it never did. `dueAt`: when it, or a change of what is
+   * out, is sent next. `errorCode` also says why a message waits.
+   */
+  sent: Array<{ name: string; channel: PersonalChannelKind; version: number | null; state: "waiting" | "sent" | "not_needed" | "not_sent"; sentAt: string | null; dueAt: string | null; errorCode: string | null }>;
   /** When everyone else who may review is told (`ChannelPorts.everyoneElseAt`). Null when nobody is left, it happened, or the request is decided or assigned. */
   everyoneElseAt: string | null;
 }

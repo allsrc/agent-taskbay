@@ -1,5 +1,5 @@
 import type { CardFacts, CardView, ClickRefusal } from "../../domain/card-view";
-import type { AccountRecord, Address, ChannelKind, ChannelRecord, ChannelState, DeliveryRecord, Json, MessageRef, NotifyChoice, PersonalChannelKind, QuietHours, ShareAction, WaitReason } from "../../domain/channel-model";
+import type { AccountRecord, Address, ChannelKind, ChannelRecord, ChannelState, DeliveryRecord, Json, MessageRef, NotifyChoice, PersonalChannelKind, QuietHours, Sealed, ShareAction, WaitReason } from "../../domain/channel-model";
 import type { DecisionOutcome, DecisionRisk } from "../../domain/decision-model";
 import type { NotificationEvent, NotificationRecord } from "../../domain/notification-model";
 import type { OutboxMessageRecord } from "../../domain/persistence-model";
@@ -103,7 +103,7 @@ export interface Destination { accountId: string; channelId: string; kind: Perso
 export interface ChannelNote {
   /** Of the settings that the job opened. When they changed meanwhile, or the state is not one of `from`, only the pauses below are kept. */
   version: number;
-  state?: { from: readonly ChannelState[]; to: ChannelState };
+  state?: { from: readonly ChannelState[]; to: Exclude<ChannelState, "off"> };
   problem?: string | null; failures?: number; checkAt?: Date;
   /** No new message, and no update, before this time. The later of this and what is stored wins. */
   postAfter?: Date; updateAfter?: Date;
@@ -121,15 +121,22 @@ export interface Settled { held: boolean; noted: boolean }
 /** What administrators see about one channel, in numbers. */
 export interface ChannelCounts {
   linked: number;
-  /** Messages and changes that wait to be sent. */
+  /**
+   * Messages and changes that wait to be sent. While a channel is being turned off only changes of cards that are out. Once it is off only what a
+   * worker is sending right now: a card that still should change stays as it is until the channel is on again.
+   */
   waiting: number;
   notSent: number;
   /** Cards on the platform that belong to an open approval. */
   openCards: number;
 }
-export interface ToldRow { name: string; kind: PersonalChannelKind; revision: number; status: DeliveryRecord["status"];
-  /** When it was sent, or when it will be. */
-  at: Date | null; errorCode: string | null }
+export interface ToldRow { name: string; kind: PersonalChannelKind;
+  /** The version on the card. Null for a notice, which names none: so it is with email. */
+  revision: number | null; status: DeliveryRecord["status"];
+  /** When it first went out. With a `dueAt` as well it is out and waits for a change; without this it never was sent. */
+  sentAt: Date | null;
+  /** When it, or its change, is sent next. Null when nothing waits, and while the channel is off. */
+  dueAt: Date | null; errorCode: string | null }
 export interface NotSentRow { id: string; name: string; what: string; errorCode: string | null; at: Date }
 
 /**
@@ -148,20 +155,33 @@ export interface ChannelRepository {
   all(): Promise<ChannelRecord[]>;
   find(organizationId: string, kind: ChannelKind): Promise<ChannelRecord | undefined>;
   findById(id: string): Promise<ChannelRecord | undefined>;
-  counts(organizationId: string): Promise<ReadonlyMap<string, ChannelCounts>>;
-  /** A person's change of the settings, or of on and off. `version` 0 is a new channel. Undefined, and nothing is written, when somebody else saved first. */
+  counts(organizationId: string, now: Date): Promise<ReadonlyMap<string, ChannelCounts>>;
+  /** Before `save`: nobody else changes the channel until the transaction ends. Undefined when this kind was never set up. */
+  lockChannel(organizationId: string, kind: ChannelKind): Promise<ChannelRecord | undefined>;
+  /**
+   * A person's change of the settings, or of on and off. The record comes from `lockChannel` in the same transaction, because everything in it is
+   * written, also what a worker notes without raising `version`: `state`, `problem`, `heardAt`, `checkAt` and what a check found. `version` 0 is a
+   * new channel. Undefined, and nothing is written, when somebody else saved first.
+   */
   save(channel: ChannelRecord): Promise<ChannelRecord | undefined>;
+  /** The same secret, sealed with another key. Nothing else changes, not even `version`. False when `from` is not what is stored any more. */
+  reseal(id: string, from: Sealed, to: Sealed): Promise<boolean>;
   /**
    * What the worker found out. Nothing happens when the settings are not the ones the job opened, or the state is not one of `from`. `found` is
-   * what `check` answered as `config`: it is added to the settings, and what an administrator typed stays.
+   * what `check` answered as `config`: it is added to the settings, and what an administrator typed stays. To `off` a channel goes with `endClosing`.
    */
-  setState(channel: Pick<ChannelRecord, "id" | "version">, from: readonly ChannelState[], to: ChannelState, changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }): Promise<boolean>;
-  /** Notes a proven request, at most once a minute. */
-  heard(id: string, now: Date): Promise<void>;
+  setState(channel: Pick<ChannelRecord, "id" | "version">, from: readonly ChannelState[], to: Exclude<ChannelState, "off">, changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }, now: Date): Promise<boolean>;
+  /** Notes a request that was proven with these settings; nothing when they changed since. After the first one only its age changes, at most once a minute, and no request waits for that. */
+  heard(channel: Pick<ChannelRecord, "id" | "version">, now: Date): Promise<void>;
   /** A channel of one of these kinds whose check is due, for one worker until `leaseUntil`. */
   claimCheck(kinds: readonly PersonalChannelKind[], now: Date, leaseUntil: Date): Promise<ChannelRecord | undefined>;
   /** Turning off: wakes every card that is out so it loses its buttons, and gives up what never was sent. Returns how many cards have to change. */
   withdraw(id: string, now: Date): Promise<number>;
+  /**
+   * The step from `closing` to `off`. `ChannelHealth` takes it, and there is no other. What never was sent is given up, except what a worker is
+   * sending right now: `settle` gives that up, or keeps the message that arrived. False when the channel is not closing, or its settings changed.
+   */
+  endClosing(channel: Pick<ChannelRecord, "id" | "version">, now: Date): Promise<boolean>;
   /** Forgets settings, secret and links, and every message that is out. Only from `off`. Returns how many links ended, undefined when it was not off. */
   forget(id: string, now: Date): Promise<number | undefined>;
 
@@ -188,7 +208,7 @@ export interface ChannelRepository {
   /** Linked accounts of these people on channels that are `on`, `waiting`, `checking` or `broken`, email ones with a problem left out. One query. */
   destinations(organizationId: string, membershipIds: readonly string[]): Promise<Destination[]>;
 
-  /** Adds messages; an existing one that never was sent and does not wait any more is woken up again. Returns the accounts that had one already. */
+  /** Adds messages; an existing one that never was sent and does not wait any more is woken up again. Adds nothing for a channel that is `closing` or `off` by now. Returns the accounts that had one already. */
   plan(deliveries: readonly NewDelivery[], now: Date): Promise<ReadonlySet<string>>;
   /** For each account, when its card number `MAX_CARDS_PER_HOUR` for this agent, counted backwards, was or will be sent. Accounts with fewer are left out. */
   busyWith(agentId: string, accountIds: readonly string[]): Promise<ReadonlyMap<string, Date>>;
@@ -208,11 +228,12 @@ export interface ChannelRepository {
    * `notices`. Two updates of a channel are `pace.updateMs` apart. Only the card of a person who pressed may go one step early, and the next such card waits for that step.
    */
   claim(kind: PersonalChannelKind, owner: string, now: Date, leaseUntil: Date, options: { pace: ChannelAdapter["pace"]; notices: number }): Promise<DeliveryRecord[]>;
-  /** Fenced by the lease owner. After a lost lease only the message reference is kept, and nothing else is written; not even that when the channel was forgotten. `sent` goes back to waiting when the card changed meanwhile. */
+  /** Fenced by the lease owner. What never was sent is given up when the channel was turned off meanwhile. After a lost lease only the message reference is kept, and nothing else is written; not even that when the channel was forgotten. `sent` goes back to waiting when the card changed meanwhile. */
   settle(owner: string, delivery: DeliveryRecord, settlement: Settlement, now: Date): Promise<Settled>;
   byClickKey(channelId: string, clickKey: string): Promise<DeliveryRecord | undefined>;
   /** After a press: this card first, with the reason if it did not count, and a copy we did not know. A `refreshRequest` in the same transaction clears the reason, so it comes first. */
   answered(deliveryId: string, reply: ClickRefusal | null, copy: MessageRef | null, now: Date): Promise<void>;
+  /** Who was written to about a request: every card, and for a person who has none on a channel one line for all notices about it. */
   told(organizationId: string, requestId: string): Promise<ToldRow[]>;
   /** What was given up, newest first. */
   notSent(channelId: string, limit: number): Promise<NotSentRow[]>;

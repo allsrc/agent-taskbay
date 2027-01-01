@@ -805,7 +805,7 @@ const ChannelSchema = defineEntity({
     postAfter: p.datetime().nullable(), updateAfter: p.datetime().nullable(),
     /** The one worker that holds the outbound connection of a channel without an address. */
     listenerOwner: p.string().length(255).nullable(), listenerUntil: p.datetime().nullable(), listeningSince: p.datetime().nullable(),
-    createdAt: p.datetime(), updatedAt: p.datetime(), version: p.integer().default(1),
+    stateSince: p.datetime(), createdAt: p.datetime(), updatedAt: p.datetime(), version: p.integer().default(1),
   },
   uniques: [{ name: "uq_channels_org_kind", properties: ["organizationId", "kind"] }],
 });
@@ -852,7 +852,7 @@ const ChannelDeliverySchema = defineEntity({
   },
   checks: [{ name: "ck_channel_deliveries_kind", expression: "(kind = 'card' and request_id is not null and revision is not null and notification_id is null) or (kind = 'notice' and notification_id is not null and request_id is null) or (kind = 'code' and notification_id is null and request_id is null)" }],
   uniques: [{ name: "uq_channel_deliveries_card", properties: ["accountId", "requestId", "revision"] },
-    { name: "uq_channel_deliveries_notice", properties: ["accountId", "notificationId"] }, { name: "uq_channel_deliveries_click_key", properties: ["clickKey"] }],
+    { name: "uq_channel_deliveries_notice", properties: ["notificationId", "accountId"] }, { name: "uq_channel_deliveries_click_key", properties: ["clickKey"] }],
   indexes: [{ name: "idx_channel_deliveries_ready", properties: ["channelId", "status", "priority", "availableAt"] },
     { name: "idx_channel_deliveries_request", properties: ["requestId"] }, { name: "idx_channel_deliveries_age", properties: ["status", "updatedAt"] }],
 });

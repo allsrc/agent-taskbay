@@ -10,7 +10,7 @@ export class Migration0015_Channels extends Migration {
       "config_json" jsonb not null, "secret_ciphertext" text null, "secret_key_id" varchar(64) null, "problem" varchar(64) null, "heard_at" timestamptz null,
       "checked_at" timestamptz null, "check_at" timestamptz null, "failures" int not null default 0, "post_after" timestamptz null, "update_after" timestamptz null,
       "listener_owner" varchar(255) null, "listener_until" timestamptz null, "listening_since" timestamptz null,
-      "created_at" timestamptz not null, "updated_at" timestamptz not null, "version" int not null default 1, primary key ("id"));`);
+      "state_since" timestamptz not null, "created_at" timestamptz not null, "updated_at" timestamptz not null, "version" int not null default 1, primary key ("id"));`);
     this.addSql(`alter table "channels" add constraint "uq_channels_org_kind" unique ("organization_id", "kind");`);
     this.addSql(`create table "channel_accounts" ("id" uuid not null, "organization_id" uuid not null, "channel_id" uuid not null, "membership_id" uuid not null,
       "state" varchar(16) not null, "external_id" varchar(320) null, "label" varchar(200) null, "address_json" jsonb null, "notify" varchar(16) not null,
@@ -29,7 +29,7 @@ export class Migration0015_Channels extends Migration {
       constraint "ck_channel_deliveries_kind" check ((kind = 'card' and request_id is not null and revision is not null and notification_id is null)
       or (kind = 'notice' and notification_id is not null and request_id is null) or (kind = 'code' and notification_id is null and request_id is null)));`);
     this.addSql(`alter table "channel_deliveries" add constraint "uq_channel_deliveries_card" unique ("account_id", "request_id", "revision");`);
-    this.addSql(`alter table "channel_deliveries" add constraint "uq_channel_deliveries_notice" unique ("account_id", "notification_id");`);
+    this.addSql(`alter table "channel_deliveries" add constraint "uq_channel_deliveries_notice" unique ("notification_id", "account_id");`);
     this.addSql(`alter table "channel_deliveries" add constraint "uq_channel_deliveries_click_key" unique ("click_key");`);
     this.addSql(`create index "idx_channel_deliveries_ready" on "channel_deliveries" ("channel_id", "status", "priority", "available_at");`);
     this.addSql(`create index "idx_channel_deliveries_request" on "channel_deliveries" ("request_id");`);
