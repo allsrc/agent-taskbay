@@ -84,7 +84,7 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
         return { title: "Approval superseded", link, body: `${quote(request.title)} can no longer authorize anything`, recipients: await filterReadable([requester, request.assignedMembershipId], target) };
       case "approval.not_sent": {
         const now = (await ports.requests.listRequests(organizationId, { status: "pending", taskId: request.taskId }, 1))[0];
-        return { title: "Approved text was not sent", link: now ? `/approvals/${now.id}` : link, body: `${quote(request.title)}: ${agentName} asked for something else first`, recipients: await filterReadable([event.toMembershipId], target) };
+        return { title: "Approved text was not sent", link: now ? `/approvals/${now.id}` : link, body: `${quote(request.title)}: ${event.detail === "approval_unknown" ? `${agentName}'s answer to your last message was lost` : `${agentName} asked for something else first`}`, recipients: await filterReadable([event.toMembershipId], target) };
       }
       default: return undefined;
     }

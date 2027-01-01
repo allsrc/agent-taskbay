@@ -11,6 +11,8 @@ import type { JsonValue } from "../../domain/persistence-model";
 import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
 import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { detailView, listDecisions, listEligibleReviewers, readConversationApprovals, readDecision } from "../../runtime/decisions";
+import { createNotificationFanout } from "../../runtime/notification-delivery";
+import { listInbox } from "../../runtime/notifications";
 import { createReconciliationWorker } from "../../runtime/reconciliation";
 import { ensureTaskSubscription } from "../../runtime/subscriptions";
 import { createTaskObserver } from "../../runtime/task-persistence";
@@ -552,6 +554,35 @@ onEachDatabase("nobody approves work they caused", (open) => {
       await w.decide(w.alice, await w.latest("edit-lost"), "reject");
     });
 
+    it("does not leave once other work of the reviewer waits for an approval there, or the answer to their last message got lost", async () => {
+      const erin = await w.operator("erin");
+      const notSent = async (commandId: string, errorKind: string, told: string) => {
+        const before = w.delivered.length; await w.run(working("not reached")); expect(w.delivered).toHaveLength(before);
+        expect(await w.command(commandId)).toMatchObject({ status: "rejected", errorKind, lastError: expect.stringMatching(/^Not sent: the reviewer changed this text, and since then other work/) });
+        const fanout = createNotificationFanout(w.options); while (await fanout.runOne()) { /* All of them. */ }
+        expect((await listInbox(erin, { unreadOnly: true, limit: 20 }, w.options)).items.find((item) => item.kind === "approval.not_sent")).toMatchObject({ body: expect.stringContaining(told) });
+      };
+      // Hers still works when she changes the text that the agent asked for in Bob's task.
+      await w.send(w.bob, "start"); await w.run(working("edit-late")); await w.send(erin, "Delete the whole archive", { contextId: "ctx-edit-late" }); await w.run(working("edit-late-hers", "ctx-edit-late"));
+      await asksToo("edit-late");
+      const edited = await w.decide(erin, await w.latest("edit-late"), "edit", text);
+      await w.observe(asking("edit-late-hers", "Delete the whole archive", { contextId: "ctx-edit-late" }));
+      await notSent(edited.execution!.commandId, "approval_open", "asked for something else first");
+      // What the agent wrote itself leaves all the same, and so does what somebody without a part in hers changed.
+      await asksToo("edit-late", "Again"); const as = async (who: PersonActor, outcome: "approve" | "edit") => { await w.decide(who, await w.latest("edit-late"), outcome, outcome === "edit" ? text : {}); await w.run(working("edit-late")); };
+      await as(erin, "approve"); expect(w.delivered.at(-1)).toMatchObject({ text: "Yes: Again" });
+      await asksToo("edit-late", "Once more"); await as(w.carol, "edit"); expect(w.delivered.at(-1)).toMatchObject({ text: text.edit.text });
+      await w.decide(w.carol, await w.latest("edit-late-hers"), "reject");
+      // Her message has just left when she changes the text, which waits behind it. Then the answer to it is lost.
+      await w.send(w.bob, "start"); await w.run(working("edit-behind")); await w.observe(working("edit-behind-too", "ctx-edit-behind"));
+      await w.send(erin, "Delete the whole archive", { taskId: "edit-behind-too" });
+      let behind = "";
+      await createCommandDispatcher({ ...w.options, gateway: { dispatch: async (_agent, _command, _params, beforeSend) => {
+        await beforeSend?.(); await asksToo("edit-behind"); behind = (await w.decide(erin, await w.latest("edit-behind"), "edit", text)).execution!.commandId; throw new Error("broken");
+      } } }).runOne();
+      await notSent(behind, "approval_unknown", "answer to your last message was lost");
+    });
+
     it("may be written by anyone who may decide where people review their own work, or where only a person's proposal waits", async () => {
       await w.send(w.bob, "start"); await w.run(working("edit-free")); await w.send(w.alice, "too", { contextId: "ctx-edit-free" }); await w.run(working("edit-free-hers", "ctx-edit-free")); await asksToo("edit-free");
       const proposal = await w.propose(w.carol, "edit-free-hers", "Stop it");
@@ -561,6 +592,7 @@ onEachDatabase("nobody approves work they caused", (open) => {
       vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "allow");
       expect(await standing(w.alice, "edit-free")).toMatchObject({ mayDecide: true, mayEdit: true });
       expect(await w.decide(w.alice, await w.latest("edit-free"), "edit", text)).toMatchObject({ request: { status: "approved" } }); await w.run(working("edit-free"));
+      expect(w.delivered.at(-1)).toMatchObject({ text: text.edit.text });
     });
   });
 

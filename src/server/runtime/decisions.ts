@@ -12,7 +12,7 @@ import { AuthorizationError } from "../application/ports/identity";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { AcceptCommandService } from "../application/services/accept-command";
-import { barFor, loadEditable, loadInvolvement, mayApprove, reviewerStanding, sendBlock, withNobodyLeft } from "../application/services/approval-gate";
+import { barFor, loadEditBlocks, loadInvolvement, mayApprove, reviewerStanding, sendBlock, withNobodyLeft } from "../application/services/approval-gate";
 import { SystemAccess, personAccess } from "../application/services/access-policy";
 import { accessFor } from "./access";
 import { understoodExtensions } from "./agent-extensions";
@@ -74,7 +74,7 @@ export function decisionPorts(em: EntityManagerLike, access: Access, store: Arti
     mayOperate: (agentId, skillId) => access.allows(agentId, "operate", skillId),
     operators, gate,
     freshen: shared.freshen, notify: shared.notify, audit,
-    acceptCommand: (input) => new AcceptCommandService({ store, understoodExtensions: understoodExtensions() }).acceptWithin(
+    acceptCommand: (input) => new AcceptCommandService({ store, understoodExtensions: understoodExtensions(), selfReview: selfReviewAllowed() }).acceptWithin(
       { ...repositories, access: personAccess(access), audit, gate, operators },
       { agentId: input.agentId, tenant: input.tenant, action: "send", skillId: input.skillId ?? undefined, ...(input.parts ? { parts: input.parts } : { text: input.text }),
         taskId: input.taskRemoteId, contextId: input.contextId || undefined, messageId: input.messageId,
@@ -131,9 +131,9 @@ async function standings({ actor, gate, decisions, mayOperate, operators }: Deci
   const involved = await loadInvolvement({ gate, requests: decisions }, organizationId, requests);
   const selfReview = selfReviewAllowed(), now = new Date();
   const pending = [...new Set(requests.filter((request) => request.status === "pending").map((request) => request.taskId))];
-  const editable = selfReview ? new Set(pending) : await loadEditable(gate, organizationId, pending, actor.userId, now);
+  const notEditable = selfReview ? undefined : await loadEditBlocks(gate, organizationId, pending, actor.userId, now);
   const standing = (request: DecisionRequestRecord) => reviewerStanding(request, { actor, now, selfReview, mayOperate: mayOperate(request.agentId, request.skillId),
-    part: involved.part(request, actor.userId), likely: involved.likely(request.taskId, actor.userId), editable: editable.has(request.taskId) });
+    part: involved.part(request, actor.userId), likely: involved.likely(request.taskId, actor.userId), editable: !notEditable?.has(request.taskId) });
   // Where this person may not decide, somebody else should be able to.
   const waiting = requests.filter((request) => openRequest(request, now) && !standing(request).mayDecide);
   const stuck = await withNobodyLeft({ operators }, organizationId, waiting, (request, operator) => mayApprove(request, involved, selfReview, operator));

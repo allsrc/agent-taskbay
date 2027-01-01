@@ -8,6 +8,7 @@ import type { InboxBlock } from "../../../shared/inbox-types";
 import type { Access, PersonAccess } from "../ports/access";
 import type { ApprovalGate, HeldTask, LostAnswer, SendTarget, WaitingApproval } from "../ports/approval-gate";
 import type { PersonActor } from "../ports/actor";
+import type { HeldKind } from "../ports/command-dispatch";
 import type { DecisionPorts, DecisionRepository } from "../ports/decisions";
 import { storedId } from "./storable-event";
 
@@ -100,17 +101,19 @@ export async function loadInvolvement(ports: { gate: Pick<ApprovalGate, "contrib
 export const barFor = (request: DecisionRequestRecord, part: BarReason | null, selfReview: boolean) =>
   barReason(part, { selfReview, separationOfDuties: request.policy.separationOfDuties });
 
+type EditBlock = Extract<HeldKind, "approval_open" | "approval_unknown">;
 /**
- * Of the tasks under review, those whose approved text this person may also change. The text reaches the whole conversation, where it can pass
- * for the answer to another task. So nobody writes it who caused work there that waits for an approval, or whose last message there got no
- * answer: a chat message of theirs is held too. What they had to do with the task itself is for `barFor`.
+ * Of the tasks under review, those whose approved text this person may not change, and why. The text reaches the whole conversation, where it
+ * can pass for the answer to another task. So nobody writes it who caused work there that waits for an approval, or whose last message there
+ * got no answer: a chat message of theirs is held too. What they had to do with the task itself is for `barFor`.
  */
-export async function loadEditable(gate: Pick<ApprovalGate, "holding" | "unconfirmedTasks" | "contributors">, organizationId: string, taskIds: readonly string[], userId: string, now: Date): Promise<ReadonlySet<string>> {
+export async function loadEditBlocks(gate: Pick<ApprovalGate, "holding" | "unconfirmedTasks" | "contributors">, organizationId: string, taskIds: readonly string[], userId: string, now: Date): Promise<ReadonlyMap<string, EditBlock>> {
   const held = await gate.holding(organizationId, taskIds, now);
   const lost = await gate.unconfirmedTasks(organizationId, taskIds, userId);
   const others = (taskId: string) => held.get(taskId)?.asked.filter((id) => id !== taskId) ?? [];
   const contributors = await gate.contributors(organizationId, [...new Set(taskIds.flatMap(others))]);
-  return new Set(taskIds.filter((taskId) => !lost.has(taskId) && !others(taskId).some((id) => contributors.get(id)?.some((contributor) => contributor.userId === userId))));
+  const caused = (taskId: string) => others(taskId).some((id) => contributors.get(id)?.some((contributor) => contributor.userId === userId));
+  return new Map(taskIds.flatMap((taskId): Array<[string, EditBlock]> => (caused(taskId) ? [[taskId, "approval_open"]] : lost.has(taskId) ? [[taskId, "approval_unknown"]] : [])));
 }
 
 /** Why someone cannot settle a request that is open and has not run out: decide it, or write the new version that a reviewer asked for. */

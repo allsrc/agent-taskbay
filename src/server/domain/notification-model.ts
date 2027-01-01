@@ -17,7 +17,7 @@ export interface NotificationEvent {
   actorUserId?: string | null;
   fromMembershipId?: string | null;
   toMembershipId?: string | null;
-  /** approve | reject | edit | request_changes for decisions; auth | input for needs_input. */
+  /** approve | reject | edit | request_changes for decisions; auth | input for needs_input; for not_sent, why it was held back. */
   detail?: string;
 }
 

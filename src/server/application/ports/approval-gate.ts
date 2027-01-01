@@ -6,8 +6,8 @@ export interface SendTarget { taskId: string | null; contextId: string | null; r
 export interface WaitingApproval { id: string; taskId: string; title: string; status: DecisionRequestStatus; agentId: string; skillId: string | null; expiresAt: Date;
   /** The agent asked for it, not a person. */
   fromAgent: boolean }
-/** The approval that a command brings to the agent. */
-export interface Delivery { requestId: string; reviewerMembershipId: string }
+/** The approval that a command brings to the agent. `editorUserId`: the reviewer, if they changed the text while they approved it. */
+export interface Delivery { requestId: string; reviewerMembershipId: string; editorUserId: string | null }
 /** The question that an approved text was written for: what the agent asked in this task at this moment. */
 export interface ApprovedQuestion { taskId: string; askedAt: Date }
 /** What stands in the way of an answer to a task: an open request in its conversation, and the tasks there whose agent asked for an approval that is open or was not given. */

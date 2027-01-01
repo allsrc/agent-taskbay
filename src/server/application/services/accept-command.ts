@@ -170,7 +170,7 @@ export class AcceptCommandService {
     // Until the message is answered, nothing else in the database says which conversation it named.
     const conversation = task ? "" : conversationKey(request.contextId);
     await ports.outbox.enqueue({ id: randomUUID(), organizationId, topic: COMMAND_TOPIC, aggregateType: "TaskCommand", aggregateId: command.id,
-      orderingKey: orderingKey(request, task), payloadJson: { commandId: command.id, ...(conversation ? { conversation } : {}), ...(!delivery && !this.options.selfReview ? { separateDuties: true } : {}) }, availableAt: now, attempts: 0, status: "pending", leaseOwner: null,
+      orderingKey: orderingKey(request, task), payloadJson: { commandId: command.id, ...(conversation ? { conversation } : {}), ...(!this.options.selfReview ? { separateDuties: true } : {}) }, availableAt: now, attempts: 0, status: "pending", leaseOwner: null,
       leaseUntil: null, lastError: null, createdAt: now, processedAt: null });
     await ports.audit.append(organizationId, access.actor, { action: action === "send" ? "task.send.accepted" : "task.cancel.accepted", targetId: command.id,
       eventKey: `command:${command.id}`, agentId, taskId: command.taskId, ...(delivery ? { data: { approvalRequestId: delivery.requestId } } : {}) });

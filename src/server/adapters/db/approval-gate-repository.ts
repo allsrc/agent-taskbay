@@ -256,9 +256,9 @@ export class DatabaseApprovalGate implements ApprovalGate {
   }
 
   async delivery(commandId: string): Promise<Delivery | undefined> {
-    const [row] = await this.query<{ request_id: string; reviewer_membership_id: string }>(`select d.request_id, d.reviewer_membership_id
+    const [row] = await this.query<{ request_id: string; reviewer_membership_id: string; editor: string | null }>(`select d.request_id, d.reviewer_membership_id, case when d.outcome = 'edit' then d.reviewer_user_id end as editor
       from decision_executions x join decisions d on d.id = x.decision_id where x.command_id = ?`, [commandId]);
-    return row && { requestId: row.request_id, reviewerMembershipId: row.reviewer_membership_id };
+    return row && { requestId: row.request_id, reviewerMembershipId: row.reviewer_membership_id, editorUserId: row.editor };
   }
 
   async approvedQuestion(commandId: string): Promise<ApprovedQuestion | undefined> {

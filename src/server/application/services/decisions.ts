@@ -10,7 +10,7 @@ import type { Clock } from "../ports/clock";
 import type { AuditAction } from "../../../shared/audit-actions";
 import { DELIVERY_ID_PREFIX } from "../../../shared/approval-block";
 import { NO_EDIT_TEXT, barText } from "../../../shared/bar-text";
-import { barFor, loadEditable, loadInvolvement } from "./approval-gate";
+import { barFor, loadEditBlocks, loadInvolvement } from "./approval-gate";
 import { authorize, isAdministrator } from "./authorization";
 import { eventDigest } from "./event-identity";
 import type { JsonValue } from "../../domain/persistence-model";
@@ -287,7 +287,7 @@ export class DecisionService {
       if (barred && !rejects) throw new DecisionError(barText({ barred, likely: involved.likely(request.taskId, input.principal.userId) }), 403);
       if (request.assignedMembershipId && request.assignedMembershipId !== input.principal.membershipId && !isAdministrator(ports.actor) && !rejects)
         throw new DecisionError("This request is assigned to someone else.", 403);
-      if (edit && !this.selfReview && !(await loadEditable(ports.gate, org, [request.taskId], input.principal.userId, now)).has(request.taskId)) throw new DecisionError(NO_EDIT_TEXT, 403);
+      if (edit && !this.selfReview && (await loadEditBlocks(ports.gate, org, [request.taskId], input.principal.userId, now)).has(request.taskId)) throw new DecisionError(NO_EDIT_TEXT, 403);
       if (input.expectedRevision !== request.currentRevision) throw new DecisionError("A newer revision exists; review it before deciding.", 409);
 
       const revisions = await ports.decisions.revisions(org, request.id);

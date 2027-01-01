@@ -6,7 +6,7 @@ import { HeldMessage, SafeDispatchRetry, PermanentDispatchFailure } from "../por
 import { RemoteRejection } from "../ports/remote-errors";
 import { systemActor } from "../ports/actor";
 import type { JsonValue, OutboxMessageRecord, CommandStatus, TaskCommandRecord } from "../../domain/persistence-model";
-import { heldBehindLost, sendTarget } from "./approval-gate";
+import { heldBehindLost, loadEditBlocks, sendTarget } from "./approval-gate";
 import { asksSomethingElse } from "./approved-question";
 import { enqueueNotificationEvent } from "./notification-fanout";
 import { findNamedTask } from "./stored-task";
@@ -17,6 +17,9 @@ export const COMMAND_LEASE_MS = 60_000;
 /** For the person who approved a text that does not answer what the agent asks now: it asked for another approval, or it asks another question. */
 const NEWER_REQUEST = "Not sent: after this was approved, the agent asked for something else. Decide its newer request. If that one is closed already, request an approval for what the agent should be told.";
 const OTHER_QUESTION = "Not sent: the agent now asks something else than what this text was written for. Read its question, then answer it in the chat or request an approval for the answer.";
+/** For a reviewer who changed the text, where a message of theirs would be held as well. */
+const CHANGED_TEXT = "Not sent: the reviewer changed this text, and since then other work that they had a part in asked for an approval in this conversation, or the answer to their last message there was lost. Ask someone else to answer the agent, or request an approval for what the agent should be told.";
+
 export class CommandDispatcher {
   constructor(private readonly work: CommandUnitOfWork, private readonly gateway: A2ACommandGateway,
     private readonly store: ArtifactStore, private readonly sink: CommandResponseSink,
@@ -101,6 +104,7 @@ export class CommandDispatcher {
   /**
    * Holds back a message that must not go out any more (D9, D33): an approval in its conversation is open or changed since the message was
    * accepted, the answer to an earlier message of its sender was lost, or its sender lost access. The target is read from the message itself, so one that the previous release accepted is judged too.
+   * `separateDuties` was settled when the message was accepted: a worker may not know whether people may review their own work here.
    */
   private async check(command: TaskCommandRecord, params: Record<string, JsonValue>, separateDuties: boolean) {
     const { organizationId, agentId } = command;
@@ -117,12 +121,14 @@ export class CommandDispatcher {
         // So is a plain question that the author of the text did not see, whether it came before the approval or after.
         const question = await ports.gate.approvedQuestion(command.id);
         if (question && await asksSomethingElse(ports, organizationId, question)) throw new HeldMessage("approval_open", OTHER_QUESTION, delivery);
+        // Nobody else has read what the reviewer changed, and it reaches the whole conversation. So it is held where a message of theirs would be.
+        const block = question && separateDuties && delivery.editorUserId ? (await loadEditBlocks(ports.gate, organizationId, [question.taskId], delivery.editorUserId, now)).get(question.taskId) : undefined;
+        if (block) throw new HeldMessage(block, CHANGED_TEXT, delivery);
         return; // The decision was valid when it was made, so it is carried out whatever became of the reviewer.
       }
       if ((await ports.gate.blocking(organizationId, agentId, target, now, command.createdAt)).length)
         throw new HeldMessage("approval_open", "Not sent: an approval opened in this conversation first.");
       const sender = command.actorUserId ?? await ports.gate.sender(command.id);
-      // Whether it matters was settled when the message was accepted: a worker may not know how the installation is set up.
       const lost = separateDuties && sender ? await ports.gate.unconfirmed(organizationId, agentId, target, sender) : undefined;
       if (lost) throw new HeldMessage("approval_unknown", heldBehindLost(lost));
       if (sender && !await ports.mayOperate(organizationId, sender, { agentId, skillId: command.skillId ?? null }))
@@ -144,7 +150,7 @@ export class CommandDispatcher {
       await ports.audit.append(command.organizationId, systemActor("command-dispatch"), { action: "task.send.held", targetId: command.id,
         eventKey: `held:${command.id}`, agentId: command.agentId, taskId: command.taskId ?? null, data: { errorKind } });
       if (delivery) await enqueueNotificationEvent(ports.outbox, command.organizationId,
-        { kind: "approval.not_sent", subjectId: delivery.requestId, toMembershipId: delivery.reviewerMembershipId, ...(command.taskId ? { taskId: command.taskId } : {}) }, now);
+        { kind: "approval.not_sent", subjectId: delivery.requestId, toMembershipId: delivery.reviewerMembershipId, ...(command.taskId ? { taskId: command.taskId } : {}), ...(errorKind ? { detail: errorKind } : {}) }, now);
     });
   }
 }
