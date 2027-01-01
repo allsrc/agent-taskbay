@@ -48,7 +48,11 @@ async function contract(config: DatabaseConfig, directory: string) {
     const outsider = await provisionIdentity(orm.em.fork(), { ...input, subject: "outside", organizationId: foreign.id, role: "operator" });
     const viewer = await provisionIdentity(orm.em.fork(), { ...input, subject: "viewer", role: "viewer" });
     const token = opaqueToken(); const expiry = new Date(Date.now() + 60_000);
+    const signedIn = async () => (await orm.em.fork().findOneOrFail(MembershipEntity, { id: admin.membershipId })).signedInAt ?? null;
+    expect(await signedIn()).toBeNull();
     await identities().createSession(tokenHash(token), admin, expiry);
+    const since = await signedIn();
+    expect(Date.now() - since!.getTime()).toBeLessThan(60_000);
     expect(await identities().resolveSession(tokenHash(token), new Date())).toEqual(admin);
     expect(await identities().resolveSession(tokenHash(token), expiry)).toBeUndefined();
     expect(await identities().resolveSession(tokenHash(opaqueToken()), new Date())).toBeUndefined();
@@ -113,6 +117,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await orm.close(true); orm = await createDatabaseOrm(config);
     expect((await identities().resolveSession(tokenHash(token), new Date()))?.role).toBe("viewer");
     await identities().revokeSession(tokenHash(token));
+    expect(await signedIn(), "signing out changes nothing about when somebody signed in").toEqual(since);
     expect(await identities().resolveSession(tokenHash(token), new Date())).toBeUndefined();
     expect(await orm.migrator.checkSchema()).toBe(false);
   } finally { await orm.close(true); }
