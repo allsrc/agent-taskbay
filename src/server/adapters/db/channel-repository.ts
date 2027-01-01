@@ -27,6 +27,8 @@ const UPDATE_FOR_MS = 7 * 86_400_000;
 const MINUTE = 60_000;
 /** Nothing of this message is on the platform yet. */
 const UNSENT = "messages_json = '[]'::jsonb";
+/** The approval of this message may still be decided. */
+const OPEN = "request_id in (select id from decision_requests where status in ('pending', 'changes_requested'))";
 /** Everything a link held about the outside account. */
 const ENDED = "state = 'ended', external_id = null, label = null, address_json = null, problem = null, pending_json = null, updated_at = ?";
 /** Adds the copy that the first argument names, unless it is known. The second argument is the same copy. */
@@ -57,6 +59,7 @@ export class DatabaseChannelRepository implements ChannelRepository {
   // ---- settings
 
   async list(organizationId: string) { return (await this.em.find(ChannelEntity, { organizationId }, { refresh: true, orderBy: { kind: "asc" } })).map(channelRecord); }
+  async all() { return (await this.em.find(ChannelEntity, {}, { refresh: true, orderBy: { id: "asc" } })).map(channelRecord); }
   async find(organizationId: string, kind: ChannelKind) { const row = await this.em.findOne(ChannelEntity, { organizationId, kind }, { refresh: true }); return row ? channelRecord(row) : undefined; }
   async findById(id: string) { const row = await this.em.findOne(ChannelEntity, { id }, { refresh: true }); return row ? channelRecord(row) : undefined; }
 
@@ -82,18 +85,18 @@ export class DatabaseChannelRepository implements ChannelRepository {
   }
 
   async setState(channel: Pick<ChannelRecord, "id" | "version">, from: readonly ChannelState[], to: ChannelState,
-    changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; config?: Json }) {
-    const { checkedAt, config, ...note } = changes;
+    changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }) {
+    const { checkedAt, found, ...note } = changes;
     await this.lockChannels(OF_CHANNEL, [channel.id]);
-    return this.note(channel.id, { version: channel.version, state: { from, to } }, { ...note, ...(checkedAt ? { checkedAt } : {}), ...(config ? { config } : {}) });
+    return this.note(channel.id, { version: channel.version, state: { from, to } }, { ...note, ...(checkedAt ? { checkedAt } : {}), ...(found ? { found } : {}) });
   }
 
   /** Writes what a worker learned, if the settings and the state are still the ones it worked with. The version stays. */
-  private async note(id: string, { version, state }: Pick<ChannelNote, "version" | "state">, changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; config?: Json }) {
+  private async note(id: string, { version, state }: Pick<ChannelNote, "version" | "state">, changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }) {
     const sets: string[] = [], args: unknown[] = [];
     const set = (column: string, value: unknown, mark = "?") => { if (value !== undefined) { sets.push(`${column} = ${mark}`); args.push(value); } };
     set("state", state?.to); set("problem", changes.problem); set("failures", changes.failures); set("check_at", changes.checkAt); set("checked_at", changes.checkedAt);
-    set("config_json", changes.config && JSON.stringify(storable(changes.config)), "?::jsonb");
+    set("config_json", changes.found && JSON.stringify(storable(changes.found)), "config_json || ?::jsonb");
     if (!sets.length) return false;
     return (await this.query(`update channels set ${sets.join(", ")} where id = ? and version = ?${state ? ` and state in (${marks(state.from)})` : ""} returning id`,
       [...args, id, version, ...state?.from ?? []])).length > 0;
@@ -118,7 +121,7 @@ export class DatabaseChannelRepository implements ChannelRepository {
     if ((await this.lockChannels(OF_CHANNEL, [id])).find((channel) => channel.id === id)?.state !== "off") return undefined;
     const ended = await this.query(`update channel_accounts set ${ENDED} where channel_id = ? and state <> 'ended' returning id`, [now, id]);
     // What was sent stays on record. IDs of messages mean nothing in another workspace.
-    await this.query(`update channel_deliveries set status = case when status in ('pending', 'sending') then case when ${UNSENT} then 'skipped' else 'sent' end else status end, messages_json = '[]'::jsonb,
+    await this.query(`update channel_deliveries set status = case when not ${UNSENT} then 'sent' when status in ('pending', 'sending') then 'skipped' else status end, messages_json = '[]'::jsonb, wanted = 0,
       lease_owner = null, lease_until = null, updated_at = ? where channel_id = ?`, [now, id]);
     await this.query(`update channels set config_json = '{}'::jsonb, secret_ciphertext = null, secret_key_id = null, problem = null, heard_at = null, checked_at = null, check_at = null, failures = 0, post_after = null,
       update_after = null, listener_owner = null, listener_until = null, listening_since = null, updated_at = ?, version = version + 1 where id = ?`, [now, id]);
@@ -232,8 +235,8 @@ export class DatabaseChannelRepository implements ChannelRepository {
   }
 
   /** Raises `wanted` of the messages that wait or have a copy on the platform. The others keep their time, so quiet hours hold. */
-  private async touch(which: string, args: readonly unknown[], now: Date) {
-    return (await this.query(`update channel_deliveries set wanted = wanted + 1, reply = null, updated_at = ?, attempts = case when status = 'sending' then attempts else 0 end,
+  private async touch(which: string, args: readonly unknown[], now: Date, priority = "least(priority, 2)") {
+    return (await this.query(`update channel_deliveries set wanted = wanted + 1, reply = null, priority = ${priority}, updated_at = ?, attempts = case when status = 'sending' then attempts else 0 end,
         give_up_at = case when ${UNSENT} then give_up_at else greatest(give_up_at, ?::timestamptz) end, available_at = case when ${UNSENT} then available_at else ?::timestamptz end,
         status = case when status = 'sending' then status else 'pending' end
       where ${which} and kind = 'card' and (status in ('pending', 'sending') or messages_json <> '[]'::jsonb) returning id`,
@@ -246,7 +249,8 @@ export class DatabaseChannelRepository implements ChannelRepository {
   async refreshAccounts(accountIds: readonly string[], now: Date) {
     if (!accountIds.length) return 0;
     await this.lockChannels(ofAccounts(accountIds), accountIds);
-    return this.touch(`account_id in (${marks(accountIds)})`, accountIds, now);
+    // Somebody may have years of closed cards. They wait behind everything else, unless they waited for another reason already.
+    return this.touch(`account_id in (${marks(accountIds)})`, accountIds, now, `case when ${OPEN} then least(priority, 2) when status in ('pending', 'sending') then priority else 3 end`);
   }
   async refresh(deliveryId: string, now: Date) {
     await this.lockChannels(OF_DELIVERY, [deliveryId]);
@@ -280,9 +284,9 @@ export class DatabaseChannelRepository implements ChannelRepository {
         and not exists (select 1 from channel_deliveries o where o.account_id = d.account_id and o.status = 'sending' and o.lease_until > ? and o.id <> d.id)
       order by d.priority, d.available_at, d.id limit 1 for update of d skip locked`, [kind, now, now, now, after(now, -1000), after(now, pace.updateMs), now, now]);
     if (!next) return [];
-    // Also what is due within a minute: notices by mail wait that long on purpose, and one mail is better than two.
-    const more = next.kind === "notice" && next.is_new && notices > 1 ? await this.query(`select id from channel_deliveries where account_id = ? and id <> ? and kind = 'notice' and status = 'pending' and ${UNSENT}
-      and available_at <= ? order by available_at, id limit ? for update skip locked`, [next.account_id, next.id, after(now, MINUTE), notices - 1]) : [];
+    // Also what is due within a minute: notices by mail wait that long on purpose, and one mail is better than two. And the rest of a mail whose worker went away.
+    const more = next.kind === "notice" && next.is_new && notices > 1 ? await this.query(`select id from channel_deliveries where account_id = ? and id <> ? and kind = 'notice' and ${UNSENT}
+      and (status = 'pending' and available_at <= ? or status = 'sending' and lease_until <= ?) order by available_at, id limit ? for update skip locked`, [next.account_id, next.id, after(now, MINUTE), now, notices - 1]) : [];
     const column = next.is_new ? "post_after" : "update_after";
     await this.query(`update channels set ${column} = greatest(${column}, ?::timestamptz) where id = ?`, [after(now, next.is_new ? pace.postMs : pace.updateMs), next.channel_id]);
     const ids = [next.id, ...more.map(({ id }) => id)];
@@ -291,10 +295,10 @@ export class DatabaseChannelRepository implements ChannelRepository {
 
   async settle(owner: string, delivery: DeliveryRecord, { row, channel, account }: Settlement, now: Date) {
     await this.lockChannels("organization_id = ?", [delivery.organizationId]);
-    const [stored] = await this.query<{ held: boolean }>("select status = 'sending' and lease_owner = ? as held from channel_deliveries where id = ?", [owner, delivery.id]);
+    const [stored] = await this.query<{ held: boolean; forgotten: boolean }>("select status = 'sending' and lease_owner = ? as held, wanted = 0 as forgotten from channel_deliveries where id = ?", [owner, delivery.id]);
     const copy = row.message && JSON.stringify([row.message]);
     if (!stored?.held) {
-      if (stored && copy) { await this.query(`update channel_deliveries set messages_json = ${WITH_COPY}, updated_at = ? where id = ?`, [copy, copy, now, delivery.id]); await this.touch("id = ?", [delivery.id], now); }
+      if (stored && copy && !stored.forgotten) { await this.query(`update channel_deliveries set messages_json = ${WITH_COPY}, updated_at = ? where id = ?`, [copy, copy, now, delivery.id]); await this.touch("id = ?", [delivery.id], now); }
       return { held: false, noted: false };
     }
     let noted = false;
@@ -329,7 +333,7 @@ export class DatabaseChannelRepository implements ChannelRepository {
     await this.lockChannels(OF_DELIVERY, [deliveryId]);
     const known = copy && JSON.stringify([copy]);
     await this.query(`update channel_deliveries set reply = ?, priority = 0, wanted = wanted + 1, attempts = case when status = 'sending' then attempts else 0 end, available_at = ?,
-      give_up_at = greatest(give_up_at, ?::timestamptz), updated_at = ?, status = case when status = 'sending' then status else 'pending' end${known ? `, messages_json = ${WITH_COPY}` : ""} where id = ?`,
+      give_up_at = greatest(give_up_at, ?::timestamptz), updated_at = ?, status = case when status = 'sending' then status else 'pending' end${known ? `, messages_json = ${WITH_COPY}` : ""} where id = ? and wanted > 0`,
     [reply, now, after(now, UPDATE_FOR_MS), now, ...(known ? [known, known] : []), deliveryId]);
   }
 

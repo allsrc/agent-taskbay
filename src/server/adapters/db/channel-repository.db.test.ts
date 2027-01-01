@@ -56,10 +56,20 @@ onEachDatabase("the channel repository", (open, postgres) => {
   });
 
   it("ignores what a worker learned about older settings, or in another state", async () => {
-    const set = (version: number, from: ChannelRecord["state"][]) => store.run((channels) => channels.setState({ id: slack.id, version }, from, "broken", { problem: "token", failures: 2, checkAt: at(300) }));
+    const set = (version: number, from: ChannelRecord["state"][]) => store.run((channels) => channels.setState({ id: slack.id, version }, from, "broken", { problem: "token", failures: 2, checkAt: at(300), found: { team: `T${version}` } }));
     await store.run((channels) => channels.save({ ...slack, config: { a: 1 } }));
     expect([await set(1, ["on"]), await set(2, ["waiting"]), await set(2, ["on"])]).toEqual([false, false, true]);
-    expect(await store.run((channels) => channels.findById(slack.id))).toMatchObject({ state: "broken", problem: "token", failures: 2, version: 2, config: { a: 1 } });
+    expect(await store.run((channels) => channels.findById(slack.id))).toMatchObject({ state: "broken", problem: "token", failures: 2, version: 2, config: { a: 1, team: "T2" } });
+  });
+  it("adds what a check found to what an administrator typed", async () => {
+    const found = (names: Record<string, string>) => store.run((channels) => channels.setState(slack, ["on"], "on", { checkedAt: at(1), found: names }));
+    await store.sql("update channels set config_json = ?::jsonb", [JSON.stringify({ receive: "connection", publicOrigin: "https://hooks.example.com" })]);
+    await found({ teamId: "T1", teamName: "Old name" }); await found({ teamId: "T1", teamName: "New \u0000 name" });
+    expect((await store.run((channels) => channels.findById(slack.id)))?.config).toEqual({ receive: "connection", publicOrigin: "https://hooks.example.com", teamId: "T1", teamName: "New \uFFFD name" });
+  });
+  it("lists the channels of every organization", async () => {
+    const email = await store.channel("email", { state: "off" });
+    expect((await store.run((channels) => channels.all())).map(({ id }) => id)).toEqual([slack.id, email.id].sort());
   });
 
   it("gives a check to one worker, and notes a request at most once a minute", async () => {
@@ -220,6 +230,36 @@ onEachDatabase("the channel repository", (open, postgres) => {
     expect((await store.sql("select 1 from channel_deliveries where status = 'sent' and messages_json = '[]'")).length).toBe(1);
   });
 
+  it("takes the rest of a mail together when its worker went away", async () => {
+    const email = await store.channel("email"), account = await store.linked(email.id, world.alice.membershipId, "a@example.com"), MAIL = { pace: { postMs: 2400, updateMs: 2400 }, notices: 20 };
+    for (let count = 0; count < 5; count++) { const id = randomUUID();
+      await store.sql("insert into notifications (id, organization_id, kind, title, body, link, created_at) values (?, ?, 'test', 'T', 'B', '/', now())", [id, world.org]);
+      await store.run((channels) => channels.plan([{ ...store.card({ channelId: email.id, accountId: account }, id), kind: "notice", notificationId: id, requestId: null, revision: null, availableAt: at(0) }], at(0))); }
+    const take = (owner: string, seconds: number) => store.run((channels) => channels.claim("email", owner, at(seconds), at(seconds + 180), MAIL));
+    expect([(await take("dies", 0)).length, (await take("next", 179)).length]).toEqual([5, 0]);
+    expect((await take("next", 180)).map(({ attempts }) => attempts)).toEqual([2, 2, 2, 2, 2]);
+  });
+
+  it("sends a fresh change before the closed cards of somebody whose link ended", async () => {
+    const open = (await world.start(world.alice, `behind-${randomUUID()}`))!;
+    start = Date.now();
+    const copies = (accountId: string, status: string, priority: number, count: number) => store.sql(`insert into channel_deliveries (id, organization_id, channel_id, account_id, kind, request_id, revision, click_key, status, priority, messages_json, available_at, give_up_at, sent_at, created_at, updated_at)
+      select gen_random_uuid(), ?, ?, ?, 'card', gen_random_uuid(), 1, gen_random_uuid(), ?, ?, '[{"conversation":"D","message":"1"}]', ?, ?, ?, ?, ? from generate_series(1, ?)`, [world.org, slack.id, accountId, status, priority, at(-99), at(99), at(-99), at(-99), at(-99), count]);
+    const fresh = await posted(bob, randomUUID(), -50), stillOpen = await posted(alice, open.id, -40);
+    await copies(alice, "sent", 2, 200); await copies(alice, "pending", 2, 1);
+    expect(await store.run((channels) => channels.endLinks([alice], at(0)))).toBe(1);
+    await store.run((channels) => channels.refreshRequest(world.org, fresh.requestId!, at(1)));
+    expect(await store.sql("select priority, count(*)::int as cards from channel_deliveries where status = 'pending' group by priority order by priority")).toEqual([{ priority: 2, cards: 3 }, { priority: 3, cards: 200 }]);
+    const first: string[] = [];
+    for (let seconds = 2; seconds < 10; seconds += 2) { const [taken] = await claim(seconds); first.push(taken!.accountId === bob ? "fresh" : taken!.id === stillOpen.id ? "open" : taken!.priority === 2 ? "changed before" : "closed"); await settle(taken!, { status: "sent", shown: "new" }, seconds); }
+    expect(first.slice(0, 3).sort()).toEqual(["changed before", "fresh", "open"]); expect(first[3]).toBe("closed");
+    // Another reason brings such a card forward, and a press most of all.
+    const old = await store.sql<{ id: string; request_id: string }>("select id, request_id from channel_deliveries where priority = 3 limit 2");
+    await store.run((channels) => channels.refreshRequest(world.org, old[0]!.request_id, at(20))); await store.run((channels) => channels.answered(old[1]!.id, "late", null, at(20)));
+    expect((await claim(20))[0]).toMatchObject({ id: old[1]!.id, priority: 0 });
+    expect((await store.sql("select priority from channel_deliveries where id = ?", [old[0]!.id]))).toEqual([{ priority: 2 }]);
+  });
+
   it("refreshes a card that failed but is out, and leaves the time of one that was not sent", async () => {
     const request = randomUUID();
     await posted(alice, request, 0); await plan(bob, request, { availableAt: at(900) });
@@ -295,6 +335,33 @@ onEachDatabase("the channel repository", (open, postgres) => {
     expect(await store.run((channels) => channels.findById(slack.id))).toMatchObject({ config: {}, secret: null, heardAt: null, version: 2, state: "off" });
     expect(await store.sql("select 1 from channel_deliveries where messages_json <> '[]' or status in ('pending', 'sending')")).toEqual([]);
     expect((await store.run((channels) => channels.told(world.org, request!.id))).map(({ name, status }) => [name, status])).toEqual([["alice", "sent"], ["bob", "skipped"]]);
+  });
+
+  it("keeps on record what was sent when a channel is forgotten, and nothing that could reach it again", async () => {
+    const [changed, never, lost] = [randomUUID(), randomUUID(), randomUUID()];
+    await posted(alice, changed, 0); await plan(bob, never); await plan(alice, lost, { availableAt: at(5) });
+    await store.sql("update channel_deliveries set status = 'failed', error_code = 'moved' where request_id in (?, ?)", [changed, never]);
+    const [sending] = await claim(5), late = { conversation: "D-OLD", message: "9" };
+    await store.sql("update channels set state = 'off'"); await store.run((channels) => channels.forget(slack.id, at(6)));
+    const now = async () => [(await row(alice, changed)).status, (await row(bob, never)).status, (await row(alice, lost)).status];
+    expect(await now()).toEqual(["sent", "failed", "skipped"]);
+    expect((await store.run((channels) => channels.notSent(slack.id, 10))).map(({ name }) => name), "what was sent is not in this list").toEqual(["bob"]);
+    // Its answer comes late, also when the channel works for another workspace by now. So does a press that was saved before.
+    for (const state of ["off", "on"]) {
+      await store.sql("update channels set state = ?", [state]);
+      expect(await settle(sending!, { status: "sent", shown: "x", message: late }, 7)).toEqual({ held: false, noted: false });
+      await store.run((channels) => channels.answered(sending!.id, "channel_off", late, at(7)));
+      expect([await now(), await store.sql("select 1 from channel_deliveries where messages_json <> '[]'"), await claim(20)], state).toEqual([["sent", "failed", "skipped"], [], []]);
+    }
+  });
+  it("keeps the late message of a link that ended while the channel was off, because it can still be emptied", async () => {
+    const request = randomUUID(), late = { conversation: "D", message: "9" };
+    await plan(alice, request);
+    const [sending] = await claim(0);
+    await store.run((channels) => channels.endLinks([alice], at(1)));
+    await store.sql("update channels set state = 'off'"); await store.sql("update channel_deliveries set status = 'skipped', lease_owner = null");
+    await settle(sending!, { status: "sent", shown: "x", message: late }, 2);
+    expect(await row(alice, request)).toMatchObject({ status: "pending", messages_json: [late] });
   });
 
   it("finds a card by its key in its own channel only, lists what was given up, and removes old rows", async () => {

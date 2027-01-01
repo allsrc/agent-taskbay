@@ -66,9 +66,9 @@ export type WaitReason = "quiet_hours" | "many_cards";
 export interface DeliveryRecord { id: string; organizationId: string; channelId: string; accountId: string; kind: DeliveryKind; notificationId: string | null; requestId: string | null; revision: number | null;
   /** Exists only on this person's card. Never logged, never returned by an API. */
   clickKey: string; status: DeliveryStatus;
-  /** 0 the card of the person who pressed, 1 new, 2 other updates. */
+  /** The smaller goes first. 0: the card of the person who pressed. 1: new. 2: another change. 3: a closed approval, only because the link ended. */
   priority: number;
-  /** `wanted` rises with every change; `shown` is the digest of what the last successful call showed. */
+  /** `wanted` rises with every change, and is 0 once the channel was forgotten; `shown` is the digest of what the last successful call showed. */
   wanted: number; shown: string | null;
   /** Every known copy on the platform. Empty: nothing was sent yet. */
   messages: MessageRef[]; reply: string | null; availableAt: Date; giveUpAt: Date; attempts: number;

@@ -137,13 +137,18 @@ export interface NotSentRow { id: string; name: string; what: string; errorCode:
  */
 export interface ChannelRepository {
   list(organizationId: string): Promise<ChannelRecord[]>;
+  /** Of every organization. The loops and the public route read it through the list in `runtime/channels/channel-list.ts`. */
+  all(): Promise<ChannelRecord[]>;
   find(organizationId: string, kind: ChannelKind): Promise<ChannelRecord | undefined>;
   findById(id: string): Promise<ChannelRecord | undefined>;
   counts(organizationId: string): Promise<ReadonlyMap<string, ChannelCounts>>;
   /** A person's change of the settings, or of on and off. `version` 0 is a new channel. Undefined, and nothing is written, when somebody else saved first. */
   save(channel: ChannelRecord): Promise<ChannelRecord | undefined>;
-  /** What the worker found out. Nothing happens when the settings are not the ones the job opened, or the state is not one of `from`. */
-  setState(channel: Pick<ChannelRecord, "id" | "version">, from: readonly ChannelState[], to: ChannelState, changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; config?: Json }): Promise<boolean>;
+  /**
+   * What the worker found out. Nothing happens when the settings are not the ones the job opened, or the state is not one of `from`. `found` is
+   * what `check` answered as `config`: it is added to the settings, and what an administrator typed stays.
+   */
+  setState(channel: Pick<ChannelRecord, "id" | "version">, from: readonly ChannelState[], to: ChannelState, changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }): Promise<boolean>;
   /** Notes a proven request, at most once a minute. */
   heard(id: string, now: Date): Promise<void>;
   /** A channel of one of these kinds whose check is due, for one worker until `leaseUntil`. */
@@ -182,6 +187,7 @@ export interface ChannelRepository {
   busyWith(agentId: string, accountIds: readonly string[]): Promise<ReadonlyMap<string, Date>>;
   /** The cards of a request, or of links, have to be compared with the present again. */
   refreshRequest(organizationId: string, requestId: string, now: Date): Promise<number>;
+  /** After a link ended. Cards of closed approvals go behind everything else. */
   refreshAccounts(accountIds: readonly string[], now: Date): Promise<number>;
   /** One card that differs from what it should show. */
   refresh(deliveryId: string, now: Date): Promise<void>;
@@ -189,7 +195,7 @@ export interface ChannelRepository {
   lookAgain(before: Date, limit: number, now: Date): Promise<DeliveryRecord[]>;
   /** The next message of a kind that is due, for one worker until `leaseUntil`. More than one only for notices to the same person, up to `notices`. */
   claim(kind: PersonalChannelKind, owner: string, now: Date, leaseUntil: Date, options: { pace: ChannelAdapter["pace"]; notices: number }): Promise<DeliveryRecord[]>;
-  /** Fenced by the lease owner. After a lost lease only the message reference is kept, and nothing else is written. `sent` goes back to waiting when the card changed meanwhile. */
+  /** Fenced by the lease owner. After a lost lease only the message reference is kept, and nothing else is written; not even that when the channel was forgotten. `sent` goes back to waiting when the card changed meanwhile. */
   settle(owner: string, delivery: DeliveryRecord, settlement: Settlement, now: Date): Promise<Settled>;
   byClickKey(channelId: string, clickKey: string): Promise<DeliveryRecord | undefined>;
   /** After a press: this card first, with the reason if it did not count, and a copy we did not know. `refreshRequest` may follow. */
