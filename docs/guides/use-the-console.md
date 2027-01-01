@@ -141,7 +141,7 @@ Under your message a small label says what Taskbay can tell:
 | **Delivered** | The agent accepted the message and has shown nothing new since (no new message, artifact or state change). | That the agent read it or will use it. |
 | **Agent responded** | The agent accepted the message and later sent a message, an artifact or a status update. | That the response is about your message. |
 | **Agent refused: …** | The agent answered with an error. The reason is one of a few fixed phrases (for example "input not accepted"), never the agent's own text. | That the task stopped or changed. The agent did nothing with the message, so sending again is safe. |
-| **Not sent: an approval opened first** / **Not sent: the sender lost access to this agent** | Taskbay held the message back before it left. | That the agent saw it. It did not. |
+| **Not sent: an approval opened first** / **Not sent: the answer to the message before it was lost** / **Not sent: the sender lost access to this agent** | Taskbay held the message back before it left. | That the agent saw it. It did not. |
 | **Waiting for a response** | The request is still on its way to the agent. After 60 seconds in your browser it reads **No response yet**. | That anything failed. |
 | **Not sure it arrived** | The connection failed after the request left Taskbay. Taskbay never resends on its own. | That the agent did not get it. Check the task before sending again. |
 

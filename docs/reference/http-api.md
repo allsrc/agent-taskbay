@@ -428,16 +428,18 @@ its `contextId`, another task in the same conversation, or `referenceTaskIds`. C
 | --- | --- |
 | `approval_open` | An approval is open in the conversation. Nobody may send. |
 | `approval_unanswered` | The agent asked for an approval and did not get one, or nobody knows whether it arrived (`uncertain`), and you had a part in the work. Someone else may answer. Not used where [self-review](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused) is allowed. |
-| `approval_unknown` | The answer to your last message in the conversation was lost (`uncertain`), so the agent may have asked for an approval. Lifted when Taskbay learns more, or by a new conversation ([how](../concepts/human-in-the-loop.md#an-open-approval-holds-the-conversation)). `requests` is empty. Not used where self-review is allowed. |
+| `approval_unknown` | The answer to your last message in the conversation was lost (`uncertain`), so the agent may have asked for an approval. Lifted when Taskbay learns more ([how](../concepts/human-in-the-loop.md#an-open-approval-holds-the-conversation)). A new conversation is not affected. `requests` is empty, and `readAgain` says whether to try again. Not used where self-review is allowed. |
 
 `error.details` is `{ kind, requests: [ { id, taskId, title, status, expiresAt } ], hidden }`. `taskId` is the local ID. `hidden` counts requests you may not read. `GET /api/decisions?conversationOf=` answers the same before you try.
+With `approval_unknown` there is also `readAgain`. `true`: the lost message named a task, which Taskbay reads again, so try again in a minute. `false`: nothing is read again, as when the message named only a conversation.
+Then start a new conversation, or have someone else who may operate the agent write in this one.
 
 `errorKind` values, set only when the status is `rejected`. The first three come from Taskbay, which had accepted the message and then did not send it; the agent never saw it:
 
 | `errorKind` | Reason |
 | --- | --- |
 | `approval_open` | An approval in the conversation opened or changed after the message was accepted. For an approved text: the agent asked for another approval after it was approved, or it now waits for the answer to [another question](../concepts/human-in-the-loop.md#an-open-approval-holds-the-conversation). |
-| `approval_unknown` | The answer to the sender's message before this one was lost, so the agent may have asked for an approval. |
+| `approval_unknown` | The answer to the sender's message before this one was lost, so the agent may have asked for an approval. The command's `error` says what helps. |
 | `sender_not_permitted` | The person who sent it was deactivated or lost access to the agent before it left. |
 | `task_not_found` | It does not know that task (`TaskNotFoundError`). |
 | `task_not_cancelable` | The task cannot be canceled in its current state (`TaskNotCancelableError`). |
@@ -462,7 +464,7 @@ its `contextId`, another task in the same conversation, or `referenceTaskIds`. C
 the body has one (so retries are safe), otherwise to a random value (retries are **not** safe).
 
 Success `200`: `{ "result": <task or message>, "localId", "commandId", "sessionId", "requestId", "telemetry": [] }`.
-`409` when the command failed, ended `uncertain` or was `rejected`. The body is `{ "error": { "name", "message", "kind" } }`; `kind` is the `errorKind` for a rejection and `uncertain` for an uncertain outcome (the message carries the reason). `504` when still pending after 50 seconds:
+`409` when the command failed, ended `uncertain` or was `rejected`. The body is `{ "error": { "name", "message", "kind" } }`; `kind` is the `errorKind` for a rejection and `uncertain` for an uncertain outcome (the message carries the reason). With `approval_unknown` there is also `details.readAgain`, as [above](#messages-that-wait-for-an-approval). `504` when still pending after 50 seconds:
 `Command accepted; waiting stopped. Query /api/commands/<id> for its outcome before submitting again.` The command continues; do not resubmit.
 
 ### `POST /api/agents/{agentId}/tasks/{taskId}/cancel`
@@ -524,7 +526,7 @@ Bad filter: `400 Invalid task filter.`
 
 `canOperate` on the detail and each related entry is computed on the server from the caller’s role and agent/skill grants; viewers always receive `false`. `cancelable` means a stored A2A task is non-terminal; it does not guarantee the agent will accept a cancel. Each ordinary cancel rechecks permissions and terminal state.
 
-`steering` lists what happened to each message a person sent while the task was `SUBMITTED` or `WORKING`, oldest first: `{ messageId, commandId, sentAt, outcome, errorKind?, text?, sender? }`. `outcome` is `delivered` (accepted, nothing new from the agent since), `responded` (accepted, and the agent has since sent a message, artifact or status update), `refused` (the agent returned an error and `errorKind` says which, or Taskbay kept the message back: `approval_open` or `sender_not_permitted`), `waiting` (the command is `pending` or `dispatching`) or `unknown` (the command is `uncertain` or `failed`). `text` is the message text, present only for messages that never reached the task (`refused`, `waiting`, `unknown`), and `sender` is the person who sent it, `{ userId, name }` as in `messages`. It is worked out when you read it, from the command and the task's event history, and is `[]` when there is none. A reply to a task that was waiting for input is not listed. List rows have no `steering`.
+`steering` lists what happened to each message a person sent while the task was `SUBMITTED` or `WORKING`, oldest first: `{ messageId, commandId, sentAt, outcome, errorKind?, text?, sender? }`. `outcome` is `delivered` (accepted, nothing new from the agent since), `responded` (accepted, and the agent has since sent a message, artifact or status update), `refused` (the agent returned an error and `errorKind` says which, or Taskbay kept the message back: `approval_open`, `approval_unknown` or `sender_not_permitted`), `waiting` (the command is `pending` or `dispatching`) or `unknown` (the command is `uncertain` or `failed`). `text` is the message text, present only for messages that never reached the task (`refused`, `waiting`, `unknown`), and `sender` is the person who sent it, `{ userId, name }` as in `messages`. It is worked out when you read it, from the command and the task's event history, and is `[]` when there is none. A reply to a task that was waiting for input is not listed. List rows have no `steering`.
 
 `read`. `{taskId}` is the local ID. `{ "task": <view> }` with `messages` (each with `id`, `role` `user` or `agent`, normalized `parts`, `timestamp`,
 `fromStatus` for the agent's question), `artifacts`, `transitions`, `version` and the fields above. `404 Task not found.`
@@ -632,7 +634,7 @@ What waits for a person who can't be you is listed with `needsYou: false` and `b
 | `read_only` | You may read it but not operate the agent. |
 | `barred` | You had a part in the work; `barred` says which. Not while a request waits for a new version (`changes_requested`): everyone who may operate the agent may write it, so it counts as theirs. |
 | `assigned` | The approval is assigned to someone else, and you are not an administrator. |
-| `approval_open`, `approval_unanswered`, `approval_unknown` | A message from you would be [refused](#messages-that-wait-for-an-approval) with this `error.kind`. |
+| `approval_open`, `approval_unanswered`, `approval_unknown` | A message from you would be [refused](#messages-that-wait-for-an-approval) with this `error.kind`. With `approval_unknown` the item also has `readAgain`. |
 
 An item that waits for nobody, such as a running task or an approval that ran out, has `needsYou: false` and no `blocked`.
 
