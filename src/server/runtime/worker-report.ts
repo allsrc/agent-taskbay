@@ -1,10 +1,10 @@
 import { DatabaseOpenError } from "../adapters/db/pglite-guard";
 
 type Beat = { at: number; maxGapMs: number };
-type Report = { lastCause: Map<string, string>; retries: Map<string, number>; beats: Map<string, Beat> };
+type Report = { lastCause: Map<string, string>; retries: Map<string, number>; beats: Map<string, Beat>; refused: Map<string, number> };
 // One per process. Next.js loads this module once for the loops and once more for the metrics route, and both must see the same loops.
-const { lastCause, retries, beats } = (globalThis as typeof globalThis & { __agentTaskbayWorkerReport?: Report }).__agentTaskbayWorkerReport ??=
-  { lastCause: new Map(), retries: new Map(), beats: new Map() };
+const { lastCause, retries, beats, refused } = (globalThis as typeof globalThis & { __agentTaskbayWorkerReport?: Report }).__agentTaskbayWorkerReport ??=
+  { lastCause: new Map(), retries: new Map(), beats: new Map(), refused: new Map() };
 
 /**
  * A worker could not reach the database and will try again. Say why, but only when the reason changes, so a database that
@@ -38,6 +38,14 @@ export function stalledLoops(now = Date.now()): string[] {
 export function loopHeartbeats(): { label: string; at: number; maxGapMs: number }[] {
   return [...beats].map(([label, beat]) => ({ label, ...beat })).sort((a, b) => a.label.localeCompare(b.label));
 }
+
+/** A request to the address of a channel did not prove that the platform sent it. Nothing is stored about it, so only this number shows a flood. */
+export function reportRefusedRequest(kind: string): void {
+  refused.set(kind, (refused.get(kind) ?? 0) + 1);
+}
+
+/** Such requests since this process started, for one kind of channel. */
+export const refusedRequests = (kind: string): number => refused.get(kind) ?? 0;
 
 /** Retries reported since this process started, by label. */
 export function retryTotals(): [string, number][] {

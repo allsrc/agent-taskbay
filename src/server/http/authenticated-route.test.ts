@@ -3,11 +3,14 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const signedIn = vi.hoisted(() => ({ cookies: [] as string[] }));
+const limits = vi.hoisted(() => ({ check: async () => undefined as void }));
 vi.mock("next/headers", () => ({ cookies: async () => { const value = signedIn.cookies.shift(); return { get: () => value ? { value } : undefined }; } }));
 vi.mock("../runtime/identity", async (original) => ({ ...await original<typeof import("../runtime/identity")>(),
   resolvePrincipal: async (cookie?: string) => cookie ? { userId: cookie, membershipId: cookie, organizationId: "org", displayName: cookie, role: "viewer" } : undefined }));
-vi.mock("../runtime/rate-limit", () => ({ memberRateLimit: async () => undefined }));
+vi.mock("../runtime/rate-limit", () => ({ memberRateLimit: () => limits.check(), publicSecurityRateLimit: () => limits.check() }));
+import { POST as receivePush } from "@/app/api/webhooks/a2a/[registrationId]/route";
 import type { PersonActor } from "../application/ports/actor";
+import { RateLimitError } from "../application/ports/rate-limit";
 import { authenticatedRoute, verifyMutationOrigin } from "./authenticated-route";
 const config = { A2A_AUTH_MODE: "oidc", A2A_OIDC_ISSUER: "https://idp.test", A2A_OIDC_CLIENT_ID: "client",
   A2A_OIDC_CLIENT_SECRET: "secret", A2A_AUTH_ORIGIN: "https://console.test", A2A_AUTH_ORGANIZATION_SLUG: "local", A2A_AUTH_FLOW_KEY: "ab".repeat(32) };
@@ -37,6 +40,21 @@ describe("SEC-004 HTTP authentication coverage", () => {
     expect(answers).toEqual([{ userId: "ana", surface: "web" }, { userId: "ben", surface: "web" }]);
     expect((await GET(new Request("http://localhost/api/tasks"), {})).status).toBe(401);
     expect(handler).toHaveBeenCalledTimes(2);
+  });
+  it("says how long to wait when a budget is spent, to a person and to an agent that calls back", async () => {
+    const GET = authenticatedRoute("read", async () => Response.json({}), "web"), waits: unknown[] = [];
+    for (const error of [new RateLimitError(12_300), new RateLimitError(1), Object.assign(new Error("Slow down."), { status: 429 })]) {
+      limits.check = async () => { throw error; };
+      signedIn.cookies.push("ana");
+      const answer = await GET(new Request("http://localhost/api/tasks"), {});
+      waits.push([answer.status, answer.headers.get("Retry-After")]);
+    }
+    expect(waits).toEqual([[429, "13"], [429, "1"], [429, "60"]]);
+    limits.check = async () => { throw new RateLimitError(12_300); };
+    const pushed = await receivePush(new Request("http://localhost/api/webhooks/a2a/x", { method: "POST" }), { params: Promise.resolve({ registrationId: "x" }) });
+    expect([pushed.status, pushed.headers.get("Retry-After")]).toEqual([429, "13"]);
+    limits.check = async () => undefined;
+    expect((await GET(new Request("http://localhost/api/tasks"), {})).headers.get("Retry-After")).toBeNull();
   });
   it("protects every application route and leaves the independent authenticated webhook plane intact", () => {
     const walk = (directory: string): string[] => readdirSync(directory, { withFileTypes: true }).flatMap((entry) =>

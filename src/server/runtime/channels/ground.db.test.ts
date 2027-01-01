@@ -19,6 +19,7 @@ import { cardView } from "../../domain/card-view";
 import { kindAllowed, type ChannelKind, type ChannelRecord, type Json, type ShareAction } from "../../domain/channel-model";
 import type { JsonValue } from "../../domain/persistence-model";
 import { createDecisionService } from "../decisions";
+import { reportRefusedRequest } from "../worker-report";
 import { channelInbox, receiveChannelRequest } from "./inbox";
 import { channelUnitOfWork } from "./ports";
 import { channelAdapters, channelWiring } from "./wiring";
@@ -243,7 +244,9 @@ onEachDatabase("one approval through a channel", (open) => {
 
   it("gives the workers and the route the inbox of the channels", async () => {
     vi.stubEnv("A2A_CHANNELS", "");
-    expect(channelInbox({ orm: w.orm, allowed })).toBeInstanceOf(ChannelInbox);
+    const inbox = channelInbox({ orm: w.orm, allowed });
+    expect(inbox).toBeInstanceOf(ChannelInbox);
+    expect(Reflect.get(inbox, "wiring"), "a refused request shows in the metrics").toMatchObject({ refused: reportRefusedRequest });
     await expect((async () => receiveChannelRequest(slack.id, fake.platform.press({ conversation: "D", message: "1" }, "approve")))()).rejects.toThrow("not written yet");
   });
 

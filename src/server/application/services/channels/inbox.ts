@@ -1,4 +1,4 @@
-import type { ChannelRecord, Json } from "../../../domain/channel-model";
+import type { ChannelRecord, Json, PersonalChannelKind } from "../../../domain/channel-model";
 import type { Accepted, Inbound, SignedRequest } from "../../ports/channels";
 import { notWritten, type ChannelWiring, type Decider } from "./wiring";
 
@@ -6,7 +6,9 @@ export type InboxWiring = ChannelWiring & { decisions: Decider;
   /** The channels as this process read them at most ten seconds ago, so a request with an unknown ID costs no query. It never decides whether a press counts. `reload` is for a signature that does not fit. */
   channels: { byId(id: string): Promise<ChannelRecord | undefined>; reload(): Promise<boolean> };
   /** Throws a `RateLimitError` when this outside account pressed too often. */
-  limit(channelId: string, externalId: string): Promise<void> };
+  limit(channelId: string, externalId: string): Promise<void>;
+  /** Counts a request that is refused with `InboundRefused`, for the metric `taskbay_channel_requests_refused_total`. */
+  refused(kind: PersonalChannelKind): void };
 /** What platforms send us: proven and saved at once, acted on by a worker. */
 export class ChannelInbox {
   constructor(private readonly wiring: InboxWiring) {}

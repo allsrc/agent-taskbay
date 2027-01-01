@@ -2,6 +2,7 @@ import { publicSecurityRateLimit } from "@/server/runtime/rate-limit";
 import { RateLimitError } from "@/server/application/ports/rate-limit";
 import { receivePush } from "@/server/runtime/push";
 import { PushReceiptError } from "@/server/application/ports/push";
+import { retryAfter } from "@/server/http/api-response";
 import { readJsonRequest, RequestValidationError } from "@/server/http/request-guard";
 
 export const runtime = "nodejs";
@@ -15,7 +16,7 @@ export async function POST(request: Request, context: { params: Promise<{ regist
     const expected = error instanceof PushReceiptError || error instanceof RequestValidationError || error instanceof RateLimitError;
     const status = expected ? error.status : 503;
     return Response.json({ error: expected ? error.message : "Push receipt unavailable; retry later." }, {
-      status, headers: { "Cache-Control": "no-store", ...(status === 429 ? { "Retry-After": "60" } : {}) },
+      status, headers: { "Cache-Control": "no-store", ...(status === 429 ? retryAfter(error) : {}) },
     });
   }
 }

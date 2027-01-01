@@ -5,7 +5,7 @@ import type { MikroORM } from "@mikro-orm/core";
 import packageJson from "../../../package.json";
 import { getDatabaseOrm } from "../adapters/db/orm";
 import { DB_SCHEMA_VERSION } from "../adapters/db/schema-version";
-import { loopHeartbeats, retryTotals } from "./worker-report";
+import { loopHeartbeats, refusedRequests, retryTotals } from "./worker-report";
 import { cachedReadiness, type Readiness } from "./health";
 
 export type Sample = { labels?: Record<string, string>; value: number };
@@ -75,6 +75,12 @@ export function loopFamilies(now = Date.now()): MetricFamily[] {
     { name: "taskbay_worker_retries_total", help: "Passes that could not reach durable state and will be retried, by loop.", type: "counter",
       samples: retries.map(([loop, value]) => ({ labels: { loop }, value })) },
   ];
+}
+
+/** Only the kinds of channel that a platform calls. */
+export function channelFamilies(): MetricFamily[] {
+  return [{ name: "taskbay_channel_requests_refused_total", help: "Requests to the address of a channel that did not prove that the platform sent them, by kind.", type: "counter",
+    samples: ["slack", "teams"].map((kind) => ({ labels: { kind }, value: refusedRequests(kind) })) }];
 }
 
 export function readinessFamilies(readiness: Readiness): MetricFamily[] {
@@ -151,7 +157,7 @@ export async function collectMetrics(options: CollectOptions = {}): Promise<stri
   const now = options.now ?? Date.now();
   const log = options.log ?? ((message: string) => console.warn(`[agent-taskbay] metrics: ${message}`));
   const readiness = await (options.readiness ?? (() => cachedReadiness()))();
-  const families = [...processFamilies(), ...readinessFamilies(readiness), ...loopFamilies(now)];
+  const families = [...processFamilies(), ...readinessFamilies(readiness), ...loopFamilies(now), ...channelFamilies()];
   let scraped = 0;
   if (readiness.checks.database === "ok" && readiness.checks.schema === "ok") {
     let timer: NodeJS.Timeout | undefined;

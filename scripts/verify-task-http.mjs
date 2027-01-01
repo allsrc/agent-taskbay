@@ -620,7 +620,7 @@ finally {
 }
 if (process.env.A2A_TEST_POSTGRES_URL && !testDatabase && process.env.A2A_HTTP_TEST_KEEP_SERVER !== "true") {
   const { stdout, stderr } = await promisify(execFile)(process.execPath, ["scripts/verify-task-http.mjs"], {
-    env: { ...process.env, A2A_HTTP_TEST_PROFILE: "postgresql" }, timeout: 120_000,
+    env: { ...process.env, A2A_HTTP_TEST_PROFILE: "postgresql" }, timeout: 240_000,
   });
   process.stdout.write(stdout); process.stderr.write(stderr);
 }

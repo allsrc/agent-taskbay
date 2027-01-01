@@ -13,7 +13,7 @@ import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { systemActor } from "../application/ports/actor";
 import { SystemAccess } from "../application/services/access-policy";
 import type { OrganizationRole } from "../application/ports/identity";
-import { eligibleMembers } from "./reviewers";
+import { approvalTeam, eligibleMembers } from "./reviewers";
 import { sharedPorts } from "./shared-ports";
 
 async function contract(config: DatabaseConfig, directory: string) {
@@ -87,6 +87,15 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect((await eligibleMembers(em, org.id, whole, "operate")).map((member) => member.membershipId)).toContain(own.membershipId);
     await em.nativeUpdate(MembershipEntity, { id: own.membershipId }, { role: "viewer" });
     expect((await eligibleMembers(em, org.id, whole, "operate")).map((member) => member.membershipId)).not.toContain(own.membershipId);
+
+    // The team that is told first. One that is turned off counts as none, and so does an agent of another organization.
+    const first = await team([own, teamed]), idle = await team([own], false), choose = (approvalTeamId: string | null) => orm.em.fork().transactional((tx) => createPersistenceRepositories(tx).agents.setApprovals(org.id, agent.id, { approvalTeamId }, new Date()));
+    const told = (organizationId = org.id) => approvalTeam(orm.em.fork(), organizationId, agent.id);
+    expect(await told()).toBeNull();
+    await choose(first);
+    expect([await told(), await told(foreign.id)]).toEqual([[own.membershipId, teamed.membershipId].sort(), null]);
+    await choose(idle); expect(await told()).toBeNull();
+    await choose(await team([])); expect(await told()).toEqual([]);
 
     // The same answer as asking for each person alone, which is how every single check in the server is made.
     const everyone = await orm.em.fork().find(MembershipEntity, {});

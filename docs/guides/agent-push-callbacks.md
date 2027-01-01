@@ -129,7 +129,7 @@ There is no separate switch: cleanup runs whenever push is turned on.
 | The agent gets `400` `Request body exceeds the 16 MB limit.` or `Invalid request JSON.` | The body is too large or not JSON | Fix the agent |
 | The agent gets `409` `Unexpected push task identity.` or `Unexpected push scope.` | The event names a different task, tenant or context than the registration | Fix the agent |
 | The agent gets `429` `Push rate limit exceeded.` | More than 120 callbacks in a minute for one registration | Batch events; wait for `Retry-After` (60 seconds) |
-| The agent gets `429` `Too many requests. Try again shortly.` | More than 1,200 requests in a minute to the webhook route, from all callers together | Reduce callback volume; wait for `Retry-After` (60 seconds) |
+| The agent gets `429` `Too many requests. Try again shortly.` | More than 1,200 requests in a minute to the webhook route, from all callers together | Reduce callback volume; wait for `Retry-After` (at most 60 seconds) |
 | No callback is ever registered; the row has `status` `failed` and `Agent does not support task push notifications.` | The card does not advertise `pushNotifications` | Nothing to fix in Taskbay; polling covers the task. Enable push on the agent if it supports it |
 | The row stays `pending` with `Push configuration unavailable; retry scheduled.` | The agent's push config call failed: network, credentials, or an unexpected config in the response | Check that the agent is reachable and its credentials work. The worker retries after 1, 2, 4, 8, 16 and then every 30 seconds |
 | Worker log repeats `Push worker could not access durable state; will retry.` | The worker cannot reach the database | See [Troubleshooting](../operations/troubleshooting.md) |

@@ -55,6 +55,12 @@ onEachDatabase("the channel repository", (open, postgres) => {
     expect(await store.run((channels) => channels.save(store.newChannel("slack")))).toBeUndefined();
   });
 
+  it("turns a webhook off in one step, because it has no cards that somebody would have to end", async () => {
+    const webhook = await store.channel("webhook");
+    await expect(store.run((channels) => channels.save({ ...webhook, state: "closing" }))).rejects.toThrow("A webhook has no cards");
+    expect(await store.run((channels) => channels.save({ ...webhook, state: "off" }))).toMatchObject({ state: "off", version: 2 });
+    expect(await store.run((channels) => channels.forget(webhook.id, at(1)))).toBe(0);
+  });
   it("ignores what a worker learned about older settings, or in another state", async () => {
     const set = (version: number, from: ChannelRecord["state"][]) => store.run((channels) => channels.setState({ id: slack.id, version }, from, "broken", { problem: "login_refused", failures: 2, checkAt: at(300), found: { team: `T${version}` } }, at(5)));
     await store.run((channels) => channels.save({ ...slack, config: { a: 1 } }));

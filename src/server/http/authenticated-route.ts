@@ -5,6 +5,7 @@ import { AuthenticationError } from "../application/ports/identity";
 import { authorize, type Permission } from "../application/services/authorization";
 import { requiredOrigin, resolvePrincipal, SESSION_COOKIE } from "../runtime/identity";
 import { memberRateLimit } from "../runtime/rate-limit";
+import { retryAfter } from "./api-response";
 
 /**
  * Authenticates all application HTTP entry points, before parsing bodies or accessing data, and tells the handler who is acting.
@@ -26,7 +27,7 @@ export function authenticatedRoute<C>(permission: Permission, handler: (request:
       const status = error && typeof error === "object" && "status" in error && typeof error.status === "number" ? error.status : 503;
       return NextResponse.json({ error: { message: status === 401 ? "Sign in to continue." :
         status === 403 ? "This action is not permitted." : status === 429 ? "Too many requests. Try again shortly." : "Identity service unavailable." } },
-      { status, headers: { "Cache-Control": "no-store" } });
+      { status, headers: { "Cache-Control": "no-store", ...(status === 429 ? retryAfter(error) : {}) } });
     }
   };
 }

@@ -85,6 +85,8 @@ export class DatabaseChannelRepository implements ChannelRepository {
   }
 
   async save(channel: ChannelRecord) {
+    // Nobody would ever end that: a webhook has no cards to correct, and no worker checks it.
+    if (channel.kind === "webhook" && channel.state === "closing") throw new Error("A webhook has no cards, so it is saved as off and never as closing.");
     await this.lockChannels("organization_id = ?", [channel.organizationId]);
     const values = [channel.state, JSON.stringify(channel.config), channel.secret?.ciphertext ?? null, channel.secret?.keyId ?? null, channel.problem, channel.heardAt, channel.checkedAt, channel.checkAt, channel.failures, channel.updatedAt];
     const [saved] = channel.version === 0

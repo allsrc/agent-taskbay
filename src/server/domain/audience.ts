@@ -6,7 +6,9 @@ export interface AudienceInput {
   may: readonly string[];
   /** Whoever caused the event is never told about it, but still counts as somebody who may act. */
   causedBy: string | null;
-  assigned: string | null; team: readonly string[] | null;
+  assigned: string | null;
+  /** The members of the agent's approval team, as `approvalTeam` reads them. Null: the agent has none, or its team is turned off. */
+  team: readonly string[] | null;
   /** Every administrator, also those who are barred. */
   administrators: readonly string[]; expiresAt: Date | null; now: Date;
 }

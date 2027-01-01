@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { endHeartbeat, heartbeat, reportRetry } from "./worker-report";
-import { cachedMetrics, collectMetrics, databaseFamilies, loopFamilies, metricsAccess, renderPrometheus } from "./metrics";
+import { endHeartbeat, heartbeat, reportRefusedRequest, reportRetry } from "./worker-report";
+import { cachedMetrics, channelFamilies, collectMetrics, databaseFamilies, loopFamilies, metricsAccess, renderPrometheus } from "./metrics";
 
 const TOKEN = "t".repeat(40);
 const ready = async () => ({ status: "ready" as const, checks: { configuration: "ok" as const, database: "ok" as const, schema: "ok" as const, artifacts: "ok" as const } });
@@ -51,6 +51,16 @@ describe("loop metrics", () => {
     expect(families.taskbay_worker_loop_last_pass_age_seconds).toContainEqual({ labels: { loop: "metrics-test" }, value: 2 });
     expect(families.taskbay_worker_loop_stalled).toContainEqual({ labels: { loop: "metrics-test" }, value: 1 });
     expect(families.taskbay_worker_retries_total).toContainEqual({ labels: { loop: "metrics-test" }, value: 2 });
+  });
+});
+
+describe("channel metrics", () => {
+  it("counts the requests that proved nothing, zero included", async () => {
+    const counted = () => channelFamilies()[0]!.samples.map(({ labels, value }) => [labels?.kind, value]);
+    expect(counted()).toEqual([["slack", 0], ["teams", 0]]);
+    reportRefusedRequest("slack"); reportRefusedRequest("slack");
+    expect(counted()).toEqual([["slack", 2], ["teams", 0]]);
+    expect(await collectMetrics({ readiness: ready, query: async () => async () => [] })).toContain('taskbay_channel_requests_refused_total{kind="slack"} 2');
   });
 });
 

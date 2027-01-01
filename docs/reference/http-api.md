@@ -100,7 +100,7 @@ Fixed 60-second windows in the database, so they hold across web replicas.
 | `POST /api/webhooks/a2a/{id}`, all callers together | 1200 |
 | Extended card refreshes, all callers together | 30 |
 
-When a limit is hit the route answers `429`. The extended card refresh, the browse and track routes and the loading of a task's history add `Retry-After` with the seconds until the window ends, and the webhook always adds `Retry-After: 60`. The limits are not configurable.
+When a limit is hit the route answers `429`, and `Retry-After` says how many seconds are left until the window ends. Only `/api/auth/login` and `/api/auth/callback` send the browser to the sign-in page instead. The limits are not configurable.
 
 ## Route index
 
@@ -813,7 +813,7 @@ optional `X-A2A-Delivery-Id` header (printable ASCII, at most 255 characters) de
 | `400` | Invalid body or delivery ID. |
 | `401` | `Invalid push authentication.` Wrong, missing or revoked credential, or a deleted/failed registration. |
 | `415` | `Push requires a JSON content type.` |
-| `429` | Rate limited (`Retry-After: 60`). |
+| `429` | Rate limited. `Retry-After` says how many seconds to wait: until the window of the whole route ends, or 60 when one registration sent more than 120 callbacks in a minute. |
 | `503` | `Push delivery is not configured.` (observed when `A2A_PUSH_CALLBACK_ORIGIN` is unset) or `Push receipt unavailable; retry later.` |
 
 ## Limits
