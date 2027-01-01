@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type * as browser from "../../../shared/channel-types";
 import type { CardView } from "../../domain/card-view";
+import type * as domain from "../../domain/channel-model";
 import type { Decider } from "../services/channels/wiring";
 import { IS_CHAT, type Surface } from "./actor";
 import { InboundRefused, type ChannelAdapter } from "./channels";
@@ -15,6 +17,11 @@ export const chats: Readonly<Record<Surface, boolean>> = { web: false, "ag-ui": 
 export const decide = (service: Decider, principal: Principal) => service.decide({
   // @ts-expect-error Somebody without a way in cannot decide.
   principal, requestId: "", outcome: "approve", rationale: "", expectedRevision: 1, idempotencyKey: "" });
+
+type Same<A, B> = [A] extends [B] ? [B] extends [A] ? true : false : false;
+/** The browser repeats these names, because nothing shared imports from the server. */
+export const sameNames: [Same<browser.ChannelKind, domain.ChannelKind>, Same<browser.ChannelState, domain.ChannelState>, Same<browser.NotifyChoice, domain.NotifyChoice>, Same<browser.ShareAction, domain.ShareAction>,
+  Same<browser.QuietHours, domain.QuietHours>] = [true, true, true, true, true];
 
 describe("the ways in", () => {
   it("treats chats as chats, and says nothing about why a request was refused", () => {
