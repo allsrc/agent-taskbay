@@ -231,7 +231,7 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     if (end === "run out") await w.expire(newer.id); else await w.decide(w.carol, newer, end);
     const before = w.delivered.length;
     await w.run(working(id));
-    await held(execution!.commandId); expect(w.delivered).toHaveLength(before);
+    expect((await held(execution!.commandId)).lastError).toContain("Decide its newer request"); expect(w.delivered).toHaveLength(before);
   });
 
   it("delivers it when a person opened a request meanwhile and took it back", async () => {
