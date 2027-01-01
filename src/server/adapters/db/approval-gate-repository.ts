@@ -130,9 +130,9 @@ export class DatabaseApprovalGate implements ApprovalGate {
         select t.id, c.id, true, 0
         from subject t join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = t.lane join task_commands c on c.id = q.aggregate_id and c.task_id is null and c.status <> 'succeeded'
         union all -- It was lost or is on its way, and named this conversation or nothing. A task that was found within a day may have come from it.
-        select t.id, c.id, false, 1
+        select t.id, c.id, false, 1 -- the 30 days are for the index: a message can wait in the queue before it is sent, but not that long
         from subject t join task_commands c on c.organization_id = t.organization_id and c.agent_id = t.agent_id and c.task_id is null and c.status in ('dispatching', 'uncertain')
-          and c.created_at between t.stored_at - interval '1 day' and t.stored_at and ${BEFORE}
+          and c.created_at between t.stored_at - interval '30 days' and t.stored_at and ${SENT_AT} >= t.stored_at - interval '1 day' and ${BEFORE}
         where t.origin = 'discovered' and not ${NAMED_ELSEWHERE}
       ), caused as (
         select m.task_id, ${SENDER} as user_id, ${SENT_AT} as sent_at, m.certain, m.start

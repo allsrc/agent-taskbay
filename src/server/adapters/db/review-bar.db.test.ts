@@ -38,6 +38,8 @@ onEachDatabase("nobody approves work they caused", (open) => {
   const direct = (contextId?: string): JsonValue => ({ message: { messageId: randomUUID(), role: "ROLE_AGENT", ...(contextId ? { contextId } : {}), parts: [{ text: "On it" }] } });
   /** The message of a command as an agent returns it in the history of a task. */
   const said = ({ messageId }: { messageId: string }, role = "ROLE_USER") => ({ messageId, role, parts: [{ text: "as the agent remembers it" }] });
+  /** Every message whose outcome is unknown was sent more than a day ago. */
+  const aged = () => w.orm.em.fork().nativeUpdate(TaskCommandEntity, { status: "uncertain" }, { createdAt: new Date(Date.now() - 25 * 3_600_000), dispatchedAt: new Date(Date.now() - 25 * 3_600_000) });
   const stored = (requestId: string) => w.orm.em.fork().find(DecisionEntity, { requestId }, { orderBy: { createdAt: "asc" } });
 
   it("bars whoever started the work, an administrator included, and lets them reject", async () => {
@@ -115,7 +117,7 @@ onEachDatabase("nobody approves work they caused", (open) => {
     await w.send(w.carol, "purge"); await w.run(new Error("broken"));
     await w.decide(w.bob, request, "approve"); await w.run(asking("answers-next", undefined, { contextId: "ctx-answers" }));
     expect(await contributors("answers-next")).toEqual(["alice: sender"]);
-    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { status: "uncertain" }, { createdAt: new Date(Date.now() - 25 * 3_600_000) });
+    await aged();
   });
 
   it("bars whoever wrote the version under review", async () => {
@@ -227,7 +229,7 @@ onEachDatabase("nobody approves work they caused", (open) => {
       await acceptCommand(w.bob, w.agentId, { text: "hello", messageId, contextId: `ctx-of-${messageId}` }, randomUUID(), w.options); await pause(); await w.run(answer);
     }
     await w.observe(asking("from-afar", undefined, { history: [said({ messageId: "msg-3" }), said({ messageId: "msg-4" })] }), { origin: "discovered" });
-    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { status: "uncertain" }, { createdAt: new Date(Date.now() - 25 * 3_600_000) });
+    await aged();
     expect(await contributors("from-afar")).toEqual([]);
   });
 
@@ -294,8 +296,15 @@ onEachDatabase("nobody approves work they caused", (open) => {
     // What was sent later has nothing to do with it, and neither has a message from days before.
     await w.send(w.carol, "other"); await w.run(new Error("The connection broke."));
     expect(await contributors("unconfirmed")).toEqual(["alice: starter"]);
-    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { status: "uncertain" }, { createdAt: new Date(Date.now() - 25 * 3_600_000) });
+    await aged();
     expect(await contributors("unconfirmed")).toEqual([]);
+  });
+
+  it("counts the day from when the message was sent, however long it waited in the queue", async () => {
+    const { id } = await w.send(w.alice, "purge"); await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { id }, { createdAt: new Date(Date.now() - 48 * 3_600_000) });
+    await w.run(new Error("The connection broke.")); await w.observe(asking("waited"), { origin: "discovered" });
+    expect(await contributors("waited")).toEqual(["alice: starter"]);
+    await aged(); expect(await contributors("waited")).toEqual([]);
   });
 
   it("counts the sender of a first message that is still on its way as the starter of a task found meanwhile", async () => {
@@ -327,7 +336,7 @@ onEachDatabase("nobody approves work they caused", (open) => {
     const message = await w.send(w.alice, "purge"); await w.run(saying("On it"));
     await w.observe(asking("known", undefined, { history: [{ messageId: message.messageId, role: "ROLE_USER", parts: [{ text: "purge" }] }] }), { origin: "discovered" });
     expect(await contributors("known")).toEqual(["alice: starter"]);
-    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { status: "uncertain" }, { createdAt: new Date(Date.now() - 25 * 3_600_000) });
+    await aged();
   });
 
   describe("in the whole conversation", () => {
@@ -359,7 +368,7 @@ onEachDatabase("nobody approves work they caused", (open) => {
       await w.send(w.carol, "hello", { contextId: "ctx-apart" }); await w.run(direct("ctx-apart"));
       await w.send(w.bob, "start", { contextId: "ctx-apart" }); await w.run(working("apart"));
       await w.send(w.admin, "another", { contextId: "ctx-apart" }); await w.run(working("apart-too", "ctx-apart"));
-      await w.send(w.alice, "delete everything", { taskId: "apart-too" }); await w.run(direct("ctx-apart"));
+      for (const answer of [working("apart-too", "ctx-apart"), direct("ctx-apart")]) { await w.send(w.alice, "delete everything", { taskId: "apart-too" }); await w.run(answer); }
       expect(await contributors("apart")).toEqual(["carol: sender", "bob: starter"]);
       expect(await contributors("apart-too")).toEqual(["carol: sender", "admin: starter", "alice: sender"]);
     });
