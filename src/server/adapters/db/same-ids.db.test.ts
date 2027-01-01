@@ -96,6 +96,7 @@ onEachDatabase("the same IDs somewhere else", (open) => {
       // A lost message that named only its task is in the conversation of that task.
       await numbered(w.alice, { taskId: "used", messageId: "2" }); await w.run(broken());
       expect(await numbered(w.bob, { contextId: "ctx-not-used", messageId: "2" })).toBeUndefined(); await w.run(working("not-used"));
+      expect(await numbered(w.bob, { contextId: "ctx-used", messageId: "2" })).toBe("message_id_used");
       await acceptCommand(w.bob, w.agentId, { action: "cancelTask", taskId: "used", messageId: "3" }, randomUUID(), w.options); await w.run(working("used"));
       expect(await numbered(w.carol, { taskId: "used", messageId: "3" })).toBeUndefined(); await w.run(working("used"));
     });

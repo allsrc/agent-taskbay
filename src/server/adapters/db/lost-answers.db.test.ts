@@ -258,10 +258,12 @@ onEachDatabase("an answer that did not get through", (open) => {
     // Her own one was finished later.
     await w.observe(showing("finished-hers", dispatchedAt!), { origin: "discovered" });
     expect(await refused(w.alice, { contextId: "ctx-finished" })).toBeUndefined(); await w.run(working("finished-next", "ctx-finished"));
-    // So was one that was known before, and took her message.
-    await lose(w.bob, { contextId: "ctx-finished" }); const his = (await lastSent()).messageId;
-    await w.observe({ task: { id: "finished-next", contextId: "ctx-finished", history: [{ messageId: his, role: "ROLE_USER", parts: [{ text: "delete everything" }] }], status: { state: "TASK_STATE_COMPLETED" } } });
-    expect(await refused(w.bob, { contextId: "ctx-finished" })).toBeUndefined(); await w.run(working("finished-last", "ctx-finished"));
+    // So was one that was known before, and took the message. The agent may say when, in whole seconds, and finish within the second in which it got it.
+    for (const [id, next, timed] of [["finished-next", "finished-again", false], ["finished-again", "finished-last", true]] as const) {
+      await lose(w.bob, { contextId: "ctx-finished" }); const his = await lastSent(), timestamp = new Date(Math.floor(his.dispatchedAt!.getTime() / 1000) * 1000).toISOString();
+      await w.observe({ task: { id, contextId: "ctx-finished", history: [{ messageId: his.messageId, role: "ROLE_USER", parts: [{ text: "delete everything" }] }], status: { state: "TASK_STATE_COMPLETED", ...(timed ? { timestamp } : {}) } } });
+      expect(await refused(w.bob, { contextId: "ctx-finished" }), id).toBeUndefined(); await w.run(working(next, "ctx-finished"));
+    }
   });
 
   it("finds a lost message to a task whose conversation became known only later, and none of a conversation with the number of the task", async () => {
