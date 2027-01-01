@@ -15,7 +15,8 @@ import { eventDigest } from "../application/services/event-identity";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { effectiveTaskDiscovery, DEFAULT_TASK_DISCOVERY_MODE } from "../domain/discovery-mode";
 import { taskDiscoveryCap } from "./runtime-config";
-import { advertisedTenants, cardDefaultTenant, cardInterfaces } from "../../shared/connection-interface";
+import { storedId } from "../application/services/storable-event";
+import { tenantToStoreUnder } from "../application/services/stored-task";
 import { eventSubject } from "../application/services/task-projection";
 
 /** What mode an agent is in now: its own setting under the deployment cap, read each time so a change takes effect without a restart. */
@@ -76,13 +77,9 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
             const ports = await portsFor(transaction);
             const agent = await ports.agents.findById(cursor.organizationId, cursor.agentId);
             if (!agent?.enabled) throw new Error("Agent disabled.");
-            const card = (await ports.agents.findLatestCardSnapshot(cursor.agentId))?.normalizedCardJson;
-            const remoteTaskId = eventSubject(event).remoteTaskId;
-            const identity = { organizationId: cursor.organizationId, agentId: cursor.agentId, tenant: cursor.tenant, remoteTaskId };
-            await ports.tasks.lockRemoteTask(cursor.agentId, remoteTaskId);
-            if (cursor.tenant && cardDefaultTenant(card) === cursor.tenant && remoteTaskId && await ports.tasks.findByRemoteIdentity({ ...identity, tenant: "" }) ||
-              remoteTaskId && await ports.tasks.findUnderOtherTenant(identity, advertisedTenants(cardInterfaces(card))))
-              throw new StoredUnderOtherTenant();
+            const { subject, remoteTaskId } = eventSubject(event);
+            const identity = { organizationId: cursor.organizationId, agentId: cursor.agentId, tenant: cursor.tenant, remoteTaskId: storedId(remoteTaskId) };
+            if (await tenantToStoreUnder(ports, identity, storedId(String(subject.contextId ?? ""))) !== cursor.tenant) throw new StoredUnderOtherTenant();
             const now = new Date();
             if (!await ports.syncCursors.renew(cursor, now, new Date(now.getTime() + SYNC_LEASE_MS))) throw new Error("Read lease lost.");
           },

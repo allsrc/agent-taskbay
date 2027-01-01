@@ -108,11 +108,8 @@ export interface TaskRepository {
   }): Promise<TaskRecord | undefined>;
   /** The stored tasks among these remote IDs for one agent and tenant, restricted to what the caller may see. */
   findManyByRemoteIds(identity: { organizationId: string; agentId: string; tenant: string; remoteTaskIds: string[] }): Promise<Array<Pick<TaskRecord, "id" | "remoteTaskId" | "state">>>;
-  /**
-   * The same task of the agent under another tenant. Tenants in `named` are the ones on the agent's card, and each has tasks of its own;
-   * to an agent any other tenant means nothing, so it answers with the same task.
-   */
-  findUnderOtherTenant(identity: { organizationId: string; agentId: string; tenant: string; remoteTaskId: string }, named: readonly string[]): Promise<string | undefined>;
+  /** The rows with this remote ID of the agent under any other tenant, the oldest first, restricted to what the caller may see. Whether they are the same task, `findStoredTask` says. */
+  findUnderOtherTenants(identity: { organizationId: string; agentId: string; tenant: string; remoteTaskId: string }): Promise<Array<Pick<TaskRecord, "id" | "tenant" | "remoteContextId">>>;
   /** Until the transaction ends nobody else stores this task of the agent, under whatever tenant. For whoever is about to store it, before it looks for the task. */
   lockRemoteTask(agentId: string, remoteTaskId: string): Promise<void>;
   /** Tasks stored because someone tracked them or automatic discovery found them, of those the caller may see. */

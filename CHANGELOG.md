@@ -124,6 +124,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - **An agent's answer was lost, with any approval it asked for,** when it carried a file of more than about 3 MB, text that a database cannot hold or an ID of more than 512 characters, when your first message had an emoji exactly at character 500, or when you wrote without a skill to a task that has one. Everything is stored now. A file that is damaged or larger than 16 MB is replaced by a line that says so.
 - An agent's request for an approval was ignored when its title was longer than 300 characters or its summary longer than 4,000, for example because it quoted a long message. They are cut now.
 - Tracking a task, or writing to its conversation, under a tenant that its agent does not know stored it a second time, with approvals of its own. An agent that has several tenants should name them on its card.
+- An agent that numbers its tasks in each tenant could have a task that tracking and automatic discovery took for another one with the same number, so it never appeared, and neither did its approval.
 - An approval said that a task was "started outside Taskbay" although someone in Taskbay had written in its conversation.
 - An agent could be connected twice by spelling its address differently. Agents that exist twice stay until you remove one.
 - The message about an agent address that is not allowed names the setting to change, `A2A_ALLOWED_AGENT_ORIGINS`.

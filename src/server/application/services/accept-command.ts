@@ -53,7 +53,7 @@ export function parseCommandRequest(agentId: string, body: unknown): CommandRequ
 export interface AcceptCommandPorts {
   access: PersonAccess;
   agents: AgentRepository;
-  tasks: Pick<TaskRepository, "findById" | "findByRemoteIdentity" | "findManyByRemoteIds" | "findUnderOtherTenant">;
+  tasks: Pick<TaskRepository, "findById" | "findByRemoteIdentity" | "findManyByRemoteIds" | "findUnderOtherTenants">;
   commands: TaskCommandRepository;
   outbox: OutboxRepository;
   objects: ObjectCatalog;

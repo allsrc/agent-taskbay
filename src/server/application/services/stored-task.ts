@@ -6,32 +6,44 @@ import type { AgentRepository, TaskCommandRepository, TaskRepository } from "../
 export interface RemoteTaskIdentity { organizationId: string; agentId: string; tenant: string; remoteTaskId: string }
 interface Ports {
   agents: Pick<AgentRepository, "findLatestCardSnapshot">;
-  tasks: Pick<TaskRepository, "findById" | "findManyByRemoteIds" | "findUnderOtherTenant">;
+  tasks: Pick<TaskRepository, "findById" | "findManyByRemoteIds" | "findUnderOtherTenants">;
+}
+/** `certain`: under the same tenant, so nothing else can make it another task. */
+type StoredTask = Pick<TaskRecord, "id" | "tenant" | "remoteContextId"> & { certain: boolean };
+
+/**
+ * The rows that can be the same task of the agent under another tenant. No tenant is the agent's default one. Two others are kept apart for
+ * certain only if its card names both: to many agents a tenant they do not know means nothing, and they answer with the same task.
+ */
+async function underOtherTenants({ agents, tasks }: Ports, identity: RemoteTaskIdentity): Promise<StoredTask[]> {
+  const rows = await tasks.findUnderOtherTenants(identity);
+  if (!rows.length) return [];
+  const card = (await agents.findLatestCardSnapshot(identity.agentId))?.normalizedCardJson;
+  const named = advertisedTenants(cardInterfaces(card)), standard = cardDefaultTenant(card), asked = identity.tenant || standard;
+  return rows.map((row) => ({ ...row, certain: (row.tenant || standard) === asked }))
+    .filter((row) => row.certain || !named.includes(asked) || !named.includes(row.tenant || standard))
+    .sort((a, b) => Number(b.certain) - Number(a.certain));
 }
 
 /**
- * The same task of the agent in a row under another tenant that means the same to it: none, where this one is the agent's default, or any
- * other that its card does not name. Without the task's content.
+ * The row in which this task is stored already, under this tenant or under one that may mean the same to the agent. An agent may have tenants
+ * that its card does not name and number the tasks in each, so a task that is known to belong to another conversation is another task.
  */
-async function underOtherTenant({ agents, tasks }: Ports, identity: RemoteTaskIdentity): Promise<TaskRecord | undefined> {
+export async function findStoredTask(ports: Ports, identity: RemoteTaskIdentity, contextId = ""): Promise<Pick<StoredTask, "id" | "tenant" | "certain"> | undefined> {
   const { organizationId, agentId, tenant, remoteTaskId } = identity;
-  const card = (await agents.findLatestCardSnapshot(agentId))?.normalizedCardJson;
-  const [unnamed] = tenant && cardDefaultTenant(card) === tenant ? await tasks.findManyByRemoteIds({ organizationId, agentId, tenant: "", remoteTaskIds: [remoteTaskId] }) : [];
-  const id = unnamed?.id ?? await tasks.findUnderOtherTenant(identity, advertisedTenants(cardInterfaces(card)));
-  return id === undefined ? undefined : tasks.findById(organizationId, id, false);
+  const [exact] = await ports.tasks.findManyByRemoteIds({ organizationId, agentId, tenant, remoteTaskIds: [remoteTaskId] });
+  if (exact) return { id: exact.id, tenant, certain: true };
+  const others = await underOtherTenants(ports, identity);
+  return others.find((row) => sameConversation(contextId, row.remoteContextId)) ?? others.find((row) => !contextId || !row.remoteContextId);
 }
 
 /**
  * The tenant of the row in which an answer about this task is stored, for the transaction that stores it. Two answers that arrive at the
- * same moment wait for each other here, so the second one sees the row of the first. An agent may have tenants that its card does not name
- * and number the tasks in each, so a task that is known to belong to another conversation is another task.
+ * same moment wait for each other here, so the second one sees the row of the first. `contextId` is what the agent says, never the sender.
  */
 export async function tenantToStoreUnder(ports: Ports & { tasks: Pick<TaskRepository, "lockRemoteTask"> }, identity: RemoteTaskIdentity, contextId: string): Promise<string> {
-  const { organizationId, agentId, tenant, remoteTaskId } = identity;
-  await ports.tasks.lockRemoteTask(agentId, remoteTaskId);
-  if ((await ports.tasks.findManyByRemoteIds({ organizationId, agentId, tenant, remoteTaskIds: [remoteTaskId] })).length) return tenant;
-  const other = await underOtherTenant(ports, identity);
-  return other && (!contextId || !other.remoteContextId || sameConversation(contextId, other.remoteContextId)) ? other.tenant : tenant;
+  await ports.tasks.lockRemoteTask(identity.agentId, identity.remoteTaskId);
+  return (await findStoredTask(ports, identity, contextId))?.tenant ?? identity.tenant;
 }
 
 /**
@@ -41,6 +53,7 @@ export async function tenantToStoreUnder(ports: Ports & { tasks: Pick<TaskReposi
 export async function findNamedTask(ports: Ports & { tasks: Pick<TaskRepository, "findByRemoteIdentity">; commands: Pick<TaskCommandRepository, "answeredWith"> }, identity: RemoteTaskIdentity): Promise<TaskRecord | undefined> {
   const task = await ports.tasks.findByRemoteIdentity(identity);
   if (task) return task;
-  const other = await underOtherTenant(ports, identity);
-  return other && await ports.commands.answeredWith(identity.organizationId, identity.tenant, other.id) ? other : undefined;
+  for (const { id } of await underOtherTenants(ports, identity))
+    if (await ports.commands.answeredWith(identity.organizationId, identity.tenant, id)) return ports.tasks.findById(identity.organizationId, id, false);
+  return undefined;
 }

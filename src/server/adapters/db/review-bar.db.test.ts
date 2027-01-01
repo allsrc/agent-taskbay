@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { BAR_TEXT } from "../../../shared/bar-text";
+import { APPROVAL_REQUEST_EXTENSION_URI } from "../../../shared/extensions/uris";
 import type { BarReason } from "../../../shared/decision-types";
 import type { PersonActor } from "../../application/ports/actor";
 import { HeldMessage } from "../../application/ports/command-dispatch";
@@ -14,7 +15,7 @@ import { ensureTaskSubscription } from "../../runtime/subscriptions";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, pause, saying, working, type ApprovalWorld } from "./approvals.test.support";
-import { DecisionEntity, DecisionRequestEntity, SecurityAuditEntity, SyncCursorEntity, TaskCommandEntity, TaskEntity } from "./entities";
+import { AgentCardSnapshotEntity, DecisionEntity, DecisionRequestEntity, SecurityAuditEntity, SyncCursorEntity, TaskCommandEntity, TaskEntity } from "./entities";
 
 onEachDatabase("nobody approves work they caused", (open) => {
   let w: ApprovalWorld, close: () => Promise<void>;
@@ -493,6 +494,22 @@ onEachDatabase("nobody approves work they caused", (open) => {
       expect((await rows("7")).map((row) => [row.tenant, row.remoteContextId]).sort()).toEqual([["", "ctx-of-none"], ["blue", "ctx-of-blue"]]);
       expect((await requests("7")).map((request) => request.title).sort()).toEqual(["Of blue", "Of none"]);
       await w.orm.em.fork().nativeUpdate(TaskEntity, { remoteTaskId: "7" }, { remoteTaskId: null }); // `w.task` takes the first row with an ID.
+    });
+
+    it("leads to one task and one approval also where the agent's card names the tenant that it has, whichever came first", async () => {
+      const card = { capabilities: { extensions: [{ uri: APPROVAL_REQUEST_EXTENSION_URI }] }, supportedInterfaces: [{ url: "https://agent.test/a2a", protocolBinding: "JSONRPC", protocolVersion: "1.0", tenant: "main" }] };
+      const { normalizedCardJson: before } = await w.orm.em.fork().findOneOrFail(AgentCardSnapshotEntity, { agentId: w.agentId });
+      await w.orm.em.fork().nativeUpdate(AgentCardSnapshotEntity, { agentId: w.agentId }, { normalizedCardJson: card });
+      for (const [id, tenants] of [["main-first", ["main", "made-up"]], ["made-up-first", ["made-up", "main"]]] as const) {
+        const ask = asking(id, "Delete everything", { messageId: `${id}-ask` });
+        await say(w.bob, tenants[0], { contextId: `ctx-${id}` }); await w.run(working(id));
+        await say(w.alice, tenants[1], { contextId: `ctx-${id}` }); await w.run(ask);
+        expect((await rows(id)).map((row) => row.tenant), id).toEqual([tenants[0]]);
+        const [request, ...others] = await requests(id);
+        expect([request.title, others], id).toEqual(["Delete everything", []]);
+        await barred(w.alice, request, "sender"); await w.decide(w.carol, request, "reject");
+      }
+      await w.orm.em.fork().nativeUpdate(AgentCardSnapshotEntity, { agentId: w.agentId }, { normalizedCardJson: before });
     });
 
     // PGlite has one connection, so only PostgreSQL can show that the two wait for each other.
