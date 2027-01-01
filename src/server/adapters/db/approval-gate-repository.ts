@@ -180,7 +180,7 @@ export class DatabaseApprovalGate implements ApprovalGate {
         from (select distinct lane, agent_id, context from scope) s join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = s.lane
           join task_commands c on c.id = q.aggregate_id and c.status = 'uncertain'
         where ${TYPED} and ${SENDER} = ?
-      ), unclear as ( -- asked once for each conversation, because a great many tasks can share one
+      ), unclear as materialized ( -- asked once for each conversation, because a great many tasks can share one
         select distinct l.lane from lost l where case when l.task_id is not null then not exists (
             select 1 from tasks t where t.id = l.task_id and (t.terminal_at is not null or t.state in ${TERMINAL_STATES_SQL} or exists (select 1 from sync_cursors y
               where y.organization_id = t.organization_id and y.agent_id = t.agent_id and y.tenant = t.tenant and y.resource_key = t.id::text and y.last_synced_at > l.updated_at)))
