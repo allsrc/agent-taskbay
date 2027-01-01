@@ -2,12 +2,13 @@ import type { DecisionRequestRecord } from "../../domain/decision-model";
 import type { JsonValue } from "../../domain/persistence-model";
 import { barReason, involvement, type BarReason, type Contributor } from "../../domain/review-rule";
 import { NOTHING_TO_READ, type ApprovalBlock } from "../../../shared/approval-block";
+import { startOver } from "../../../shared/bar-text";
 import type { ReviewerStanding } from "../../../shared/decision-types";
 import type { InboxBlock } from "../../../shared/inbox-types";
 import type { Access, PersonAccess } from "../ports/access";
 import type { ApprovalGate, HeldTask, LostAnswer, SendTarget, WaitingApproval } from "../ports/approval-gate";
 import type { PersonActor } from "../ports/actor";
-import type { DecisionRepository } from "../ports/decisions";
+import type { DecisionPorts, DecisionRepository } from "../ports/decisions";
 import { storedId } from "./storable-event";
 
 const id = (value: JsonValue | undefined) => (typeof value === "string" && value ? value : null);
@@ -21,34 +22,52 @@ export function sendTarget(params: Record<string, JsonValue>): SendTarget {
 
 const BLOCK_TEXT: Record<ApprovalBlock["kind"], string> = {
   approval_open: "This conversation is waiting for an approval. Decide or reject it, cancel the task, or start a new conversation.",
-  approval_unanswered: "The agent asked for an approval and still waits for an answer. You had a part in this work, so someone else must answer.",
+  approval_unanswered: "The agent asked for an approval, and Taskbay does not know that it got one. You had a part in this work, so someone else must answer.",
   approval_unknown: "Taskbay did not get the agent's answer to your last message here, so it cannot tell whether the agent asked for an approval.",
 };
 const whatHelps = (readAgain?: boolean) => (readAgain ? "Look again in a minute, ask someone else to look, or start a new conversation." : NOTHING_TO_READ);
-export const blockText = ({ kind, readAgain }: Pick<ApprovalBlock, "kind" | "readAgain">) => (kind === "approval_unknown" ? `${BLOCK_TEXT[kind]} ${whatHelps(readAgain)}` : BLOCK_TEXT[kind]);
+const NOBODY_LEFT = `The agent asked for an approval, and Taskbay does not know that it got one. You had a part in this work, and nobody is left who may answer. ${startOver("Cancel the task")}`;
+export const blockText = ({ kind, readAgain, requests }: Pick<ApprovalBlock, "kind" | "readAgain" | "requests">) => kind === "approval_unknown" ? `${BLOCK_TEXT[kind]} ${whatHelps(readAgain)}`
+  : requests.some((request) => request.nobodyLeft) ? NOBODY_LEFT : BLOCK_TEXT[kind];
 /** The same for a message that waited behind the one whose answer was lost. */
 export const heldBehindLost = ({ readAgain }: LostAnswer) =>
   `Not sent: Taskbay did not get the agent's answer to your message before this one, so it cannot tell whether the agent asked for an approval. ${whatHelps(readAgain)}`;
+
+type Operator = Awaited<ReturnType<DecisionPorts["operators"]>>[number];
+/** Of these requests, those that nobody can settle: `may` is true of none of the people who may operate the agent. They are read once for each agent and skill. */
+export async function withNobodyLeft<Request extends { id: string; agentId: string; skillId: string | null }>({ operators }: Pick<DecisionPorts, "operators">, organizationId: string,
+  requests: readonly Request[], may: (request: Request, operator: Operator) => boolean): Promise<ReadonlySet<string>> {
+  const read = new Map<string, Operator[]>(), stuck = new Set<string>();
+  for (const request of requests) {
+    const scope = `${request.agentId}:${request.skillId}`;
+    const people = read.get(scope) ?? await operators(organizationId, request);
+    read.set(scope, people);
+    if (!people.some((operator) => may(request, operator))) stuck.add(request.id);
+  }
+  return stuck;
+}
 
 /**
  * Why this person may not send to the target now, or null. While an approval is open nobody may (D7). When the agent asked for one and
  * did not get it, the people who caused the work may not answer in its place (D13), unless the installation lets people review their own work.
  * When its answer to this person was lost, it may have asked too: they wait until Taskbay knows.
  */
-export async function sendBlock({ gate, access }: { gate: ApprovalGate; access: PersonAccess }, selfReview: boolean, agentId: string, target: SendTarget, now: Date): Promise<ApprovalBlock | null> {
+export async function sendBlock({ gate, access, operators }: { gate: ApprovalGate; access: PersonAccess } & Pick<DecisionPorts, "operators">, selfReview: boolean, agentId: string, target: SendTarget, now: Date): Promise<ApprovalBlock | null> {
   const { organizationId, userId } = access.actor;
-  const block = (kind: ApprovalBlock["kind"], found: WaitingApproval[]): ApprovalBlock => {
+  const block = (kind: ApprovalBlock["kind"], found: WaitingApproval[], stuck?: ReadonlySet<string>): ApprovalBlock => {
     // Someone may send here without being allowed to read every task in the conversation. Then they learn only that there is a request.
     const readable = found.filter((request) => access.allows(request.agentId, "read", request.skillId));
-    return { kind, hidden: found.length - readable.length, requests: readable.map(({ id, taskId, title, status, expiresAt }) => ({ id, taskId, title, status, expiresAt: expiresAt.toISOString() })) };
+    return { kind, hidden: found.length - readable.length, requests: readable.map(({ id, taskId, title, status, expiresAt }) =>
+      ({ id, taskId, title, status, expiresAt: expiresAt.toISOString(), ...(stuck?.has(id) ? { nobodyLeft: true } : {}) })) };
   };
   const open = await gate.blocking(organizationId, agentId, target, now);
   if (open.length) return block("approval_open", open);
   if (selfReview) return null;
   const unanswered = await gate.unanswered(organizationId, agentId, target);
   const contributors = unanswered.length ? await gate.contributors(organizationId, unanswered.map((request) => request.taskId)) : new Map<string, Contributor[]>();
-  const own = unanswered.filter((request) => contributors.get(request.taskId)?.some((contributor) => contributor.userId === userId));
-  if (own.length) return block("approval_unanswered", own);
+  const contributes = (taskId: string, who: string) => contributors.get(taskId)?.some((contributor) => contributor.userId === who) ?? false;
+  const own = unanswered.filter((request) => contributes(request.taskId, userId));
+  if (own.length) return block("approval_unanswered", own, await withNobodyLeft({ operators }, organizationId, own, (request, operator) => !contributes(request.taskId, operator.userId)));
   const lost = await gate.unconfirmed(organizationId, agentId, target, userId);
   return lost ? { ...block("approval_unknown", []), readAgain: lost.readAgain } : null;
 }
@@ -63,6 +82,8 @@ export function answerBlock(held: HeldTask | undefined, contributes: (taskId: st
 export interface Involvement {
   /** The part a person had in the work a request is about. */
   part(request: DecisionRequestRecord, userId: string): BarReason | null;
+  /** Whether it is only likely that this person started the work on the task. */
+  likely(taskId: string, userId: string): boolean;
   contributors(taskId: string): readonly Contributor[];
 }
 
@@ -72,7 +93,7 @@ export async function loadInvolvement(ports: { gate: Pick<ApprovalGate, "contrib
   const authors = await ports.requests.currentAuthors(organizationId, requests.map((request) => request.id));
   const contributors = await ports.gate.contributors(organizationId, [...new Set([...requests.map((request) => request.taskId), ...otherTaskIds])]);
   const of = (taskId: string) => contributors.get(taskId) ?? [];
-  return { contributors: of, part: (request, userId) => involvement(userId, { requesterUserId: request.requesterUserId, authorUserId: authors.get(request.id) ?? null }, of(request.taskId)) };
+  return { contributors: of, likely: (taskId, userId) => of(taskId).some((contributor) => contributor.userId === userId && contributor.likely), part: (request, userId) => involvement(userId, { requesterUserId: request.requesterUserId, authorUserId: authors.get(request.id) ?? null }, of(request.taskId)) };
 }
 
 /** Why someone else must decide this request, under the rule of this installation. */
@@ -103,8 +124,14 @@ export function requestBlock(request: DecisionRequestRecord, { access, barred }:
   return assignedToOther ? "assigned" : null;
 }
 
+/** Whether someone may approve this request, or else the new version that a reviewer asked for. Whoever writes that one is its author then, not whoever wrote this one. */
+export function mayApprove(request: DecisionRequestRecord, involved: Involvement, selfReview: boolean, { userId, membershipId, role }: Operator): boolean {
+  const part = request.status === "changes_requested" ? involvement(userId, { requesterUserId: request.requesterUserId, authorUserId: null }, involved.contributors(request.taskId)) : involved.part(request, userId);
+  return !barFor(request, part, selfReview) && (request.assignedMembershipId === null || request.assignedMembershipId === membershipId || role === "admin");
+}
+
 /** What a person may do with a request now. `decide` enforces the same rules. */
-export function reviewerStanding(request: DecisionRequestRecord, reader: { actor: PersonActor; mayOperate: boolean; part: BarReason | null; likely?: boolean; editable: boolean; selfReview: boolean; now: Date }): ReviewerStanding {
+export function reviewerStanding(request: DecisionRequestRecord, reader: { actor: PersonActor; mayOperate: boolean; part: BarReason | null; likely: boolean; editable: boolean; selfReview: boolean; now: Date }): ReviewerStanding {
   const { actor } = reader;
   const withdraws = request.requesterUserId === actor.userId;
   const running = request.expiresAt > reader.now;
@@ -113,5 +140,5 @@ export function reviewerStanding(request: DecisionRequestRecord, reader: { actor
   const barred = barFor(request, reader.part, reader.selfReview);
   const assignedToOther = request.assignedMembershipId !== null && request.assignedMembershipId !== actor.membershipId;
   const mayDecide = reader.mayOperate && pending && !barred && (!assignedToOther || actor.role === "admin");
-  return { barred, ...(barred === "starter" && reader.likely ? { likely: true as const } : {}), mayDecide, mayEdit: mayDecide && reader.editable, mayReject: reader.mayOperate && (withdraws || pending) };
+  return { barred, ...(barred === "starter" && reader.likely ? { likely: true } : {}), mayDecide, mayEdit: mayDecide && reader.editable, mayReject: reader.mayOperate && (withdraws || pending) };
 }

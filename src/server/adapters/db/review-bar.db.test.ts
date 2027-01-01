@@ -1,12 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { BAR_TEXT } from "../../../shared/bar-text";
+import { BAR_TEXT, NO_EDIT_TEXT } from "../../../shared/bar-text";
 import { APPROVAL_REQUEST_EXTENSION_URI } from "../../../shared/extensions/uris";
 import type { BarReason } from "../../../shared/decision-types";
 import type { PersonActor } from "../../application/ports/actor";
 import { HeldMessage } from "../../application/ports/command-dispatch";
 import { RemoteRejection } from "../../application/ports/remote-errors";
-import { NO_EDIT } from "../../application/services/decisions";
 import { validatePushEvent } from "../../application/services/receive-push";
 import type { JsonValue } from "../../domain/persistence-model";
 import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
@@ -516,7 +515,7 @@ onEachDatabase("nobody approves work they caused", (open) => {
     const asksToo = (id: string, title?: string) => w.observe(asking(id, title, { contextId: `ctx-${id}` }));
     const refused = async (who: PersonActor, id: string) => {
       expect(await standing(who, id)).toMatchObject({ mayDecide: true, mayEdit: false, mayReject: true, barred: null });
-      await expect(w.decide(who, await w.latest(id), "edit", text)).rejects.toMatchObject({ status: 403, message: NO_EDIT });
+      await expect(w.decide(who, await w.latest(id), "edit", text)).rejects.toMatchObject({ status: 403, message: NO_EDIT_TEXT });
     };
 
     it("is not written by someone whose own work there waits for an approval, or did not get one", async () => {

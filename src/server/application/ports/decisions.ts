@@ -5,6 +5,7 @@ import type { TaskCommandRecord, TaskRecord } from "../../domain/persistence-mod
 import type { Actor } from "./actor";
 import type { ApprovalGate } from "./approval-gate";
 import type { AuditLog } from "./audit-log";
+import type { OrganizationRole } from "./identity";
 import type { NotificationEvent } from "../../domain/notification-model";
 
 export interface DecisionRequestFilter {
@@ -83,7 +84,7 @@ export interface DecisionPorts {
   canRead(agentId: string, skillId: string | null): boolean;
   mayOperate(agentId: string, skillId: string | null): boolean;
   /** The enabled members who may operate the agent (or skill) now; with `only`, just those of them. */
-  operators(organizationId: string, target: { agentId: string; skillId: string | null }, only?: readonly string[]): Promise<Array<{ membershipId: string; userId: string }>>;
+  operators(organizationId: string, target: { agentId: string; skillId: string | null }, only?: readonly string[]): Promise<Array<{ membershipId: string; userId: string; role: OrganizationRole }>>;
   gate: ApprovalGate;
   /** Command intent and outbox row commit with the surrounding transaction. Refused when Taskbay itself is acting. */
   acceptCommand(input: DecisionCommandInput): Promise<TaskCommandRecord>;

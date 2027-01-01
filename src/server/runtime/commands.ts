@@ -36,7 +36,8 @@ export async function acceptCommand(actor: PersonActor, agentId: string, body: u
   const service = new AcceptCommandService({ store: options.store ?? artifactStore, understoodExtensions: understoodExtensions(), selfReview: selfReviewAllowed() });
   return withRequestEntityManager((em) => em.transactional(async (transaction) => {
     const access = await accessFor(transaction, actor);
-    return service.acceptWithin({ ...createPersistenceRepositories(transaction, access), access, audit: new DatabaseAuditLog(transaction), gate: new DatabaseApprovalGate(transaction) }, request, idempotencyKey);
+    return service.acceptWithin({ ...createPersistenceRepositories(transaction, access), access, audit: new DatabaseAuditLog(transaction), gate: new DatabaseApprovalGate(transaction),
+      operators: (organizationId, target) => eligibleMembers(transaction, organizationId, target, "operate") }, request, idempotencyKey);
   }), options.orm);
 }
 

@@ -60,6 +60,12 @@ describe("the message box after an approval that was not given", () => {
   it("leads to the agent's own request when it was sent back, because the server refuses a second one", () => {
     expect(lock({ approvals: unanswered("changes_requested") })).toMatchObject({ canPropose: false, approval: { approvalId: "a" } });
   });
+  it("says so when nobody is left who may answer or approve, and offers no proposal that could never be approved", () => {
+    const stuck = (status: "rejected" | "approved"): ConversationApprovals => ({ decisions: [], block: { kind: "approval_unanswered", requests: [{ ...waiting("a", status), nobodyLeft: true }], hidden: 0 } });
+    expect(lock({ approvals: stuck("rejected") })).toMatchObject({ title: "Nobody is left who may answer the agent", canPropose: false, taskId: "task-a",
+      text: "You had a part in this work. “Delete a”: The approval was rejected. Cancel the task and start a new conversation, or have an administrator give somebody else access to the agent." });
+    expect(lock({ approvals: open({ a: { barred: "starter", nobodyLeft: true } }) }).text).toContain("nobody is left who may approve it. Reject it and start a new conversation");
+  });
   it("speaks of one task when several wait, so the text and the actions belong together", () => {
     const two = lock({ approvals: { decisions: [], block: { kind: "approval_unanswered", requests: [waiting("a", "expired"), waiting("b", "changes_requested")], hidden: 0 } } });
     expect(two).toMatchObject({ taskId: "task-a", canPropose: true, approval: { approvalId: "a" } });
@@ -110,7 +116,7 @@ describe("the message box after an approval that is closed", () => {
     expect(lock({ target, last: { ...last, status: "rejected" }, approvals: unanswered("rejected") }).kind).toBe("approval_unanswered");
     for (const [delivery, text] of [["failed", "could not be delivered"], ["uncertain", "can't tell whether the approved answer arrived"]] as const)
       expect(lock({ target, last: { ...last, status: "approved", delivery }, approvals: unanswered("approved") }).text).toContain(text);
-    expect(lock({ last: { ...last, id: "b", status: "approved", delivery: "failed" }, approvals: unanswered("approved") }).text, "another approval").toContain("not certain yet");
+    expect(lock({ last: { ...last, id: "b", status: "approved", delivery: "failed" }, approvals: unanswered("approved") }).text, "another approval").toContain("The approved answer is not known to have reached the agent.");
   });
 });
 

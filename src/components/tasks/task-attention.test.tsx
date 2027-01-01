@@ -1,3 +1,4 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { LastApproval } from "@/components/approvals/use-last-approval";
 import type { ConversationApprovals } from "@/components/chat/composer-state";
@@ -5,7 +6,7 @@ import { APPROVAL_REQUEST_MEDIA_TYPE } from "@/lib/chat-activity";
 import { BAR_TEXT } from "@/shared/bar-text";
 import type { DecisionRequestView, ExecutionStatus, ReviewerStanding } from "@/shared/decision-types";
 import type { DurableTaskView } from "@/shared/task-types";
-import { attentionOf } from "./task-attention";
+import { attentionOf, TaskAttention } from "./task-attention";
 
 const task = (extra: Partial<DurableTaskView> = {}): DurableTaskView => ({ localId: "own", taskId: "remote", agentId: "a", agentName: "Deployer", tenant: "", contextId: "ctx", kind: "task", state: "TASK_STATE_INPUT_REQUIRED", canOperate: true,
   createdAt: "", updatedAt: "", artifacts: [], referenceLinks: {}, messages: [{ id: "q", role: "agent", fromStatus: true, timestamp: "", parts: [{ id: "p", kind: "text", value: "Which region?", mediaType: "text/plain" }] }], ...extra });
@@ -46,15 +47,31 @@ describe("what a task waits for", () => {
     }
     expect(attentionOf(task(), unanswered, given("failed"))).toMatchObject({ propose: true, text: "You had a part in this work, and the approved answer did not reach the agent. You can propose a reply that someone else approves." });
     expect(attentionOf(task(), unanswered, given("uncertain"))).toMatchObject({ propose: true, text: expect.stringContaining("Taskbay can't tell whether the approved answer reached the agent") });
+    const other = attentionOf(task(), unanswered, { id: "newer", title: "Say it differently", status: "rejected" })!;
+    expect(other.text, "how the delivery ended is not known here: it may have failed for certain").toContain("the approved answer is not known to have reached the agent");
+    expect(other.text).not.toContain("can't tell");
     expect(attentionOf(task(), none, given("succeeded")), "the agent asked something new").toMatchObject({ title: "Waiting for your input", text: "Which region?" });
     expect(attentionOf(task(), open("own", mine), given("pending")), "an open approval comes first").toMatchObject({ title: "Waiting for your approval" });
+  });
+  it("is nobody who could answer when everyone had a part in the work, and says what helps", () => {
+    for (const status of ["rejected", "changes_requested"] as const) {
+      const stuck: ConversationApprovals = { decisions: [], block: { kind: "approval_unanswered", hidden: 0, requests: [{ id: "ap", taskId: "own", title: "Delete it", status, expiresAt: "", nobodyLeft: true }] } };
+      expect(attentionOf(task(), stuck, null), status).toMatchObject({ title: "Nobody is left who may answer the agent", yours: false, propose: false,
+        text: "You had a part in this work, and the agent did not get the approval it asked for. Cancel the task and start a new conversation, or have an administrator give somebody else access to the agent." });
+    }
+    expect(attentionOf(task(), open("own", { ...barred, nobodyLeft: true }), null)!.text).toContain("nobody is left who may approve it");
   });
   it("is an answer after the approval was not given, and says why", () => {
     const asked = task({ messages: [{ id: "q", role: "agent", fromStatus: true, timestamp: "", parts: [{ id: "p", kind: "text", value: "A person must approve this.", mediaType: "text/plain" }, { id: "d", kind: "data", value: {}, mediaType: APPROVAL_REQUEST_MEDIA_TYPE }] }] });
     expect(attentionOf(asked, none, { id: "ap", title: "Delete it", status: "rejected" })).toEqual({ title: "Waiting for your input", text: "“Delete it”: The approval was rejected. The agent still waits for an answer.", yours: true,
       action: { label: "Answer in chat", href: expect.stringMatching(/^\/chat\/c-/) }, background: { label: "Open approval", href: "/approvals/ap" } });
+    expect(attentionOf(asked, none, given("uncertain"))!.text, "the agent may have gone on").toBe("“Delete it”: Taskbay can't tell whether the approved answer arrived. Look at what the agent did before you answer.");
     expect(attentionOf(asked, { decisions: [], block: { kind: "approval_unanswered", hidden: 0, requests: [{ id: "ap", taskId: "own", title: "Delete it", status: "changes_requested", expiresAt: "" }] } }, { id: "ap", title: "Delete it", status: "changes_requested" }))
       .toMatchObject({ title: "Someone else must answer the agent", propose: false });
+  });
+  it("shortens a long question of the agent, but never what helps", () => {
+    const html = (yours: boolean) => renderToStaticMarkup(<TaskAttention attention={{ title: "", text: "Long", yours }} />);
+    expect([html(true), html(false)].map((shown) => shown.includes("line-clamp"))).toEqual([true, false]);
   });
   it("is nothing for a task that runs or is finished, a direct reply, or before the server answered", () => {
     expect(attentionOf(task({ state: "TASK_STATE_WORKING" }), open("other", mine), null)).toBeNull();

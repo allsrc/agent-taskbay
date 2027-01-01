@@ -23,6 +23,13 @@ describe("CommandError", () => {
     }
   });
 
+  it("says when nobody is left who may answer, instead of sending the person to someone else", () => {
+    const html = (request: Record<string, unknown>) => render({ failure: { kind: "approval_unanswered", message: hostile, details: { requests: [{ id: "a" }, { id: "b", ...request }] } } });
+    expect(html({ nobodyLeft: true })).toContain("and nobody was left who may answer. Cancel the task and start a new conversation, or have an administrator give somebody else access to the agent.");
+    expect(html({})).toContain("so someone else had to answer.");
+    for (const details of [undefined, { requests: "none" }, { requests: [null] }]) expect(render({ failure: { kind: "approval_unanswered", message: "m", details } })).toContain("so someone else had to answer.");
+  });
+
   it("covers every kind the API can return", () => {
     for (const kind of ["task_not_found", "task_not_cancelable", "push_not_supported", "unsupported_operation", "content_type_not_supported", "extended_card_not_configured",
       "extension_required", "version_not_supported", "invalid_request", "task_terminal", "uncertain", "whole_agent_required", "discovery_disabled", "listing_unsupported",

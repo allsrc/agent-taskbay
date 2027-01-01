@@ -26,6 +26,21 @@ describe("approval helpers", () => {
     expect(whyNotYou({ status: "changes_requested", viewer: viewer({ barred: "requester" }) })).toMatch(/^A reviewer asked for changes/);
     expect(whyNotYou({ status: "pending" }), "without an answer from the server nobody may decide").not.toBeNull();
   });
+  it("does not send someone to other people when nobody is left who may approve, and says what helps", () => {
+    const why = (status: "pending" | "changes_requested", standing: Partial<ReviewerStanding> = {}) => whyNotYou({ status, viewer: { mayDecide: false, mayEdit: false, mayReject: true, barred: null, nobodyLeft: true, ...standing } }, "Bob")!;
+    const helps = "and start a new conversation, or have an administrator give somebody else access to the agent.";
+    expect(why("pending", { barred: "sender" })).toBe(`You wrote in the conversation that led to this request, and nobody is left who may approve it. Reject it ${helps}`);
+    expect(why("pending", { barred: "requester" })).toBe(`You opened this request, and nobody is left who may approve it. Withdraw it ${helps}`);
+    expect(why("pending"), "assigned to someone who may not decide it any more").toBe(`Nobody is left who may approve it. Reject it ${helps}`);
+    expect(why("pending", { mayReject: false }), "a reader").toBe("Nobody is left who may approve it. An administrator can give somebody else access to the agent.");
+    expect(why("changes_requested", { mayReject: false })).toBe(`A reviewer asked for changes, and nobody is left who may approve a new version. Cancel the task ${helps}`);
+    for (const status of ["pending", "changes_requested"] as const) expect(why(status)).not.toContain("someone else must");
+  });
+  it("does not say that someone started the work when nobody knows for certain", () => {
+    const viewer: ReviewerStanding = { mayDecide: false, mayEdit: false, mayReject: true, barred: "starter", likely: true };
+    expect(whyNotYou({ status: "pending", viewer })).toBe("You may have started this work, so someone else must decide it.");
+    expect(whyNotYou({ status: "pending", viewer: { ...viewer, nobodyLeft: true } })).toMatch(/^You may have started this work, and nobody is left/);
+  });
   it("words a decision by someone who had a part in the work", () => {
     expect(outcomeLabel({ outcome: "reject", reviewerUserId: "ada" }, { requesterUserId: "ada" })).toBe("Withdrawn");
     expect(outcomeLabel({ outcome: "reject", reviewerUserId: "bob" }, { requesterUserId: "ada" })).toBe("Rejected");

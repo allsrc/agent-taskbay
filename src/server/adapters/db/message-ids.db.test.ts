@@ -216,7 +216,7 @@ onEachDatabase("message IDs", (open, postgres) => {
       const access = await accessFor(tx, w.alice);
       const ports = createPersistenceRepositories(tx, access);
       const commands = Object.create(ports.commands, { findByIdempotencyKey: { value: async () => undefined } }) as typeof ports.commands; // It looked a moment too early.
-      return new AcceptCommandService({ store: w.store, understoodExtensions: [] }).acceptWithin({ ...ports, commands, access, audit: new DatabaseAuditLog(tx), gate: new DatabaseApprovalGate(tx) },
+      return new AcceptCommandService({ store: w.store, understoodExtensions: [] }).acceptWithin({ ...ports, commands, access, audit: new DatabaseAuditLog(tx), gate: new DatabaseApprovalGate(tx), operators: async () => [] },
         parseCommandRequest(w.agentId, request), "key-overtaken");
     });
     expect((await second(body)).id).toBe(first.id);

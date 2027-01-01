@@ -140,8 +140,8 @@ Under your message a small label says what Taskbay can tell:
 | --- | --- | --- |
 | **Delivered** | The agent accepted the message and has shown nothing new since (no new message, artifact or state change). | That the agent read it or will use it. |
 | **Agent responded** | The agent accepted the message and later sent a message, an artifact or a status update. | That the response is about your message. |
-| **Agent refused: …** | The agent answered with an error. The reason is one of a few fixed phrases (for example "input not accepted"), never the agent's own text. | That the task stopped or changed. The agent did nothing with the message, so sending again is safe. |
-| **Not sent: an approval opened first** / **Not sent: the answer to the message before it was lost** / **Not sent: the sender lost access to this agent** | Taskbay held the message back before it left. | That the agent saw it. It did not. |
+| **Agent refused: …** | The agent answered with an error. The reason is one of a few fixed phrases (for example "input not accepted"), never the agent's own text. | That the task stopped or changed. The agent did not act on the message, so sending again is safe. It may have kept it. |
+| **Not sent: an approval opened first** / **Not sent: something else was asked first** (an approved text) / **Not sent: the answer to the message before it was lost** / **Not sent: the sender lost access to this agent** | Taskbay held the message back before it left. | That the agent saw it. It did not. |
 | **Waiting for a response** | The request is still on its way to the agent. After 60 seconds in your browser it reads **No response yet**. | That anything failed. |
 | **Not sure it arrived** | The connection failed after the request left Taskbay. Taskbay never resends on its own. | That the agent did not get it. Check the task before sending again. |
 
@@ -197,13 +197,14 @@ A notice takes the place of the message box when the server would refuse a messa
 | Notice | Why | Ways on |
 | --- | --- | --- |
 | This conversation is waiting for an approval | An approval is open for a task in it, and that holds the whole conversation, for everyone. | **Review approval** if you may decide it. Otherwise the notice says why someone else must, and **Open approval** leads to it. **New conversation** is always possible. |
-| Someone else must answer the agent | The agent asked for an approval and did not get one: it was rejected, expired, replaced or sent back, or it is not certain that the approved answer reached the agent. You had a part in this work. | **Propose a reply** opens a request that someone else approves. **Open approval** shows what happened, and is where to submit a new version of a request that was sent back. **Cancel task**, or **New conversation**. When several tasks wait like this, the notice is about one of them and says how many others there are. |
-| The agent's answer to your last message was lost | The connection broke after your message left, so the agent may have asked for an approval. | If your message went to a task, Taskbay reads that task again, and you can go on here, usually within a minute. Otherwise waiting does not help, and the notice says so: choose **New conversation**, or ask someone else who can work with the agent to write here. |
+| Someone else must answer the agent | The agent asked for an approval and did not get one: it was rejected, expired, replaced or sent back, or the approved answer is not known to have reached the agent. You had a part in this work. | **Propose a reply** opens a request that someone else approves. **Open approval** shows what happened, and is where to submit a new version of a request that was sent back. **Cancel task**, or **New conversation**. When several tasks wait like this, the notice is about one of them and says how many others there are. |
+| Nobody is left who may answer the agent | The same, but everyone who may operate the agent had a part in the work. So nobody could approve a proposal either, and none is offered. | **Cancel task** and **New conversation**. Or an administrator gives somebody else access to the agent. |
+| The agent's answer to your last message was lost | The connection broke after your message left, so the agent may have asked for an approval. | If your message went to a task, Taskbay reads that task again, and you can go on here, usually within a minute. Otherwise do not count on waiting, and the notice says what helps: choose **New conversation**, or ask someone else who can work with the agent to write here. |
 | You can read here, but not send | You have no **operate** access to the agent, or to the skill of the tasks here. | Ask an administrator for a grant. |
 | Taskbay cannot talk to this agent | Its card offers nothing Taskbay can use. | See the agent page. |
 | This agent is no longer available | It was removed, or you lost access to it. | You can still read the conversation. |
 
-The rules behind the first three are in [Approvals and ownership](approvals-and-ownership.md).
+The rules behind the first four are in [Approvals and ownership](approvals-and-ownership.md).
 
 ### What you see while a task runs
 

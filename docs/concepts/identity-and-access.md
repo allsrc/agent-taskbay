@@ -71,7 +71,7 @@ If nobody is known, nothing is allowed. A person's membership, role and grants a
 
 ### What access checks do not cover
 
-- Work that has reached an agent continues after the person logs out or loses access. Taskbay follows it as its own work. A message that is still queued continues after a sign-out, but is not sent once its sender was deactivated or lost access to the agent. An approved text is sent in any case.
+- Work that has reached an agent continues after the person logs out or loses access. Taskbay follows it as its own work. A message that is still queued continues after a sign-out, but is not sent once its sender was deactivated or lost access to the agent. An approved text is not stopped by that.
 - Grants control the console's own users. They do not change what the agent itself allows. The console decides independently of what an Agent Card claims.
 
 ## Plane B: the console to an agent

@@ -108,6 +108,7 @@ The whole part may not exceed 128 KiB. A malformed part is ignored and the messa
 What happens next:
 
 - The console opens a pending approval for the task. Only the **latest** `INPUT_REQUIRED` message can open one. A changed request replaces the open one (one live approval per task). Re-sending the identical request opens nothing new.
+- While you wait, keep the question the same, its links included. If a part of it changes on every read, such as a freshly signed link or a countdown, the approved text is [never sent](../reference/extensions/approval-request.md#what-you-must-supply-and-what-agent-taskbay-does).
 - The agent cannot decide. Reviewers see the exact action, approve, reject, edit or send it back (see [Approvals and ownership](approvals-and-ownership.md)). The request cannot name an assignee or policy: such fields are not read.
 - On approval the console sends the approved content as a reply on the same task, once. That message carries `metadata.approval`:
 

@@ -8,7 +8,8 @@ import { Page, PageMessage, ScreenFailed } from "@/components/console/page";
 import { Callout } from "@/components/patterns/data-display";
 import { DecisionStatusChip, RiskChip } from "@/components/approvals/badges";
 import { DecisionButton } from "@/components/approvals/decision-button";
-import { actionLabel, isActionValid, ProposedActionEditor, ProposedActionView } from "@/components/approvals/proposed-action";
+import { ActionInOrder, actionLabel, actionTexts, isActionValid, ProposedActionEditor, ProposedActionView } from "@/components/approvals/proposed-action";
+import { ReadingOrder } from "@/components/approvals/reading-order";
 import { useDecision } from "@/components/approvals/use-decision";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -16,6 +17,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { currentRevision, executionSummary, expiryLabel, isExpired, isOpen, outcomeLabel, reviewerLabel, selfReviewNote, shortDigest, whyNotYou } from "@/lib/approvals";
 import { formatDateTime } from "@/lib/format-time";
+import { NO_EDIT_TEXT } from "@/shared/bar-text";
 import { stateLabel } from "@/shared/task-view";
 import { useServerResource } from "@/lib/use-server-resource";
 import { useAgentStore } from "@/store/agent-store";
@@ -51,7 +53,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
   const [reasonMissing, setReasonMissing] = useState(false);
   const reasonField = useRef<HTMLTextAreaElement>(null);
   const status = useRef<HTMLSpanElement>(null);
-  const [mode, setMode] = useState<Mode>("none");
+  const [chosen, setMode] = useState<Mode>("none");
   // What the person typed, and the version they typed it for. The server cannot tell that a text was meant for an older one, so it is not
   // used for a version that arrives meanwhile.
   const [draft, setDraft] = useState<{ revision: number; action: ProposedAction } | null>(null);
@@ -64,10 +66,12 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
   const reviewers = useServerResource<{ reviewers: ReviewerOption[] }>(live && mayAsk ? `/api/reviewers?taskId=${encodeURIComponent(request.taskId)}` : null).data?.reviewers ?? [];
   const mayDecide = live && viewer.mayDecide;
   const mayReject = live && viewer.mayReject;
+  // Somebody can lose that while the editor is open.
+  const mode = chosen === "edit" && !viewer.mayEdit ? "none" : chosen;
   const assignee = request.assignedMembershipId && request.assignedMembershipId !== viewer.membershipId ? people[request.assignedMembershipId] ?? "another reviewer" : undefined;
   const why = live ? whyNotYou({ status: request.status, viewer }, assignee) : null;
   // The list holds the people who may operate the agent, which is what a new version takes.
-  const mayRevise = live && request.status === "changes_requested" && reviewers.some((reviewer) => reviewer.self);
+  const mayRevise = live && request.status === "changes_requested" && !viewer.nobodyLeft && reviewers.some((reviewer) => reviewer.self);
   const allowed = (outcome: DecisionOutcome) => request.policy.allowedOutcomes.includes(outcome);
   const edited = draft?.revision === current.number ? draft.action : current.action;
   const outdated = live && draft && draft.revision !== current.number ? draft : null;
@@ -130,10 +134,11 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
         <InfoCard label={`Proposed action · revision ${current.number}`}>
           <p className="text-muted-foreground mb-2 text-xs">{actionLabel(current.action)}</p>
           <ProposedActionView action={current.action} />
+          <ActionInOrder action={current.action} request={request} />
           <div className="text-muted-foreground mt-4 space-y-1 border-t pt-3 text-xs">
             {mayDecide && <p>Approving sends exactly this content, once.</p>}
             <p data-testid="origin">
-              {origin.startedByUserId ? `${origin.startedByUserId === viewer.userId ? "You" : person(origin.startedByUserId)} started this task.`
+              {origin.startedByUserId ? `${origin.startedByUserId === viewer.userId ? "You" : person(origin.startedByUserId)} ${origin.likely ? "may have started" : "started"} this task.`
                 : origin.outside ? "Started outside Taskbay; who started it is not known." : "Who started this task is not known."}
               {!request.requesterUserId && " The agent asked for this approval and cannot decide it."}
             </p>
@@ -157,6 +162,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
               <div className="mt-3">
                 <Label htmlFor="edited-action" className="mb-1.5">Edited action</Label>
                 <ProposedActionEditor id="edited-action" action={edited} onChange={change} disabled={busy !== null} />
+                {changed && <ReadingOrder texts={actionTexts(edited)} beside={[request.title, request.summary]} />}
                 <div className="mt-2 flex flex-wrap gap-2">
                   <DecisionButton variant="default" disabled={busy !== null || !changed || !isActionValid(edited)} onClick={() => void submit("edit")}>{working("edit")} Approve edited version</DecisionButton>
                   <Button variant="outline" onClick={() => { switchTo("none"); setDraft(null); }}>Cancel edit</Button>
@@ -179,10 +185,11 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
                 </div>
               </div>
             )}
+            {allowed("edit") && !viewer.mayEdit && <p className="text-muted-foreground mt-2 text-[13px]" data-testid="no-edit">{NO_EDIT_TEXT}</p>}
             {mode === "none" && (
               <div className="mt-3 flex flex-wrap gap-2">
                 {allowed("approve") && <DecisionButton variant="default" disabled={busy !== null} onClick={() => void submit("approve")}>{working("approve")} Approve…</DecisionButton>}
-                {allowed("edit") && <DecisionButton variant="outline" disabled={busy !== null} onClick={() => switchTo("edit")}>Edit…</DecisionButton>}
+                {allowed("edit") && viewer.mayEdit && <DecisionButton variant="outline" disabled={busy !== null} onClick={() => switchTo("edit")}>Edit…</DecisionButton>}
                 {allowed("request_changes") && <DecisionButton variant="outline" disabled={busy !== null} onClick={() => void submit("request_changes")}>{working("request_changes")} Request changes</DecisionButton>}
                 {allowed("delegate") && <DecisionButton variant="outline" disabled={busy !== null} onClick={() => switchTo("delegate")}>Delegate…</DecisionButton>}
                 {mayReject && <DecisionButton variant="destructive" disabled={busy !== null} onClick={() => void submit("reject")}>{working("reject")} {rejectLabel}</DecisionButton>}
@@ -192,7 +199,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
         )}
 
         {why && (
-          <InfoCard label={request.status === "changes_requested" ? "Waiting for a new version" : "Waiting for someone else"}>
+          <InfoCard label={viewer.nobodyLeft ? "Nobody is left who may approve" : request.status === "changes_requested" ? "Waiting for a new version" : "Waiting for someone else"}>
             <p className="text-sm" data-testid="blocked-reason">{why}</p>
             {wanted?.rationale && (
               <blockquote className="mt-3 border-l-2 pl-3 text-sm" data-testid="wanted-changes">

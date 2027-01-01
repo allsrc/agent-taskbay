@@ -431,8 +431,9 @@ its `contextId`, another task in the same conversation, or `referenceTaskIds`. C
 | `approval_unanswered` | The agent asked for an approval and did not get one, or nobody knows whether it arrived (`uncertain`), and you had a part in the work. Someone else may answer. Not used where [self-review](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused) is allowed. |
 | `approval_unknown` | The answer to your last message in the conversation was lost (`uncertain`), so the agent may have asked for an approval. Lifted when Taskbay learns more ([how](../concepts/human-in-the-loop.md#an-open-approval-holds-the-conversation)). A new conversation is not affected. `requests` is empty, and `readAgain` says whether to try again. Not used where self-review is allowed. |
 
-`error.details` is `{ kind, requests: [ { id, taskId, title, status, expiresAt } ], hidden }`. `taskId` is the local ID. `hidden` counts requests you may not read. `GET /api/decisions?conversationOf=` answers the same before you try.
-With `approval_unknown` there is also `readAgain`. `true`: the lost message named a task, which Taskbay reads again, so try again in a minute. `false`: nothing is read again, as when the message named only a conversation.
+`error.details` is `{ kind, requests: [ { id, taskId, title, status, expiresAt, nobodyLeft? } ], hidden }`. `taskId` is the local ID. `hidden` counts requests you may not read. `GET /api/decisions?conversationOf=` answers the same before you try.
+With `approval_unanswered`, a request has `nobodyLeft: true` when everyone who may operate the agent had a part in the work of its task. Then nobody may answer there, and a proposal could never be approved: cancel the task and start a new conversation, or have an administrator give somebody else access to the agent.
+With `approval_unknown` there is also `readAgain`. `true`: the lost message named a task, which Taskbay reads again, so try again in a minute. `false`: do not count on the conversation opening by itself, as when the message named only the conversation.
 Then start a new conversation, or have someone else who may operate the agent write in this one.
 
 `errorKind` values, set only when the status is `rejected`. The first three come from Taskbay, which had accepted the message and then did not send it; the agent never saw it:
@@ -652,8 +653,9 @@ An approval request asks a reviewer to approve one exact action on a task. The d
 A request has `id`, `requesterUserId` (`null` when the agent asked), `taskId`, `agentId`, `tenant`, `skillId`, `kind` (`send_message` or `send_data`), `status`, `title`, `summary`, `risk`,
 `policy` (`{ allowedOutcomes, separationOfDuties }`), `assignedMembershipId`, `currentRevision`, `expiresAt`, `createdAt`, `updatedAt`.
 
-With `taskId` or `conversationOf`, each request also has `viewer`: `{ mayDecide, mayEdit, mayReject, barred }`, what you may do with it now. `barred` says why someone else must decide: `requester`, `author`, `starter`, `sender` or `null`. With `starter`, `likely: true` means that you may have started the work and nobody is known for certain.
+With `taskId` or `conversationOf`, each request also has `viewer`: `{ mayDecide, mayEdit, mayReject, barred, likely?, nobodyLeft? }`, what you may do with it now. `barred` says why someone else must decide: `requester`, `author`, `starter`, `sender` or `null`. With `starter`, `likely: true` means that you may have started the work and nobody is known for certain.
 `mayEdit` is `false` where you may decide but not change the text ([when](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused)). Like `mayDecide`, it does not look at the outcomes that the policy allows.
+`nobodyLeft: true` means that nobody may approve an open request: everyone who may operate the agent had a part in the work, or the request is assigned to someone who may not decide it any more. It is left out otherwise.
 
 `?conversationOf=<local task ID>` returns `{ "decisions": [ <request> ], "block": <block> | null }`: the open requests in that task's conversation that you may read, and why the server would refuse a message from you now
 (the same object as `error.details` [above](#messages-that-wait-for-an-approval)). `404 Task not found.` for a task you cannot read.
@@ -680,7 +682,7 @@ Observed (development sign-in): a minimal body (`taskId`, `title`, `expiresAt`, 
 
 ### `GET /api/decisions/{decisionId}`
 
-`read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer", "origin" }`. `viewer` is `{ userId, membershipId, role, mayDecide, mayEdit, mayReject, barred }`, as [above](#get-apidecisions). `origin` is `{ startedByUserId, outside }`: who started the task, or `outside: true` when it was started outside Taskbay by someone Taskbay does not know. `likely: true` is added when this person may have started it and nobody is known for certain. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
+`read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer", "origin" }`. `viewer` is `{ userId, membershipId, role, mayDecide, mayEdit, mayReject, barred, likely?, nobodyLeft? }`, as [above](#get-apidecisions). `origin` is `{ startedByUserId, outside }`: who started the task, or `outside: true` when it was started outside Taskbay by someone Taskbay does not know. `likely: true` is added when this person may have started it and nobody is known for certain. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
 Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer and delegate IDs, and `selfReview`: whether the reviewer had a part in the work (`false` on decisions made before this was recorded). Executions correlate each approval with the command it produced
 (`status`, `observedTaskState`). Reading refreshes execution status from the task. A non-UUID or invisible ID is `404 Decision request not found.`
 
@@ -712,7 +714,7 @@ different decision is `409`. Observed: a `reject` without a rationale returned `
 
 ### `GET /api/reviewers`
 
-`operate`. Query `taskId` (local UUID). `{ "reviewers": [ { membershipId, displayName, role, self, barred } ] }`: active admins and operators who may operate that task's agent and skill. `barred` is the reason someone may not review, or `null`. It is about the request that is open on the task, or else about one you would open. `404 Task not found.`
+`operate`. Query `taskId` (local UUID). `{ "reviewers": [ { membershipId, displayName, role, self, barred } ] }`: active admins and operators who may operate that task's agent and skill. `barred` is the reason someone may not review, or `null`. It is about the request that is open on the task, or else about one you would open. With `for=proposal` it is always about one you would open. `404 Task not found.`
 
 ## Notifications
 

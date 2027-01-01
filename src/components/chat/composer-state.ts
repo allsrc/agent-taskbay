@@ -1,9 +1,10 @@
 import type { AgentStatus } from "@/shared/agent-status";
 import { isA2uiPart } from "@/shared/a2ui";
-import { BAR_TEXT } from "@/shared/bar-text";
 import { NOTHING_TO_READ, type ApprovalBlock } from "@/shared/approval-block";
+import { startOver } from "@/shared/bar-text";
 import type { DecisionRequestView, DecisionStatus } from "@/shared/decision-types";
 import { isOnItsWay, type LastApproval } from "@/components/approvals/use-last-approval";
+import { whyNotYou } from "@/lib/approvals";
 import { APPROVAL_REQUEST_MEDIA_TYPE, quickReplies } from "@/lib/chat-activity";
 import { formFromPart } from "@/shared/structured-form";
 import { needsYou, stateName } from "@/shared/task-view";
@@ -66,7 +67,7 @@ export interface ComposerFacts {
 
 const NOT_GIVEN: Record<DecisionStatus, string> = {
   pending: "", rejected: "The approval was rejected.", expired: "The approval expired.", superseded: "The approval was replaced.",
-  changes_requested: "The approval was sent back for changes.", approved: "It is not certain yet that the approved answer reached the agent.",
+  changes_requested: "The approval was sent back for changes.", approved: "The approved answer is not known to have reached the agent.",
 };
 
 function approvalLock({ decisions, block }: ConversationApprovals, last: LastApproval | null | undefined): ComposerLock | null {
@@ -78,10 +79,10 @@ function approvalLock({ decisions, block }: ConversationApprovals, last: LastApp
     // One task at a time: the text, the link and the actions are all about the first. The next one follows once it is settled.
     const others = block.requests.length + block.hidden - 1;
     return {
-      kind: block.kind, title: "Someone else must answer the agent",
-      text: `You had a part in this work.${first ? ` ${whatBecameOf(first.id === last?.id ? last : first)}` : ""}${first && others > 0 ? ` ${others} more ${others === 1 ? "task waits" : "tasks wait"} here in the same way.` : ""}`,
+      kind: block.kind, title: first?.nobodyLeft ? "Nobody is left who may answer the agent" : "Someone else must answer the agent",
+      text: `You had a part in this work.${first ? ` ${whatBecameOf(first.id === last?.id ? last : first)}` : ""}${first?.nobodyLeft ? ` ${startOver("Cancel the task")}` : ""}${first && others > 0 ? ` ${others} more ${others === 1 ? "task waits" : "tasks wait"} here in the same way.` : ""}`,
       // A request that was sent back is still the agent's own: a new version of it is the only proposal the server takes.
-      ...(first ? { approval: { label: "Open approval", approvalId: first.id, primary: false }, taskId: first.taskId, canPropose: first.status !== "changes_requested" } : {}),
+      ...(first ? { approval: { label: "Open approval", approvalId: first.id, primary: false }, taskId: first.taskId, canPropose: first.status !== "changes_requested" && !first.nobodyLeft } : {}),
     };
   }
   const title = "This conversation is waiting for an approval";
@@ -91,7 +92,7 @@ function approvalLock({ decisions, block }: ConversationApprovals, last: LastApp
   const shown = block.requests.find((request) => standing(request.id)?.mayDecide) ?? first;
   const viewer = standing(shown.id);
   const others = block.requests.length + block.hidden - 1;
-  const why = viewer?.mayDecide ? "Nothing else is sent until it is decided." : viewer?.barred ? BAR_TEXT[viewer.barred] : "Someone else must decide it.";
+  const why = whyNotYou({ status: shown.status, viewer }) ?? "Nothing else is sent until it is decided.";
   return {
     kind: block.kind, title, text: `“${shown.title}”. ${why}${others > 0 ? ` ${others} more ${others === 1 ? "approval is" : "approvals are"} open here.` : ""}`,
     approval: { label: viewer?.mayDecide ? "Review approval" : "Open approval", approvalId: shown.id, primary: Boolean(viewer?.mayDecide) },

@@ -4,10 +4,12 @@ import { Callout } from "@/components/patterns/data-display";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { blockingApproval, type CommandFailure } from "@/lib/command-failure";
 import { NOTHING_TO_READ } from "@/shared/approval-block";
+import { startOver } from "@/shared/bar-text";
 
 type Tone = "info" | "warning" | "danger";
 interface Copy { tone: Tone; text: string }
 const ANSWER_LOST = "Not sent. The agent's answer to your message before this one was lost, so it may have asked for an approval.";
+const UNANSWERED = "Not sent. The agent asked for an approval, and Taskbay did not know that it got one. You had a part in this work,";
 
 /**
  * What a failed send or cancel means and what to do next. Only `kind` picks the words: agent-supplied text is never used for copy,
@@ -34,7 +36,7 @@ export const COMMAND_ERROR_COPY: Record<string, Copy> = {
   uncertain: { tone: "warning", text: "Taskbay can't tell whether the agent received this. It will not resend automatically. Check the task before trying again." },
   // In the past tense: the words stay on screen after the approval was decided.
   approval_open: { tone: "warning", text: "Not sent. An approval was open in this conversation." },
-  approval_unanswered: { tone: "warning", text: "Not sent. The agent asked for an approval and still waited for an answer. You had a part in this work, so someone else had to answer." },
+  approval_unanswered: { tone: "warning", text: `${UNANSWERED} so someone else had to answer.` },
   approval_unknown: { tone: "warning", text: `${ANSWER_LOST} ${NOTHING_TO_READ}` },
   sender_not_permitted: { tone: "danger", text: "Not sent. The sender no longer has access to this agent." },
   // The server's own words speak of IDs and keys, which nobody chooses in the console.
@@ -44,6 +46,8 @@ export const COMMAND_ERROR_COPY: Record<string, Copy> = {
 };
 /** The one kind that needs more to know what helps: the server says whether the task is read again. */
 const READ_AGAIN: Copy = { tone: "warning", text: `${ANSWER_LOST} Try again in a minute, ask someone else to look, or start a new conversation.` };
+/** The server also says when there is no such person. */
+const NOBODY_LEFT: Copy = { tone: "warning", text: `${UNANSWERED} and nobody was left who may answer. ${startOver("Cancel the task")}` };
 const GENERIC = "The request could not be completed.";
 const MESSAGE_LIMIT = 300;
 
@@ -56,6 +60,8 @@ export function canResend(failure: Pick<CommandFailure, "kind">): boolean {
 
 export function commandErrorCopy(failure: Pick<CommandFailure, "kind" | "details">): Copy | undefined {
   if (failure.kind === "approval_unknown" && failure.details?.readAgain === true) return READ_AGAIN;
+  const requests = failure.kind === "approval_unanswered" ? failure.details?.requests : undefined;
+  if (Array.isArray(requests) && requests.some((request: { nobodyLeft?: unknown } | null) => request?.nobodyLeft === true)) return NOBODY_LEFT;
   return failure.kind ? COMMAND_ERROR_COPY[failure.kind] : undefined;
 }
 

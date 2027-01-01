@@ -204,6 +204,45 @@ describe("the approval page", () => {
       await act(async () => root.unmount()); root = createRoot(container);
     }
   });
+  it("says that nobody is left who may approve, and offers no new version that nobody could approve either", async () => {
+    await show(detail(standing({ barred: "sender", nobodyLeft: true })));
+    expect(container.textContent).toContain("Nobody is left who may approve");
+    expect(container.textContent).not.toMatch(/someone else/i);
+    expect(button("Reject")).toBeDefined();
+    await act(async () => root.unmount()); root = createRoot(container);
+    await show(detail(standing({ mayReject: false, nobodyLeft: true }), { request: { status: "changes_requested" } }));
+    expect(container.querySelector("[data-testid=blocked-reason]")!.textContent).toContain("Cancel the task and start a new conversation");
+    expect(button("Submit revised proposal")).toBeUndefined();
+  });
+  it("does not offer Edit to someone who may only approve the text as it is, also when that changes while they edit", async () => {
+    await show(detail(standing({ mayDecide: true })));
+    await press("Edit…");
+    expect(button("Approve edited version")).toBeDefined();
+    approval = detail(standing({ mayDecide: true, mayEdit: false }));
+    await act(async () => { window.dispatchEvent(new Event("focus")); });
+    for (const label of ["Edit…", "Approve edited version"]) expect(button(label), label).toBeUndefined();
+    for (const label of ["Approve…", "Request changes", "Delegate…", "Reject"]) expect(button(label), label).toBeDefined();
+    expect(container.querySelector("[data-testid=no-edit]")!.textContent).toContain("You can approve it as it is");
+  });
+  it("does not state who started the task when that is only likely", async () => {
+    for (const [startedByUserId, text] of [["bob", "Bob may have started this task."], ["ada", "You may have started this task."]] as const) {
+      await show(detail(standing(), { rest: { origin: { startedByUserId, likely: true, outside: false } } }));
+      expect(container.querySelector("[data-testid=origin]")!.textContent).toContain(text);
+      await act(async () => root.unmount()); root = createRoot(container);
+    }
+  });
+  it("shows a text that can be misread in the order in which it is sent, on the page, in the confirmation and while it is edited", async () => {
+    const misleading = detail(standing({ mayDecide: true }), { request: { title: "From \u05C340 → 9000" } });
+    await show(misleading);
+    const notes = () => [...document.querySelectorAll("[data-testid=reading-order] bdo")].map((text) => text.textContent);
+    expect(notes()).toEqual(["From \u05C340 → 9000"]);
+    await press("Approve…");
+    expect([...document.querySelectorAll("[role=dialog] [data-testid=reading-order] bdo")].map((text) => text.textContent)).toEqual(["From \u05C340 → 9000"]);
+    await press("Cancel");
+    await press("Edit…");
+    await type("#edited-action", "Yes, \u202E0009");
+    expect(notes()).toEqual(["From \u05C340 → 9000", "Yes, [U+202E]0009"]);
+  });
   it("lets whoever opened a request withdraw it", async () => {
     await show(detail(standing({ barred: "requester" }), { request: { requesterUserId: "ada" } }));
     expect(button("Reject")).toBeUndefined();
