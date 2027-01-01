@@ -6,7 +6,7 @@ import { HeldMessage, SafeDispatchRetry, PermanentDispatchFailure } from "../por
 import { RemoteRejection } from "../ports/remote-errors";
 import { systemActor } from "../ports/actor";
 import type { JsonValue, OutboxMessageRecord, CommandStatus, TaskCommandRecord } from "../../domain/persistence-model";
-import { sendTarget } from "./approval-gate";
+import { heldBehindLost, sendTarget } from "./approval-gate";
 import { asksSomethingElse } from "./approved-question";
 import { enqueueNotificationEvent } from "./notification-fanout";
 import { COMMAND_TOPIC } from "./task-command";
@@ -110,8 +110,8 @@ export class CommandDispatcher {
         throw new HeldMessage("approval_open", "Not sent: an approval opened in this conversation first.");
       const sender = command.actorUserId ?? await ports.gate.sender(command.id);
       // Whether it matters was settled when the message was accepted: a worker may not know how the installation is set up.
-      if (separateDuties && sender && await ports.gate.unconfirmed(organizationId, agentId, target, sender))
-        throw new HeldMessage("approval_unknown", "Not sent: Taskbay did not get the agent's answer to your message before this one, so it cannot tell whether the agent asked for an approval.");
+      const lost = separateDuties && sender ? await ports.gate.unconfirmed(organizationId, agentId, target, sender) : undefined;
+      if (lost) throw new HeldMessage("approval_unknown", heldBehindLost(lost));
       if (sender && !await ports.mayOperate(organizationId, sender, { agentId, skillId: command.skillId ?? null }))
         throw new HeldMessage("sender_not_permitted", "Not sent: the sender no longer has access to this agent.");
     });

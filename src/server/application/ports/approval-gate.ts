@@ -12,6 +12,8 @@ export interface Delivery { requestId: string; reviewerMembershipId: string }
 export interface ApprovedQuestion { taskId: string; askedAt: Date }
 /** What stands in the way of an answer to a task: an open request in its conversation, and the tasks there whose agent got no approval. */
 export interface HeldTask { open: boolean; unanswered: string[] }
+/** The agent's answer to a message was lost. `readAgain`: the message named a task, which is read again, so more will be known soon. */
+export interface LostAnswer { readAgain: boolean }
 export interface ApprovalGate {
   /** Open requests in reach; with `since`, also requests that changed after it. */
   blocking(organizationId: string, agentId: string, target: SendTarget, now: Date, since?: Date): Promise<WaitingApproval[]>;
@@ -21,10 +23,10 @@ export interface ApprovalGate {
   holding(organizationId: string, taskIds: readonly string[], now: Date): Promise<Map<string, HeldTask>>;
   /** Who caused the work on each task (D11). One query for the whole list. */
   contributors(organizationId: string, taskIds: readonly string[]): Promise<Map<string, Contributor[]>>;
-  /** Whether the agent's answer to a message of this person was lost in reach, and nothing was learned since. What it asked is then unknown. */
-  unconfirmed(organizationId: string, agentId: string, target: SendTarget, userId: string): Promise<boolean>;
+  /** The agent's answer to a message of this person that was lost in reach, if nothing was learned since. What it asked is then unknown. Of several, one that nothing is read again for decides. */
+  unconfirmed(organizationId: string, agentId: string, target: SendTarget, userId: string): Promise<LostAnswer | undefined>;
   /** The same for an answer to each of many tasks: the ones where it is so. */
-  unconfirmedTasks(organizationId: string, taskIds: readonly string[], userId: string): Promise<ReadonlySet<string>>;
+  unconfirmedTasks(organizationId: string, taskIds: readonly string[], userId: string): Promise<ReadonlyMap<string, LostAnswer>>;
   /** Who sent a command, also one that the previous release accepted. */
   sender(commandId: string): Promise<string | null>;
   /** Whether a command delivers an approval. Never read this from its key or metadata: callers choose both. */

@@ -1,11 +1,11 @@
 import type { DecisionRequestRecord } from "../../domain/decision-model";
 import type { JsonValue } from "../../domain/persistence-model";
 import { barReason, involvement, type BarReason, type Contributor } from "../../domain/review-rule";
-import type { ApprovalBlock } from "../../../shared/approval-block";
+import { NOTHING_TO_READ, type ApprovalBlock } from "../../../shared/approval-block";
 import type { ReviewerStanding } from "../../../shared/decision-types";
 import type { InboxBlock } from "../../../shared/inbox-types";
 import type { Access, PersonAccess } from "../ports/access";
-import type { ApprovalGate, HeldTask, SendTarget, WaitingApproval } from "../ports/approval-gate";
+import type { ApprovalGate, HeldTask, LostAnswer, SendTarget, WaitingApproval } from "../ports/approval-gate";
 import type { PersonActor } from "../ports/actor";
 import type { DecisionRepository } from "../ports/decisions";
 import { storedId } from "./storable-event";
@@ -19,11 +19,16 @@ export function sendTarget(params: Record<string, JsonValue>): SendTarget {
     referenceTaskIds: Array.isArray(params.referenceTaskIds) ? params.referenceTaskIds.filter((value): value is string => typeof value === "string") : [] };
 }
 
-export const BLOCK_TEXT: Record<ApprovalBlock["kind"], string> = {
+const BLOCK_TEXT: Record<ApprovalBlock["kind"], string> = {
   approval_open: "This conversation is waiting for an approval. Decide or reject it, cancel the task, or start a new conversation.",
   approval_unanswered: "The agent asked for an approval and did not get one. You had a part in this work, so someone else must answer.",
-  approval_unknown: "Taskbay did not get the agent's answer to your last message here, so it cannot tell whether the agent asked for an approval. Look again in a minute, ask someone else to look, or start a new conversation.",
+  approval_unknown: "Taskbay did not get the agent's answer to your last message here, so it cannot tell whether the agent asked for an approval.",
 };
+const whatHelps = (readAgain?: boolean) => (readAgain ? "Look again in a minute, ask someone else to look, or start a new conversation." : NOTHING_TO_READ);
+export const blockText = ({ kind, readAgain }: Pick<ApprovalBlock, "kind" | "readAgain">) => (kind === "approval_unknown" ? `${BLOCK_TEXT[kind]} ${whatHelps(readAgain)}` : BLOCK_TEXT[kind]);
+/** The same for a message that waited behind the one whose answer was lost. */
+export const heldBehindLost = ({ readAgain }: LostAnswer) =>
+  `Not sent: Taskbay did not get the agent's answer to your message before this one, so it cannot tell whether the agent asked for an approval. ${whatHelps(readAgain)}`;
 
 /**
  * Why this person may not send to the target now, or null. While an approval is open nobody may (D7). When the agent asked for one and
@@ -44,7 +49,8 @@ export async function sendBlock({ gate, access }: { gate: ApprovalGate; access: 
   const contributors = unanswered.length ? await gate.contributors(organizationId, unanswered.map((request) => request.taskId)) : new Map<string, Contributor[]>();
   const own = unanswered.filter((request) => contributors.get(request.taskId)?.some((contributor) => contributor.userId === userId));
   if (own.length) return block("approval_unanswered", own);
-  return await gate.unconfirmed(organizationId, agentId, target, userId) ? block("approval_unknown", []) : null;
+  const lost = await gate.unconfirmed(organizationId, agentId, target, userId);
+  return lost ? { ...block("approval_unknown", []), readAgain: lost.readAgain } : null;
 }
 
 /** `sendBlock` for an answer to one of many waiting tasks, from what the gate found for all of them. */

@@ -118,6 +118,11 @@ describe("the Home list", () => {
     expect(container.querySelector("a")!.textContent, "whoever started the work may write it").toContain("Needs a new version");
     expect(container.querySelector("a")!.textContent).not.toContain("Someone else must decide");
   });
+  it("says what helps after a lost answer when nothing is read again", async () => {
+    inbox = [true, false].map((readAgain) => item({ id: String(readAgain), kind: "task", needsYou: false, blocked: "approval_unknown", readAgain }));
+    await render(<HomeLayout>overview</HomeLayout>);
+    expect([...container.querySelectorAll("a")].map((link) => link.textContent!.includes("Ask someone else to reply"))).toEqual([false, true]);
+  });
   it("does not count an item that waits for someone else as needing you", async () => {
     inbox = [item({ needsYou: false, blocked: "barred", barred: "starter" })];
     await render(<HomeOverview />);

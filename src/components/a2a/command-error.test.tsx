@@ -14,6 +14,15 @@ describe("CommandError", () => {
     expect(html).not.toContain("Remote said");
   });
 
+  it("says to try again after a lost answer only when the server reads the task again, and otherwise what helps", () => {
+    const lost = (details?: Record<string, unknown>) => render({ failure: { kind: "approval_unknown", message: hostile, details } });
+    expect(lost({ readAgain: true })).toContain("Try again in a minute");
+    for (const html of [lost({ readAgain: false }), lost()]) {
+      expect(html).toContain("Start a new conversation, or ask someone else who can work with the agent to write here.");
+      expect(html).not.toContain("minute");
+    }
+  });
+
   it("covers every kind the API can return", () => {
     for (const kind of ["task_not_found", "task_not_cancelable", "push_not_supported", "unsupported_operation", "content_type_not_supported", "extended_card_not_configured",
       "extension_required", "version_not_supported", "invalid_request", "task_terminal", "uncertain", "whole_agent_required", "discovery_disabled", "listing_unsupported",

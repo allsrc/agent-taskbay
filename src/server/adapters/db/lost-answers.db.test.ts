@@ -5,8 +5,10 @@ import type { RemoteTaskGateway } from "../../application/ports/remote-tasks";
 import { storedId } from "../../application/services/storable-event";
 import type { JsonValue } from "../../domain/persistence-model";
 import { startAgUiRun } from "../../runtime/ag-ui";
-import { acceptCommand } from "../../runtime/commands";
+import { acceptCommand, waitForCommand } from "../../runtime/commands";
+import { readConversationApprovals } from "../../runtime/decisions";
 import { trackRemoteTask } from "../../runtime/discovery";
+import { readInbox } from "../../runtime/inbox";
 import { createReconciliationWorker } from "../../runtime/reconciliation";
 import { asking, onEachDatabase, pause, saying, working, type ApprovalWorld, type Target } from "./approvals.test.support";
 import { SyncCursorEntity, TaskCommandEntity, TaskEntity } from "./entities";
@@ -217,5 +219,68 @@ onEachDatabase("an answer that did not get through", (open) => {
     const others = await w.send(w.bob, "hello", { contextId: "in-a-row" });
     await w.run(new Error("broken")); await w.run(saying("never")); await w.run(working("in-a-row", "in-a-row"));
     expect([(await w.command(first.id)).status, (await w.command(second.id)).errorKind, (await w.command(others.id)).status]).toEqual(["uncertain", "approval_unknown", "succeeded"]);
+  });
+
+  /** What she is told where she wants to send: the error, the conversation on screen and her inbox. They must agree. */
+  const told = async (who: PersonActor, id: string) => {
+    const { id: localId, remoteContextId } = await w.task(id);
+    const error = await w.send(who, "yes, go ahead", { contextId: remoteContextId! }).then(() => { throw new Error("It was accepted."); }, (error: { message: string; details: unknown }) => error);
+    const { block } = (await readConversationApprovals(who, localId, w.options))!;
+    expect(error.details).toEqual(block);
+    const item = (await readInbox(who, { kind: "task", view: "needs-input", limit: 100 }, w.options)).items.find((item) => item.id === localId)!;
+    expect([item.blocked, item.readAgain]).toEqual([block!.kind, block!.readAgain]);
+    return { message: error.message, readAgain: block!.readAgain };
+  };
+  const LATER = "Look again in a minute, ask someone else to look, or start a new conversation.", HELP = "Start a new conversation, or ask someone else who can work with the agent to write here.";
+  const waiting = (id: string, contextId = `ctx-${id}`) => working(id, contextId, "TASK_STATE_INPUT_REQUIRED");
+  const cursorOf = async (id: string, status: "pending" | "stopped") => w.orm.em.fork().nativeUpdate(SyncCursorEntity, { taskId: (await w.task(id)).id }, { status });
+
+  it("says to look again only while the task that the lost message named is read again, and otherwise what helps", async () => {
+    await w.observe(waiting("looks")); await cursorOf("looks", "pending");
+    await lose(w.alice, { taskId: "looks" });
+    expect(await told(w.alice, "looks")).toEqual({ readAgain: true, message: expect.stringContaining(LATER) });
+    // Nothing reads the task any more.
+    await cursorOf("looks", "stopped");
+    expect(await told(w.alice, "looks")).toEqual({ readAgain: false, message: expect.stringContaining(HELP) });
+    // The message named no task, so there is nothing to read.
+    await w.observe(waiting("helps")); await cursorOf("helps", "pending");
+    await lose(w.alice, { contextId: "ctx-helps" });
+    const { message } = await told(w.alice, "helps");
+    expect(message).toContain(HELP); expect(message).not.toContain("minute");
+    // And that is what helps.
+    await w.send(w.bob, "what is the state?", { contextId: "ctx-helps" }); await w.run(waiting("helps"));
+    expect(await refused(w.alice, { contextId: "ctx-helps" })).toBeUndefined(); await w.run(waiting("helps"));
+  });
+
+  it("says what helps when one of several lost messages named no task", async () => {
+    vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "allow");
+    await w.observe(waiting("several")); await cursorOf("several", "pending");
+    await lose(w.alice, { contextId: "ctx-several" }); await lose(w.alice, { taskId: "several" });
+    vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "deny");
+    expect(await told(w.alice, "several")).toEqual({ readAgain: false, message: expect.stringContaining(HELP) });
+    // The same when they were lost in two conversations, and she writes in one about the other.
+    await w.observe(waiting("about")); await cursorOf("about", "pending"); await lose(w.alice, { taskId: "about" });
+    expect((await told(w.alice, "about")).readAgain).toBe(true);
+    await expect(w.send(w.alice, "go on", { taskId: "about", config: { referenceTaskIds: ["several"] } })).rejects.toMatchObject({ kind: "approval_unknown", details: { readAgain: false } });
+  });
+
+  it("says the same to the sender of a message that waited behind the lost one", async () => {
+    await w.observe(working("behind")); await cursorOf("behind", "pending");
+    for (const [to, readAgain, advice] of [[{ taskId: "behind" }, true, LATER], [{ contextId: "behind-nothing" }, false, HELP]] as const) {
+      await w.send(w.alice, "delete everything", to); const second = await w.send(w.alice, "yes", to);
+      await w.run(new Error("broken")); await w.run(saying("never"));
+      await expect(waitForCommand(w.alice, second.id, undefined, w.orm)).rejects.toMatchObject({ status: 409, kind: "approval_unknown", details: { readAgain },
+        message: `Not sent: Taskbay did not get the agent's answer to your message before this one, so it cannot tell whether the agent asked for an approval. ${advice}` });
+    }
+  });
+
+  it("says it to an AG-UI client too, before a run and in one whose message was held", async () => {
+    const start = (runId: string) => startAgUiRun(w.alice, w.agentId, { threadId: "ag-ui-lost", runId, messages: [{ id: randomUUID(), role: "user", content: "go on" }] }, new AbortController().signal, w.options);
+    await start("1"); await pause();
+    const run = (await start("2")).getReader();
+    await w.run(new Error("broken")); await w.run(saying("never"));
+    let text = ""; for (let next = await run.read(); !next.done; next = await run.read()) text += new TextDecoder().decode(next.value);
+    expect(text).toContain('"code":"approval_unknown"'); expect(text).toContain(HELP);
+    await expect(start("3")).rejects.toMatchObject({ kind: "approval_unknown", message: expect.stringContaining(HELP), details: { readAgain: false } });
   });
 });

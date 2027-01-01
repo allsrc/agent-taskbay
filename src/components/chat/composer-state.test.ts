@@ -52,6 +52,11 @@ describe("the message box after an approval that was not given", () => {
     expect(lock({ approvals: unanswered("expired") })).toMatchObject({ kind: "approval_unanswered", title: "Someone else must answer the agent",
       text: "You had a part in this work. “Delete a”: The approval expired.", taskId: "task-a", canPropose: true });
   });
+  it("says after a lost answer whether the conversation opens again by itself, and what helps if not", () => {
+    const text = (readAgain: boolean) => lock({ approvals: { decisions: [], block: { kind: "approval_unknown", requests: [], hidden: 0, readAgain } } }).text;
+    expect(text(true)).toContain("once Taskbay has read the task again");
+    expect(text(false)).toBe("It may have asked for an approval. Start a new conversation, or ask someone else who can work with the agent to write here.");
+  });
   it("leads to the agent's own request when it was sent back, because the server refuses a second one", () => {
     expect(lock({ approvals: unanswered("changes_requested") })).toMatchObject({ canPropose: false, approval: { approvalId: "a" } });
   });

@@ -9,4 +9,11 @@ export interface ApprovalBlock {
   kind: "approval_open" | "approval_unanswered" | "approval_unknown";
   requests: Array<{ id: string; taskId: string; title: string; status: DecisionStatus; expiresAt: string }>;
   hidden: number;
+  /**
+   * Only with `approval_unknown`: whether Taskbay reads the task that the lost message named again, so that trying again in a minute can help.
+   * If not, as when the message named no task, nothing opens the conversation by itself. `NOTHING_TO_READ` says what helps then.
+   */
+  readAgain?: boolean;
 }
+
+export const NOTHING_TO_READ = "Start a new conversation, or ask someone else who can work with the agent to write here.";

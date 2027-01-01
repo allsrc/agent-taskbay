@@ -17,8 +17,8 @@ export const MAX_INBOX_PAGE = 100;
 export interface InboxRequest {
   view?: string; kind?: string; agentId?: string; skillId?: string; risk?: string; status?: string; updatedAfter?: string; cursor?: string; limit?: number;
 }
-/** `barred` is for approvals: the part the caller had in the work. */
-export interface InboxStanding { blocked: InboxBlock | null; barred?: BarReason | null }
+/** `barred` is for approvals: the part the caller had in the work. `readAgain` comes with `approval_unknown`. */
+export interface InboxStanding { blocked: InboxBlock | null; barred?: BarReason | null; readAgain?: boolean }
 export interface InboxCaller { organizationId: string; membershipId: string; scope?: InboxQuery["scope"] }
 /** Lookups for rows the caller can already see. Each is asked once for a whole page. */
 export interface InboxLookups {
@@ -81,7 +81,7 @@ export class InboxQueryService {
       return {
       kind: row.kind, id: row.id, taskId: row.taskId, agentId: row.agentId, agentName: agents[row.agentId] ?? "Agent", skillId: row.skillId, status: row.status,
       open: row.kind === "approval" ? openApproval(row) : !terminalTask(row.status),
-      needsYou: standing?.blocked === null, ...(standing?.blocked ? { blocked: standing.blocked } : {}),
+      needsYou: standing?.blocked === null, ...(standing?.blocked ? { blocked: standing.blocked } : {}), ...(standing?.readAgain === undefined ? {} : { readAgain: standing.readAgain }),
       title: titleOf(row), risk: row.risk, ...(row.kind === "approval" ? { barred: standing?.barred ?? null } : {}),
       assigneeMembershipId: row.assigneeMembershipId, assigneeName: row.assigneeMembershipId ? people[row.assigneeMembershipId] ?? null : null,
       dueAt: row.dueAt?.toISOString() ?? null, expiresAt: row.expiresAt?.toISOString() ?? null, escalationLevel: row.escalationLevel, updatedAt: row.updatedAt.toISOString(),

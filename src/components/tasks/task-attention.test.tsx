@@ -31,6 +31,12 @@ describe("what a task waits for", () => {
     expect(attentionOf(task(), { decisions: [], block: { ...open("own", barred).block!, kind: "approval_unanswered" } }, null)).toMatchObject({ title: "Someone else must answer the agent", yours: false, action: { href: "/approvals/ap" } });
     expect(attentionOf(task(), { decisions: [], block: { kind: "approval_open", hidden: 1, requests: [] } }, null)!.action).toBeUndefined();
   });
+  it("says after a lost answer whether the task is read again, and what helps if not", () => {
+    const text = (readAgain: boolean) => attentionOf(task(), { decisions: [], block: { kind: "approval_unknown", requests: [], hidden: 0, readAgain } }, null)!.text;
+    expect(text(true)).toContain("Taskbay reads the task again in a moment.");
+    expect(text(false)).toContain("Ask someone else who can work with the agent to answer, or start a new conversation.");
+    expect(text(false)).not.toContain("reads the task again");
+  });
   it("is nobody while an approved answer is on its way, and someone again when it did not arrive", () => {
     const unanswered: ConversationApprovals = { decisions: [], block: { kind: "approval_unanswered", hidden: 0, requests: [{ id: "ap", taskId: "own", title: "Delete it", status: "approved", expiresAt: "" }] } };
     for (const status of ["pending", "dispatching"] as const) {

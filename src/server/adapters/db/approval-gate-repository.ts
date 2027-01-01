@@ -1,5 +1,5 @@
 import type { EntityManager } from "@mikro-orm/core";
-import type { ApprovalGate, ApprovedQuestion, Delivery, HeldTask, SendTarget, WaitingApproval } from "../../application/ports/approval-gate";
+import type { ApprovalGate, ApprovedQuestion, Delivery, HeldTask, LostAnswer, SendTarget, WaitingApproval } from "../../application/ports/approval-gate";
 import type { DecisionRequestStatus } from "../../domain/decision-model";
 import type { Contributor } from "../../domain/review-rule";
 import { LANE_TOPIC, contextSql, laneSql } from "./conversation-sql";
@@ -23,6 +23,8 @@ const marks = (count: number) => Array(count).fill("?").join(", ");
 const SENDER = "coalesce(c.actor_user_id, (select a.actor_user_id from security_audit_events a where a.event_key = 'command:' || c.id::text))";
 /** Approvals travel as commands too. Those are answers, not messages from the people who caused the work. */
 const TYPED = "c.action = 'send' and not exists (select 1 from decision_executions x where x.command_id = c.id)";
+/** The cursor `y` by which the task `t` is read from the agent again and again, until it is finished. */
+const CURSOR = "y.organization_id = t.organization_id and y.agent_id = t.agent_id and y.tenant = t.tenant and y.resource_key = t.id::text";
 /** The command `c` named another conversation than that of the task `t`. Until it is answered only its place in the queue says so. */
 const NAMED_ELSEWHERE = "exists (select 1 from outbox_messages q where q.aggregate_type = 'TaskCommand' and q.aggregate_id = c.id and q.ordering_key <> t.lane)";
 
@@ -160,12 +162,12 @@ export class DatabaseApprovalGate implements ApprovalGate {
     const named = [taskId ?? "", ...referenceTaskIds];
     return (await this.lost(`select '' as key, ?::uuid as agent_id, ${contextSql("?")} as context, null as task
       union select '', t.agent_id, ${contextSql("t.remote_context_id")}, t.remote_task_id from tasks t where t.organization_id = ? and t.agent_id = ? and t.remote_task_id in (${marks(named.length)})`,
-    [agentId, contextId ?? "", organizationId, agentId, ...named], organizationId, userId)).length > 0;
+    [agentId, contextId ?? "", organizationId, agentId, ...named], organizationId, userId)).get("");
   }
 
   async unconfirmedTasks(organizationId: string, taskIds: readonly string[], userId: string) {
-    return new Set(taskIds.length ? await this.lost(`select t.id::text as key, t.agent_id, ${contextSql("t.remote_context_id")} as context, t.remote_task_id as task
-      from tasks t where t.organization_id = ? and t.id in (${marks(taskIds.length)})`, [organizationId, ...taskIds], organizationId, userId) : []);
+    return taskIds.length ? this.lost(`select t.id::text as key, t.agent_id, ${contextSql("t.remote_context_id")} as context, t.remote_task_id as task
+      from tasks t where t.organization_id = ? and t.id in (${marks(taskIds.length)})`, [organizationId, ...taskIds], organizationId, userId) : new Map<string, LostAnswer>();
   }
 
   /**
@@ -173,26 +175,29 @@ export class DatabaseApprovalGate implements ApprovalGate {
    * - The message named a task: that one is known again once it is finished, or was read, and the read began after the loss.
    * - It named only the conversation, so it may have started a task. Then it takes a task there that is newer than the message or shows it, or
    *   somebody else's later message there that was answered.
+   * `read_again`: each of these messages named a task that is still read.
    */
   private async lost(scope: string, args: unknown[], organizationId: string, userId: string) {
-    return (await this.query<{ key: string }>(`with scope as (select s.*, ${laneSql("s.agent_id", "coalesce(s.context, s.task)")} as lane from (${scope}) s), lost as (
+    const rows = await this.query<{ key: string; read_again: boolean }>(`with scope as (select s.*, ${laneSql("s.agent_id", "coalesce(s.context, s.task)")} as lane from (${scope}) s), lost as (
         select s.lane, s.agent_id, s.context, c.task_id, c.message_id, c.created_at, c.updated_at, coalesce(c.dispatched_at, c.updated_at) as sent_at
         from (select distinct lane, agent_id, context from scope) s join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = s.lane
           join task_commands c on c.id = q.aggregate_id and c.status = 'uncertain'
         where ${TYPED} and ${SENDER} = ?
       ), unclear as materialized ( -- asked once for each conversation, because a great many tasks can share one
-        select distinct l.lane from lost l where case when l.task_id is not null then not exists (
-            select 1 from tasks t where t.id = l.task_id and (t.terminal_at is not null or t.state in ${TERMINAL_STATES_SQL} or exists (select 1 from sync_cursors y
-              where y.organization_id = t.organization_id and y.agent_id = t.agent_id and y.tenant = t.tenant and y.resource_key = t.id::text and y.last_synced_at > l.updated_at)))
+        select l.lane, bool_and(exists (select 1 from tasks t join sync_cursors y on ${CURSOR} where t.id = l.task_id and y.status <> 'stopped')) as read_again
+        from lost l where case when l.task_id is not null then not exists (
+            select 1 from tasks t where t.id = l.task_id and (t.terminal_at is not null or t.state in ${TERMINAL_STATES_SQL} or exists (select 1 from sync_cursors y where ${CURSOR} and y.last_synced_at > l.updated_at)))
           else not exists (
             select 1 from tasks t where t.organization_id = ? and t.agent_id = l.agent_id and ${contextSql("t.remote_context_id")} = l.context and (
               -- An old task can be found only now. The agent says how old it is, maybe in whole seconds. If it does not, the sender may have picked the task.
               t.kind = 'task' and t.created_at > l.sent_at and case when t.remote_updated_at is null then t.tracked_by_user_id is distinct from ? else t.remote_updated_at >= date_trunc('second', l.sent_at) end
               or exists (select 1 from message_projections m where m.task_id = t.id and m.remote_message_id = l.message_id and m.content_json->>'role' = 'user')
               or exists (select 1 from task_commands o where o.task_id = t.id and o.action = 'send' and o.status = 'succeeded' and o.created_at > l.created_at and o.actor_user_id <> ?))) end
+        group by l.lane
       )
-      select distinct s.key from scope s join unclear u on u.lane = s.lane`,
-    [...args, userId, organizationId, userId, userId])).map(({ key }) => key);
+      select s.key, bool_and(u.read_again) as read_again from scope s join unclear u on u.lane = s.lane group by s.key`,
+    [...args, userId, organizationId, userId, userId]);
+    return new Map(rows.map((row): [string, LostAnswer] => [row.key, { readAgain: row.read_again }]));
   }
 
   async sender(commandId: string) {

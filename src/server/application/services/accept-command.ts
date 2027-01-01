@@ -14,7 +14,7 @@ import type { AuditLog } from "../ports/audit-log";
 import type { Clock } from "../ports/clock";
 import type { ObjectCatalog } from "../ports/object-catalog";
 import type { AgentRepository, OutboxRepository, TaskCommandRepository, TaskRepository } from "../ports/persistence";
-import { BLOCK_TEXT, sendBlock, sendTarget } from "./approval-gate";
+import { blockText, sendBlock, sendTarget } from "./approval-gate";
 import { authorize } from "./authorization";
 import { eventDigest } from "./event-identity";
 import { inlineBinary } from "./protocol-archive";
@@ -145,7 +145,7 @@ export class AcceptCommandService {
     const params = commandParams(request, skillId);
     if (action === "send" && !delivery) {
       const block = await sendBlock(ports, this.options.selfReview ?? false, agentId, sendTarget(params), now);
-      if (block) throw new CommandError(BLOCK_TEXT[block.kind], 409, block.kind, { ...block });
+      if (block) throw new CommandError(blockText(block), 409, block.kind, { ...block });
       if (request.messageId) {
         const sent = await ports.commands.lockMessageId(organizationId, agentId, request.messageId);
         // The same request, accepted a moment ago. Its message may be stored by now, and that one is not another message.
