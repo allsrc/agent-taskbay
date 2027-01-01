@@ -96,7 +96,8 @@ Agent Taskbay records an execution for each approval and shows the task state it
 | Task not `INPUT_REQUIRED`, or the part is in an older message | No request |
 | Task finished before a decision | The request becomes `superseded`; a decision attempt answers `409` and authorizes nothing |
 | Not decided before `expiresAt` | The request becomes `expired`; deciding answers `409` |
-| Agent sends a new request | The old one is `superseded`. An approved text that was still queued is not sent (`A newer approval request opened first.`) |
+| Agent sends a new request | The old one is `superseded`. An approved text that was still queued is not sent (`Not sent: after this was approved, the agent asked for something else. …`) |
+| Agent asks another question without a request | The request stays open. If it is approved while the agent waits for the answer to the other question, the text is not sent (`Not sent: the agent now asks something else than what this was approved for. …`) |
 | Reviewer sets a different action | The approved revision is the edited one; its digest differs from what the agent proposed |
 
 - One live approval per task; there is no queue of requests per task.
