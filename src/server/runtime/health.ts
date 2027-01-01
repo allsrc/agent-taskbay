@@ -77,7 +77,7 @@ export async function appliedMigrationNames(orm: MikroORM): Promise<string[]> {
   const connection = orm.em.getConnection();
   const [table] = (await connection.execute("select to_regclass('agent_taskbay_migrations')::text as present")) as { present: string | null }[];
   if (!table?.present) return [];
-  const rows = (await connection.execute("select name from agent_taskbay_migrations")) as { name: string }[];
+  const rows = (await connection.execute("select name from agent_taskbay_migrations order by id")) as { name: string }[];
   return rows.map((row) => row.name);
 }
 

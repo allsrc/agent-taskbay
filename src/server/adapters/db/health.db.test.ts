@@ -20,6 +20,8 @@ async function readinessAgainst(config: DatabaseConfig, reset: boolean) {
       expect((await ready()).checks.schema).toBe("behind");
     }
     await orm.migrator.up();
+    // A row that was written again lies behind the others in the table.
+    await orm.em.getConnection().execute("update agent_taskbay_migrations set name = name where id = (select min(id) from agent_taskbay_migrations)");
     expect(await appliedMigrationNames(orm)).toEqual((await orm.migrator.getExecuted()).map(({ name }) => name));
     expect(await ready()).toEqual({ status: "ready", checks: { configuration: "ok", database: "ok", schema: "ok", artifacts: "ok" } });
   } finally {
