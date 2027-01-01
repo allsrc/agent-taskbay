@@ -81,7 +81,7 @@ The check runs when a message is accepted, again before a worker starts sending 
 
 **An answer that was lost is not a yes either.** When the outcome of a message is `uncertain`, the agent may have answered with a request that Taskbay never saw. The person who sent it cannot go on in that conversation until Taskbay knows more (`409`, `approval_unknown`):
 
-- The message named a task: that task was read again, which takes about 15 seconds while the agent answers, or it is finished. A read counts only if it began after the answer was lost.
+- The message named a task: that task was read again, which takes about 15 seconds while the agent answers, or it is finished. A read counts only if it began after the answer was lost. It counts also if Taskbay does not store it, for example because the task changed meanwhile or the agent gives its times in whole seconds, as long as it shows no question that Taskbay does not know.
 - The message named only the conversation: a newer task was stored there, a task there shows the message, or somebody else wrote there later and got an answer. A task is not newer if the agent says that it last changed before the message was sent. If the agent gives no time, a task that the sender tracked does not count.
 
 In the first case it is enough to wait. In the second nothing is read again, so waiting does not help: start a new conversation, or ask someone else who can work with the agent to write there. The refusal, the conversation, the task's page and the inbox say which case it is (`readAgain` in the API). Only the sender is held, and a new conversation is always possible.

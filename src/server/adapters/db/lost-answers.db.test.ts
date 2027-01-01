@@ -147,12 +147,55 @@ onEachDatabase("an answer that did not get through", (open) => {
     // An event that was on its way all the time.
     await w.observe({ statusUpdate: { taskId: "not-read", contextId: "ctx-not-read", status: { state: "TASK_STATE_WORKING", message: { messageId: "late", role: "ROLE_AGENT", parts: [{ text: "Still at it" }] } } } });
     expect(await refused(w.alice, { taskId: "not-read" })).toBe("approval_unknown");
-    // A read whose result is thrown away, because the task changed meanwhile.
-    expect(await read("not-read", working("not-read"), () => w.observe(working("not-read", undefined, "TASK_STATE_SUBMITTED")))).toBe(readAt);
+    // A read that is thrown away, because the task changed meanwhile, with a question in it that is stored nowhere.
+    expect(await read("not-read", asking("not-read"), () => w.observe(working("not-read", undefined, "TASK_STATE_SUBMITTED")))).toBe(readAt);
     expect(await refused(w.alice, { taskId: "not-read" })).toBe("approval_unknown");
     // A finished task asks for nothing any more.
     await w.observe(working("not-read", undefined, "TASK_STATE_COMPLETED"));
     expect(await refused(w.alice, { contextId: "ctx-not-read" })).toBeUndefined(); await w.run(working("not-read-next", "ctx-not-read"));
+  });
+
+  /** What the agent says about a task at a time of its own. */
+  const at = (id: string, state: string, timestamp?: string, text?: string): JsonValue => ({ task: { id, contextId: `ctx-${id}`, status: { state: `TASK_STATE_${state}`, ...(timestamp ? { timestamp } : {}),
+    ...(text ? { message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text }] } } : {}) } } });
+
+  it("lets the sender go on after a read that is thrown away but says what is known already", async () => {
+    // The agent gives milliseconds on the stream and whole seconds when it is asked, so what it is asked for looks older.
+    await w.send(w.alice, "start"); await w.run(at("seconds", "WORKING", "2027-01-01T10:00:00.120Z"));
+    await w.observe(at("seconds", "INPUT_REQUIRED", "2027-01-01T10:00:01.480Z", "Which region?"));
+    await lose(w.alice, { taskId: "seconds" });
+    // Another question may be news, and a state from before it is none.
+    await read("seconds", at("seconds", "INPUT_REQUIRED", "2027-01-01T10:00:01Z", "Delete everything?")); expect(await refused(w.alice, { taskId: "seconds" })).toBe("approval_unknown");
+    await read("seconds", at("seconds", "WORKING", "2027-01-01T10:00:00Z")); expect(await refused(w.alice, { taskId: "seconds" })).toBe("approval_unknown");
+    await read("seconds", at("seconds", "INPUT_REQUIRED", "2027-01-01T10:00:01Z", "Which region?")); expect((await w.task("seconds")).remoteUpdatedAt).toEqual(new Date("2027-01-01T10:00:01.480Z"));
+    expect(await refused(w.alice, { taskId: "seconds" })).toBeUndefined(); await w.run(at("seconds", "WORKING", "2027-01-01T10:00:02.700Z"));
+    await lose(w.alice, { taskId: "seconds" });
+    await read("seconds", at("seconds", "WORKING", "2027-01-01T10:00:02Z")); expect(await refused(w.alice, { taskId: "seconds" })).toBeUndefined(); await w.run(at("seconds", "WORKING", "2027-01-01T10:00:03.100Z"));
+    await lose(w.alice, { taskId: "seconds" });
+    // What arrives while the agent is read may be as new as the question that the read shows, or newer.
+    await read("seconds", at("seconds", "INPUT_REQUIRED", "2027-01-01T10:00:05Z", "Delete everything?"), () => w.observe(at("seconds", "WORKING", "2027-01-01T10:00:05.480Z")));
+    expect(await refused(w.alice, { taskId: "seconds" })).toBe("approval_unknown");
+    await read("seconds", at("seconds", "INPUT_REQUIRED", "2027-01-01T10:00:05Z", "Delete everything?"), () => w.observe(at("seconds", "WORKING", "2027-01-01T10:00:06.480Z")));
+    expect(await refused(w.alice, { taskId: "seconds" })).toBeUndefined(); await w.run(working("seconds"));
+  });
+
+  it("lets the sender go on in a task that changes during every read, unless the read shows a question that nobody stored", async () => {
+    for (const [id, timed] of [["busy", false], ["busy-timed", true]] as const) {
+      const now = (ago = 0) => timed ? new Date(Date.now() - ago).toISOString() : undefined;
+      await w.send(w.alice, "start"); await w.run(at(id, "WORKING", now()));
+      await lose(w.alice, { taskId: id });
+      // The agent asks for an approval, and an event from before that is stored meanwhile.
+      const question = at(id, "INPUT_REQUIRED", now(), "May I delete it?");
+      await read(id, question, () => w.observe(at(id, "WORKING", now(60_000), "Still at it")));
+      expect(await refused(w.alice, { taskId: id }), id).toBe("approval_unknown");
+      // It works on, and says so all the time.
+      await read(id, at(id, "WORKING", now(5_000), "1 of 3"), () => w.observe(at(id, "WORKING", now(), "2 of 3")));
+      expect(await refused(w.alice, { taskId: id }), id).toBeUndefined(); await w.run(at(id, "WORKING", now()));
+      // The question of the agent arrives while it is read, and the read is still from before.
+      await lose(w.alice, { taskId: id });
+      await read(id, at(id, "SUBMITTED", now(5_000)), () => w.observe(at(id, "INPUT_REQUIRED", now(), "Which region?")));
+      expect(await refused(w.alice, { taskId: id }), id).toBeUndefined(); await w.run(working(id));
+    }
   });
 
   it("knows the last read of a task by when it began", async () => {

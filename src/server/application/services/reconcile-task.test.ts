@@ -22,10 +22,10 @@ describe("REL-002 SCL-001 reconciliation lease heartbeat", () => {
     expect(finish).toHaveBeenCalledWith(cursor, expect.any(Date), expect.objectContaining({ lastError: null }));
   });
 
-  it.each([["used", true, 1_000], ["thrown away because the task changed meanwhile", false, 500]])("says how new a read is that was %s", async (_name, applied, lastSynced) => {
+  it.each([["used", "stored", 1_000], ["thrown away, but agrees with what is stored", "known", 1_000], ["thrown away and teaches nothing", "outdated", 500]])("says how new a read is that was %s", async (_name, outcome, lastSynced) => {
     let time = 1_000;
     const cursor = { id: "cursor", taskId: "task", organizationId: "org", agentId: "agent", leaseOwner: "owner", attempts: 1, pageToken: "", lastSyncedAt: new Date(500) } as SyncCursorRecord;
-    const finish = vi.fn().mockResolvedValue(true), ingest = vi.fn().mockResolvedValue(applied);
+    const finish = vi.fn().mockResolvedValue(true), ingest = vi.fn().mockResolvedValue(outcome);
     const ports = { agents: { findById: async () => ({ enabled: true } as AgentRecord) }, syncCursors: {
       claim: async () => cursor, knownTasks: async () => [{ id: "task", remoteTaskId: "remote", tenant: "", state: "TASK_STATE_WORKING" } as TaskRecord], finish,
     } };

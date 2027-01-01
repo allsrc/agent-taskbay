@@ -33,9 +33,14 @@ export interface A2AReconciliationGateway {
   get(agent: AgentRecord, task: TaskRecord, signal: AbortSignal, historyLength?: number): Promise<JsonValue>;
   list(agent: AgentRecord, cursor: SyncCursorRecord, signal: AbortSignal, options?: ListOptions): Promise<{ tasks: JsonValue[]; nextPageToken: string; tenant?: string }>;
 }
+/**
+ * What became of a read. Only `stored` is stored. Of the others a concurrent update won, or what is stored is newer by the agent's own time:
+ * `known` agrees with what is stored, so what the agent wants is known all the same, and `outdated` teaches nothing.
+ */
+export type ReadOutcome = "stored" | "known" | "outdated";
 export interface ReconciliationSink {
-  /** Ingest under a task-version check and unexpired lease fence, what a read that began at `readAt` brought. False means a concurrent update won. */
-  ingest(cursor: SyncCursorRecord, task: TaskRecord, event: JsonValue, readAt: Date): Promise<boolean>;
+  /** Ingest under a task-version check and unexpired lease fence, what a read that began at `readAt` brought. */
+  ingest(cursor: SyncCursorRecord, task: TaskRecord, event: JsonValue, readAt: Date): Promise<ReadOutcome>;
   /** Automatic discovery: store a task found on the agent. Fenced by the same lease. */
   discover?(cursor: SyncCursorRecord, event: JsonValue): Promise<boolean>;
   /** After a page: tell the audit trail what was found. */

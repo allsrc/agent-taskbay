@@ -4,6 +4,7 @@ import type { A2AReconciliationGateway, ReconciliationUnitOfWork } from "../appl
 import { SYNC_LEASE_MS } from "../application/ports/reconciliation";
 import { terminalTask } from "../domain/task-state";
 import { ReconciliationWorker, validateReconciledTask } from "../application/services/reconcile-task";
+import { agreesWithStored } from "../application/services/thrown-away-read";
 import { SdkReconciliationGateway } from "../adapters/a2a/reconciliation-gateway";
 import { agentCredentials } from "./agent-credentials";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
@@ -21,7 +22,8 @@ import { eventSubject } from "../application/services/task-projection";
 /** What mode an agent is in now: its own setting under the deployment cap, read each time so a change takes effect without a restart. */
 export const discoveryPolicy = () => ({ mode: (agent: { taskDiscovery?: "off" | "browse" | "auto" }) => effectiveTaskDiscovery(agent.taskDiscovery ?? DEFAULT_TASK_DISCOVERY_MODE, taskDiscoveryCap()) });
 
-class ConcurrentTaskUpdate extends Error {}
+/** The read is not stored. `known`: it agrees with what is. */
+class ThrownAway extends Error { constructor(readonly known: boolean) { super(); } }
 /** The task is stored already, under a tenant that the agent does not tell apart from this one. */
 class StoredUnderOtherTenant extends Error {}
 const ACTOR = systemActor("reconciliation");
@@ -39,13 +41,14 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
           orm: options.orm, store: options.store, manageSubscription: false,
           // A final read is its own ledger entry even when an earlier poll returned the same bytes before more chunks arrived.
           ...(finalRead ? { sourceKey: `final:${eventDigest(event)}` } : {}),
-          beforeObserve: async (transaction) => {
+          beforeObserve: async (transaction, answer) => {
             const ports = await portsFor(transaction);
             const locked = await ports.tasks.getOrCreate(task, false);
-            if (locked.version !== task.version || !finalRead && terminalTask(locked.state)) throw new ConcurrentTaskUpdate();
+            const throwAway = async () => { throw new ThrownAway(await agreesWithStored(ports, locked, answer, readAt)); };
+            if (locked.version !== task.version || !finalRead && terminalTask(locked.state)) await throwAway();
             validateReconciledTask(event, locked);
             const timestamp = (event as { task: { status: { timestamp?: string } } }).task.status.timestamp;
-            if (timestamp && locked.remoteUpdatedAt && Date.parse(timestamp) < locked.remoteUpdatedAt.getTime()) throw new ConcurrentTaskUpdate();
+            if (timestamp && locked.remoteUpdatedAt && Date.parse(timestamp) < locked.remoteUpdatedAt.getTime()) await throwAway();
             if (!(await ports.agents.findById(task.organizationId, task.agentId))?.enabled) throw new Error("Agent disabled.");
             const now = new Date();
             if (!await ports.syncCursors.renew(cursor, now, new Date(now.getTime() + SYNC_LEASE_MS))) throw new Error("Read lease lost.");
@@ -63,8 +66,8 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
             }
           },
         })(event);
-        return true;
-      } catch (error) { if (error instanceof ConcurrentTaskUpdate) return false; throw error; }
+        return "stored";
+      } catch (error) { if (error instanceof ThrownAway) return error.known ? "known" : "outdated"; throw error; }
     },
     // Automatic discovery: a task found on the agent is stored by no one in particular, under the same lease fence as any read.
     discover: async (cursor, event) => {

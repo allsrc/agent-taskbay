@@ -13,7 +13,7 @@ export interface QuestionPorts {
 }
 
 /** What the agent waits for, in its own words. The message ID, the time and metadata are left out: some agents make new ones on every read. */
-const question = (state: string, prompt: ThreadMessage | undefined) =>
+export const question = (state: string, prompt: Pick<ThreadMessage, "parts"> | undefined) =>
   eventDigest([stateName(state), ...(prompt?.parts ?? []).map(({ kind, value }) => [kind, (value ?? null) as JsonValue])]);
 
 /**
