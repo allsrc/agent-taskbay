@@ -475,6 +475,7 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
   });
 
   it.runIf(postgres)("lets people send, agents ask and reviewers decide at the same time without a deadlock", async () => {
+    const began = new Date();
     for (let round = 0; round < 50; round++) {
       const id = `race-${round}`;
       await w.observe(asking(id));
@@ -487,7 +488,7 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
       for (const result of settled) if (result.status === "rejected") expect((result.reason as { status?: number }).status, String(result.reason)).toBeTypeOf("number");
     }
     while (await w.run(saying("done"))) { /* Whatever the last rounds left. */ }
-    const stuck = await w.orm.em.fork().count(TaskCommandEntity, { status: { $in: ["pending", "dispatching", "uncertain"] } as never, idempotencyKey: { $like: "decision:%" } });
+    const stuck = await w.orm.em.fork().count(TaskCommandEntity, { status: { $in: ["pending", "dispatching", "uncertain"] } as never, idempotencyKey: { $like: "decision:%" }, createdAt: { $gte: began } });
     expect(stuck).toBe(0);
   }, 120_000);
 });
