@@ -3,8 +3,8 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import type { PersonActor } from "../../application/ports/actor";
 import { acceptCommand } from "../../runtime/commands";
 import { readInbox } from "../../runtime/inbox";
-import { asking, onEachDatabase, said, working, type ApprovalWorld, type Target } from "./approvals.test.support";
-import { TaskEntity } from "./entities";
+import { asking, onEachDatabase, said, saying, working, type ApprovalWorld, type Target } from "./approvals.test.support";
+import { TaskCommandEntity, TaskEntity } from "./entities";
 
 /**
  * Agents and clients choose their own IDs, and many start at 1. So one ID can stand for something else at another agent, in another tenant or
@@ -46,6 +46,15 @@ onEachDatabase("the same IDs somewhere else", (open) => {
     await other.send(w.carol, "delete everything"); await w.run(broken());
     await w.observe({ task: { id: "chat-here", contextId: "ctx-chat", history: [said({ messageId: "1" })], status: { state: "TASK_STATE_WORKING" } } }, { origin: "discovered" });
     expect(await w.contributors("chat-here")).toEqual([]);
+  });
+
+  it("does not bar somebody here for what another agent answered directly in a conversation with the same ID", async () => {
+    const hello = await other.send(w.carol, "delete everything", { contextId: "ctx-same-talk" }); await w.run(saying("Noted", "ctx-same-talk"));
+    const there = (await other.observe(working("talk-there", "ctx-same-talk"))).localId, here = (await w.start(w.alice, "talk-here", "ctx-same-talk")).taskId;
+    // Both are asked for together, as for a list. The previous release did not store what answered a message.
+    expect(await w.causes([here, there])).toEqual([["alice: starter"], ["carol: sender"]]);
+    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { id: hello.id }, { taskId: null });
+    expect(await w.causes([here, there])).toEqual([["alice: starter"], ["carol: sender"]]);
   });
 
   it("lets somebody go on here when an answer of another agent was lost, and not when only the other one has news", async () => {
