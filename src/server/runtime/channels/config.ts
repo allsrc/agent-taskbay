@@ -1,6 +1,7 @@
 import { keyRing } from "../../adapters/db/secret-box";
 import { isLoopback } from "../../adapters/outbound-http/url-safety";
-import type { ChannelsAllowed } from "../../domain/channel-model";
+import { receivesBy, type ChannelRecord, type ChannelsAllowed } from "../../domain/channel-model";
+import { developmentSignIn } from "../approval-policy";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -26,7 +27,10 @@ export function channelsAllowed(environment: Environment = process.env): Channel
     else throw new Error(`A2A_CHANNELS cannot contain "${entry}". It takes slack, webhook and email:<mail server>, separated by commas, for example slack,email:smtp.example.com.`);
   }
   if (!entries.length) return allowed;
-  if (!originOf(environment.A2A_AUTH_ORIGIN)) throw new Error("A2A_CHANNELS needs A2A_AUTH_ORIGIN, the address of this console without a path, because messages link to it.");
+  const console = originOf(environment.A2A_AUTH_ORIGIN);
+  if (!console) throw new Error("A2A_CHANNELS needs A2A_AUTH_ORIGIN, the address of this console without a path, because messages link to it.");
+  // A worker that was not told how people sign in would let them approve their own work from a chat, without ever signing in.
+  if (developmentSignIn(environment) && !isLoopback(console.hostname)) throw new Error("A2A_CHANNELS needs real sign-in unless A2A_AUTH_ORIGIN is an address of this computer only: set A2A_AUTH_MODE=oidc (or NODE_ENV=production without A2A_AUTH_MODE), the same for the web process and every worker.");
   try { keyRing(environment); } catch { throw new Error("A2A_CHANNELS needs A2A_VAULT_KEYS and A2A_VAULT_ACTIVE_KEY, because the secrets of a channel are sealed with them."); }
   return allowed;
 }
@@ -44,3 +48,8 @@ function testOriginOf(environment: Environment): string | null {
 export const consoleOrigin = (environment: Environment = process.env): string => originOf(environment.A2A_AUTH_ORIGIN)?.origin ?? "";
 /** The address a platform can reach, unless an administrator enters another one. */
 export const publicOrigin = (environment: Environment = process.env): string => originOf(environment.A2A_PUSH_CALLBACK_ORIGIN)?.origin ?? consoleOrigin(environment);
+/** The complete address that Slack or Azure calls. Null while the channel has no ID, and for one that nobody calls. */
+export function receivesAt({ id, kind, config }: Pick<ChannelRecord, "kind" | "config"> & { id: string | null }, environment: Environment = process.env): string | null {
+  const origin = typeof config.publicOrigin === "string" ? config.publicOrigin : publicOrigin(environment);
+  return id && origin && (kind === "slack" || kind === "teams") && receivesBy(config) === "address" ? `${origin}/api/webhooks/channels/${id}` : null;
+}

@@ -238,7 +238,7 @@ npm run worker:tasks
 ```
 
 - The worker must see `NODE_ENV=production` itself. It runs under `tsx`, which does not set it; without it the worker applies development network rules to its outbound calls. Loading `taskbay.env` covers this.
-- The worker needs the same database URL, artifact directory, allowlist, vault keys, and push and notification settings as the web process, and the same `A2A_AUTH_MODE` and `A2A_APPROVAL_SELF_REVIEW`, because it decides whom to notify about an approval. On another host, mount the same artifact directory.
+- The worker needs the same database URL, artifact directory, allowlist, vault keys, and push and notification settings as the web process, and the same `A2A_AUTH_MODE`, `A2A_APPROVAL_SELF_REVIEW` and `A2A_CHANNELS`, because it decides whom to notify about an approval and talks to the channels. On another host, mount the same artifact directory.
 - The worker never applies migrations. Run `npm run db:migrate` before starting a new version.
 
 **Check it works.** A healthy worker prints nothing. Then:

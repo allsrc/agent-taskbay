@@ -19,12 +19,15 @@ export interface ChannelSettingsView {
   kind: ChannelKind;
   /** Null until it is saved once. It is part of the address that Slack and Azure call. */
   id: string | null;
-  /** The operator named this kind in `A2A_CHANNELS`. */
+  /** The operator named this kind in `A2A_CHANNELS`, and still allows the stored settings, such as the mail server. */
   allowed: boolean;
   state: ChannelState | "not_set_up";
   /** `environment`: the operator set it with variables, which win, and the page only shows it. */
   source: "database" | "environment";
+  /** What an administrator typed, and what the check found. `publicOrigin` is there only if somebody typed one. */
   config: Record<string, unknown>;
+  /** The complete address that Slack or Azure calls. Null while there is no `id`, and where nobody calls: email, the webhook, and a channel that receives over an outbound connection. */
+  receivesAt: string | null;
   /** Every secret that these settings need is stored. */
   hasSecret: boolean;
   problem: string | null;

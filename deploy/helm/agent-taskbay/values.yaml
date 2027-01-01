@@ -27,6 +27,7 @@ config:
   A2A_STREAM_CONCURRENCY: ""      # task streams one worker pod keeps open at once, 1 to 512 (default 8)
   A2A_ALLOWED_AGENT_ORIGINS: ""   # exact agent origins, comma-separated
   A2A_VAULT_ACTIVE_KEY: ""
+  A2A_CHANNELS: ""                # kinds of channel an administrator may set up: slack, webhook, email:<mail server>, comma-separated
 
 # Secret settings. Name an existing Secret (recommended), or let the chart create one from `secrets.values`.
 # Keys read from it: A2A_DATABASE_URL (required), A2A_OIDC_CLIENT_SECRET, A2A_AUTH_FLOW_KEY, A2A_VAULT_KEYS, and any other
