@@ -1,11 +1,12 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Textarea } from "@/components/ui/textarea";
+import { ReadingOrder, type NamedText } from "@/components/approvals/reading-order";
 import { FormFields } from "@/components/chat/structured-form";
+import { Textarea } from "@/components/ui/textarea";
 import { valueInWords } from "@/lib/form-values";
 import { parseFormDefinition, validateForm, type FormValues } from "@/shared/structured-form";
-import type { ProposedAction } from "@/shared/decision-types";
+import type { DecisionRequestView, ProposedAction } from "@/shared/decision-types";
 
 /**
  * One renderer per typed action kind. A new kind adds an entry here (view and editor) and a server variant;
@@ -17,24 +18,34 @@ interface ActionRenderer<K extends ProposedAction["kind"] = ProposedAction["kind
   /** Editor for an edit-before-approve; returns the replacement action. */
   editor(props: { action: Extract<ProposedAction, { kind: K }>; onChange: (action: Extract<ProposedAction, { kind: K }>) => void; disabled?: boolean; id: string }): ReactNode;
   isValid(action: Extract<ProposedAction, { kind: K }>): boolean;
+  /** What `view` shows, as plain text. */
+  texts(action: Extract<ProposedAction, { kind: K }>): NamedText[];
 }
 
+const dataText = ({ data }: Extract<ProposedAction, { kind: "send_message" }>) => (data && Object.keys(data).length > 0 ? JSON.stringify(data, null, 2) : undefined);
 const sendMessage: ActionRenderer<"send_message"> = {
   label: "Reply to the agent",
   view: (action) => (
     <>
       <p className="whitespace-pre-wrap break-words text-[14px]" data-testid="proposed-text">{action.text}</p>
-      {action.data && Object.keys(action.data).length > 0 && (
-        <pre className="bg-secondary mt-2 max-h-48 overflow-auto rounded-md p-2 font-mono text-[11px]">{JSON.stringify(action.data, null, 2)}</pre>
-      )}
+      {dataText(action) && <pre className="bg-secondary mt-2 max-h-48 overflow-auto rounded-md p-2 font-mono text-[11px]">{dataText(action)}</pre>}
     </>
   ),
+  texts: (action) => [["Reply", action.text], ["Data", dataText(action) ?? ""]],
   editor: ({ action, onChange, disabled, id }) => (
     <Textarea id={id} aria-label="Edited reply" value={action.text} disabled={disabled} rows={5}
       onChange={(event) => onChange({ ...action, text: event.target.value })} />
   ),
   isValid: (action) => action.text.trim().length > 0 && action.text.length <= 20_000,
 };
+/** Each field of the form with its value in words. A field left empty is listed too: the reviewer approves that it stays empty. */
+function formRows({ form: raw, values }: Extract<ProposedAction, { kind: "send_data" }>): Array<[key: string, label: string, value: string]> {
+  const form = parseFormDefinition(raw);
+  return (form?.fields.map((field) => field.key) ?? Object.keys(values)).map((key) => {
+    const value = values[key], field = form?.fields.find((candidate) => candidate.key === key);
+    return [key, field?.label ?? key, value === undefined || value === "" ? "—" : valueInWords(value, field)];
+  });
+}
 /** Structured reply (ADR 0015 addendum): the pinned form gives each value its label; only the values are editable. */
 const sendData: ActionRenderer<"send_data"> = {
   label: "Filled-in form for the agent",
@@ -44,18 +55,15 @@ const sendData: ActionRenderer<"send_data"> = {
       <div data-testid="proposed-data">
         {form && <p className="mb-1.5 text-[13px] font-medium">{form.title}</p>}
         <dl className="grid grid-cols-[minmax(0,40%)_minmax(0,1fr)] gap-x-3 gap-y-1 text-[13px]">
-          {(form?.fields.map((field) => field.key) ?? Object.keys(action.values)).map((key) => {
-            // A field left empty is shown too: the reviewer approves that it stays empty.
-            const value = action.values[key], field = form?.fields.find((candidate) => candidate.key === key);
-            return (
-              <div key={key} className="contents"><dt className="text-muted-foreground">{field?.label ?? key}</dt>
-                <dd className="break-words">{value === undefined || value === "" ? "—" : valueInWords(value, field)}</dd></div>
-            );
-          })}
+          {formRows(action).map(([key, label, value]) => (
+            <div key={key} className="contents"><dt className="text-muted-foreground">{label}</dt>
+              <dd className="break-words">{value}</dd></div>
+          ))}
         </dl>
       </div>
     );
   },
+  texts: (action) => [["Form", [parseFormDefinition(action.form)?.title ?? "", ...formRows(action).map(([, label, value]) => `${label}: ${value}`)].join("\n").trim()]],
   editor: ({ action, onChange, disabled, id }) => {
     const form = parseFormDefinition(action.form);
     if (!form) return <p role="alert" className="text-destructive text-sm">This form cannot be edited.</p>;
@@ -78,6 +86,11 @@ const rendererFor = (action: ProposedAction) => RENDERERS[action.kind] as Action
 export const actionLabel = (action: ProposedAction) => rendererFor(action).label;
 export const isActionValid = (action: ProposedAction) => rendererFor(action).isValid(action);
 export function ProposedActionView({ action }: { action: ProposedAction }) { return <>{rendererFor(action).view(action)}</>; }
+export const actionTexts = (action: ProposedAction) => rendererFor(action).texts(action);
+/** The exact action, wherever somebody decides on it. The title and the summary are read together with it, so a character in one can mislead about all. */
+export function ActionToDecide({ action, request: { title, summary } }: { action: ProposedAction; request: Pick<DecisionRequestView, "title" | "summary"> }) {
+  return <><ProposedActionView action={action} /><ReadingOrder texts={[["Title", title], ["Summary", summary], ...actionTexts(action)]} /></>;
+}
 export function ProposedActionEditor(props: { action: ProposedAction; onChange: (action: ProposedAction) => void; disabled?: boolean; id: string }) {
   return <>{rendererFor(props.action).editor(props)}</>;
 }

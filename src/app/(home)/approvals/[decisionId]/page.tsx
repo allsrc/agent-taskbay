@@ -8,7 +8,8 @@ import { Page, PageMessage, ScreenFailed } from "@/components/console/page";
 import { Callout } from "@/components/patterns/data-display";
 import { DecisionStatusChip, RiskChip } from "@/components/approvals/badges";
 import { DecisionButton } from "@/components/approvals/decision-button";
-import { actionLabel, isActionValid, ProposedActionEditor, ProposedActionView } from "@/components/approvals/proposed-action";
+import { ActionToDecide, actionLabel, actionTexts, isActionValid, ProposedActionEditor, ProposedActionView } from "@/components/approvals/proposed-action";
+import { ReadingOrder } from "@/components/approvals/reading-order";
 import { useDecision } from "@/components/approvals/use-decision";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -133,7 +134,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
         <div className="space-y-4 2xl:col-span-2">
         <InfoCard label={`Proposed action · revision ${current.number}`}>
           <p className="text-muted-foreground mb-2 text-xs">{actionLabel(current.action)}</p>
-          <ProposedActionView action={current.action} />
+          <ActionToDecide action={current.action} request={request} />
           <div className="text-muted-foreground mt-4 space-y-1 border-t pt-3 text-xs">
             {mayDecide && <p>Approving sends exactly this content, once.</p>}
             <p data-testid="origin">
@@ -161,6 +162,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
               <div className="mt-3">
                 <Label htmlFor="edited-action" className="mb-1.5">Edited action</Label>
                 <ProposedActionEditor id="edited-action" action={edited} onChange={change} disabled={busy !== null} />
+                {changed && <ReadingOrder texts={actionTexts(edited)} beside={[request.title, request.summary]} />}
                 <div className="mt-2 flex flex-wrap gap-2">
                   <DecisionButton variant="default" disabled={busy !== null || !changed || !isActionValid(edited)} onClick={() => void submit("edit")}>{working("edit")} Approve edited version</DecisionButton>
                   <Button variant="outline" onClick={() => { switchTo("none"); setDraft(null); }}>Cancel edit</Button>

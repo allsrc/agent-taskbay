@@ -231,6 +231,18 @@ describe("the approval page", () => {
       await act(async () => root.unmount()); root = createRoot(container);
     }
   });
+  it("shows a text that can be misread in the order in which it is sent, on the page, in the confirmation and while it is edited", async () => {
+    const misleading = detail(standing({ mayDecide: true }), { request: { title: "From \u05C340 → 9000" } });
+    await show(misleading);
+    const notes = () => [...document.querySelectorAll("[data-testid=reading-order] bdo")].map((text) => text.textContent);
+    expect(notes()).toEqual(["From \u05C340 → 9000"]);
+    await press("Approve…");
+    expect([...document.querySelectorAll("[role=dialog] [data-testid=reading-order] bdo")].map((text) => text.textContent)).toEqual(["From \u05C340 → 9000"]);
+    await press("Cancel");
+    await press("Edit…");
+    await type("#edited-action", "Yes, \u202E0009");
+    expect(notes()).toEqual(["From \u05C340 → 9000", "Yes, [U+202E]0009"]);
+  });
   it("lets whoever opened a request withdraw it", async () => {
     await show(detail(standing({ barred: "requester" }), { request: { requesterUserId: "ada" } }));
     expect(button("Reject")).toBeUndefined();

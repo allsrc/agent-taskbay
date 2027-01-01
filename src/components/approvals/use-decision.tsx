@@ -2,7 +2,7 @@
 
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { ProposedActionView } from "@/components/approvals/proposed-action";
+import { ActionToDecide } from "@/components/approvals/proposed-action";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { apiFetch } from "@/lib/api-fetch";
 import { IdempotencyKeys, currentRevision, outcomeLabel } from "@/lib/approvals";
@@ -56,7 +56,7 @@ export function useDecision(requestId: string, onChanged: () => void) {
       const confirmed = await confirm({
         title: `Approve “${shown.request.title}”?`,
         description: "This exact content is sent to the agent once. It cannot be undone.",
-        body: <div className="max-h-64 overflow-y-auto rounded-lg border bg-sunken p-3"><ProposedActionView action={revision.action} /></div>,
+        body: <div className="max-h-64 overflow-y-auto rounded-lg border bg-sunken p-3"><ActionToDecide action={revision.action} request={shown.request} /></div>,
         confirmLabel: "Approve and send", irreversible: true,
       });
       if (!confirmed) return undefined;
