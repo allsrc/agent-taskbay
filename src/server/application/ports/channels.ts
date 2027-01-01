@@ -30,7 +30,7 @@ export type Failed =
   | { kind: "later"; afterMs: number }
   /** No answer, or a fault that passes. */
   | { kind: "retry"; code: ProblemCode; mayHaveArrived: boolean }
-  /** This person cannot be reached here. */
+  /** This person cannot be reached here, or gets no more codes for now. */
   | { kind: "unreachable"; code: ProblemCode }
   /** Nobody can: the token, the app or the server. `checkShows`: `check` fails as well while it lasts. */
   | { kind: "broken"; code: ProblemCode; checkShows: boolean }

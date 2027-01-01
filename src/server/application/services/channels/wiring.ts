@@ -14,7 +14,7 @@ export interface ChannelWiring {
   origin: string;
   /** Who acts when nobody does: the author of audit facts that no person caused. */
   as: SystemActor;
-  /** Before a link code is sent to an outside account, whoever asked for it. Throws a `RateLimitError`, which says how long to wait. */
+  /** Before a link code is sent to an outside account, whoever asked for it. Throws a `RateLimitError`, which `sendCode` turns into `too_many_codes`. */
   limitCodes(channelId: string, externalId: string): Promise<void>;
   clock?: Clock;
 }

@@ -50,6 +50,7 @@ export type ProblemCode =
   | "person_gone" // An adapter: the account cannot be reached there, or not any more. Also the delivery loop, when a conversation is gone for the third time.
   | "not_installed" // An adapter for Teams: this person does not have the app, removed it or blocked it.
   | "address_refused" // An adapter for mail: the server does not take mail for this address.
+  | "too_many_codes" // `sendCode`: this account got as many link codes as it may in an hour, whoever asked for them.
   // About one message.
   | "message_refused" // An adapter: the platform does not take this message.
   | "message_gone" // An adapter: the message that should change is not there any more, or cannot be changed.
