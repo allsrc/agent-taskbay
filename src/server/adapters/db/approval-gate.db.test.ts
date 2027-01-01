@@ -14,7 +14,7 @@ import { NOTIFICATION_TOPIC } from "../../application/ports/notifications";
 import { eventDigest } from "../../application/services/event-identity";
 import { IGNORED_AT_ENDS_ESCAPED, conversationKey } from "../../domain/conversation";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
-import { asking, onEachDatabase, saying, working, type ApprovalWorld, type Target } from "./approvals.test.support";
+import { asking, onEachDatabase, pause, saying, working, type ApprovalWorld, type Target } from "./approvals.test.support";
 import { contextSql, laneSql } from "./conversation-sql";
 import { Migration0014_CommandAuthorship } from "./migrations/Migration0014_CommandAuthorship";
 import { AccessGrantEntity, DecisionExecutionEntity, DecisionRequestEntity, MembershipEntity, OutboxMessageEntity, SecurityAuditEntity, SyncCursorEntity, TaskCommandEntity } from "./entities";
@@ -280,7 +280,7 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
   /** A plain question of the agent. Like some agents, it makes a new message ID whenever it is read, unless it is given one. */
   const question = (id: string, text: string, messageId: string = randomUUID(), state = "TASK_STATE_INPUT_REQUIRED"): JsonValue =>
     ({ task: { id, contextId: `ctx-${id}`, status: { state, message: { messageId, role: "ROLE_AGENT", parts: [{ text }], metadata: { readAt: randomUUID() } } } } });
-  const OTHER = "Not sent: the agent now asks something else than what this was approved for.";
+  const OTHER = "Not sent: the agent now asks something else than what this text was written for.";
 
   it("does not deliver an approved text as the answer to a question that the agent asked later", async () => {
     const { request, execution } = await w.decide(w.bob, await w.start(w.alice, "other-question"), "approve");
@@ -303,6 +303,12 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     expect((await held(early.execution!.commandId)).lastError).toContain(OTHER);
   });
 
+  it("does not deliver it after another question either when the reviewer changed the text", async () => {
+    const request = await w.start(w.alice, "edited-late"); await w.observe(question("edited-late", "Delete the backups too?"));
+    const { execution } = await w.decide(w.bob, request, "edit", { edit: { kind: "send_message", text: "Yes, but keep a copy" } }); await w.run(working("edited-late"));
+    expect((await held(execution!.commandId)).lastError).toContain(OTHER);
+  });
+
   it("notices new words also under the message ID of the question that was approved", async () => {
     const ask = (text: string) => { const event = asking("same-id", "Delete it", { messageId: "the-question" }) as { task: { status: { message: { parts: JsonValue[] } } } }; event.task.status.message.parts[0] = { text }; return event as unknown as JsonValue; };
     await w.send(w.alice, "start"); await w.run(ask("Delete the copy?"));
@@ -313,22 +319,38 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     expect((await held(execution!.commandId)).lastError).toContain(OTHER);
   });
 
-  it("delivers a person's proposal for the question that stood there when it was approved, however often the agent repeats it", async () => {
-    await w.observe(question("stood", "Which folder?"));
-    const first = await w.propose(w.alice, "stood", "The first one");
-    // The question changed before the reviewer decided. They saw the new one.
-    await w.observe(question("stood", "Which drive?"));
-    const { execution } = await w.decide(w.bob, first, "approve");
-    await w.observe(question("stood", "Which drive?")); await w.run(working("stood"), () => w.observe(question("stood", "Which drive?")));
+  it("delivers a person's text for the question that stood there when they wrote it, however often the agent repeats it", async () => {
+    const ask = () => w.observe(question("stood", "Which drive?"));
+    await ask(); const proposal = await w.propose(w.alice, "stood", "The first one"); await ask();
+    const { execution } = await w.decide(w.bob, proposal, "approve"); await ask(); await w.run(working("stood"), ask);
     expect((await w.command(execution!.commandId)).status).toBe("succeeded");
-    for (const [id, before, after] of [["stood-changed", question("stood-changed", "Which folder?"), question("stood-changed", "Which drive?")],
-      // When it was approved the agent asked nothing. Its first question is not what the text was meant for, and neither is a sign-in.
-      ["stood-idle", question("stood-idle", "Looking around", undefined, "TASK_STATE_WORKING"), question("stood-idle", "Which drive?")],
-      ["stood-sign-in", question("stood-sign-in", "Which folder?"), question("stood-sign-in", "Which folder?", undefined, "TASK_STATE_AUTH_REQUIRED")]] as const) {
-      await w.observe(before);
-      const proposal = await w.decide(w.bob, await w.propose(w.alice, id, "The first one"), "approve");
-      await w.observe(after); await w.run(working(id));
-      expect((await held(proposal.execution!.commandId)).lastError, id).toContain(OTHER);
+  });
+
+  it.each(["after", "before"] as const)("never sends it as the answer to a question that its author did not see, which came %s somebody approved it", async (when) => {
+    const folder = (id: string) => question(id, "Delete the staging copy?");
+    for (const [id, before, after] of [[`unseen-${when}`, folder, (id: string) => question(id, "Delete the PRODUCTION database?")],
+      // When it was written the agent asked nothing. Its first question is not what the text was meant for, and neither is a sign-in.
+      [`unseen-idle-${when}`, (id: string) => question(id, "Looking around", undefined, "TASK_STATE_WORKING"), folder],
+      [`unseen-sign-in-${when}`, folder, (id: string) => question(id, "Delete the staging copy?", undefined, "TASK_STATE_AUTH_REQUIRED")]] as const) {
+      await w.observe(before(id));
+      const proposal = await w.propose(w.alice, id, "Yes, delete it");
+      if (when === "before") await w.observe(after(id));
+      const { execution } = await w.decide(w.bob, proposal, "approve");
+      if (when === "after") await w.observe(after(id));
+      const sent = w.delivered.length; await w.run(working(id)); expect(w.delivered, id).toHaveLength(sent);
+      expect((await held(execution!.commandId)).lastError, id).toContain(OTHER);
+    }
+  });
+
+  it("delivers the version that was written for the question of now, by its author or by the reviewer", async () => {
+    for (const by of ["author", "reviewer"]) {
+      const id = `new-version-${by}`, text = { kind: "send_message" as const, text: "No, not that one" };
+      await w.observe(question(id, "Delete the staging copy?")); const proposal = await w.propose(w.alice, id, "Yes, delete it");
+      await w.observe(question(id, "Delete the PRODUCTION database?"));
+      if (by === "author") { await w.service().revise({ principal: w.alice, requestId: proposal.id, action: text, expectedRevision: 1 }); await pause(); }
+      const { execution } = await w.decide(w.bob, { id: proposal.id, currentRevision: by === "author" ? 2 : 1 }, by === "author" ? "approve" : "edit", by === "author" ? {} : { edit: text });
+      await w.run(working(id));
+      expect([(await w.command(execution!.commandId)).status, w.delivered.at(-1)!.text], by).toEqual(["succeeded", text.text]);
     }
   });
 
