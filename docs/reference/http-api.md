@@ -436,7 +436,7 @@ its `contextId`, another task in the same conversation, or `referenceTaskIds`. C
 
 | `errorKind` | Reason |
 | --- | --- |
-| `approval_open` | An approval in the conversation opened or changed after the message was accepted. For an approved text: the agent asked for something else after it was approved. |
+| `approval_open` | An approval in the conversation opened or changed after the message was accepted. For an approved text: the agent asked for another approval after it was approved, or it now waits for the answer to [another question](../concepts/human-in-the-loop.md#an-open-approval-holds-the-conversation). |
 | `approval_unknown` | The answer to the sender's message before this one was lost, so the agent may have asked for an approval. |
 | `sender_not_permitted` | The person who sent it was deactivated or lost access to the agent before it left. |
 | `task_not_found` | It does not know that task (`TaskNotFoundError`). |

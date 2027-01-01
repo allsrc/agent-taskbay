@@ -125,6 +125,10 @@ export interface TaskEventRepository {
     organizationId: string,
     taskId: string,
   ): Promise<TaskEventRecord[]>;
+  /** Whether anything about the task was stored after this moment. Events that carry only an artifact do not count, here and below. */
+  reportedAfter(organizationId: string, taskId: string, moment: Date): Promise<boolean>;
+  /** What was stored about the task up to this moment: enough to tell its state and its messages then. */
+  findReportedUntil(organizationId: string, taskId: string, moment: Date): Promise<TaskEventRecord[]>;
 }
 
 export interface SubscriptionRepository {

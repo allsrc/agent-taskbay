@@ -231,6 +231,9 @@ export class MikroOrmAgentRepository implements AgentRepository {
   }
 }
 
+/** Events that carry only a piece of an artifact. A long stream has thousands of them. */
+const ARTIFACT_EVENTS = ["artifactUpdate", "taskArtifactUpdate"];
+
 export class MikroOrmTaskEventRepository implements TaskEventRepository {
   constructor(private readonly entityManager: EntityManager) {}
 
@@ -258,6 +261,15 @@ export class MikroOrmTaskEventRepository implements TaskEventRepository {
       { orderBy: { sequence: "asc" } },
     );
     return entities.map(taskEventRecord);
+  }
+
+  async reportedAfter(organizationId: string, taskId: string, moment: Date) {
+    return await this.entityManager.findOne(TaskEventEntity, { organizationId, taskId, receivedAt: { $gt: moment }, eventKind: { $nin: ARTIFACT_EVENTS } }, { fields: ["id"] }) !== null;
+  }
+
+  async findReportedUntil(organizationId: string, taskId: string, moment: Date) {
+    const rows = await this.entityManager.find(TaskEventEntity, { organizationId, taskId, receivedAt: { $lte: moment }, eventKind: { $nin: ARTIFACT_EVENTS } }, { orderBy: { sequence: "asc" } });
+    return rows.map(taskEventRecord);
   }
 }
 

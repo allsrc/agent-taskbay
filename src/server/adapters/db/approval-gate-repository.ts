@@ -1,5 +1,5 @@
 import type { EntityManager } from "@mikro-orm/core";
-import type { ApprovalGate, Delivery, HeldTask, SendTarget, WaitingApproval } from "../../application/ports/approval-gate";
+import type { ApprovalGate, ApprovedQuestion, Delivery, HeldTask, SendTarget, WaitingApproval } from "../../application/ports/approval-gate";
 import type { DecisionRequestStatus } from "../../domain/decision-model";
 import type { Contributor } from "../../domain/review-rule";
 import { LANE_TOPIC, contextSql, laneSql } from "./conversation-sql";
@@ -179,5 +179,11 @@ export class DatabaseApprovalGate implements ApprovalGate {
     const [row] = await this.query<{ request_id: string; reviewer_membership_id: string }>(`select d.request_id, d.reviewer_membership_id
       from decision_executions x join decisions d on d.id = x.decision_id where x.command_id = ?`, [commandId]);
     return row && { requestId: row.request_id, reviewerMembershipId: row.reviewer_membership_id };
+  }
+
+  async approvedQuestion(commandId: string): Promise<ApprovedQuestion | undefined> {
+    const [row] = await this.query<{ task_id: string; asked_at: string | Date }>(`select r.task_id, case when r.requester_user_id is null then r.created_at else d.created_at end as asked_at
+      from decision_executions x join decisions d on d.id = x.decision_id join decision_requests r on r.id = d.request_id where x.command_id = ?`, [commandId]);
+    return row && { taskId: row.task_id, askedAt: new Date(row.asked_at) };
   }
 }

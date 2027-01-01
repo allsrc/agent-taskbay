@@ -7,13 +7,15 @@ import { RemoteRejection } from "../ports/remote-errors";
 import { systemActor } from "../ports/actor";
 import type { JsonValue, OutboxMessageRecord, CommandStatus, TaskCommandRecord } from "../../domain/persistence-model";
 import { sendTarget } from "./approval-gate";
+import { asksSomethingElse } from "./approved-question";
 import { enqueueNotificationEvent } from "./notification-fanout";
 import { COMMAND_TOPIC } from "./task-command";
 import { object } from "./task-projection";
 
 export const COMMAND_LEASE_MS = 60_000;
-/** For the person who approved a text that no longer answers what the agent asks. */
+/** For the person who approved a text that no longer answers what the agent asks: it asked for another approval, or it asks another question. */
 const NEWER_REQUEST = "Not sent: after this was approved, the agent asked for something else. Decide its newer request. If that one is closed already, request an approval for what the agent should be told.";
+const OTHER_QUESTION = "Not sent: the agent now asks something else than what this was approved for. Read its question, then answer it in the chat or request an approval for the answer.";
 export class CommandDispatcher {
   constructor(private readonly work: CommandUnitOfWork, private readonly gateway: A2ACommandGateway,
     private readonly store: ArtifactStore, private readonly sink: CommandResponseSink,
@@ -99,6 +101,9 @@ export class CommandDispatcher {
         // What the agent asked after this was approved is another question, also when somebody has closed it by now.
         const newer = await ports.gate.blocking(organizationId, agentId, own, now, command.createdAt);
         if (newer.some((request) => request.fromAgent || request.status === "pending" && request.expiresAt > now)) throw new HeldMessage("approval_open", NEWER_REQUEST, delivery);
+        // So is a plain question, whether it came after the approval or while the reviewer still decided.
+        const question = await ports.gate.approvedQuestion(command.id);
+        if (question && await asksSomethingElse(ports, organizationId, question)) throw new HeldMessage("approval_open", OTHER_QUESTION, delivery);
         return; // The decision was valid when it was made, so it is carried out whatever became of the reviewer.
       }
       if ((await ports.gate.blocking(organizationId, agentId, target, now, command.createdAt)).length)
