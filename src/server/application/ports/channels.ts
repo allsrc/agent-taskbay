@@ -14,12 +14,14 @@ export const CHANNEL_INBOUND_TOPIC = "channel.inbound";
 
 /**
  * Settings and opened secret for one job. Built for the job and dropped after it. One adapter works for the channels of every organization, so
- * whatever it keeps for the next job, such as a token it fetched or a connection to a mail server, belongs to this channel and to this secret,
- * and is never used with another. A secret that an administrator replaced counts from the next job on.
+ * whatever it keeps for the next job, such as a token it fetched or a connection to a mail server, belongs to this channel and this `version`,
+ * and is never used with another. Every change that somebody makes to the settings or the secret raises it, so it counts from the next job on.
+ * Sealing the same secret with another key does not, and what `check` found does not either: the names in `FOUND_NAMES` are read from `config`
+ * each time.
  */
 export interface OpenChannel {
   readonly id: string;
-  /** The settings this job works with. A late answer about older ones changes nothing. */
+  /** Of the settings and the secret this job works with. A late answer about older ones changes nothing. */
   readonly version: number;
   readonly config: Json; readonly secret: Json;
   /** The address of Taskbay, for people. */

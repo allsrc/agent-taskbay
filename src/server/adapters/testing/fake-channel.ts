@@ -31,13 +31,16 @@ const TYPED: Readonly<Record<PersonalChannelKind, Json>> = { slack: { receive: "
   email: { host: "smtp.example.com", port: 587, user: "taskbay", from: "taskbay@example.com", fromName: "Taskbay", domains: ["example.com"] } };
 /** A mail server does not say how long to wait. */
 const MAIL_WAIT_MS = 600_000;
-const NOBODY = "nobody@example.com", ELSEWHERE = "dana@elsewhere.test";
+const NOBODY = "nobody@example.com", OUTSIDE = "dana@elsewhere.test";
+/** A server that is not there, and a tenant that does not know the app. */
+const ELSEWHERE: Readonly<Record<PersonalChannelKind, AdapterHarness["elsewhere"]>> = { slack: null, teams: [{ tenantId: "00000000-0000-4000-8000-000000000000" }, "login_refused"], email: [{ host: "smtp.elsewhere.test" }, "not_connected"] };
 export type FakeChannel = AdapterHarness & { platform: Required<AdapterHarness["platform"]> };
 
 /**
  * A platform in memory, and an adapter for it, for tests of everything above the adapters. It passes the shared suite. Slack and Teams have
  * cards and presses; email has neither, and does not know who exists. Store `channel.config` and `channel.secret` to make a stored channel
- * talk to it. With another `teamId` in them a check finds `other_workspace`.
+ * talk to it. With another `teamId` in them a check finds `other_workspace`, with another mail server nobody answers, and another tenant refuses
+ * the login.
  */
 export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "dana@example.com": "U-DANA" }, guests = ["guest@example.com"], pace = { postMs: 0, updateMs: 0 } }: FakeOptions = {}): FakeChannel {
   const mail = kind === "email", home = kind === "teams" ? "tenantId" : "teamId", config: Json = { ...TYPED[kind], ...FOUND[kind] };
@@ -49,12 +52,13 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
 
   /** One request to the platform. `work` is what it does when it accepts. `posts`: it is about a message. Whoever may not write can still sign in. */
   async function call(open: OpenChannel, signal: AbortSignal, work: () => Answer, posts: boolean): Promise<Answer> {
+    if (mail && open.config.host !== config.host) throw new Unanswered(false);
     calls++;
     const now = fault?.left && (posts || fault.kind !== "posting-forbidden") ? fault.kind : undefined;
     if (fault && now) fault.left--;
     if (signal.aborted || now === "not-connected") throw new Unanswered(false);
     if (now === "silent") return new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Unanswered(true)), { once: true }));
-    if (now === "login-refused" || open.secret.token !== channel.secret.token) return { status: 401, error: "login", words: PLATFORM_TEXT };
+    if (now === "login-refused" || open.secret.token !== channel.secret.token || (kind === "teams" && open.config[home] !== config[home])) return { status: 401, error: "login", words: PLATFORM_TEXT };
     if (now === "wait") return { status: 429, ...(mail ? {} : { retryAfterMs: WAIT_MS }), words: PLATFORM_TEXT };
     if (now === "server-error") return { status: 500, words: PLATFORM_TEXT };
     const errors: Partial<Record<Fault, Answer["error"]>> = { "posting-forbidden": "forbidden", "person-gone": "no_person", "message-refused": "bad_message", "message-gone": "no_message", "conversation-gone": "no_conversation" };
@@ -170,7 +174,7 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
   const [who, externalId] = Object.entries(people)[0]!;
   return {
     adapter, channel, typed: TYPED[kind], who, address: { conversation: mail ? who : `D-${externalId}` }, altered: ["x".repeat(LIMIT), "delete :white_check_mark:"],
-    workspace: kind === "slack" ? "teamId" : null, strangers: mail ? [[ELSEWHERE, "wrong_domain"]] : [[NOBODY, "nobody_found"], ...guests.map((guest) => [guest, "not_a_member"] as const)], asksPlatform: !mail, namesWait: !mail, nameShown: named,
+    workspace: kind === "slack" ? "teamId" : null, strangers: mail ? [[OUTSIDE, "wrong_domain"]] : [[NOBODY, "nobody_found"], ...guests.map((guest) => [guest, "not_a_member"] as const)], asksPlatform: !mail, elsewhere: ELSEWHERE[kind], namesWait: !mail, nameShown: named,
     platform: {
       fail: (next, times = 1) => { fault = { kind: next, left: times }; },
       messages: () => messages.map(({ ref, text, labels, preview, buttons, ...rest }) => ({ ref, text, labels: [...labels], preview, buttons: [...buttons], sent: [text, preview, buttons, rest.value, rest.behind].join("\n") })),

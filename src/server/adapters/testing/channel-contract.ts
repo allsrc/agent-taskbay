@@ -40,6 +40,13 @@ export interface AdapterHarness {
   asksPlatform: boolean;
   /** Whether the platform says how long to wait. Otherwise the adapter has a time of its own. */
   namesWait: boolean;
+  /**
+   * A change of the settings that an administrator could make without typing the secret again, so that the adapter asks somewhere else, and the code
+   * that it answers with then. Mail: a server that is not there. Teams: a tenant that refuses the login. Null where no setting does that, as with Slack.
+   */
+  elsewhere: readonly [change: Json, code: ProblemCode] | null;
+  /** Set where the platform proves a press with a key of its own, as Teams does. Everywhere else a secret of the channel proves it. */
+  ownSignature?: true;
   /** What a person reads where an agent has this name. The name itself, unless the adapter has to replace what the platform would understand. */
   nameShown(name: string): string;
   platform: {
@@ -93,19 +100,32 @@ export const sampleNotice = (over: Partial<Notice> = {}): Notice => ({ id: "9f1c
 /** Every adapter passes all of this. The cases about cards and presses run only for one that has `chat`. */
 export function channelAdapterContract(name: string, start: () => Promise<AdapterHarness>): void {
   describe(`the channel contract: ${name}`, () => {
-    let h: AdapterHarness, logged: string[];
+    let h: AdapterHarness, logged: string[], version: number;
     const signal = () => new AbortController().signal;
-    beforeEach(async () => { logged = []; for (const level of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, level).mockImplementation((...words: unknown[]) => { logged.push(words.map(String).join(" ")); }); h = await start(); });
+    /** The channel after somebody saved it again. What an adapter keeps belongs to one version. */
+    const saved = (over: Partial<OpenChannel>): OpenChannel => ({ ...h.channel, version: ++version, ...over });
+    /** Secrets that the platform does not know. */
+    const replaced = (): Json => Object.fromEntries(Object.entries(h.channel.secret).map(([name, value]) => [name, typeof value === "string" ? `${value}-of-somebody-else` : value]));
+    beforeEach(async () => { logged = []; for (const level of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, level).mockImplementation((...words: unknown[]) => { logged.push(words.map(String).join(" ")); }); h = await start(); ({ version } = h.channel); });
     afterEach(async () => { vi.restoreAllMocks(); await h.close(); });
     const chat = () => h.adapter.chat;
     type Way = [name: "notify" | "post" | "update" | "check" | "locate", call: (signal: AbortSignal) => Promise<Sent | Located | { kind: "ok" }>];
     /** Every way to the platform that the adapter has. */
-    const ways = async (): Promise<Way[]> => {
-      const all: Way[] = [["notify", (stop) => h.adapter.notify(h.channel, h.address, [sampleNotice()], stop)], ["check", (stop) => h.adapter.check(h.channel, stop)]];
-      if (h.asksPlatform) all.push(["locate", (stop) => h.adapter.locate(h.channel, h.who, stop)]);
+    const ways = async (channel = h.channel): Promise<Way[]> => {
+      const all: Way[] = [["notify", (stop) => h.adapter.notify(channel, h.address, [sampleNotice()], stop)], ["check", (stop) => h.adapter.check(channel, stop)]];
+      if (h.asksPlatform) all.push(["locate", (stop) => h.adapter.locate(channel, h.who, stop)]);
       if (!chat()) return all;
       const ref = await post();
-      return [...all, ["post", (stop) => chat()!.post(h.channel, h.address, sampleCard(h.adapter), stop)], ["update", (stop) => chat()!.update(h.channel, ref, sampleCard(h.adapter, { edition: 2 }), stop)]];
+      return [...all, ["post", (stop) => chat()!.post(channel, h.address, sampleCard(h.adapter), stop)], ["update", (stop) => chat()!.update(channel, ref, sampleCard(h.adapter, { edition: 2 }), stop)]];
+    };
+    const works = async () => { for (const [name, call] of await ways()) expect((await call(signal())).kind, name).toMatch(/^(ok|sent|located)$/); };
+    /** Every way with a channel that the platform does not serve, right after one that works. */
+    const failsWith = async (channel: OpenChannel, expected: Partial<Failed>, when: string) => {
+      await works();
+      const all = await ways(channel), before = h.platform.messages();
+      for (const [name, call] of all) expect(await call(signal()), `${name}, ${when}`).toEqual(expect.objectContaining(expected));
+      expect(h.platform.messages(), `nothing was written, ${when}`).toEqual(before);
+      await works();
     };
     /** Nothing of a request or a person, for a line that a lock screen may show. */
     const keepsQuiet = (ref: MessageRef | undefined, secret: readonly string[]) => { const { preview } = shown(ref); for (const text of secret) expect(preview).not.toContain(text); };
@@ -123,8 +143,8 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       if (h.workspace) {
         const { [h.workspace]: stored, ...others } = h.channel.config;
         expect([typeof stored, found.config[h.workspace]], "the workspace").toEqual(["string", stored]);
-        expect(await h.adapter.check({ ...h.channel, config: others }, signal()), "the first check, with nothing to compare").toEqual(found);
-        expect(await h.adapter.check({ ...h.channel, config: { ...others, [h.workspace]: "ANOTHER" } }, signal())).toEqual({ kind: "broken", code: "other_workspace", checkShows: true });
+        expect(await h.adapter.check(saved({ config: others }), signal()), "the first check, with nothing to compare").toEqual(found);
+        expect(await h.adapter.check(saved({ config: { ...others, [h.workspace]: "ANOTHER" } }), signal())).toEqual({ kind: "broken", code: "other_workspace", checkShows: true });
       }
       // Then only a message shows it, so the channel is asked again much later.
       h.platform.fail("posting-forbidden", Infinity);
@@ -134,16 +154,14 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     });
 
     it("1. works with the secret it is given, whatever it used before", async () => {
-      const calls = (channel: OpenChannel): Array<[string, Promise<Sent | { kind: "ok" }>]> => [["check", h.adapter.check(channel, signal())], ["notify", h.adapter.notify(channel, h.address, [sampleNotice()], signal())],
-        ...(chat() ? [["post", chat()!.post(channel, h.address, sampleCard(h.adapter), signal())] as [string, Promise<Sent>]] : [])];
-      const works = async () => { for (const [name, call] of calls(h.channel)) expect((await call).kind, name).toMatch(/^(ok|sent)$/); };
-      await works();
-      // The platform knows neither of these secrets.
-      const secret = Object.fromEntries(Object.entries(h.channel.secret).map(([name, value]) => [name, typeof value === "string" ? `${value}-of-somebody-else` : value])), before = h.platform.messages().length;
-      for (const channel of [{ ...h.channel, version: h.channel.version + 1, secret }, { ...h.channel, id: "of-another-organization", secret }])
-        for (const [name, call] of calls(channel)) expect(await call, `${name}, ${channel.id === h.channel.id ? "after the secret was replaced" : "for another channel"}`).toEqual({ kind: "broken", code: "login_refused", checkShows: true });
-      expect(h.platform.messages().length, "nothing was written with the old one").toBe(before);
-      await works();
+      const refused = { kind: "broken", code: "login_refused", checkShows: true } as const;
+      await failsWith(saved({ secret: replaced() }), refused, "after the secret was replaced");
+      await failsWith({ ...h.channel, id: "of-another-organization", secret: replaced() }, refused, "for another channel");
+    });
+    it("1. works with the settings it is given, also when the secret stays the same", async ({ skip }) => {
+      skip(!h.elsewhere, "No setting makes this adapter ask somewhere else.");
+      const [change, code] = h.elsewhere!;
+      await failsWith(saved({ config: { ...h.channel.config, ...change } }), { code }, "after the settings were changed");
     });
 
     it.each<[Fault, Partial<Failed>[]]>([
@@ -354,9 +372,17 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       for (const body of ["", "{}", "not the format", JSON.stringify([1])]) await expect(receive(other(body)), body).rejects.toBeInstanceOf(InboundRefused);
       await expect(receive({ header: () => null, body: real.body }), "no headers").rejects.toBeInstanceOf(InboundRefused);
       const empty = (values: OpenChannel["config"]) => Object.fromEntries(Object.keys(values).map((key) => [key, ""]));
-      for (const channel of [{ ...h.channel, secret: {} }, { ...h.channel, config: {} }, { ...h.channel, secret: empty(h.channel.secret), config: empty(h.channel.config) }]) await expect(receive(real, channel), "nothing to compare with").rejects.toBeInstanceOf(InboundRefused);
+      for (const channel of [saved({ secret: {} }), saved({ config: {} }), saved({ secret: empty(h.channel.secret), config: empty(h.channel.config) })]) await expect(receive(real, channel), "nothing to compare with").rejects.toBeInstanceOf(InboundRefused);
       // Anybody can sign with nothing.
-      for (const secret of [{}, empty(h.channel.secret)]) await expect(receive(h.platform.press(ref, "approve", { forge: "empty" }), { ...h.channel, secret }), `signed with an empty secret, for ${JSON.stringify(secret)}`).rejects.toBeInstanceOf(InboundRefused);
+      for (const secret of [{}, empty(h.channel.secret)]) await expect(receive(h.platform.press(ref, "approve", { forge: "empty" }), saved({ secret })), `signed with an empty secret, for ${JSON.stringify(secret)}`).rejects.toBeInstanceOf(InboundRefused);
+    });
+
+    it("10. refuses a press that is signed with a secret that was replaced", async ({ skip }) => {
+      skip(!chat(), NO_CHAT); skip(Boolean(h.ownSignature), "No secret of the channel proves a press.");
+      const press = h.platform.press(await post(), "approve");
+      expect((await receive(press)).kind).toBe("click");
+      await expect(receive(press, saved({ secret: replaced() })), "as a wrong signature").rejects.toMatchObject({ status: 401 });
+      expect((await receive(press)).kind).toBe("click");
     });
 
     it("11. ignores the button of a test and what it does not know, and never answers with a result", async ({ skip }) => {
@@ -417,8 +443,12 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     it("12. ends when the login of the outbound connection is refused, and does not try for ever", async ({ skip }) => {
       skip(!chat()?.listen, "This adapter receives at an address only.");
       const stop = new AbortController(), up: boolean[] = [], listen = (channel: OpenChannel) => Promise.race([chat()!.listen!(channel, { up: async (connected) => { up.push(connected); }, received: async () => "saved" }, stop.signal), new Promise((resolve) => setTimeout(resolve, 2000, "It still tries."))]);
+      const before: boolean[] = [], stopBefore = new AbortController(), worked = chat()!.listen!(h.channel, { up: async (connected) => { before.push(connected); }, received: async () => "saved" }, stopBefore.signal);
+      await vi.waitFor(() => expect(before).toEqual([true]));
+      stopBefore.abort(); await worked;
       try {
-        expect(await listen({ ...h.channel, secret: {} }), "without a secret").toMatchObject({ kind: "broken" });
+        expect(await listen(saved({ secret: replaced() })), "after the secret was replaced").toMatchObject({ kind: "broken", code: "login_refused" });
+        expect(await listen(saved({ secret: {} })), "without a secret").toMatchObject({ kind: "broken" });
         h.platform.fail("login-refused", Infinity);
         expect(await listen(h.channel)).toMatchObject({ kind: "broken", code: "login_refused" });
         expect(up).toEqual([]);

@@ -22,7 +22,7 @@ export function channelAdapters(allowed: ChannelsAllowed): Adapters {
 }
 let adapters: Adapters | undefined;
 
-/** What the channel services of a process work with. `reason` says which of them, in the audit trail. The adapters are made once, for the channels of every organization: they may keep a token, but only for the channel and the secret it was fetched with. */
+/** What the channel services of a process work with. `reason` says which of them, in the audit trail. The adapters are made once, for the channels of every organization: they may keep a token, but only for the channel and the `version` it was fetched with. */
 export function channelWiring(reason: Extract<SystemReason, `channel-${string}`>, options: { orm?: MikroORM; adapters?: Adapters; allowed?: ChannelsAllowed } = {}): ChannelWiring {
   const allowed = options.allowed ?? channelsAllowed();
   return { work: channelUnitOfWork(options), adapters: options.adapters ?? (adapters ??= channelAdapters(allowed)), allowed, secrets: new VaultSecretBox(), origin: consoleOrigin(), as: systemActor(reason),
