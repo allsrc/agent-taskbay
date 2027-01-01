@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { personActor, type PersonActor } from "../../application/ports/actor";
+import { COMMAND_TOPIC, SafeDispatchRetry } from "../../application/ports/command-dispatch";
 import { RemoteRejection } from "../../application/ports/remote-errors";
 import { refusalOf, type DecideInput } from "../../application/services/decisions";
 import type { ShareAction } from "../../domain/channel-model";
@@ -75,6 +76,11 @@ onEachDatabase("a decision made in a chat", (open) => {
     expect(await refusal(press(await proposed({ risk: "high" })))).toBe("403 console_only");
   });
 
+  it("shares nothing when a later release stored a choice that this one does not know", async () => {
+    await w.orm.em.fork().getConnection().execute("update agents set share_action = 'everything' where id = ?", [w.agentId]);
+    expect(await refusal(press(await proposed()))).toBe("403 console_only");
+  });
+
   it("needs a press, and a press needs a chat", async () => {
     const request = await proposed();
     expect(await refusal(press(request, { evidence: undefined, idempotencyKey: "x" })), "a chat without a press").toBe("403 console_only");
@@ -126,6 +132,14 @@ onEachDatabase("a decision made in a chat", (open) => {
       await Promise.all([readDecision(w.bob, request.id, w.options), readDecision(w.admin, request.id, w.options)]);
       await w.service().sweep();
       expect((await raised(request.id)).map((message) => message.payloadJson)).toEqual([{ kind: "approval.not_received", subjectId: request.id, taskId: request.taskId, toMembershipId: w.bob.membershipId }]);
+    }
+    // While Taskbay still tries by itself there is nothing to tell.
+    const retried = await proposed();
+    await press(retried);
+    for (const told of [0, 0, 1]) {
+      await w.orm.em.fork().nativeUpdate(OutboxMessageEntity, { topic: COMMAND_TOPIC, status: "pending" }, { availableAt: new Date() });
+      expect(await w.run(new SafeDispatchRetry("The agent did not answer."))).toBe(true);
+      expect((await raised(retried.id)).length).toBe(told);
     }
     const request = await proposed();
     await press(request);

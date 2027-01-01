@@ -57,8 +57,9 @@ onEachDatabase("the channel repository", (open) => {
 
   it("ignores what a worker learned about older settings, or in another state", async () => {
     const set = (version: number, from: ChannelRecord["state"][]) => store.run((channels) => channels.setState({ id: slack.id, version }, from, "broken", { problem: "token", failures: 2, checkAt: at(300) }));
-    expect([await set(2, ["on"]), await set(1, ["waiting"]), await set(1, ["on"])]).toEqual([false, false, true]);
-    expect(await store.run((channels) => channels.findById(slack.id))).toMatchObject({ state: "broken", problem: "token", failures: 2, version: 1 });
+    await store.run((channels) => channels.save({ ...slack, config: { a: 1 } }));
+    expect([await set(1, ["on"]), await set(2, ["waiting"]), await set(2, ["on"])]).toEqual([false, false, true]);
+    expect(await store.run((channels) => channels.findById(slack.id))).toMatchObject({ state: "broken", problem: "token", failures: 2, version: 2, config: { a: 1 } });
   });
 
   it("gives a check to one worker, and notes a request at most once a minute", async () => {
