@@ -427,7 +427,7 @@ its `contextId`, another task in the same conversation, or `referenceTaskIds`. C
 | `409` `error.kind` | Meaning |
 | --- | --- |
 | `approval_open` | An approval is open in the conversation. Nobody may send. |
-| `approval_unanswered` | The agent asked for an approval and did not get one, and you had a part in the work. Someone else may answer. Not used where [self-review](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused) is allowed. |
+| `approval_unanswered` | The agent asked for an approval and did not get one, or nobody knows whether it arrived (`uncertain`), and you had a part in the work. Someone else may answer. Not used where [self-review](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused) is allowed. |
 | `approval_unknown` | The answer to your last message in the conversation was lost (`uncertain`), so the agent may have asked for an approval. Lifted when Taskbay learns more, or by a new conversation ([how](../concepts/human-in-the-loop.md#an-open-approval-holds-the-conversation)). `requests` is empty. Not used where self-review is allowed. |
 
 `error.details` is `{ kind, requests: [ { id, taskId, title, status, expiresAt } ], hidden }`. `taskId` is the local ID. `hidden` counts requests you may not read. `GET /api/decisions?conversationOf=` answers the same before you try.
