@@ -63,12 +63,16 @@ describe("what a card in a chat says", () => {
 
   it.each(["\u0378", "\uFDD0", "\u{10FFFF}", "\uE000", "\uF8FF", "\u{F0000}", "\uFFFC", "\u{13440}", "\u{13441}", "\u{13442}", "\u{16FE4}", "\u{1BC9D}", "\u{1D159}", "\u{1D173}", "\uFFA0", "\u1680", "\u200B", "\u202E", "\u3164", "\u115F", "\u2800", "\u2003", "\u034F", "\uFE0F", "\u17B4", "\u{E0100}", "\u{E0041}", "\u2028", "\uD800", "\r"]
     .map((character) => [character.codePointAt(0)!.toString(16), character]))("refuses the hidden character U+%s", (_code, character) => { expect(exactAction(message(`a${character}b`))).toBeNull(); });
-  it.each(["Größe über 40 €", "承認してください", "الموافقة على الطلب", "ok \u2705", "אשר את הבקשה", "अनुरोध स्वीकृत करें", "அனுமதி", "อนุมัติคำขอ", "សូមអនុម័ត", "အတည်ပြုပါ", "승인해 주세요", "请批准", "Việt Nam", "cafe\u0301", "👍🏽 🇩🇪 🎉", "a\n\nb\n c", "1 + 1 ≠ 3 \u{1D538}", "a\nb\n\nc", "at 10:20:30", "https://x.test/a?b=1"])("shows %j", (text) => { expect(view({ action: message(text), request: { title: "1", summary: "" } }).decide).not.toBeNull(); });
+  it.each(["Größe über 40 €", "承認してください", "الموافقة على الطلب", "ok \u2705", "אשר את הבקשה", "अनुरोध स्वीकृत करें", "அனுமதி", "อนุมัติคำขอ", "សូមអនុម័ត", "အတည်ပြုပါ", "승인해 주세요", "请批准", "Việt Nam", "cafe\u0301", "👍🏽 🇩🇪 🎉", "a\n\nb\n c", "1 + 1 ≠ 3 \u{1D538}", "a\nb\n\nc", "at 10:20:30", "https://x.test/a?b=1",
+    // As many marks in a row as ordinary words have, also where an accent is a mark of its own.
+    "Vi\u00EA\u0323t Nam ngữ".normalize("NFD"), "בְּרֵאשִׁ֖ית בָּרָ֣א", "ٱلرَّحْمَـٰنِ", "ที่นี่ น้ำ", "ເຈົ້າ ທີ່ນີ້", "ស្ត្រីម្នាក់ខ្ញុំ", "ကျွန်ုပ်တို့ မြန်မာ ကြွေး", "བསྒྲུབས་ རྫོགས་ ཧཱུྃ", "நான் கௌ", "സ്ത്രീ", "ශ්රී ක්ෂේ", "राष्ट्र्यो", "ꦏꦿꦺꦴ", "5\u20E3"])("shows %j", (text) => { expect(view({ action: message(text), request: { title: "1", summary: "" } }).decide).not.toBeNull(); });
   it.each([
     ["French amounts", "Payer 1\u202F234,50\u00A0€"], ["German ones", "1.234,50\u00A0€ überweisen"], ["Japanese with its wide space", "承認\u3000してください"], ["line ends of Windows", "a\r\nb\r\n\r\nc\r\n"],
+    ["dates and times in English", "Mar 4\u2009–\u20095, 2027, 8:36\u2009–\u20099:36\u202FPM"],
     ["a red heart", "\u2764\uFE0F ok"], ["a warning sign at the end", "ok \u26A0\uFE0F"], ["a key with a digit", "1\uFE0F\u20E3 and #\uFE0F\u20E3"], ["a family", "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}"],
-    ["a person at a computer, with a skin tone", "\u{1F469}\u{1F3FD}\u200D\u{1F4BB}"], ["a flag that is joined", "\u{1F3F3}\uFE0F\u200D\u{1F308}"], ["a heart between two people", "\u{1F469}\u200D\u2764\uFE0F\u200D\u{1F468}"],
+    ["a person at a computer, with a skin tone", "\u{1F469}\u{1F3FD}\u200D\u{1F4BB}"], ["a flag that is joined", "\u{1F3F3}\uFE0F\u200D\u{1F308}"], ["a heart between two people", "\u{1F469}\u200D\u2764\uFE0F\u200D\u{1F468}"], ["the flag of England", "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"], ["a picture between two words", "a \u2705 b"],
     ["Persian", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645"], ["Persian with a vowel sign", "\u06A9\u0650\u200C\u0647\u0627"], ["Hindi", "\u0915\u094D\u200D\u0937"], ["Bengali", "\u09B0\u200D\u09CD\u09AF"], ["Sinhala", "\u0DC1\u0DCA\u200D\u0DBB\u0DD3"],
+    ["Nepali", "\u0917\u0930\u094D\u200D\u092F\u094B"], ["Hindi with the sign kept apart", "\u0915\u094D\u200C\u0937"], ["Malayalam as it was written for long", "\u0D05\u0D35\u0D28\u0D4D\u200D \u0D35"],
   ])("shows %s, with the characters that belong there", (_what, text) => {
     expect(view({ action: message(text), request: { title: "1", summary: "" } }).decide).toEqual([["Sent to the agent, exactly", text]]);
     // In a title too, which is then drawn as it is.
@@ -81,8 +85,12 @@ describe("what a card in a chat says", () => {
     ["a selector after a letter", "a\uFE0F"], ["a selector after a digit that is no key", "1\uFE0F"], ["two selectors", "\u2764\uFE0F\uFE0F"], ["the other selector", "\u2764\uFE0E"],
     ["a joiner after the last picture", "\u{1F468}\u200D"], ["a joiner between a picture and a letter", "\u{1F468}\u200Da"], ["two joiners between pictures", "\u{1F468}\u200D\u200D\u{1F469}"], ["the other joiner between pictures", "\u{1F468}\u200C\u{1F469}"],
     ["a joiner between Latin letters", "a\u200Cb"], ["a joiner between Arabic digits", "\u0664\u200C\u0660"], ["a joiner at the end of a word", "\u0647\u200D \u0647"], ["two joiners in a word", "\u0645\u06CC\u200C\u200C\u062E"], ["a joiner after the mark of a digit", "5\u094D\u200D\u0937"], ["a joiner between a Latin letter and an Arabic one", "a\u200C\u0645"],
+    ["a joiner between two Hindi letters", "\u0930\u093E\u200D\u092E"], ["the other one between two", "\u0930\u093E\u200C\u092E"], ["the other one at the end of a word", "\u0915\u094D\u200C \u0937"], ["the other one before the sign", "\u09B0\u200C\u09CD\u09AF"],
+    ["the joiner of pictures between two Arabic letters", "\u0628\u200D\u0628"], ["a joiner between two pictures that make none", "\u{1F600}\u200D\u{1F600}"], ["two thin spaces", "a\u2009\u2009b"], ["lines with one thin space", `Refund 5 EUR${"\n\u2009".repeat(200)}\nand 5000 EUR`],
     ["a wider space", "a\u2003b"], ["a zero-width space in Persian", "\u0645\u06CC\u200B\u062E"], ["the tags of a flag", "\u{1F3F4}\u{E0067}\u{E007F}"],
     ["a mark without a letter at the start", "\u0340"], ["lines that hold only a mark", `Refund 5 EUR${"\n\u0340".repeat(200)}\nand 5000 EUR`],
+    ...[" ", "\u00A0", "\u2009"].map((space) => [`lines that hold a mark after U+${space.charCodeAt(0).toString(16)}`, `Refund 5 EUR${`\n${space}\u0323`.repeat(200)}\nand 5000 EUR`]),
+    ["a pile of marks that paints over what stands below", `Refund it.\n${`_${"\u0333".repeat(17)}`.repeat(46)}`], ["five marks in a row", "a\u0301\u0302\u0303\u0304\u0305"], ["a mark that looks like a comma in a number", "Pay 1\u032150 EUR"], ["a mark on a digit of another script", "\u0967\u094D"],
   ])("refuses %s", (_what, text) => { expect(exactAction(message(text))).toBeNull(); });
 
   it.each<[string, Over]>([
@@ -102,6 +110,25 @@ describe("what a card in a chat says", () => {
     expect(view({ revision: 2, request: { currentRevision: 2, title: name }, agent: agent(name), requestedBy: name, writtenBy: name })).toMatchObject({ title: apart, agentName: apart, facts: [expect.anything(), ["Requested by", apart], ["Version", `2, written by ${apart}`]] });
     expect(oneLine(`${name}\u2069\u202E`), "nobody ends it early").toBe(`\u2068${name}[U+2069][U+202E]\u2069`);
     expect([oneLine("Anna Weber"), oneLine("A\r\nB\nC")]).toEqual(["Anna Weber", "A B C"]);
+  });
+  it("shortens such a text without losing what keeps it apart, or half of a character", () => {
+    expect([oneLine("Refund agent", 12), oneLine("Refund agent", 11), oneLine("", 1), oneLine("Refund agent", 1)]).toEqual(["Refund agent", "Refund age…", "", "…"]);
+    expect(oneLine("\u05D0".repeat(50), 10)).toBe(`\u2068${"\u05D0".repeat(7)}…\u2069`);
+    // A family is one character of eight units, and an accent belongs to its letter.
+    expect([oneLine("Ann \u{1F468}\u200D\u{1F469}\u200D\u{1F467} B", 11), oneLine("Ann \u{1F468}\u200D\u{1F469}\u200D\u{1F467} B", 13), oneLine("cafe\u0301 au lait", 5)]).toEqual(["Ann …", "Ann \u{1F468}\u200D\u{1F469}\u200D\u{1F467}…", "caf…"]);
+    expect(oneLine("Bank \u05D0", 5), "what made it necessary is cut away").toBe("Ba…");
+  });
+  it("leaves alone what it made itself, and only that", () => {
+    expect(oneLine("\u2068Anna\u2069")).toBe("[U+2068]Anna[U+2069]");
+    expect(oneLine("\u2068\u05D0\u2069 and \u2068\u05D0\u2069")).toBe("\u2068[U+2068]\u05D0[U+2069] and [U+2068]\u05D0[U+2069]\u2069");
+    const pool = ["a", "B", "7", " ", "\n", "\r\n", "\u05D0", "\u05D1\u05B0", "\u0645\u06CC", "\u0915\u094D", "\u094D", "\u0301", "\u0333", "\u200C", "\u200D", "\uFE0F", "\u20E3", "\u{1F468}", "\u2764\uFE0F", "\u{1F1E9}", "\u2068", "\u2069", "\u202E", "\u00A0", "\u2009", "\uD83D", "[U+", "…"];
+    let seed = 7; const next = (below: number) => { seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF; return Math.floor(seed / 0x80000000 * below); };
+    for (let round = 0; round < 3000; round++) {
+      const text = Array.from({ length: next(14) }, () => pool[next(pool.length)]).join(""), once = oneLine(text), max = 3 + next(20), short = oneLine(text, max), shown = JSON.stringify([text, max]);
+      expect([oneLine(once), oneLine(once, max), oneLine(short), oneLine(short, max)], shown).toEqual([once, short, short, short]);
+      expect(short.length, shown).toBeLessThanOrEqual(max);
+      expect((short.match(/\u2068/g) ?? []).length, shown).toBe((short.match(/\u2069/g) ?? []).length);
+    }
   });
   it("does not take text that looks like a label for one", () => {
     expect(exactAction(message('Pay\n\nData sent with it\n{"n":5}'))).not.toEqual(exactAction(message("Pay", { n: 5 })));

@@ -36,33 +36,51 @@ export interface CardView {
  * Characters a person cannot see, that change the order or the look of others, or that have no look of their own: everything Unicode calls
  * "other" (controls, format characters, private use, what this release of Unicode does not know), every space but the plain one, what may be
  * ignored, and the rest that draws a blank by definition: a Braille pattern without dots, the place of an object, the blanks and the mirror
- * of hieroglyphs, a Khitan filler, a shorthand selector and a note without a head. Marks that join letters, as in Khmer, are normal text. Only
- * a mark with nothing before it in its line is not: it is drawn outside the line, which then looks empty.
+ * of hieroglyphs, a Khitan filler, a shorthand selector and a note without a head. Marks that join letters, as in Khmer, are normal text. Not
+ * so a mark with nothing or a space before it, which is drawn outside its line or leaves it looking empty, a fifth mark in a row, because a
+ * pile of them paints over the lines around it, and a mark on a digit, which can look like a comma. Only the frame of a key belongs there.
  */
-const HIDDEN = /[^\P{C}\n]|\p{Zl}|\p{Zp}|(?! )\p{Zs}|\p{Default_Ignorable_Code_Point}|[\u2800\uFFFC\u{13440}-\u{13442}\u{16FE4}\u{1BC9D}\u{1D159}]|(?<!.)\p{M}/u;
-/** The scripts that are written with a joiner between two letters: Arabic, and those of India and Sri Lanka. */
-const JOINED = ["Arabic", "Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala"].map((script) => `\\p{Script=${script}}`).join("");
-/** What HIDDEN refuses and normal text needs, each only in its place. */
+const HIDDEN = /[^\P{C}\n]|\p{Zl}|\p{Zp}|(?! )\p{Zs}|\p{Default_Ignorable_Code_Point}|[\u2800\uFFFC\u{13440}-\u{13442}\u{16FE4}\u{1BC9D}\u{1D159}]|(?<![^\n\p{Zs}])\p{M}|(?<=\p{M}{4})\p{M}|(?<=\p{N})(?!\u20E3)\p{M}/u;
+/** Every picture that Unicode recommends, with the selectors, joiners and tags inside it: a fixed list. Not a literal, because the compiler aims at older browsers. */
+const EMOJI = new RegExp("\\p{RGI_Emoji}", "gv");
+/** The scripts of India and Sri Lanka, and the sign of each that takes the vowel from a letter. */
+const INDIC = ["Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala"].map((script) => `\\p{Script=${script}}`).join("");
+const VIRAMA = "[\\u094D\\u09CD\\u0A4D\\u0ACD\\u0B4D\\u0BCD\\u0C4D\\u0CCD\\u0D4D\\u0DCA]";
+/** What else HIDDEN refuses and normal text needs, each only in its place. */
 const NORMAL = new RegExp([
   // A line end of Windows.
   "\\r(?=\\n)",
-  // A picture drawn in color, a key with a digit, and pictures that are joined to one, such as a family.
-  "(?<=\\p{Extended_Pictographic})\\uFE0F", "(?<=[0-9#*])\\uFE0F(?=\\u20E3)", "(?<=\\p{Extended_Pictographic}[\\uFE0F\\p{Emoji_Modifier}]?)\\u200D(?=\\p{Extended_Pictographic})",
-  // One joiner between two letters, or after the marks of the first or before a mark.
-  `(?<=(?=\\p{L})[${JOINED}]\\p{M}*)[\\u200C\\u200D](?=(?=[\\p{L}\\p{M}])[${JOINED}])`].join("|"), "gu");
-/** As wide as a space or wider, and blank like one: in amounts in French and German, and in Japanese. */
-const SPACE = /[\u00A0\u202F\u3000]/g;
+  // Between two letters of Arabic script, as in Persian. After a letter that never joins the next one it changes nothing that can be seen. That is accepted, because Persian is written so.
+  "(?<=(?=\\p{L})\\p{Script=Arabic}\\p{M}{0,4})\\u200C(?=(?=[\\p{L}\\p{M}])\\p{Script=Arabic})",
+  // Directly after the sign that takes the vowel, and U+200D directly before it too: nowhere else in these scripts does a joiner change the shape of a letter. Even there not of every one.
+  `(?<=(?=\\p{L})[${INDIC}]\\p{M}{0,3}${VIRAMA})(?:\\u200D|\\u200C(?=(?=[\\p{L}\\p{M}])[${INDIC}]))`, `(?<=(?=\\p{L})[${INDIC}]\\p{M}{0,4})\\u200D(?=${VIRAMA})`].join("|"), "gu");
+/** Blank like a space: in amounts in French and German, in dates and times in many languages, and in Japanese. */
+const SPACE = /[\u00A0\u2009\u202F\u3000]/g;
 /** Chat apps may fold these. A line that holds only spaces looks empty. */
 const LAYOUT = / {2}|\n *\n *\n/;
-const clear = (text: string) => { const seen = text.replace(NORMAL, "").replace(SPACE, " "); return !HIDDEN.test(seen) && !LAYOUT.test(seen); };
-const NAMED = new RegExp(`(${NORMAL.source}|${SPACE.source})|${HIDDEN.source}`, "gu");
+const clear = (text: string) => { const seen = text.replace(EMOJI, "x").replace(NORMAL, "").replace(SPACE, " "); return !HIDDEN.test(seen) && !LAYOUT.test(seen); };
+const NAMED = new RegExp(`(${EMOJI.source}|${NORMAL.source}|${SPACE.source})|${HIDDEN.source}`, "gv");
+function named(text: string): string {
+  const next = text.replace(/\r?\n/g, " ").replace(NAMED, (found, normal?: string) => normal ?? `[U+${found.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);
+  // A joiner that was in its place may have lost it, when a hidden mark before it got its name.
+  return next === text ? text : named(next);
+}
+const apart = (line: string) => orderMayMislead("our words", line) ? `\u2068${line}\u2069` : line;
+const CHARACTERS = new Intl.Segmenter("en", { granularity: "grapheme" });
 /**
  * One line of somebody else's text for a place where nobody decides, and where it may stand beside words of ours: hidden characters are named
- * instead of drawn, and a text that is written from right to left is kept apart, so that it cannot turn our words and numbers around.
+ * instead of drawn, and a text that is written from right to left is kept apart between U+2068 and U+2069, so that it cannot turn our words
+ * and numbers around. It changes nothing in a text that it made itself. With `max` the result is never longer than that, ends with "…" if
+ * something is missing, and is still kept apart. This is the only way to shorten such a text: any other may lose the end of what keeps it apart.
  */
-export function oneLine(text: string): string {
-  const named = text.replace(/\r?\n/g, " ").replace(NAMED, (found, normal?: string) => normal ?? `[U+${found.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);
-  return orderMayMislead("our words", named) ? `\u2068${named}\u2069` : named;
+export function oneLine(text: string, max = Infinity): string {
+  const inside = /^\u2068([^\u2068\u2069]*)\u2069$/.exec(text)?.[1];
+  const line = inside !== undefined && named(inside) === inside && apart(inside) === text ? inside : named(text), whole = apart(line);
+  if (whole.length <= max) return whole;
+  // The boundary before the last character that has room, so that nothing a person sees as one is cut in two.
+  const end = CHARACTERS.segment(line).containing(Math.max(0, max - 1 - (whole.length - line.length)))!.index;
+  // A joiner at the end joins nothing.
+  return apart(`${line.slice(0, end).replace(/\u200C$/, "")}…`);
 }
 /** A number that JavaScript may have rounded: the agent could mean another one. */
 const unsafe = (value: JsonValue): boolean => typeof value === "number" ? Number.isInteger(value) && !Number.isSafeInteger(value)
