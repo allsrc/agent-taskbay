@@ -120,8 +120,11 @@ describe("what a card in a chat says", () => {
   });
   it("leaves alone what it made itself, and only that", () => {
     expect(oneLine("\u2068Anna\u2069")).toBe("[U+2068]Anna[U+2069]");
-    expect(oneLine("\u2068\u05D0\u2069 and \u2068\u05D0\u2069")).toBe("\u2068[U+2068]\u05D0[U+2069] and [U+2068]\u05D0[U+2069]\u2069");
-    const pool = ["a", "B", "7", " ", "\n", "\r\n", "\u05D0", "\u05D1\u05B0", "\u0645\u06CC", "\u0915\u094D", "\u094D", "\u0301", "\u0333", "\u200C", "\u200D", "\uFE0F", "\u20E3", "\u{1F468}", "\u2764\uFE0F", "\u{1F1E9}", "\u2068", "\u2069", "\u202E", "\u00A0", "\u2009", "\uD83D", "[U+", "…"];
+    expect(oneLine("\u2068\u05D0 and\u202E\u2069 7")).toBe("\u2068[U+2068]\u05D0 and[U+202E][U+2069] 7\u2069");
+    // Words of ours with two names among them.
+    const ours = `${oneLine("\u05D3\u05E0\u05D4 7")} asked ${oneLine("\u05E1\u05D5\u05DB\u05DF 40")} for 2 refunds`;
+    expect([oneLine(ours), oneLine(ours, 40), oneLine(ours, 18), oneLine(ours, 14)]).toEqual([ours, ours, "\u2068\u05D3\u05E0\u05D4 7\u2069 asked \u2068\u05E1…\u2069", "\u2068\u05D3\u05E0\u05D4 7\u2069 asked…"]);
+    const pool = ["a", "B", "7", " ", "\n", "\r\n", "\u05D0", "\u05D1\u05B0", "\u0645\u06CC", "\u0915\u094D", "\u094D", "\u0301", "\u0333", "\u200C", "\u200D", "\uFE0F", "\u20E3", "\u{1F468}", "\u2764\uFE0F", "\u{1F1E9}", "\u2068", "\u2069", "\u202E", "\u00A0", "\u2009", "\uD83D", "[U+", "…", "\u2068\u05D0\u2069", "\u2068\u05D0 7\u2069"];
     let seed = 7; const next = (below: number) => { seed = (seed * 1103515245 + 12345) & 0x7FFFFFFF; return Math.floor(seed / 0x80000000 * below); };
     for (let round = 0; round < 3000; round++) {
       const text = Array.from({ length: next(14) }, () => pool[next(pool.length)]).join(""), once = oneLine(text), max = 3 + next(20), short = oneLine(text, max), shown = JSON.stringify([text, max]);

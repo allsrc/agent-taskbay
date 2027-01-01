@@ -65,22 +65,31 @@ function named(text: string): string {
   // A joiner that was in its place may have lost it, when a hidden mark before it got its name.
   return next === text ? text : named(next);
 }
-const apart = (line: string) => orderMayMislead("our words", line) ? `\u2068${line}\u2069` : line;
+/** Whether it would turn our words and numbers around if it stood among them. */
+const turns = (line: string) => orderMayMislead("our words", line);
+const apart = (line: string) => turns(line) ? `\u2068${line}\u2069` : line;
 const CHARACTERS = new Intl.Segmenter("en", { granularity: "grapheme" });
+/** As many whole characters as there is room for, counted the way a person sees them. A joiner at the end joins nothing. */
+const start = (line: string, room: number) => line.slice(0, CHARACTERS.segment(line).containing(Math.max(0, room))?.index).replace(/\u200C$/, "");
 /**
  * One line of somebody else's text for a place where nobody decides, and where it may stand beside words of ours: hidden characters are named
  * instead of drawn, and a text that is written from right to left is kept apart between U+2068 and U+2069, so that it cannot turn our words
- * and numbers around. It changes nothing in a text that it made itself. With `max` the result is never longer than that, ends with "…" if
- * something is missing, and is still kept apart. This is the only way to shorten such a text: any other may lose the end of what keeps it apart.
+ * and numbers around. It changes nothing in what it made itself, alone or among words of ours. With `max` the result is never longer than
+ * that, ends with "…" if something is missing, and closes what it opened. This is the only way to shorten such a text.
  */
 export function oneLine(text: string, max = Infinity): string {
-  const inside = /^\u2068([^\u2068\u2069]*)\u2069$/.exec(text)?.[1];
-  const line = inside !== undefined && named(inside) === inside && apart(inside) === text ? inside : named(text), whole = apart(line);
+  // Every second part looks like one that it kept apart before.
+  let parts = text.split(/(\u2068[^\u2068\u2069]*\u2069)/).map((part, index) => index % 2 ? part : named(part));
+  if (!parts.every((part, index) => index % 2 ? apart(named(part.slice(1, -1))) === part : !turns(part))) { const line = named(text); parts = turns(line) ? ["", apart(line)] : [line]; }
+  const whole = parts.join("");
   if (whole.length <= max) return whole;
-  // The boundary before the last character that has room, so that nothing a person sees as one is cut in two.
-  const end = CHARACTERS.segment(line).containing(Math.max(0, max - 1 - (whole.length - line.length)))!.index;
-  // A joiner at the end joins nothing.
-  return apart(`${line.slice(0, end).replace(/\u200C$/, "")}…`);
+  let short = "";
+  for (const [index, part] of parts.entries()) {
+    const room = max - 1 - short.length;
+    if (part.length > room) return short + apart(`${index % 2 ? start(part.slice(1, -1), room - 2) : start(part, room)}…`);
+    short += part;
+  }
+  return short;
 }
 /** A number that JavaScript may have rounded: the agent could mean another one. */
 const unsafe = (value: JsonValue): boolean => typeof value === "number" ? Number.isInteger(value) && !Number.isSafeInteger(value)
