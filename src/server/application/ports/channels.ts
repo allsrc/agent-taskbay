@@ -49,7 +49,10 @@ export interface Notice {
 export interface Located { kind: "located"; externalId: string; address: Address; label: string }
 export interface SignedRequest { header(name: string): string | null; body: Uint8Array }
 
-/** Translates between Taskbay and one platform. It sees no requests, people or grants, so it cannot decide anything. Codes are at most 64 characters and our own words. */
+/**
+ * Translates between Taskbay and one platform. It sees no requests, people or grants, so it cannot decide anything. It never repeats a call by
+ * itself. Codes are at most 64 characters and our own words.
+ */
 export interface ChannelAdapter {
   readonly kind: PersonalChannelKind;
   /** Chat 1, email 20. */
@@ -62,7 +65,10 @@ export interface ChannelAdapter {
    * found, the answer is `broken`, code `other_workspace`, with `checkShows`. Links and cards belong to the stored one.
    */
   check(channel: OpenChannel, signal: AbortSignal): Promise<{ kind: "ok"; config: Json } | Failed>;
-  /** Finds an outside account and opens a conversation with it. `who`: what a person typed; for Teams always an Entra object ID. */
+  /**
+   * Finds an outside account and opens a conversation with it. `who`: what a person typed, or the `externalId` of an earlier answer, which must
+   * find the same account again: after `moved` nothing else is known. For Teams it is always an Entra object ID.
+   */
   locate(channel: OpenChannel, who: string, signal: AbortSignal): Promise<Located | Failed>;
   notify(channel: OpenChannel, address: Address, notices: readonly Notice[], signal: AbortSignal): Promise<Sent>;
   readonly chat?: ChatAdapter;
@@ -71,15 +77,21 @@ export interface ChatAdapter {
   /** Whether this text fits in one block of a card and is shown unchanged. */
   shows(text: string): boolean;
   post(channel: OpenChannel, address: Address, card: CardView, signal: AbortSignal): Promise<Sent>;
+  /** Answers with the same reference. */
   update(channel: OpenChannel, message: MessageRef, card: CardView, signal: AbortSignal): Promise<Sent>;
-  /** Proves where a request came from and reads it. Throws `InboundRefused`, also when a value it compares with is empty. */
+  /**
+   * Proves where a request came from and reads it. Throws `InboundRefused`, also when a value it compares with is empty. A press in a group, where
+   * others read along, is refused or `ignored`. Every other proven press is passed on, whoever pressed and whatever the message: whether it counts
+   * is decided from what is stored.
+   */
   receive(channel: OpenChannel, request: SignedRequest, now: Date): Promise<Inbound>;
   /** The answer to the platform: "received", never a result. */
   acknowledge(inbound: Inbound): { status: number; body: Json | null };
   /**
    * For a channel that receives over an outbound connection. Holds it until `signal` is aborted (then `retry`, code `stopped`) or it cannot be
    * kept, and by itself replaces a connection that the platform recycles, without a gap. What arrives is acknowledged only after `received`
-   * has saved it. `up` is told once the platform has greeted us, and again whenever that changes.
+   * has saved it. `received` gets everything that `receive` would read, also what is `ignored`, because it proves the way in. `up` is told once the
+   * platform has greeted us, and again whenever that changes: `false` when the connection is lost, also if the adapter makes another by itself.
    */
   listen?(channel: OpenChannel, on: { up(connected: boolean): Promise<void>; received(inbound: Inbound): Promise<void> }, signal: AbortSignal): Promise<Failed>;
 }

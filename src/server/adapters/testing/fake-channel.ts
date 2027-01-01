@@ -17,7 +17,7 @@ type Answer = { status: number; retryAfterMs?: number; error?: "login" | "forbid
 class Unanswered extends Error { constructor(readonly sent: boolean) { super("No answer."); } }
 
 export interface FakeOptions {
-  /** Who is on the platform: what one types, and the ID of the account. The conversation with somebody is `D-<ID>`. */
+  /** Who is on the platform: what one types, and the ID of the account. The conversation with somebody is `D-<ID>`. Mail knows addresses only. */
   people?: Readonly<Record<string, string>>;
   pace?: ChannelAdapter["pace"];
 }
@@ -28,9 +28,7 @@ const TYPED: Readonly<Record<PersonalChannelKind, Json>> = { slack: { receive: "
   email: { host: "smtp.example.com", port: 587, user: "taskbay", from: "taskbay@example.com", fromName: "Taskbay", domains: ["example.com"] } };
 /** A mail server does not say how long to wait. */
 const MAIL_WAIT_MS = 600_000;
-export type FakeChannel = AdapterHarness & { platform: Required<Omit<AdapterHarness["platform"], "disconnect">> & {
-  /** The outbound connection breaks. */
-  disconnect(): void } };
+export type FakeChannel = AdapterHarness & { platform: Required<AdapterHarness["platform"]> };
 
 /**
  * A platform in memory, and an adapter for it, for tests of everything above the adapters. It passes the shared suite. Slack and Teams have
@@ -45,10 +43,10 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
 
   // ---- the platform
 
-  /** One request to the platform. `work` is what it does when it accepts. */
-  async function call(open: OpenChannel, signal: AbortSignal, work: () => Answer): Promise<Answer> {
+  /** One request to the platform. `work` is what it does when it accepts. `posts`: it is about a message. Whoever may not write can still sign in. */
+  async function call(open: OpenChannel, signal: AbortSignal, work: () => Answer, posts: boolean): Promise<Answer> {
     calls++;
-    const now = fault?.left ? fault.kind : undefined;
+    const now = fault?.left && (posts || fault.kind !== "posting-forbidden") ? fault.kind : undefined;
     if (fault && now) fault.left--;
     if (signal.aborted || now === "not-connected") throw new Unanswered(false);
     if (now === "silent") return new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Unanswered(true)), { once: true }));
@@ -76,16 +74,16 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
   const FAILED: Readonly<Record<NonNullable<Answer["error"]>, Failed>> = { login: { kind: "broken", code: "login_refused", checkShows: true }, forbidden: { kind: "broken", code: "posting_forbidden", checkShows: false },
     no_person: { kind: "unreachable", code: "person_gone" }, bad_message: { kind: "refused", code: "message_refused" }, no_message: { kind: "refused", code: "message_gone" }, no_conversation: { kind: "moved" } };
   /** The answer of the platform in our own words, or null when it was fine. */
-  async function ask(open: OpenChannel, signal: AbortSignal, work: () => Answer): Promise<Failed | null> {
+  async function ask(open: OpenChannel, signal: AbortSignal, work: () => Answer, posts = false): Promise<Failed | null> {
     try {
-      const answer = await call(open, signal, work);
+      const answer = await call(open, signal, work, posts);
       if (answer.status === 429) return { kind: "later", afterMs: answer.retryAfterMs ?? MAIL_WAIT_MS };
       if (answer.status >= 500) return { kind: "retry", code: "server_error", mayHaveArrived: true };
       return answer.error ? FAILED[answer.error] : null;
     } catch (error) { return { kind: "retry", code: error instanceof Unanswered && !error.sent ? "not_connected" : "no_answer", mayHaveArrived: !(error instanceof Unanswered) || error.sent }; }
   }
   const publish = async (open: OpenChannel, conversation: string, content: Omit<Shown, "ref">, signal: AbortSignal, existing?: MessageRef) => {
-    const ref = existing ?? { conversation, message: `M-${randomUUID()}` }, failed = await ask(open, signal, () => accept(ref, content, Boolean(existing)));
+    const ref = existing ?? { conversation, message: `M-${randomUUID()}` }, failed = await ask(open, signal, () => accept(ref, content, Boolean(existing)), true);
     return failed ?? { kind: "sent" as const, message: mail ? null : ref };
   };
   const card = (view: CardView): Omit<Shown, "ref"> => ({ behind: JSON.stringify([view.url, view.edition]), preview: cut([view.heading, view.agentName].filter(Boolean).join(", ")), value: `${view.clickKey}.${view.revision}`,
@@ -145,7 +143,7 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
       return failed ?? { kind: "ok", config: FOUND[kind] };
     },
     async locate(open, who, signal) {
-      if (mail) return (open.config.domains as string[]).some((domain) => who.endsWith(`@${domain}`)) ? { kind: "located", externalId: people[who] ?? who, address: { conversation: `D-${people[who] ?? who}` }, label: who } : { kind: "unreachable", code: "other_domain" };
+      if (mail) return (open.config.domains as string[]).some((domain) => who.endsWith(`@${domain}`)) ? { kind: "located", externalId: who, address: { conversation: who }, label: who } : { kind: "unreachable", code: "other_domain" };
       const externalId = people[who] ?? Object.values(people).find((id) => id === who);
       const failed = await ask(open, signal, () => externalId ? { status: 200 } : { status: 400, error: "no_person", words: PLATFORM_TEXT });
       return failed ?? { kind: "located", externalId: externalId!, address: { conversation: `D-${externalId}` }, label: `Label of ${externalId}` };
@@ -156,7 +154,7 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
 
   const [who, externalId] = Object.entries(people)[0]!;
   return {
-    adapter, channel, who, address: { conversation: `D-${externalId}` }, altered: ["x".repeat(LIMIT), "delete :white_check_mark:"],
+    adapter, channel, typed: TYPED[kind], who, address: { conversation: mail ? who : `D-${externalId}` }, altered: ["x".repeat(LIMIT), "delete :white_check_mark:"],
     workspace: kind === "slack" ? "teamId" : null, outsider: mail ? "dana@elsewhere.test" : null, namesWait: !mail, nameShown: named,
     platform: {
       fail: (next, times = 1) => { fault = { kind: next, left: times }; },

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cardView, type CardFacts, type CardView } from "../../domain/card-view";
-import type { Address, MessageRef } from "../../domain/channel-model";
-import { InboundRefused, type ChannelAdapter, type Failed, type Inbound, type Notice, type OpenChannel, type Sent, type SignedRequest } from "../../application/ports/channels";
+import type { Address, Json, MessageRef } from "../../domain/channel-model";
+import { InboundRefused, type ChannelAdapter, type Failed, type Inbound, type Located, type Notice, type OpenChannel, type Sent, type SignedRequest } from "../../application/ports/channels";
 
 /**
  * What goes wrong with the next call. `wait`: the platform asks for `WAIT_MS`. `accepted-then-lost`: it does the work, and its answer is lost.
@@ -22,6 +22,8 @@ export interface PressOptions { reason?: string;
 /** An adapter and a stand-in for its platform. */
 export interface AdapterHarness {
   adapter: ChannelAdapter; channel: OpenChannel;
+  /** What an administrator typed of `channel.config`. The rest is what `check` finds. */
+  typed: Json;
   /** A person who exists, and what one types to find them. */
   address: Address; who: string;
   /** Texts that this platform would cut or change. At least one that is too long. */
@@ -44,6 +46,9 @@ export interface AdapterHarness {
     press(ref: MessageRef, button: "approve" | "reject" | "probe" | "unknown", options?: PressOptions): SignedRequest;
     /** Hands a request over the outbound connection, for an adapter that has `listen`. Resolves to whether it was acknowledged. */
     push?(request: SignedRequest): Promise<boolean>;
+    /** That connection breaks. */
+    disconnect?(): void;
+    /** Every call that came in. One that could not connect may be missing. */
     calls(): number;
   };
   close(): Promise<void>;
@@ -56,10 +61,10 @@ const DECIDING: readonly Button[] = ["approve", "reject"];
 const HOUR = 3_600_000;
 
 /** A card as the services make it. */
-export function sampleCard(adapter: ChannelAdapter, over: { title?: string; agent?: string; text?: string; summary?: string; edition?: number; shared?: boolean; closed?: boolean; clickKey?: string; late?: boolean; hours?: number } = {}): CardView {
+export function sampleCard(adapter: ChannelAdapter, over: { title?: string; agent?: string; text?: string; summary?: string; data?: string; person?: string; edition?: number; shared?: boolean; closed?: boolean; clickKey?: string; late?: boolean; hours?: number } = {}): CardView {
   const at = now();
-  const facts: CardFacts = { clickKey: over.clickKey ?? "2f1c9d1e-6f0b-4b52-9b5e-0c2f6d6f0a11", revision: 2, edition: over.edition ?? 1, action: { kind: "send_message", text: over.text ?? "Refund 40 EUR\nto order 1234", data: { eur: 40 } },
-    agent: { name: over.agent ?? "Refund agent", shareAction: over.shared === false ? "never" : "stated" }, person: { why: null }, decided: over.closed ? { outcome: "approve", by: "Anna Weber" } : null, delivery: null, askedBefore: null, requestedBy: null, writtenBy: null,
+  const facts: CardFacts = { clickKey: over.clickKey ?? "2f1c9d1e-6f0b-4b52-9b5e-0c2f6d6f0a11", revision: 2, edition: over.edition ?? 1, action: { kind: "send_message", text: over.text ?? "Refund 40 EUR\nto order 1234", data: over.data === undefined ? { eur: 40 } : { note: over.data } },
+    agent: { name: over.agent ?? "Refund agent", shareAction: over.shared === false ? "never" : "stated" }, person: { why: null }, decided: over.closed ? { outcome: "approve", by: over.person ?? "Anna Weber" } : null, delivery: null, askedBefore: null, requestedBy: over.person ?? null, writtenBy: over.person ?? null,
     channel: { takesPresses: true, heard: true }, reply: over.late ? "late" : null,
     request: { id: "0b7c1d8e-1111-4222-8333-444455556666", organizationId: "o", taskId: "t", agentId: "a", tenant: "", skillId: null, kind: "send_message", status: over.closed ? "approved" : "pending", requestKey: "k",
       title: over.title ?? "Refund for order 1234", summary: over.summary ?? "The parcel was lost.", risk: "medium", policy: { allowedOutcomes: ["approve", "reject"], separationOfDuties: true }, requesterUserId: null,
@@ -76,13 +81,18 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     beforeEach(async () => { logged = []; for (const level of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, level).mockImplementation((...words: unknown[]) => { logged.push(words.map(String).join(" ")); }); h = await start(); });
     afterEach(async () => { vi.restoreAllMocks(); await h.close(); });
     const chat = () => h.adapter.chat;
-    /** Every way to send that the adapter has. */
-    const ways = async (): Promise<Array<[name: string, send: (signal: AbortSignal) => Promise<Sent>]>> => {
-      const notify = (stop: AbortSignal) => h.adapter.notify(h.channel, h.address, [sampleNotice()], stop);
-      if (!chat()) return [["notify", notify]];
+    type Way = [name: "notify" | "post" | "update" | "check" | "locate", call: (signal: AbortSignal) => Promise<Sent | Located | { kind: "ok" }>];
+    /** Every way to the platform that the adapter has. */
+    const ways = async (): Promise<Way[]> => {
+      const all: Way[] = [["notify", (stop) => h.adapter.notify(h.channel, h.address, [sampleNotice()], stop)], ["check", (stop) => h.adapter.check(h.channel, stop)]];
+      if (h.outsider === null) all.push(["locate", (stop) => h.adapter.locate(h.channel, h.who, stop)]);
+      if (!chat()) return all;
       const ref = await post();
-      return [["notify", notify], ["post", (stop) => chat()!.post(h.channel, h.address, sampleCard(h.adapter), stop)], ["update", (stop) => chat()!.update(h.channel, ref, sampleCard(h.adapter, { edition: 2 }), stop)]];
+      return [...all, ["post", (stop) => chat()!.post(h.channel, h.address, sampleCard(h.adapter), stop)], ["update", (stop) => chat()!.update(h.channel, ref, sampleCard(h.adapter, { edition: 2 }), stop)]];
     };
+    /** Nothing of a request or a person, for a line that a lock screen may show. */
+    const keepsQuiet = (ref: MessageRef | undefined, secret: readonly string[]) => { const { preview } = shown(ref); for (const text of secret) expect(preview).not.toContain(text); };
+    const inside = (card: CardView) => [card.title, "The parcel was lost.", "Refund 40 EUR", '{"eur":40}', "Anna Weber"];
     const post = async (card = sampleCard(h.adapter)): Promise<MessageRef> => { const sent = await chat()!.post(h.channel, h.address, card, signal()); if (sent.kind !== "sent" || !sent.message) throw new Error(`Not sent: ${JSON.stringify(sent)}`); return sent.message; };
     const shown = (ref?: MessageRef) => { const all = h.platform.messages(); const found = ref ? all.find((message) => message.ref.message === ref.message && message.ref.conversation === ref.conversation) : all.at(-1); if (!found) throw new Error("There is no such message."); return found; };
     const deciding = (ref: MessageRef) => shown(ref).buttons.filter((button) => DECIDING.includes(button));
@@ -96,6 +106,9 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
         expect(await h.adapter.check({ ...h.channel, config: others }, signal()), "the first check, with nothing to compare").toEqual(found);
         expect(await h.adapter.check({ ...h.channel, config: { ...others, [h.workspace]: "ANOTHER" } }, signal())).toEqual({ kind: "broken", code: "other_workspace", checkShows: true });
       }
+      // Then only a message shows it, so the channel is asked again much later.
+      h.platform.fail("posting-forbidden", Infinity);
+      expect(await h.adapter.check(h.channel, signal()), "the login is fine").toEqual(found);
       h.platform.fail("login-refused", Infinity);
       expect(await h.adapter.check(h.channel, signal())).toMatchObject({ kind: "broken", checkShows: true });
     });
@@ -104,25 +117,30 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       ["wait", [{ kind: "later", afterMs: WAIT_MS }]], ["accepted-then-lost", [{ kind: "retry", mayHaveArrived: true }]], ["server-error", [{ kind: "retry", mayHaveArrived: true }]],
       ["not-connected", [{ kind: "retry", mayHaveArrived: false }]], ["login-refused", [{ kind: "broken", checkShows: true }]], ["posting-forbidden", [{ kind: "broken", checkShows: false }]],
       ["person-gone", [{ kind: "unreachable" }]], ["message-refused", [{ kind: "refused" }]], ["conversation-gone", [{ kind: "moved" }, { kind: "unreachable" }]],
-    ])("2. knows what %s means, whatever it sends", async (fault, expected) => {
-      const all = await ways();
-      h.platform.fail(fault, Infinity);
-      for (const [name, send] of all) {
-        const result = await send(signal());
+    ])("2. knows what %s means, whatever it does, and does not repeat the call", async (fault, expected) => {
+      const all = await ways(), reads = { check: ["wait", "accepted-then-lost", "server-error", "not-connected", "login-refused"], locate: ["wait", "accepted-then-lost", "server-error", "not-connected", "login-refused", "person-gone"] };
+      // Once the fault lasts, and once a second call would succeed.
+      for (const times of [Infinity, 1]) for (const [name, call] of all) {
+        const isRead = name === "check" || name === "locate";
+        if (isRead && !reads[name].includes(fault)) continue;
+        h.platform.fail(fault, times);
+        const before = h.platform.calls(), result = await call(signal()), made = h.platform.calls() - before;
         if (result.kind === "later") { expect(result.afterMs, name).toBeGreaterThan(0); if (!h.namesWait) result.afterMs = WAIT_MS; }
-        expect(expected.map((one) => expect.objectContaining(one)), `${name}: ${JSON.stringify(result)}`).toContainEqual(result);
+        // Nothing has arrived twice when a question is asked again.
+        expect(expected.map((one) => expect.objectContaining(isRead && one.kind === "retry" ? { kind: "retry" } : one)), `${name}: ${JSON.stringify(result)}`).toContainEqual(result);
         if ("code" in result) expect(result.code).toMatch(/^[a-z0-9_]{1,64}$/);
+        expect(fault === "not-connected" ? Math.max(made, 1) : made, `calls of ${name}`).toBe(1);
       }
     });
 
     it("3. ends within a second when it is stopped, and never repeats a call by itself", async () => {
-      const all = await ways();
-      h.platform.fail("silent", Infinity);
-      for (const [name, send] of all) {
-        const stop = new AbortController(), started = Date.now(), before = h.platform.calls();
+      for (const [name, call] of await ways()) {
+        h.platform.fail("silent", 1);
+        const stop = new AbortController(), before = h.platform.calls();
         setTimeout(() => stop.abort(), 50);
-        expect(await send(stop.signal), name).toMatchObject({ kind: "retry", mayHaveArrived: true });
-        expect([Date.now() - started < 1050, h.platform.calls() - before], name).toEqual([true, 1]);
+        const result = await Promise.race([call(stop.signal), new Promise((resolve) => setTimeout(resolve, 1050, "It still waits."))]);
+        expect(result, name).toEqual(expect.objectContaining(name === "check" || name === "locate" ? { kind: "retry" } : { kind: "retry", mayHaveArrived: true }));
+        expect(h.platform.calls() - before, `calls of ${name}`).toBe(1);
       }
     });
 
@@ -130,8 +148,7 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       const results: unknown[] = [], all = await ways();
       for (const fault of ["wait", "server-error", "login-refused", "posting-forbidden", "person-gone", "message-refused", "conversation-gone", "accepted-then-lost"] as const) {
         h.platform.fail(fault, Infinity);
-        for (const [, send] of all) results.push(await send(signal()));
-        results.push(await h.adapter.check(h.channel, signal()), await h.adapter.locate(h.channel, h.who, signal()));
+        for (const [, call] of all) results.push(await call(signal()));
       }
       const out = JSON.stringify(results) + logged.join("\n");
       for (const secret of Object.values(h.channel.secret).filter((value): value is string => typeof value === "string" && value.length > 0)) expect(out).not.toContain(secret);
@@ -139,7 +156,9 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     });
 
     it("5. sends a notice as it is, whatever the text would mean to the platform", async () => {
+      const before = h.platform.messages().length;
       expect((await h.adapter.notify(h.channel, h.address, [sampleNotice()], signal())).kind).toBe("sent");
+      expect([h.platform.messages().length - before, shown().ref.conversation], "one message, to the address that was given").toEqual([1, h.address.conversation]);
       expect(shown().text).toContain("Input needed"); expect(shown().text).toContain("Refund agent"); expect(shown().text).not.toMatch(/null|undefined/);
       expect(shown().buttons).not.toContain("approve"); expect(shown().sent, "the link").toContain(sampleNotice().url);
       for (const text of HOSTILE) {
@@ -148,29 +167,38 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
         expect(name).toMatch(/\w/); expect(shown().text).toContain(name);
         if (name !== text) expect(shown().text).not.toContain(text);
       }
+      if (chat()) {
+        expect((await h.adapter.notify(h.channel, h.address, [sampleNotice({ detail: "Refund of Dana's medical bill" })], signal())).kind).toBe("sent");
+        expect(shown().text).toContain("Refund of Dana's medical bill"); keepsQuiet(undefined, ["Refund of Dana's medical bill"]);
+      }
       const long = "x".repeat(10_000);
       expect((await h.adapter.notify(h.channel, h.address, [sampleNotice({ title: long, detail: chat() ? long : null, facts: [["Agent", long]] })], signal())).kind, "inside the limits of the platform").toBe("sent");
     });
     it("5. puts as many notices into one message as it says", async () => {
-      const notices = Array.from({ length: Math.min(h.adapter.noticesPerMessage, 3) }, (_, index) => sampleNotice({ title: `Notice ${index}` })), before = h.platform.messages().length;
+      const notices = Array.from({ length: Math.min(h.adapter.noticesPerMessage, 3) }, (_, index) => sampleNotice({ title: `Notice ${index}`, facts: [["Agent", `Agent number ${index}`]], url: `https://taskbay.test/tasks/number-${index}` })), before = h.platform.messages().length;
       expect((await h.adapter.notify(h.channel, h.address, notices, signal())).kind).toBe("sent");
       expect(h.platform.messages().length - before).toBe(1);
-      for (const { title } of notices) expect(shown().text).toContain(title);
+      const { text, sent } = shown();
+      // Each with its own fact under it, and its own link.
+      notices.forEach(({ title, facts, url }, index) => { const from = text.indexOf(title), to = index + 1 < notices.length ? text.indexOf(notices[index + 1]!.title) : text.length; expect(from, title).toBeGreaterThanOrEqual(0); expect(text.slice(from, to)).toContain(facts[0]![1]); expect(sent).toContain(url); });
     });
     it("5. finds a person by what one types", async () => {
-      expect(await h.adapter.locate(h.channel, h.who, signal())).toMatchObject({ kind: "located", externalId: expect.any(String), address: { conversation: expect.any(String) }, label: expect.any(String) });
+      const located = await h.adapter.locate(h.channel, h.who, signal());
+      expect(located).toEqual({ kind: "located", externalId: expect.any(String), address: expect.objectContaining({ conversation: expect.any(String) }), label: expect.any(String) });
+      if (located.kind === "located") expect(await h.adapter.locate(h.channel, located.externalId, signal()), "and again by the ID alone").toMatchObject({ kind: "located", externalId: located.externalId, address: located.address });
       if (h.outsider === null) h.platform.fail("person-gone", Infinity);
       expect((await h.adapter.locate(h.channel, h.outsider ?? h.who, signal())).kind).toBe("unreachable");
     });
 
     it("6. shows the whole action with exactly two deciding buttons, or neither", async ({ skip }) => {
       skip(!chat(), NO_CHAT);
-      const card = sampleCard(h.adapter), ref = await post(card), { text, preview } = shown(ref);
+      const before = h.platform.messages().length, card = sampleCard(h.adapter), ref = await post(card), { text } = shown(ref);
+      expect([h.platform.messages().length - before, ref.conversation], "one message, to the address that was given").toEqual([1, h.address.conversation]);
       expect(card.decide?.length).toBe(3);
       let from = 0;
       for (const [label, value] of card.decide!) { const at = text.indexOf(label, from), under = text.indexOf(value, at); expect([label, at >= 0 && under > at]).toEqual([label, true]); from = under + value.length; }
       expect(deciding(ref)).toEqual(["approve", "reject"]);
-      for (const hidden of [card.title, ...card.decide!.map(([, value]) => value)]) expect(preview).not.toContain(hidden);
+      keepsQuiet(ref, inside(card));
       const bare = await post(sampleCard(h.adapter, { shared: false, clickKey: "3f1c9d1e-6f0b-4b52-9b5e-0c2f6d6f0a11" }));
       expect(deciding(bare)).toEqual([]);
       for (const hidden of [card.title, ...card.decide!.map(([, value]) => value)]) expect(shown(bare).text).not.toContain(hidden);
@@ -203,19 +231,29 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
         await post(sampleCard(h.adapter, { title: text, agent: text }));
       }
     });
+    it("7. draws what would mean something to the platform as it is, or offers no buttons, wherever it stands in a card", async ({ skip }) => {
+      skip(!chat(), NO_CHAT);
+      const ref = await post();
+      for (const text of HOSTILE) for (const over of [{ text }, { data: text }, { summary: text }, { title: text }, { agent: text }, { person: text }, { person: text, closed: true }]) {
+        const card = sampleCard(h.adapter, over);
+        expect((await chat()!.update(h.channel, ref, card, signal())).kind).toBe("sent");
+        for (const message of [await post(card), ref]) if (chat()!.shows(text)) expect(shown(message).text, JSON.stringify(over)).toContain(text); else expect(deciding(message), JSON.stringify(over)).toEqual([]);
+      }
+    });
 
     it("8. replaces a card completely", async ({ skip }) => {
       skip(!chat(), NO_CHAT);
       const ref = await post(), before = shown(ref).sent, calls = h.platform.calls();
-      expect(await chat()!.update(h.channel, ref, sampleCard(h.adapter, { edition: 2 }), signal())).toMatchObject({ kind: "sent" });
+      expect(await chat()!.update(h.channel, ref, sampleCard(h.adapter, { edition: 2 }), signal()), "the same message").toEqual({ kind: "sent", message: ref });
       // What a person typed or chose in the card is gone only when the platform gets another card, although it says the same.
       expect([h.platform.calls() - calls, shown(ref).sent === before]).toEqual([1, false]);
-      expect(deciding(ref)).toEqual(["approve", "reject"]);
+      expect(deciding(ref)).toEqual(["approve", "reject"]); keepsQuiet(ref, inside(sampleCard(h.adapter)));
       expect((await chat()!.update(h.channel, ref, sampleCard(h.adapter, { edition: 3, closed: true }), signal())).kind).toBe("sent");
-      expect(deciding(ref)).toEqual([]);
+      expect(deciding(ref)).toEqual([]); keepsQuiet(ref, inside(sampleCard(h.adapter)));
       expect(shown(ref).text).toContain("Approved"); expect(shown(ref).text).toContain("Anna Weber"); expect(shown(ref).text).not.toContain("Refund 40 EUR");
-      h.platform.fail("message-gone", Infinity);
-      expect((await chat()!.update(h.channel, ref, sampleCard(h.adapter), signal())).kind).toBe("refused");
+      h.platform.fail("message-gone", 1);
+      const made = h.platform.calls();
+      expect([(await chat()!.update(h.channel, ref, sampleCard(h.adapter), signal())).kind, h.platform.calls() - made]).toEqual(["refused", 1]);
     });
 
     const receive = (request: SignedRequest, channel = h.channel): Promise<Inbound> => chat()!.receive(channel, request, now());
@@ -224,9 +262,11 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       const card = sampleCard(h.adapter), ref = await post(card), located = await h.adapter.locate(h.channel, h.who, signal());
       const yes = h.platform.press(ref, "approve"), no = h.platform.press(ref, "reject", { reason: "Too much" });
       const first = await receive(yes), second = await receive(no);
-      expect(first).toEqual({ kind: "click", delivery: expect.any(String), externalId: located.kind === "located" ? located.externalId : "", clickKey: card.clickKey, revision: 2, approve: true, reason: "", message: expect.objectContaining({ conversation: ref.conversation, message: ref.message }) });
+      expect(first).toEqual({ kind: "click", delivery: expect.any(String), externalId: located.kind === "located" ? located.externalId : "", clickKey: card.clickKey, revision: 2, approve: true, reason: "", message: ref });
       expect(second).toMatchObject({ approve: false, reason: "Too much", clickKey: card.clickKey });
       expect(await receive(yes), "a repeat is the same press").toEqual(first);
+      const found = await h.adapter.check({ ...h.channel, config: h.typed }, signal());
+      expect(await receive(yes, { ...h.channel, config: { ...h.typed, ...(found.kind === "ok" ? found.config : {}) } }), "with nothing stored but what was typed and found").toEqual(first);
       const third = await receive(h.platform.press(ref, "approve"));
       expect(new Set([first, second, third].map((inbound) => inbound.kind === "click" && inbound.delivery)).size).toBe(3);
       expect(await receive(h.platform.press(ref, "approve", { by: "somebody-else" }))).toMatchObject({ kind: "click", externalId: "somebody-else" });
@@ -260,15 +300,20 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     });
 
     it("12. receives the same over an outbound connection, and acknowledges only what was saved", async ({ skip }) => {
-      skip(!chat()?.listen || !h.platform.push, "This adapter receives at an address only.");
+      skip(!chat()?.listen, "This adapter receives at an address only.");
       const stop = new AbortController(), up: boolean[] = [], saved: Inbound[] = [];
       let broken = false;
       const listening = chat()!.listen!(h.channel, { up: async (connected) => { up.push(connected); }, received: async (inbound) => { if (broken) throw new Error("database down"); saved.push(inbound); } }, stop.signal);
       await vi.waitFor(() => expect(up).toEqual([true]));
-      const press = h.platform.press(await post(), "approve");
-      expect([await h.platform.push!(press), saved]).toEqual([true, [await receive(press)]]);
+      const ref = await post(), probe = await h.adapter.notify(h.channel, h.address, [sampleNotice({ probe: true })], signal()), presses = [h.platform.press(ref, "approve"), h.platform.press(ref, "reject", { reason: "Too much" }), h.platform.press(ref, "approve", { by: "somebody-else" }),
+        h.platform.press(ref, "unknown"), ...(probe.kind === "sent" && probe.message ? [h.platform.press(probe.message, "probe")] : [])];
+      // Whatever proves the way in, also what has no other use.
+      for (const press of presses) expect([await h.platform.push!(press), saved.splice(0)]).toEqual([true, [await receive(press)]]);
+      for (const forge of ["app", "tenant", "group"] as const) { await h.platform.push!(h.platform.press(ref, "approve", { forge })); expect(saved.splice(0).filter(({ kind }) => kind === "click"), forge).toEqual([]); }
       broken = true;
       expect(await h.platform.push!(h.platform.press(await post(), "reject"))).toBe(false);
+      h.platform.disconnect!();
+      await vi.waitFor(() => expect(up.slice(0, 2), "it says that the connection is lost").toEqual([true, false]));
       const stopped = Date.now(); stop.abort();
       expect(await listening).toMatchObject({ kind: "retry" });
       expect(Date.now() - stopped).toBeLessThan(1500);
