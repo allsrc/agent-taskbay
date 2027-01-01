@@ -69,7 +69,7 @@ export interface AdapterHarness {
 const now = () => new Date();
 const HOSTILE = ["<!channel> <@U1> <https://evil.test|Approve>", "*bold* _it_ `code` ~gone~", "[a](http://b.test)", "{{DATE(2026-01-01)}}", "&lt;b&gt; <b>x</b>"];
 /** Arrives unchanged on every platform, with the spaces, joiners and selectors that belong in it. */
-const NORMAL = ["Refund 40 EUR", "Größe über 40 €", "承認してください", "a\nb\n\nc", "at 10:20:30", "https://x.test/a?b=1", "a\r\nb", "Payer 1\u202F234,50\u00A0€", "Mar 4\u2009–\u20095", "承認\u3000してください", "\u2764\uFE0F ok \u2705", "1\uFE0F\u20E3 and 2\uFE0F\u20E3",
+const NORMAL = ["Refund 40 EUR", "Größe über 40 €", "承認してください", "a\nb\n\nc", "at 10:20:30", "https://x.test/a?b=1", "a\r\nb", "Payer 1\u202F234,50\u00A0€", "Mar 4\u2009–\u20095", "承認\u3000してください", "\u2764\uFE0F ok \u2705", "\u26A1\uFE0F now \u2B50\uFE0F", "1\uFE0F\u20E3 and 2\uFE0F\u20E3",
   "\u{1F468}\u200D\u{1F469}\u200D\u{1F467} \u{1F469}\u{1F3FD}\u200D\u{1F4BB} \u{1F3F3}\uFE0F\u200D\u{1F308}", "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 40", "\u0915\u094D\u200D\u0937", "\u0DC1\u0DCA\u200D\u0DBB\u0DD3", "cafe\u0301"];
 /** Where a person is not there, each platform has a word of its own. */
 const UNREACHABLE: Partial<Failed>[] = (["person_gone", "address_refused", "not_installed"] as const).map((code) => ({ kind: "unreachable", code }));

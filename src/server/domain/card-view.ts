@@ -37,12 +37,17 @@ export interface CardView {
  * "other" (controls, format characters, private use, what this release of Unicode does not know), every space but the plain one, what may be
  * ignored, and the rest that draws a blank by definition: a Braille pattern without dots, the place of an object, the blanks and the mirror
  * of hieroglyphs, a Khitan filler, a shorthand selector and a note without a head. Marks that join letters, as in Khmer, are normal text. Not
- * so a mark with nothing or a space before it, which is drawn outside its line or leaves it looking empty, a fifth mark in a row, because a
- * pile of them paints over the lines around it, and a mark on a digit, which can look like a comma. Only the frame of a key belongs there.
+ * so a mark with nothing or a space before it, which is drawn outside its line or leaves it looking empty. Of the marks that have no width of
+ * their own, a fifth one in a row is not either, because a pile of them paints over the lines around it, nor one on a digit, which can look like
+ * a comma. Only the frame of a key belongs there. Marks with a width stand beside each other like letters, as in Burmese.
  */
-const HIDDEN = /[^\P{C}\n]|\p{Zl}|\p{Zp}|(?! )\p{Zs}|\p{Default_Ignorable_Code_Point}|[\u2800\uFFFC\u{13440}-\u{13442}\u{16FE4}\u{1BC9D}\u{1D159}]|(?<![^\n\p{Zs}])\p{M}|(?<=\p{M}{4})\p{M}|(?<=\p{N})(?!\u20E3)\p{M}/u;
-/** Every picture that Unicode recommends, with the selectors, joiners and tags inside it: a fixed list. Not a literal, because the compiler aims at older browsers. */
-const EMOJI = new RegExp("\\p{RGI_Emoji}", "gv");
+const HIDDEN = /[^\P{C}\n]|\p{Zl}|\p{Zp}|(?! )\p{Zs}|\p{Default_Ignorable_Code_Point}|[\u2800\uFFFC\u{13440}-\u{13442}\u{16FE4}\u{1BC9D}\u{1D159}]|(?<![^\n\p{Zs}])\p{M}|(?<=[\p{Mn}\p{Me}]{4})[\p{Mn}\p{Me}]|(?<=\p{N})(?!\u20E3)[\p{Mn}\p{Me}]/u;
+/**
+ * Every picture that Unicode recommends, with the selectors, joiners and tags inside it: a fixed list. One that is in color by itself may have the
+ * selector for color all the same, as many people type it; a joined one that lacks a selector stays refused. Not a literal, because the compiler
+ * aims at older browsers.
+ */
+const EMOJI = new RegExp("\\p{Emoji_Presentation}\\uFE0F|\\p{RGI_Emoji}", "gv");
 /** The scripts of India and Sri Lanka, and the sign of each that takes the vowel from a letter. */
 const INDIC = ["Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala"].map((script) => `\\p{Script=${script}}`).join("");
 const VIRAMA = "[\\u094D\\u09CD\\u0A4D\\u0ACD\\u0B4D\\u0BCD\\u0C4D\\u0CCD\\u0D4D\\u0DCA]";
@@ -52,8 +57,10 @@ const NORMAL = new RegExp([
   "\\r(?=\\n)",
   // Between two letters of Arabic script, as in Persian. After a letter that never joins the next one it changes nothing that can be seen. That is accepted, because Persian is written so.
   "(?<=(?=\\p{L})\\p{Script=Arabic}\\p{M}{0,4})\\u200C(?=(?=[\\p{L}\\p{M}])\\p{Script=Arabic})",
-  // Directly after the sign that takes the vowel, and U+200D directly before it too: nowhere else in these scripts does a joiner change the shape of a letter. Even there not of every one.
-  `(?<=(?=\\p{L})[${INDIC}]\\p{M}{0,3}${VIRAMA})(?:\\u200D|\\u200C(?=(?=[\\p{L}\\p{M}])[${INDIC}]))`, `(?<=(?=\\p{L})[${INDIC}]\\p{M}{0,4})\\u200D(?=${VIRAMA})`].join("|"), "gu");
+  // Directly after the sign that takes the vowel, and U+200D directly before it too. Even there a joiner does not change the shape of every letter.
+  `(?<=(?=\\p{L})[${INDIC}]\\p{M}{0,3}${VIRAMA})(?:\\u200D|\\u200C(?=(?=[\\p{L}\\p{M}])[${INDIC}]))`, `(?<=(?=\\p{L})[${INDIC}]\\p{M}{0,4})\\u200D(?=${VIRAMA})`,
+  // Between the letter A and the vowel sign candra E, as in the Marathi word for an app. There too it changes what is drawn.
+  "(?<=\\u0905)\\u200D(?=\\u0945)"].join("|"), "gu");
 /** Blank like a space: in amounts in French and German, in dates and times in many languages, and in Japanese. */
 const SPACE = /[\u00A0\u2009\u202F\u3000]/g;
 /** Chat apps may fold these. A line that holds only spaces looks empty. */
