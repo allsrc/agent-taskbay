@@ -537,6 +537,17 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     }
   });
 
+  it("does not let an older request of the agent that arrives late replace the newer one", async () => {
+    const at = (title: string, ms: number) => { const { task } = asking("arrives-late", title) as { task: { status: object } }; return { ...task.status, timestamp: new Date(Date.now() + ms).toISOString() }; };
+    await w.observe({ task: { id: "arrives-late", contextId: "ctx-arrives-late", status: at("Newer", 0) } } as JsonValue);
+    await w.observe({ statusUpdate: { taskId: "arrives-late", contextId: "ctx-arrives-late", status: at("Older", -60_000) } } as JsonValue);
+    expect([await requestsOn("arrives-late"), (await w.latest("arrives-late")).title]).toEqual([["pending"], "Newer"]);
+    // What it said while it worked does not take the place of the question either, so the answer to that is still sent.
+    await w.observe({ statusUpdate: { taskId: "arrives-late", contextId: "ctx-arrives-late", status: { state: "TASK_STATE_WORKING", timestamp: new Date(Date.now() - 30_000).toISOString(), message: { messageId: "busy", role: "ROLE_AGENT", parts: [{ text: "Looking around" }] } } } });
+    const { execution } = await w.decide(w.bob, await w.latest("arrives-late"), "approve"); await w.run(working("arrives-late"));
+    expect((await w.command(execution!.commandId)).status).toBe("succeeded");
+  });
+
   it("opens a request for a message with a very long ID, once", async () => {
     for (const length of [195, 196, 255]) {
       const event = asking(`long-${length}`, undefined, { messageId: "m".repeat(length) });

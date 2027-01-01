@@ -100,14 +100,15 @@ export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: Task
     const user = isUser(message.role), known = work.message(id);
     if (user !== byUser.get(id)) return [];
     // People choose the IDs of their messages, also one that the agent uses for its next question. That question must be seen all the same:
-    // it takes the place of their text whatever the clocks say, and no text of theirs takes its place. A status that arrives late asks nothing.
+    // it takes the place of their text whatever the clocks say, and no text of theirs takes its place.
     if (user && known?.role === "agent" && known.fromStatus) {
       if (kind === "message") work.state.lastUser = id; // It begins a turn. Without one, an agent that asks the same again would seem to repeat itself.
       return [];
     }
     const overText = !user && known?.role === "user";
-    if (overText && stale) return [];
-    const fromStatus = prompt.messageId ? prompt.messageId === id : Boolean(status.message) && contentIdentity(prompt) === contentIdentity(message);
+    if (overText && stale) return []; // It arrives late and asks nothing any more.
+    // The message of a status that arrives after a newer one is an ordinary message: it is not what the agent asks now.
+    const fromStatus = !stale && (prompt.messageId ? prompt.messageId === id : Boolean(status.message) && contentIdentity(prompt) === contentIdentity(message));
     const clock = stamp === -Infinity ? row.receivedAt.getTime() : stamp;
     if (!work.tick(id, clock, overText && fromStatus)) return [];
     if (user) work.state.turn = id;

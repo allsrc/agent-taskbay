@@ -174,8 +174,10 @@ describe("a person's message with the ID of a question of the agent", () => {
   });
 
   it("does not bring back an old question that arrives late", () => {
-    const late: JsonValue = { statusUpdate: { taskId: "remote", status: { state: "TASK_STATE_INPUT_REQUIRED", timestamp: new Date(2000).toISOString(), message: agent("2") } } };
-    expect(thread(sent("1"), sent("2"), asks("3", { second: 3 }), late)).toEqual(["text 1", "text 2", "*question 3"]);
+    const late = (id: string, state = "TASK_STATE_INPUT_REQUIRED"): JsonValue => ({ statusUpdate: { taskId: "remote", status: { state, timestamp: new Date(2000).toISOString(), message: agent(id) } } });
+    expect(thread(sent("1"), sent("2"), asks("3", { second: 3 }), late("2"))).toEqual(["text 1", "text 2", "*question 3"]);
+    // Under an ID of its own it is shown, but it is not what the agent asks. Neither is what it said while it worked.
+    expect(thread(sent("1"), asks("3", { second: 3 }), late("2"), late("4", "TASK_STATE_WORKING"))).toEqual(["text 1", "*question 3", "question 2", "question 4"]);
   });
 
   it("leaves the order alone where both sides number their messages", () => {
