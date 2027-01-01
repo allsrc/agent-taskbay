@@ -100,7 +100,7 @@ Fixed 60-second windows in the database, so they hold across web replicas.
 | `POST /api/webhooks/a2a/{id}`, all callers together | 1200 |
 | Extended card refreshes, all callers together | 30 |
 
-When a limit is hit the route answers `429`. The webhook, extended card refresh, and browse and track routes add `Retry-After: 60`. The limits are not configurable.
+When a limit is hit the route answers `429`. The extended card refresh, the browse and track routes and the loading of a task's history add `Retry-After` with the seconds until the window ends, and the webhook always adds `Retry-After: 60`. The limits are not configurable.
 
 ## Route index
 
@@ -271,7 +271,7 @@ A check stores the card that [extension](extensions/README.md) negotiation reads
 
 `administer`. No body. Fetches with the agent's server-side credential, validates the extended card and stores a separate snapshot. Returns `200 { "fetchedAt": "<ISO time>", "skills": [{ "id", "name", "description", "examples" }], "capabilities": { "streaming": true, "pushNotifications": false } }`. Endpoints, security metadata, raw cards and signatures are excluded. When not advertised or when the agent returns `ExtendedAgentCardNotConfiguredError`, returns `200 { "available": false }` without storing anything.
 
-`403` for non-administrators, `404` for an unknown agent, `429` with `Retry-After: 60` after 30 refreshes per minute across the deployment (also subject to the per-person administrative budget), and `502` with a generic message for a failed or unsafe fetch. The response is `no-store`. A failed refresh leaves the last valid snapshot intact.
+`403` for non-administrators, `404` for an unknown agent, `429` with `Retry-After` (at most 60 seconds) after 30 refreshes per minute across the deployment (also subject to the per-person administrative budget), and `502` with a generic message for a failed or unsafe fetch. The response is `no-store`. A failed refresh leaves the last valid snapshot intact.
 
 After a successful fetch, the catalog and individual-agent reads include `extendedCard` with those same display fields for people with read access to the whole agent. A skill-scoped view omits it. The public `card` and `skills` fields are unchanged; extended skills cannot authorize routing or grants.
 
@@ -550,7 +550,7 @@ A message that reached Taskbay only because the agent's history was loaded has `
 | `409` | `no_remote_task` | A direct message: there is no task on the agent. |
 | `409` | `task_not_found` | The agent no longer knows the task. Nothing changes. |
 | `409` | `unknown_agent` | The agent is disabled or removed. |
-| `429` | | More than 6 loads for this task in a minute (kept in the database, so it holds across instances). `Retry-After: 60`. |
+| `429` | | More than 6 loads for this task in a minute (kept in the database, so it holds across instances). `Retry-After` says how many seconds to wait. |
 | `502` | `agent_unavailable`, `agent_response_invalid`, or a refusal kind such as `unsupported_operation` | The agent could not be reached, answered about another task, tenant or context, or refused the request. Nothing is stored. |
 
 ### `GET /api/task-views`

@@ -101,7 +101,8 @@ try {
   let limited;
   for (let attempt = 0; attempt < 6 && !limited; attempt++) { const result = await refresh(localId); if (result.status === 429) limited = result; }
   assert.ok(limited, "loading history is rate limited");
-  assert.equal(limited.headers.get("retry-after"), "60");
+  const wait = Number(limited.headers.get("retry-after"));
+  assert.ok(Number.isInteger(wait) && wait >= 1 && wait <= 60, `Retry-After: ${limited.headers.get("retry-after")}`);
 
   console.log("History HTTP verification passed (pglite, embedded worker).");
 } finally {

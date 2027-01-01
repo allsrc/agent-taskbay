@@ -42,6 +42,10 @@ describe("an error written for the person who asked", () => {
     expect(await answer(new RequestValidationError("cardUrl is required."))).toMatchObject({ status: 400, error: { message: "cardUrl is required." } });
     const limited = await answer(new RateLimitError());
     expect([limited.status, limited.headers.get("Retry-After")]).toEqual([429, "60"]);
+    // A limit knows how long it lasts. An error that does not say so means a minute.
+    const waits = await Promise.all([new RateLimitError(2_400_500), new RateLimitError(12), new RateLimitError(0), new DiscoveryError("Slow down.", 429, "rate_limited")].map(async (error) => (await answer(error)).headers.get("Retry-After")));
+    expect(waits).toEqual(["2401", "1", "1", "60"]);
+    expect((await answer(new CommandError("Finished.", 409))).headers.get("Retry-After")).toBeNull();
     expect(logged()).toBe("");
   });
   it("without a status takes the route's, also when another bundle made it", async () => {

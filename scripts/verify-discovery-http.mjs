@@ -197,7 +197,8 @@ try {
   let limited;
   for (let call_ = 0; call_ < 40 && !limited; call_++) { const result = await browse(); if (result.status === 429) limited = result; }
   assert.ok(limited, "browse is rate limited");
-  assert.equal(limited.headers.get("retry-after"), "60");
+  const wait = Number(limited.headers.get("retry-after"));
+  assert.ok(Number.isInteger(wait) && wait >= 1 && wait <= 60, `Retry-After: ${limited.headers.get("retry-after")}`);
 
   console.log("Task discovery HTTP verification passed (pglite, embedded worker).");
 } finally {

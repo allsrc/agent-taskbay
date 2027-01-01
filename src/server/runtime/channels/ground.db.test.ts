@@ -12,11 +12,14 @@ import { RateLimitError } from "../../application/ports/rate-limit";
 import { channelSecretPlace } from "../../application/ports/secret-box";
 import { eventDigest, factId, unansweredId } from "../../application/services/event-identity";
 import { refusalOf } from "../../application/services/decisions";
+import { channelAllowed } from "../../application/services/channels/channel-config";
+import { ChannelInbox } from "../../application/services/channels/inbox";
 import { openChannel } from "../../application/services/channels/wiring";
 import { cardView } from "../../domain/card-view";
-import type { ChannelRecord, ShareAction } from "../../domain/channel-model";
+import { kindAllowed, type ChannelKind, type ChannelRecord, type Json, type ShareAction } from "../../domain/channel-model";
 import type { JsonValue } from "../../domain/persistence-model";
 import { createDecisionService } from "../decisions";
+import { channelInbox, receiveChannelRequest } from "./inbox";
 import { channelUnitOfWork } from "./ports";
 import { channelAdapters, channelWiring } from "./wiring";
 
@@ -225,6 +228,23 @@ onEachDatabase("one approval through a channel", (open) => {
     vi.stubEnv("A2A_CHANNELS", "");
     expect(channelWiring("channel-delivery", { orm: w.orm })).toMatchObject({ as: { kind: "system", reason: "channel-delivery" }, allowed: { slack: false } });
     expect(channelWiring("channel-delivery", { orm: w.orm, allowed }).allowed).toBe(allowed);
+  });
+
+  it("allows a channel that was forgotten like its kind, so that it can be set up again", async () => {
+    const config: Record<ChannelKind, Json> = { slack: fake.channel.config, webhook: { url: "https://hooks.example.com/x" }, teams: fakeChannel("teams").channel.config, email: fakeChannel("email").channel.config };
+    const all = { webhook: true, slack: true, teams: true, emailHosts: ["smtp.example.com"], testOrigin: null }, none = { webhook: false, slack: false, teams: false, emailHosts: [], testOrigin: null };
+    for (const kind of Object.keys(config) as ChannelKind[]) {
+      const stored = kind === "slack" ? slack : await store.channel(kind, { config: config[kind] });
+      await store.sql("update channels set state = 'off' where id = ?", [stored.id]);
+      const forgotten = await work(async ({ channels }) => { await channels.forget(stored.id, new Date()); return (await channels.find(w.org, kind))!; });
+      expect([forgotten.config, channelAllowed(all, stored), channelAllowed(all, forgotten), channelAllowed(none, forgotten), kindAllowed(all, kind)], kind).toEqual([{}, true, true, false, true]);
+    }
+  });
+
+  it("gives the workers and the route the inbox of the channels", async () => {
+    vi.stubEnv("A2A_CHANNELS", "");
+    expect(channelInbox({ orm: w.orm, allowed })).toBeInstanceOf(ChannelInbox);
+    await expect((async () => receiveChannelRequest(slack.id, fake.platform.press({ conversation: "D", message: "1" }, "approve")))()).rejects.toThrow("not written yet");
   });
 
   it("sends three link codes an hour to one outside account, and says how long to wait after that", async () => {

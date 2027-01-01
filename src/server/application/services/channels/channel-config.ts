@@ -73,10 +73,12 @@ export function parseChannelInput(kind: ChannelKind, input: { config: unknown; s
 /**
  * Whether the operator and this release still allow a stored channel. `A2A_CHANNELS` may name another mail server by now, and a release may
  * refuse what an earlier one accepted. Names that the schema does not know are no reason: the check found them, or another release wrote them.
+ * A channel that was forgotten has no settings, so it is allowed like its kind.
  */
 export function channelAllowed(allowed: ChannelsAllowed, { kind, config }: Pick<ChannelRecord, "kind" | "config">): boolean {
+  if (!kindAllowed(allowed, kind)) return false;
   const { error } = SETUP[kind].config(allowed).safeParse(config);
-  return kindAllowed(allowed, kind) && !error?.issues.some(({ code }) => code !== "unrecognized_keys");
+  return !Object.keys(config).length || !error?.issues.some(({ code }) => code !== "unrecognized_keys");
 }
 /** The secrets that are still missing. A channel stays `off` until there are none: an empty value to compare with would switch the proof off. */
 export const missingSecrets = (kind: ChannelKind, config: Json, secret: Json): string[] => SETUP[kind].needs(config).filter((name) => typeof secret[name] !== "string" || !secret[name]);

@@ -35,9 +35,11 @@ export function apiError(error: unknown, status = 502) {
   const message = failureText(error);
   const name = known !== undefined && error instanceof Error ? error.name : "Error";
   const kind = known !== undefined && error && typeof error === "object" && "kind" in error && typeof error.kind === "string" ? error.kind : undefined;
+  // A limit that says when its budget is there again, as some last an hour. Without a word from it a minute.
+  const wait = error && typeof error === "object" && "retryAfterMs" in error && typeof error.retryAfterMs === "number" ? error.retryAfterMs : 60_000;
   const details = known !== undefined && error && typeof error === "object" && "details" in error && error.details && typeof error.details === "object" ? error.details : undefined;
   return NextResponse.json({ error: { name, message, ...(kind ? { kind } : {}), ...(details ? { details } : {}) } }, {
     status: known ?? 500,
-    headers: { "Cache-Control": "no-store", ...(known === 429 ? { "Retry-After": "60" } : {}) },
+    headers: { "Cache-Control": "no-store", ...(known === 429 ? { "Retry-After": String(Math.max(1, Math.ceil(wait / 1000))) } : {}) },
   });
 }

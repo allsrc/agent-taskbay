@@ -30,7 +30,7 @@ If the card is behind authentication, previewing will fail because the preview c
 
 You can also register through the API: `POST /api/agents` with `{"cardUrl": "...", "nickname": "..."}` (nickname optional) returns 201 with the agent record and whether the agent answered. The call is administrator-only and waits up to 10 seconds for the card. A wrong URL is registered all the same and shows up as unreachable. Registering the same URL again returns the existing agent, and re-enables it if it was removed.
 
-An agent can also be seeded from the `A2A_REGISTERED_AGENTS` environment variable (comma-separated card URLs). Those agents cannot be removed in the UI.
+An agent can also be seeded from the `A2A_REGISTERED_AGENTS` environment variable (comma-separated card URLs). Those agents cannot be removed in the UI. Before you take one out of the variable, turn off on its page that its approvals are shown in chats ([why](../reference/configuration.md#catalog-and-extensions)).
 
 ### 3. Add a credential if the agent needs one
 
@@ -190,7 +190,7 @@ Card trust: a card is "unsigned" or "verified". Verification uses public keys yo
 | Sending fails with `extension_required` | The card marks an extension `required: true` that Taskbay does not support | Ask the agent's owner, or have an administrator allow it ([Required extensions](#required-extensions)). |
 | The agent is registered but a member sees nothing | No grant | Add a grant in Administration → Agent access. |
 | Preview of a protected card fails, though the URL is right | Preview sends no credentials | Use **Register URL only**, then store the credential. |
-| Remove is missing | The agent was seeded from `A2A_REGISTERED_AGENTS`, or you are not an administrator | Remove it from the variable, or ask an administrator. |
+| Remove is missing | The agent was seeded from `A2A_REGISTERED_AGENTS`, or you are not an administrator | Stop showing its approvals in chats, then remove it from the variable. Or ask an administrator. |
 
 ## Limits
 

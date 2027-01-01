@@ -82,7 +82,8 @@ try {
     if (result.status === 429) limited = result;
   }
   assert.ok(limited, "the database-backed public security budget caps card refreshes");
-  assert.equal(limited.headers.get("retry-after"), "60");
+  const wait = Number(limited.headers.get("retry-after"));
+  assert.ok(Number.isInteger(wait) && wait >= 1 && wait <= 60, `Retry-After: ${limited.headers.get("retry-after")}`);
   assert.ok(!log.includes("ExtendedAgentCardNotConfiguredError"), "not-configured is not logged as an error");
   console.log("Extended Agent Card HTTP verification passed (pglite).");
 } finally {
