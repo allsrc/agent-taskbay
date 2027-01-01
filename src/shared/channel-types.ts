@@ -67,7 +67,7 @@ export interface MyNotificationSettingsView { channels: MyChannelView[]; quietHo
 export interface ToldView {
   /** `errorCode` also says why a message waits. */
   sent: Array<{ name: string; channel: PersonalChannelKind; version: number; state: "waiting" | "sent" | "not_needed" | "not_sent"; at: string | null; errorCode: string | null }>;
-  /** When everyone else who may review is told. Null when nobody is left, or it happened. */
+  /** When everyone else who may review is told (`ChannelPorts.everyoneElseAt`). Null when nobody is left, it happened, or the request is decided or assigned. */
   everyoneElseAt: string | null;
 }
 /** Who would be told now about a new approval of this agent. */

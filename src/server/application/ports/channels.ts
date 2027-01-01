@@ -1,6 +1,6 @@
 import type { CardFacts, CardView, ClickRefusal } from "../../domain/card-view";
 import type { AccountRecord, Address, ChannelKind, ChannelRecord, ChannelState, DeliveryRecord, Json, MessageRef, NotifyChoice, PersonalChannelKind, QuietHours, ShareAction, WaitReason } from "../../domain/channel-model";
-import type { DecisionOutcome } from "../../domain/decision-model";
+import type { DecisionOutcome, DecisionRisk } from "../../domain/decision-model";
 import type { NotificationEvent, NotificationRecord } from "../../domain/notification-model";
 import type { OutboxMessageRecord } from "../../domain/persistence-model";
 import type { PersonActor, Surface } from "./actor";
@@ -217,11 +217,16 @@ export interface ChannelPorts {
   outbox: OutboxRepository & { enqueueOnce(message: OutboxMessageRecord): Promise<boolean> };
   /** Read now, with this person's access loaded now. Undefined when the approval is gone. */
   cardFacts(delivery: DeliveryRecord, now: Date): Promise<CardFacts | undefined>;
-  /** `stillUseful`: this person may read what it is about, and what it asks for is not done. `agent` is null for a notice that is about none. */
-  notice(delivery: DeliveryRecord): Promise<(NotificationRecord & { stillUseful: boolean; agent: { name: string; shareAction: ShareAction } | null }) | undefined>;
+  /** `stillUseful`: this person may read what it is about, and what it asks for is not done. `agent` and `approval` are null for a notice that is about none, and for somebody who may not read it. */
+  notice(delivery: DeliveryRecord): Promise<(NotificationRecord & { stillUseful: boolean; agent: { name: string; shareAction: ShareAction } | null; approval: { risk: DecisionRisk; expiresAt: Date } | null }) | undefined>;
   /** A member as they are now. Undefined when the membership or the user is off. */
   person(organizationId: string, membershipId: string, surface: Surface): Promise<PersonActor | undefined>;
   decisionByKey(organizationId: string, idempotencyKey: string): Promise<{ requestId: string; reviewerMembershipId: string; outcome: DecisionOutcome } | undefined>;
+  /**
+   * For `ToldView`: when the waiting `approval.unanswered` event of this version is due. Null if there is none, or it was processed. The
+   * fan-out stores that event under `unansweredId`. The time means something only while the request is open and assigned to nobody.
+   */
+  everyoneElseAt(organizationId: string, requestId: string, revision: number): Promise<Date | null>;
   /** Queues an event for the fan-out. An approval event needs the task too. */
   notifyEvent(organizationId: string, event: NotificationEvent): Promise<void>;
 }

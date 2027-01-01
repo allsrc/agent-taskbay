@@ -59,7 +59,7 @@ const HOUR = 3_600_000;
 export function sampleCard(adapter: ChannelAdapter, over: { title?: string; agent?: string; text?: string; summary?: string; edition?: number; shared?: boolean; closed?: boolean; clickKey?: string; late?: boolean; hours?: number } = {}): CardView {
   const at = now();
   const facts: CardFacts = { clickKey: over.clickKey ?? "2f1c9d1e-6f0b-4b52-9b5e-0c2f6d6f0a11", revision: 2, edition: over.edition ?? 1, action: { kind: "send_message", text: over.text ?? "Refund 40 EUR\nto order 1234", data: { eur: 40 } },
-    agent: { name: over.agent ?? "Refund agent", shareAction: over.shared === false ? "never" : "stated" }, person: { why: null }, decided: over.closed ? { outcome: "approve", by: "Anna Weber" } : null, delivery: null, askedBefore: null,
+    agent: { name: over.agent ?? "Refund agent", shareAction: over.shared === false ? "never" : "stated" }, person: { why: null }, decided: over.closed ? { outcome: "approve", by: "Anna Weber" } : null, delivery: null, askedBefore: null, requestedBy: null, writtenBy: null,
     channel: { takesPresses: true, heard: true }, reply: over.late ? "late" : null,
     request: { id: "0b7c1d8e-1111-4222-8333-444455556666", organizationId: "o", taskId: "t", agentId: "a", tenant: "", skillId: null, kind: "send_message", status: over.closed ? "approved" : "pending", requestKey: "k",
       title: over.title ?? "Refund for order 1234", summary: over.summary ?? "The parcel was lost.", risk: "medium", policy: { allowedOutcomes: ["approve", "reject"], separationOfDuties: true }, requesterUserId: null,

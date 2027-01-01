@@ -19,7 +19,10 @@ export interface NotificationEvent {
   actorUserId?: string | null;
   fromMembershipId?: string | null;
   toMembershipId?: string | null;
-  /** approve | reject | edit | request_changes for decisions; auth | input for needs_input; the version for unanswered; our code for channel events; a link ID for a test of one link. */
+  /**
+   * approve | reject | edit | request_changes for decisions; auth | input for needs_input; the version for unanswered; our code for channel events; a link ID for a test of one link.
+   * `approval.recorded` has the chat and the outcome, `slack:approve` or `teams:reject`, and the person in `toMembershipId`. Its `actorUserId` stays empty: whoever acted is never told, and here that is the reader.
+   */
   detail?: string;
 }
 

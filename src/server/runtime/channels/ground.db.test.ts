@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { asking, onEachDatabase, pause, working, type ApprovalWorld } from "../../adapters/db/approvals.test.support";
 import { channelStore } from "../../adapters/db/channels.test.support";
@@ -10,7 +10,7 @@ import type { PersonActor } from "../../application/ports/actor";
 import { CHANNEL_INBOUND_TOPIC, type ChannelPorts, type Inbound, type SignedRequest } from "../../application/ports/channels";
 import { RateLimitError } from "../../application/ports/rate-limit";
 import { channelSecretPlace } from "../../application/ports/secret-box";
-import { eventDigest } from "../../application/services/event-identity";
+import { eventDigest, factId, unansweredId } from "../../application/services/event-identity";
 import { refusalOf } from "../../application/services/decisions";
 import { openChannel } from "../../application/services/channels/wiring";
 import { cardView } from "../../domain/card-view";
@@ -73,7 +73,7 @@ onEachDatabase("one approval through a channel", (open) => {
   const receive = async (request: SignedRequest) => {
     const inbound = await fake.adapter.chat!.receive(await opening(slack), request, new Date());
     if (inbound.kind !== "click") return false;
-    const id = createHash("sha256").update(`${slack.id}.${inbound.delivery}`).digest("hex").replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, "$1-$2-5$3-8$4-$5"), at = new Date();
+    const id = factId(CHANNEL_INBOUND_TOPIC, slack.id, inbound.delivery), at = new Date();
     return work(({ outbox }) => outbox.enqueueOnce({ id, organizationId: w.org, topic: CHANNEL_INBOUND_TOPIC, aggregateType: "channel", aggregateId: slack.id, orderingKey: inbound.clickKey, payloadJson: inbound as unknown as JsonValue,
       availableAt: at, attempts: 0, status: "pending", leaseOwner: null, leaseUntil: null, lastError: null, createdAt: at, processedAt: null }));
   };
@@ -141,7 +141,13 @@ onEachDatabase("one approval through a channel", (open) => {
     const again = async () => { await work(({ channels }) => channels.refreshRequest(w.org, request.id, new Date())); await deliver(); };
     await share("never"); await again();
     expect(card("U-BOB")).toMatchObject({ buttons: ["open"], text: expect.not.stringContaining("Refund") });
-    await share("stated"); await store.sql("update memberships set signed_in_at = now() - interval '15 days' where id = ?", [w.carol.membershipId]); await again();
+    await share("stated"); await again();
+    expect(card("U-BOB").buttons.length).toBe(3);
+    // A removed agent keeps its grants and its open approvals.
+    const agent = async (enabled: boolean) => { await store.sql("update agents set enabled = ? where id = ?", [enabled, w.agentId]); await again(); };
+    await agent(false);
+    expect(card("U-BOB")).toMatchObject({ buttons: ["open"], text: expect.not.stringContaining("Refund") });
+    await agent(true); await store.sql("update memberships set signed_in_at = now() - interval '15 days' where id = ?", [w.carol.membershipId]); await again();
     expect([card("U-BOB").buttons.length, card("U-CAROL").text]).toEqual([3, expect.stringContaining("You have not signed in to Agent Taskbay for two weeks.")]);
     await work(({ channels }) => channels.endLinks([bob], new Date()));
     await deliver();
@@ -150,6 +156,20 @@ onEachDatabase("one approval through a channel", (open) => {
     expect(card("U-CAROL").text).toContain("This is no longer shown here.");
     await store.sql("update channels set state = 'closing', heard_at = null"); await again();
     expect(card("U-CAROL").buttons).toEqual(["open"]);
+  });
+
+  it("says who asked and who wrote the version, with the names of the approval page", async () => {
+    const shown = async (person: PersonActor, requestId: string, revision: number) => { const account = await store.linked(slack.id, person.membershipId, `U-${randomUUID()}`);
+      return work(async (ports) => { await ports.channels.plan([store.card({ channelId: slack.id, accountId: account }, requestId, { revision })], new Date());
+        const [row] = await ports.channels.claim("slack", "w", now(), new Date(clock + 3_600_000), { pace: fake.adapter.pace, notices: 1 }); const facts = (await ports.cardFacts(row!, new Date()))!; return [facts.requestedBy, facts.writtenBy]; }); };
+    const agents = await asked();
+    expect(await shown(w.bob, agents.id, 1)).toEqual([null, null]);
+    await createDecisionService(w.options).revise({ principal: w.alice, requestId: agents.id, expectedRevision: 1, action: { kind: "send_message", text: "Yes, but only 20 EUR" } });
+    expect(await shown(w.carol, agents.id, 2)).toEqual([null, "alice"]);
+    await w.observe(working("named-chat"));
+    const theirs = await w.propose(w.alice, "named-chat", "x");
+    expect(await shown(await w.operator(`names-${randomUUID()}`), theirs.id, 1)).toEqual(["alice", "alice"]);
+    expect(await shown(await w.person(`strange-${randomUUID()}`), theirs.id, 1), "nobody is named to somebody who may not read it").toEqual([null, null]);
   });
 
   it("says why somebody may not decide", async () => {
@@ -174,15 +194,26 @@ onEachDatabase("one approval through a channel", (open) => {
         const [row] = await ports.channels.claim("slack", "w", now(), new Date(clock + 3_600_000), { pace: fake.adapter.pace, notices: 1 });
         await ports.channels.settle("w", row!, { row: { status: "skipped" } }, now()); return ports.notice(row!); }); };
     expect(await notice("test", null)).toMatchObject({ title: "T", stillUseful: true, agent: null });
-    expect(await notice("approval.requested", request.taskId, request.id)).toMatchObject({ stillUseful: true, agent: { name: "Agent", shareAction: "stated" } });
-    expect(await notice("task.assigned", request.taskId), "it is not his").toMatchObject({ stillUseful: false });
+    expect(await notice("test", null)).toMatchObject({ approval: null });
+    expect(await notice("approval.requested", request.taskId, request.id)).toMatchObject({ stillUseful: true, agent: { name: "Agent", shareAction: "stated" }, approval: { risk: "medium", expiresAt: request.expiresAt } });
+    expect(await notice("task.assigned", request.taskId), "it is not his").toMatchObject({ stillUseful: false, approval: null });
     expect(await notice("task.escalated", request.taskId)).toMatchObject({ stillUseful: true });
     await w.decide(w.carol, request, "reject"); await pause();
     expect(await notice("approval.expiring", request.taskId, request.id)).toMatchObject({ stillUseful: false });
     expect(await notice("approval.decided", request.taskId, request.id), "it only tells").toMatchObject({ stillUseful: true });
     await w.enabled(w.bob, false);
-    expect(await notice("approval.decided", request.taskId, request.id)).toMatchObject({ stillUseful: false, agent: null });
+    expect(await notice("approval.decided", request.taskId, request.id)).toMatchObject({ stillUseful: false, agent: null, approval: null });
     await w.enabled(w.bob, true);
+  });
+
+  it("knows when everyone else is told about a version, until that has happened", async () => {
+    const requestId = randomUUID(), due = new Date(Date.now() + 1_800_000), id = unansweredId(requestId, 2);
+    const event = { id, organizationId: w.org, topic: "test.waiting", aggregateType: "notification", aggregateId: requestId, orderingKey: null, payloadJson: {}, availableAt: due, attempts: 0, status: "pending" as const, leaseOwner: null, leaseUntil: null, lastError: null, createdAt: new Date(), processedAt: null };
+    const when = (revision: number, organizationId = w.org) => work((ports) => ports.everyoneElseAt(organizationId, requestId, revision));
+    expect(await when(2)).toBeNull();
+    expect([await work(({ outbox }) => outbox.enqueueOnce(event)), await work(({ outbox }) => outbox.enqueueOnce(event))]).toEqual([true, false]);
+    expect([await when(2), await when(1), await when(2, randomUUID())]).toEqual([due, null, null]);
+    for (const [status, expected] of [["processing", due], ["processed", null], ["failed", null]] as const) { await store.sql("update outbox_messages set status = ? where id = ?", [status, id]); expect(await when(2), status).toEqual(expected); }
   });
 
   it("opens no channel that is not allowed any more and no secret that was copied from another row, and has no adapter for what the operator did not open", async () => {

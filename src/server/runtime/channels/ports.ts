@@ -11,6 +11,7 @@ import { personActor, type Surface } from "../../application/ports/actor";
 import type { ChannelPorts, ChannelUnitOfWork } from "../../application/ports/channels";
 import type { DecisionPorts } from "../../application/ports/decisions";
 import { loadDecisionDetail } from "../../application/services/decisions";
+import { unansweredId } from "../../application/services/event-identity";
 import { enqueueNotificationEvent } from "../../application/services/notification-fanout";
 import type { CardFacts } from "../../domain/card-view";
 import { PRESSES_COUNT, SIGN_IN_TEXT, signInTooOld, type DeliveryRecord, type PersonalChannelKind } from "../../domain/channel-model";
@@ -67,13 +68,15 @@ export function channelPorts(em: EntityManager): ChannelPorts {
       if (!found || !detail || !revision) return undefined;
       const { request, decisions, executions } = detail, { channel, reader } = found;
       const facts: CardFacts = { clickKey: delivery.clickKey, revision: revision.number, edition: delivery.wanted, request, action: revision.action, agent: { name: "", shareAction: "never" },
-        person: null, decided: null, delivery: null, askedBefore: null, reply: delivery.reply as CardFacts["reply"], channel: { takesPresses: PRESSES_COUNT.has(channel.state), heard: channel.heardAt !== null } };
+        person: null, decided: null, delivery: null, askedBefore: null, requestedBy: null, writtenBy: null, reply: delivery.reply as CardFacts["reply"], channel: { takesPresses: PRESSES_COUNT.has(channel.state), heard: channel.heardAt !== null } };
       if (!reader?.ports.canRead(request.agentId, request.skillId)) return facts;
       const { agent, signedInAt } = await reader.ports.chat(request.organizationId, request.agentId, reader.actor.membershipId);
       // Handing it to somebody settles nothing, and an older "send it back" is not why a request ran out.
       const settled = ["approved", "rejected", "changes_requested"].includes(request.status) ? decisions.filter((decision) => decision.outcome !== "delegate").at(-1) : undefined;
       const sent = executions.at(-1), command = sent && await reader.ports.commands.findById(sent.organizationId, sent.commandId);
-      return { ...facts, agent, person: { why: await whyNot(reader, request, signedInAt, now) },
+      const people = await reader.shared.names(request.organizationId, [request.requesterUserId, revision.authorUserId].filter((id) => id !== null), []);
+      const name = (userId: string | null) => userId && (people[userId] ?? "Unknown user");
+      return { ...facts, agent, person: { why: await whyNot(reader, request, signedInAt, now) }, requestedBy: name(request.requesterUserId), writtenBy: name(revision.authorUserId),
         decided: settled ? { outcome: settled.outcome, by: await reader.shared.displayName(request.organizationId, settled.reviewerMembershipId) } : null,
         // From the message itself: the stored execution follows it only when somebody looks at the approval.
         delivery: command ? executionStatus(command.status) : null };
@@ -84,15 +87,22 @@ export function channelPorts(em: EntityManager): ChannelPorts {
       const notification = delivery.notificationId ? await notifications.find(delivery.organizationId, delivery.notificationId) : undefined;
       const reader = notification && (await open(delivery))?.reader;
       if (!notification) return undefined;
-      if (!reader) return { ...notification, stillUseful: false, agent: null };
-      if (!notification.taskId) return { ...notification, stillUseful: true, agent: null };
+      if (!reader) return { ...notification, stillUseful: false, agent: null, approval: null };
+      if (!notification.taskId) return { ...notification, stillUseful: true, agent: null, approval: null };
       const { organizationId, taskId, subjectId, kind } = notification, { membershipId } = reader.actor;
       const task = await reader.shared.tasks.findById(organizationId, taskId, false);
-      if (!task) return { ...notification, stillUseful: false, agent: null };
+      if (!task) return { ...notification, stillUseful: false, agent: null, approval: null };
+      const request = subjectId && kind.startsWith("approval.") ? await reader.ports.decisions.findRequest(organizationId, subjectId) : undefined;
       const done = asksToAct(kind) && notificationResolved(kind, { taskState: task.state, requestOpen: subjectId !== null && (await notifications.openRequests(organizationId, [subjectId], new Date())).has(subjectId),
         // Whoever had the task before is told that it moved, although it is not theirs any more.
         owned: kind === "task.escalated" || (await new MikroOrmWorkflowRepository(em).findAssignment(organizationId, taskId))?.assigneeMembershipId === membershipId });
-      return { ...notification, stillUseful: !done, agent: (await reader.ports.chat(organizationId, task.agentId, membershipId)).agent };
+      return { ...notification, stillUseful: !done, agent: (await reader.ports.chat(organizationId, task.agentId, membershipId)).agent,
+        approval: request && reader.ports.canRead(request.agentId, request.skillId) ? { risk: request.risk, expiresAt: request.expiresAt } : null };
+    },
+
+    async everyoneElseAt(organizationId, requestId, revision) {
+      const waiting = await outbox.findById(organizationId, unansweredId(requestId, revision));
+      return waiting?.status === "pending" || waiting?.status === "processing" ? waiting.availableAt : null;
     },
   };
 }
