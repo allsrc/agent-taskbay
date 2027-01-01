@@ -9,8 +9,12 @@ import { readConversationApprovals, readDecision } from "../../runtime/decisions
 import { createAuditService } from "../../runtime/audit";
 import { createNotificationFanout } from "../../runtime/notification-delivery";
 import { listInbox } from "../../runtime/notifications";
+import { eventDigest } from "../../application/services/event-identity";
+import { IGNORED_AT_ENDS_ESCAPED, conversationKey } from "../../domain/conversation";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, saying, working, type ApprovalWorld, type Target } from "./approvals.test.support";
+import { contextSql, laneSql } from "./conversation-sql";
+import { Migration0014_CommandAuthorship } from "./migrations/Migration0014_CommandAuthorship";
 import { AccessGrantEntity, DecisionExecutionEntity, DecisionRequestEntity, MembershipEntity, OutboxMessageEntity, SecurityAuditEntity, TaskCommandEntity } from "./entities";
 
 onEachDatabase("an open approval holds its conversation", (open, postgres) => {
@@ -50,6 +54,42 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     // A finished task holds nothing any more, even before a worker closes its request.
     expect(await refused(w.alice, { contextId: "ctx-open" })).toBeUndefined();
     await w.run(saying("ok"));
+  });
+
+  const IGNORED = JSON.parse(`"${IGNORED_AT_ENDS_ESCAPED}"`) as string;
+
+  it("refuses them whatever surrounds the ID of the conversation", async () => {
+    const request = await w.start(w.alice, "spelled", "Team-Chat");
+    for (const character of IGNORED) for (const contextId of [`${character}team-chat`, `TEAM-CHAT${character}`, `{${character} team-chat}`])
+      expect(await refused(w.bob, { contextId }), JSON.stringify(contextId)).toBe("409 approval_open");
+    await w.decide(w.admin, request, "reject"); await w.observe(working("spelled", "Team-Chat", "TASK_STATE_CANCELED"));
+  });
+
+  it("gives every ID the same key in SQL as in TypeScript, and its messages the same place in the queue", async () => {
+    const pieces = [...IGNORED, "A", "z", "Ä", "İ", "ß", "\u212a", "\"", "\\", "/", "<", "?", "'", "&", "-", "0", "\u007f", "\u200c", "\u2060", "\ue000", "😀"];
+    let seed = 1;
+    const next = (below: number) => { seed = seed * 48271 % 2147483647; return seed % below; };
+    const ids = Array.from({ length: 4000 }, () => Array.from({ length: 1 + next(7) }, () => pieces[next(pieces.length)]).join(""));
+    const rows = await w.orm.em.fork().getConnection().execute<Array<{ place: number; key: string | null; lane: string | null }>>(`select place::int, ${contextSql("id")} as key, ${laneSql("'agent'", contextSql("id"))} as lane
+      from jsonb_array_elements_text(?::jsonb) with ordinality as x(id, place) order by place`, [JSON.stringify(ids)]);
+    expect(rows).toHaveLength(ids.length);
+    for (const [index, { key, lane }] of rows.entries()) {
+      const expected = conversationKey(ids[index]);
+      expect({ key, lane }, JSON.stringify(ids[index])).toEqual(expected ? { key: expected, lane: `agent:${eventDigest({ scope: expected })}` } : { key: null, lane: null });
+    }
+  });
+
+  it("finds the tasks of a conversation through their index", async () => {
+    const statements: string[] = [];
+    await Migration0014_CommandAuthorship.prototype.up.call({ addSql: (statement: string) => { statements.push(statement); } } as never);
+    expect(statements.filter((statement) => statement.includes("idx_tasks_conversation"))).toEqual([`create index "idx_tasks_conversation" on "tasks" ("agent_id", (${contextSql('"remote_context_id"')}));`]);
+    const plan = await w.orm.em.fork().transactional(async (tx) => {
+      const run = (statement: string, args: unknown[] = []) => tx.getConnection().execute<Array<Record<string, string>>>(statement, args, "all", tx.getTransactionContext());
+      await run("set local enable_seqscan = off");
+      return (await run(`explain select id from tasks t where t.agent_id = ? and ${contextSql("t.remote_context_id")} = ${contextSql("?")}`, [w.agentId, "team-chat"])).map((row) => row["QUERY PLAN"]).join("\n");
+    });
+    // The condition on the ID is answered by the index too, not only the one on the agent.
+    expect(plan).toMatch(/idx_tasks_conversation[^]*Index Cond: .*btrim/);
   });
 
   it("holds messages also where people may review their own work", async () => {

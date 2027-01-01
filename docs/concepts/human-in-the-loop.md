@@ -69,7 +69,7 @@ Rules that make this safe:
 
 ### An open approval holds the conversation
 
-While an approval is pending and has not expired, Taskbay refuses messages to its conversation from everyone, administrators included: `409` with `error.kind` `approval_open`. It makes no difference whether a message names the waiting task, another task in the same conversation, only the conversation, or the task as a reference, because an agent with one session per conversation could take any of them as the answer. Conversation IDs are compared without regard to capital letters and surrounding spaces or braces, because an agent may do the same with a UUID. Forms, quick replies and AG-UI answers are messages too.
+While an approval is pending and has not expired, Taskbay refuses messages to its conversation from everyone, administrators included: `409` with `error.kind` `approval_open`. It makes no difference whether a message names the waiting task, another task in the same conversation, only the conversation, or the task as a reference, because an agent with one session per conversation could take any of them as the answer. Conversation IDs are compared without regard to capital letters, and without the braces, spaces and invisible characters around them that programming languages trim, because an agent may do the same. Forms, quick replies and AG-UI answers are messages too.
 
 The ways on are to decide the request, reject it, cancel the task, or start a new conversation. Canceling is never held. Anyone who may operate the agent can reject a request, whoever it is assigned to and whatever outcomes it allows: a rejection sends nothing and authorizes nothing, and it means that no request can lock a conversation.
 

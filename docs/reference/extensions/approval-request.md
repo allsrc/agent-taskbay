@@ -17,7 +17,7 @@
 While your request is open, Agent Taskbay sends nothing else to its conversation: ordinary messages are refused, and only an approved message can arrive. Agent Taskbay cannot stop an agent from
 acting without approval, though, and nothing forces an agent to ask ([#16](https://github.com/allsrc/agent-taskbay/issues/16) tracks an optional "approval required" policy).
 
-**Use a context ID of its own for each conversation.** An open request holds every task with the same `contextId`. An agent that uses one fixed context ID for all its work is held everywhere by one request. IDs that differ only in capital letters or surrounding spaces or braces count as one.
+**Use a context ID of its own for each conversation.** An open request holds every task with the same `contextId`. An agent that uses one fixed context ID for all its work is held everywhere by one request. IDs that differ only in capital letters, or in braces, spaces or invisible characters around them, count as one.
 
 **Keep IDs to 512 characters.** Agent Taskbay stores longer task, context, message and artifact IDs in a short form. It then shows the task and holds its conversation, but cannot address the task when it sends.
 
