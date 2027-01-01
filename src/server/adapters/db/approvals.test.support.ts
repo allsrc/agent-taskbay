@@ -8,12 +8,14 @@ import { personActor, systemActor, type PersonActor } from "../../application/po
 import type { OrganizationRole } from "../../application/ports/identity";
 import { APPROVAL_REQUEST_MEDIA_TYPE } from "../../application/services/agent-approval";
 import type { DecideInput, OpenDecisionInput } from "../../application/services/decisions";
+import { eventDigest } from "../../application/services/event-identity";
 import type { JsonValue } from "../../domain/persistence-model";
 import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
 import { createDecisionService } from "../../runtime/decisions";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { DatabaseApprovalGate } from "./approval-gate-repository";
 import type { DatabaseConfig } from "./config";
 import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { DecisionRequestEntity, MembershipEntity, TaskCommandEntity, TaskEntity } from "./entities";
@@ -31,9 +33,12 @@ export const working = (id: string, contextId = `ctx-${id}`, state = "TASK_STATE
 export const asking = (id: string, title = `Approve ${id}`, options: { contextId?: string; messageId?: string; history?: JsonValue[] } = {}): JsonValue => ({
   task: { id, contextId: options.contextId ?? `ctx-${id}`, history: options.history ?? [], status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: options.messageId ?? randomUUID(), role: "ROLE_AGENT",
     parts: [{ text: "May I?" }, { data: { title, risk: "high", action: { kind: "send_message", text: `Yes: ${title}` } }, mediaType: APPROVAL_REQUEST_MEDIA_TYPE }] } } } });
-export const saying = (text: string): JsonValue => ({ message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text }] } });
+/** The agent answers directly, in a conversation that it names or not. */
+export const saying = (text: string, contextId?: string): JsonValue => ({ message: { messageId: randomUUID(), role: "ROLE_AGENT", ...(contextId ? { contextId } : {}), parts: [{ text }] } });
+/** The message of a command as an agent returns it in the history of a task. */
+export const said = ({ messageId }: { messageId: string }): JsonValue => ({ messageId, role: "ROLE_USER", parts: [{ text: "as the agent remembers it" }] });
 
-export interface Target { taskId?: string; contextId?: string; config?: Record<string, unknown>; skillId?: string }
+export interface Target { taskId?: string; contextId?: string; config?: Record<string, unknown>; skillId?: string; messageId?: string; tenant?: string }
 
 /** One agent that asks for approvals, an administrator and three operators, on the real services. The agent's answers are given per message. */
 export async function approvalWorld(config: DatabaseConfig, directory: string) {
@@ -44,23 +49,42 @@ export async function approvalWorld(config: DatabaseConfig, directory: string) {
   await orm.migrator.up();
   const org = (await bootstrapDefaultLocalOrganization(createPersistenceRepositories(orm.em.fork()).organizations)).id;
   const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
+  const CARD = { skills: [{ id: "public" }, { id: "other" }], capabilities: { extensions: [{ uri: SKILL_ROUTING_EXTENSION }, { uri: APPROVAL_REQUEST_EXTENSION_URI }] } };
+  /** What the card of an agent says from now on. */
+  const publish = (agentId: string, more: Record<string, JsonValue> = {}, displayName = "Agent") => registry.recordDiscovery(agentId, { resolvedCardUrl: "https://agent.test/card", rawCardJson: {}, complianceJson: {}, digest: eventDigest({ ...CARD, ...more }),
+    signatureStatus: "unsigned", displayName, description: null, protocolSnapshotVersion: "1", normalizedCardJson: { ...CARD, ...more } } as never);
   const agent = await registry.add("https://agent.test/card");
-  await registry.recordDiscovery(agent.id, { resolvedCardUrl: agent.cardUrl, rawCardJson: {}, complianceJson: {}, digest: "d".repeat(64), signatureStatus: "unsigned", displayName: "Agent", description: null, protocolSnapshotVersion: "1",
-    normalizedCardJson: { skills: [{ id: "public" }, { id: "other" }], capabilities: { extensions: [{ uri: SKILL_ROUTING_EXTENSION }, { uri: APPROVAL_REQUEST_EXTENSION_URI }] } } } as never);
+  await publish(agent.id);
   const person = async (subject: string, role: OrganizationRole = "operator") =>
     personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, displayName: subject, organizationId: org, role }), "web");
   const admin = await person("admin", "admin");
-  const grant = (to: PersonActor, skillId: string | null = null, permission: "read" | "operate" = "operate") => orm.em.fork().transactional((tx) =>
-    createGrant(tx, admin, { subjectType: "membership", subjectId: to.membershipId, agentId: agent.id, skillId, permission }));
+  const grant = (to: PersonActor, skillId: string | null = null, permission: "read" | "operate" = "operate", agentId = agent.id) => orm.em.fork().transactional((tx) =>
+    createGrant(tx, admin, { subjectType: "membership", subjectId: to.membershipId, agentId, skillId, permission }));
   const operator = async (subject: string) => { const who = await person(subject); await grant(who); return who; };
   const [alice, bob, carol] = [await operator("alice"), await operator("bob"), await operator("carol")];
 
   /** What reached the agent, in order. */
   const delivered: Array<Record<string, JsonValue>> = [];
-  const send = async (who: PersonActor, text: string, to: Target = {}, key: string = randomUUID()) => {
-    const command = await acceptCommand(who, agent.id, { text, ...to }, key, options);
-    await pause(); // Later facts have a later time.
-    return command;
+  /** What people send to an agent, and what it reports about its tasks by itself. */
+  const at = (agentId: string) => ({
+    send: async (who: PersonActor, text: string, to: Target = {}, key: string = randomUUID()) => {
+      const command = await acceptCommand(who, agentId, { text, ...to }, key, options);
+      await pause(); // Later facts have a later time.
+      return command;
+    },
+    observe: async (event: JsonValue, extra: { origin?: "discovered"; skillId?: string; tenant?: string } = {}) => {
+      const view = await createTaskObserver({ organizationId: org, agentId, sessionId: randomUUID(), requestId: randomUUID(), source: "reconcile", ...extra }, { ...options, sourceKey: randomUUID() })(event);
+      await pause();
+      return view;
+    },
+  });
+  const { send, observe } = at(agent.id);
+  /** A second agent that the same people may work with. Agents choose their IDs themselves, so it can use those of the first one. */
+  const another = async () => {
+    const { id } = await registry.add("https://another.test/card");
+    await publish(id, {}, "Another");
+    for (const who of [alice, bob, carol]) await grant(who, null, "operate", id);
+    return { agentId: id, ...at(id) };
   };
   /** Dispatches the next message. The agent answers with `answer`; an error stands for a connection that broke after sending. */
   const run = async (answer: JsonValue | Error, justBefore?: () => Promise<unknown>) => {
@@ -74,16 +98,24 @@ export async function approvalWorld(config: DatabaseConfig, directory: string) {
     await pause();
     return ran;
   };
-  const observe = async (event: JsonValue, extra: { origin?: "discovered"; skillId?: string } = {}) => {
-    const view = await createTaskObserver({ organizationId: org, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID(), source: "reconcile", ...extra }, { ...options, sourceKey: randomUUID() })(event);
-    await pause();
-    return view;
-  };
   const task = (remote: string) => orm.em.fork().findOneOrFail(TaskEntity, { remoteTaskId: remote });
   const command = (id: string) => orm.em.fork().findOneOrFail(TaskCommandEntity, { id });
   const request = (id: string) => orm.em.fork().findOneOrFail(DecisionRequestEntity, { id });
   /** The newest request on a task. */
   const latest = async (remote: string) => (await orm.em.fork().find(DecisionRequestEntity, { taskId: (await task(remote)).id }, { orderBy: { createdAt: "desc" }, limit: 1 }))[0];
+  /** Who caused the work on each of these tasks, which are asked for together, as a list does. */
+  const causes = async (taskIds: string[]) => {
+    const names = new Map([admin, alice, bob, carol].map((who) => [who.userId, who.displayName]));
+    const found = await new DatabaseApprovalGate(orm.em.fork()).contributors(org, taskIds);
+    return taskIds.map((id) => (found.get(id) ?? []).map(({ userId, started }) => `${names.get(userId)}: ${started ? "starter" : "sender"}`));
+  };
+  const contributors = async (remote: string) => (await causes([(await task(remote)).id]))[0];
+  /** Why the server does not take a message from this person there, or undefined. */
+  const refused = (who: PersonActor, to: Target) => send(who, "yes, go ahead", to).then(() => undefined, (error: { status: number; kind?: string }) => error.kind ?? `status ${error.status}`);
+  /** Every message whose outcome is unknown was sent more than a day ago, so it started nothing that is found from now on. */
+  const aged = () => { const dayBefore = new Date(Date.now() - 25 * HOUR); return orm.em.fork().nativeUpdate(TaskCommandEntity, { status: "uncertain" }, { createdAt: dayBefore, dispatchedAt: dayBefore }); };
+  /** After a test: nothing waits in the queue, and no lost message is a possible start of a task in the next test. */
+  const tidy = async () => { while (await run(saying("Done"))) { /* All of them. */ } await aged(); };
   /** `who` starts a task and the agent asks for an approval. */
   const start = async (who: PersonActor, id: string, contextId?: string) => {
     await send(who, `start ${id}`, contextId ? { contextId } : {});
@@ -117,7 +149,7 @@ export async function approvalWorld(config: DatabaseConfig, directory: string) {
   const runOut = (id: string) => rewrite(id, "expires_at", new Date());
   const expire = async (id: string) => { await runOut(id); await service().expireDue(); await pause(); };
   const enabled = (who: PersonActor, on: boolean) => orm.em.fork().nativeUpdate(MembershipEntity, { id: who.membershipId }, { enabled: on });
-  return { orm, store, options, org, agentId: agent.id, admin, alice, bob, carol, person, operator, grant, enabled, delivered, send, run, observe, task, command, request, latest, start, service, decide, propose, rewrite, runOut, expire };
+  return { orm, store, options, org, agentId: agent.id, admin, alice, bob, carol, person, operator, grant, enabled, registry, publish, at, another, delivered, send, run, observe, task, command, request, latest, causes, contributors, refused, aged, tidy, start, service, decide, propose, rewrite, runOut, expire };
 }
 export type ApprovalWorld = Awaited<ReturnType<typeof approvalWorld>>;
 
