@@ -62,12 +62,16 @@ export interface SignedRequest { header(name: string): string | null; body: Uint
 
 /**
  * Translates between Taskbay and one platform. It sees no requests, people or grants, so it cannot decide anything. It never repeats a call by
- * itself. Its answers hold codes of ours only. What the platform itself said, such as the name of an error, goes into the log of the process,
- * because a code says less, and never with a secret, an address of a person or a text of a message.
+ * itself. Its answers hold codes of ours only. A code says less than the platform did, so the platform's own name or number of an error goes into
+ * the log of the process. Its sentence never does, because platforms repeat the address or the conversation of the call in it. Nothing else of a
+ * call or a request belongs there, also when it was refused: no secret, click key, address, reason or other text.
  */
 export interface ChannelAdapter {
   readonly kind: PersonalChannelKind;
-  /** Chat 1, email 20. */
+  /**
+   * Chat 1, email 20. One message has to hold them all, each with its link, however long their texts are, because one answer counts for every one.
+   * What does not fit must not count as sent, so this is a number that always fits.
+   */
   readonly noticesPerMessage: number;
   /** The shortest time between two calls that post, and between two that update, for the whole channel. */
   readonly pace: { readonly postMs: number; readonly updateMs: number };

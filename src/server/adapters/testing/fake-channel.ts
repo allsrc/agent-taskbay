@@ -11,7 +11,9 @@ const EMOJI = /:(?!\d\d:)[a-z0-9_+'-]+:/;
 interface Shown { ref: MessageRef; text: string; labels: string[]; preview: string; buttons: Button[]; value: string;
   /** What nobody sees: the addresses behind the buttons, and which edition of a card it is. */
   behind: string }
-type Answer = { status: number; retryAfterMs?: number; error?: "login" | "forbidden" | "nobody" | "guest" | "no_person" | "bad_message" | "no_message" | "no_conversation"; words?: string };
+type Answer = { status: number; retryAfterMs?: number; error?: "login" | "forbidden" | "nobody" | "guest" | "no_person" | "bad_message" | "no_message" | "no_conversation";
+  /** What it says beside an error. Like a real platform it repeats whom or which conversation the call was about, so nobody logs it. */
+  words?: string };
 /** Nothing left this process, or the answer never came. */
 class Unanswered extends Error { constructor(readonly sent: boolean) { super("No answer."); } }
 /** What the platform does to one outbound connection. */
@@ -50,28 +52,28 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
 
   // ---- the platform
 
-  /** One request to the platform. `work` is what it does when it accepts. `posts`: it is about a message. Whoever may not write can still sign in. */
-  async function call(open: OpenChannel, signal: AbortSignal, work: () => Answer, posts: boolean): Promise<Answer> {
+  /** One request to the platform. `work` is what it does when it accepts, `about` the person or the conversation. `posts`: it is about a message. Whoever may not write can still sign in. */
+  async function call(open: OpenChannel, signal: AbortSignal, work: () => Answer, about: string, posts: boolean): Promise<Answer> {
     if (mail && open.config.host !== config.host) throw new Unanswered(false);
     calls++;
-    const now = fault?.left && (posts || fault.kind !== "posting-forbidden") ? fault.kind : undefined;
+    const words = `${PLATFORM_TEXT} ${about}`, now = fault?.left && (posts || fault.kind !== "posting-forbidden") ? fault.kind : undefined;
     if (fault && now) fault.left--;
     if (signal.aborted || now === "not-connected") throw new Unanswered(false);
     if (now === "silent") return new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Unanswered(true)), { once: true }));
-    if (now === "login-refused" || open.secret.token !== channel.secret.token || (kind === "teams" && open.config[home] !== config[home])) return { status: 401, error: "login", words: PLATFORM_TEXT };
-    if (now === "wait") return { status: 429, ...(mail ? {} : { retryAfterMs: WAIT_MS }), words: PLATFORM_TEXT };
-    if (now === "server-error") return { status: 500, words: PLATFORM_TEXT };
+    if (now === "login-refused" || open.secret.token !== channel.secret.token || (kind === "teams" && open.config[home] !== config[home])) return { status: 401, error: "login", words };
+    if (now === "wait") return { status: 429, ...(mail ? {} : { retryAfterMs: WAIT_MS }), words };
+    if (now === "server-error") return { status: 500, words };
     const errors: Partial<Record<Fault, Answer["error"]>> = { "posting-forbidden": "forbidden", "person-gone": "no_person", "message-refused": "bad_message", "message-gone": "no_message", "conversation-gone": "no_conversation" };
-    if (now && errors[now]) return { status: 400, error: errors[now], words: PLATFORM_TEXT };
+    if (now && errors[now]) return { status: 400, error: errors[now], words };
     const answer = work();
     if (now === "accepted-then-lost") throw new Unanswered(true);
-    return answer;
+    return { words, ...answer };
   }
   const accept = (ref: MessageRef, content: Omit<Shown, "ref">, replace: boolean): Answer => {
     // The platform refuses what is too long, so an adapter that forgets to cut fails the suite.
-    if (content.text.split("\n").some((line) => line.length > LIMIT) || content.preview.length > LIMIT) return { status: 400, error: "bad_message", words: PLATFORM_TEXT };
+    if (content.text.split("\n").some((line) => line.length > LIMIT) || content.preview.length > LIMIT) return { status: 400, error: "bad_message" };
     const at = messages.findIndex(({ ref: known }) => known.message === ref.message);
-    if (replace && at < 0) return { status: 400, error: "no_message", words: PLATFORM_TEXT };
+    if (replace && at < 0) return { status: 400, error: "no_message" };
     const shown = { ref, ...content, text: content.text.replace(new RegExp(EMOJI, "g"), "\u263A") };
     if (replace) messages[at] = shown; else messages.push(shown);
     return { status: 200 };
@@ -84,18 +86,18 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
   const FAILED: Readonly<Record<NonNullable<Answer["error"]>, Failed>> = { login: { kind: "broken", code: "login_refused", checkShows: true }, forbidden: { kind: "broken", code: "posting_forbidden", checkShows: false },
     nobody: { kind: "unreachable", code: "nobody_found" }, guest: { kind: "unreachable", code: "not_a_member" }, no_person: { kind: "unreachable", code: mail ? "address_refused" : "person_gone" }, bad_message: { kind: "refused", code: "message_refused" }, no_message: { kind: "refused", code: "message_gone" }, no_conversation: { kind: "moved" } };
   /** The answer of the platform in our own words, or null when it was fine. */
-  async function ask(open: OpenChannel, signal: AbortSignal, work: () => Answer, posts = false): Promise<Failed | null> {
+  async function ask(open: OpenChannel, signal: AbortSignal, work: () => Answer, about = "", posts = false): Promise<Failed | null> {
     try {
-      const answer = await call(open, signal, work, posts);
-      // The code says less than the platform did. The log keeps its words, and never a secret or what the call was about.
-      if (answer.status !== 200) console.warn(`[agent-taskbay] ${kind} refused a call: ${answer.status} ${answer.error ?? ""} ${answer.words ?? ""}`);
+      const answer = await call(open, signal, work, about, posts);
+      // The code says less than the platform did. The log keeps the number and the name of the error, and never the words.
+      if (answer.status !== 200) console.warn(`[agent-taskbay] ${kind} refused a call: ${answer.status} ${answer.error ?? ""}`);
       if (answer.status === 429) return { kind: "later", afterMs: answer.retryAfterMs ?? MAIL_WAIT_MS };
       if (answer.status >= 500) return { kind: "retry", code: "no_answer", mayHaveArrived: true };
       return answer.error ? FAILED[answer.error] : null;
     } catch (error) { return { kind: "retry", code: error instanceof Unanswered && !error.sent ? "not_connected" : "no_answer", mayHaveArrived: !(error instanceof Unanswered) || error.sent }; }
   }
   const publish = async (open: OpenChannel, conversation: string, content: Omit<Shown, "ref">, signal: AbortSignal, existing?: MessageRef) => {
-    const ref = existing ?? { conversation, message: `M-${randomUUID()}` }, failed = await ask(open, signal, () => accept(ref, content, Boolean(existing)), true);
+    const ref = existing ?? { conversation, message: `M-${randomUUID()}` }, failed = await ask(open, signal, () => accept(ref, content, Boolean(existing)), conversation, true);
     return failed ?? { kind: "sent" as const, message: mail ? null : ref };
   };
   const card = (view: CardView): Omit<Shown, "ref"> => ({ behind: JSON.stringify([view.url, view.edition]), preview: [view.heading, oneLine(view.agentName, 200)].filter(Boolean).join(", "), value: `${view.clickKey}.${view.revision}`,
@@ -164,7 +166,7 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
     async locate(open, who, signal) {
       if (mail) return (open.config.domains as string[]).some((domain) => who.endsWith(`@${domain}`)) ? { kind: "located", externalId: who, address: { conversation: who }, label: who } : { kind: "unreachable", code: "wrong_domain" };
       const externalId = people[who] ?? Object.values(people).find((id) => id === who);
-      const failed = await ask(open, signal, () => externalId ? { status: 200 } : { status: 400, error: guests.includes(who) ? "guest" : "nobody", words: PLATFORM_TEXT });
+      const failed = await ask(open, signal, () => externalId ? { status: 200 } : { status: 400, error: guests.includes(who) ? "guest" : "nobody" }, who);
       return failed ?? { kind: "located", externalId: externalId!, address: { conversation: `D-${externalId}` }, label: `Label of ${externalId}` };
     },
     notify: (open, address, notices, signal) => publish(open, address.conversation, notice(notices), signal),

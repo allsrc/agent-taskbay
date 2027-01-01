@@ -29,7 +29,8 @@ export const kindAllowed = (allowed: ChannelsAllowed, kind: ChannelKind): boolea
 /**
  * Everything that can be wrong with a channel, a link or a message, in one closed list of our own words: the type of `code`, `problem` and
  * `errorCode` everywhere. Each stands for one sentence that a person reads (`src/lib/channel-problems.ts`), so a new one is added here and
- * there, and there is no second one for the same thing. What a platform itself said is never stored or shown. It belongs in the log.
+ * there, and there is no second one for the same thing. What a platform itself said is never stored or shown. The name or the number of its error
+ * belongs in the log.
  */
 export type ProblemCode =
   // About the whole channel.

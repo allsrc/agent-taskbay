@@ -1,3 +1,4 @@
+import { format } from "node:util";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cardView, oneLine, type CardFacts, type CardView } from "../../domain/card-view";
 import { FOUND_NAMES, type Address, type Json, type MessageRef, type ProblemCode } from "../../domain/channel-model";
@@ -9,7 +10,10 @@ import { InboundRefused, type Accepted, type ChannelAdapter, type Failed, type I
  */
 export type Fault = "wait" | "accepted-then-lost" | "server-error" | "silent" | "not-connected" | "login-refused" | "posting-forbidden" | "person-gone" | "message-refused" | "message-gone" | "conversation-gone";
 export const WAIT_MS = 7000;
-/** Every error answer of a stand-in contains this text. An adapter may write it into the log, and never answers with it. */
+/**
+ * Every error answer of a stand-in says this beside the name or the number of the error, and after it the address or the conversation that the call
+ * was about, as real platforms do. An adapter neither answers with it nor writes it into the log.
+ */
 export const PLATFORM_TEXT = "words-of-the-platform";
 export type Button = "approve" | "reject" | "probe" | "open";
 /** `empty`: signed with an empty secret, as anybody can. */
@@ -106,7 +110,7 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     const saved = (over: Partial<OpenChannel>): OpenChannel => ({ ...h.channel, version: ++version, ...over });
     /** Secrets that the platform does not know. */
     const replaced = (): Json => Object.fromEntries(Object.entries(h.channel.secret).map(([name, value]) => [name, typeof value === "string" ? `${value}-of-somebody-else` : value]));
-    beforeEach(async () => { logged = []; for (const level of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, level).mockImplementation((...words: unknown[]) => { logged.push(words.map(String).join(" ")); }); h = await start(); ({ version } = h.channel); });
+    beforeEach(async () => { logged = []; for (const level of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, level).mockImplementation((...words: unknown[]) => { logged.push(format(...words)); }); h = await start(); ({ version } = h.channel); });
     afterEach(async () => { vi.restoreAllMocks(); await h.close(); });
     const chat = () => h.adapter.chat;
     type Way = [name: "notify" | "post" | "update" | "check" | "locate", call: (signal: AbortSignal) => Promise<Sent | Located | { kind: "ok" }>];
@@ -117,6 +121,12 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       if (!chat()) return all;
       const ref = await post();
       return [...all, ["post", (stop) => chat()!.post(channel, h.address, sampleCard(h.adapter), stop)], ["update", (stop) => chat()!.update(channel, ref, sampleCard(h.adapter, { edition: 2 }), stop)]];
+    };
+    /** Nothing of the channel, a person or a message, and not what the platform said. */
+    const logHoldsNone = (texts: readonly string[]) => {
+      const log = logged.join("\n");
+      for (const text of [PLATFORM_TEXT, ...Object.values(h.channel.secret).filter((value): value is string => typeof value === "string" && value.length > 0), ...texts]) expect(log).not.toContain(text);
+      expect(log).not.toMatch(/authorization|bearer/i);
     };
     const works = async () => { for (const [name, call] of await ways()) expect((await call(signal())).kind, name).toMatch(/^(ok|sent|located)$/); };
     /** Every way with a channel that the platform does not serve, right after one that works. */
@@ -195,17 +205,16 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     });
 
     it("4. answers with nothing that the platform said, and leaves that in the log, without a secret, an address or a text", async () => {
-      const results: unknown[] = [], all = await ways();
-      logged = []; h.platform.fail("message-refused", 1); await h.adapter.notify(h.channel, h.address, [sampleNotice()], signal());
-      expect(logged, "only the log can tell what was wrong with it").not.toEqual([]);
+      const results: unknown[] = [], all = await ways(), before = logged.length;
+      h.platform.fail("message-refused", 1); await h.adapter.notify(h.channel, h.address, [sampleNotice()], signal());
+      expect(logged.length, "only the log can tell what was wrong with it").toBeGreaterThan(before);
       for (const fault of ["wait", "server-error", "login-refused", "posting-forbidden", "person-gone", "message-refused", "conversation-gone", "accepted-then-lost"] as const) {
         h.platform.fail(fault, Infinity);
         for (const [, call] of all) results.push(await call(signal()));
       }
-      const answers = JSON.stringify(results), log = logged.join("\n");
-      for (const secret of Object.values(h.channel.secret).filter((value): value is string => typeof value === "string" && value.length > 0)) expect(answers + log).not.toContain(secret);
-      expect(answers + log).not.toMatch(/authorization|bearer/i); expect(answers).not.toContain(PLATFORM_TEXT);
-      for (const text of [h.who, h.address.conversation, sampleNotice().title, "Refund agent", "Refund 40 EUR", "The parcel was lost."]) expect(log).not.toContain(text);
+      logHoldsNone([h.who, h.address.conversation, sampleNotice().title, "Refund agent", "Refund 40 EUR", "The parcel was lost.", ...(chat() ? [sampleCard(h.adapter).clickKey] : [])]);
+      // Nor do the answers.
+      logged = [JSON.stringify(results)]; logHoldsNone([]);
     });
 
     it("5. sends a notice as it is, whatever the text would mean to the platform", async () => {
@@ -244,12 +253,16 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       if (preview.includes("\u05E1")) expect(preview).toContain(agent);
     });
     it("5. puts as many notices into one message as it says", async () => {
-      const notices = Array.from({ length: Math.min(h.adapter.noticesPerMessage, 3) }, (_, index) => sampleNotice({ title: `Notice ${index}`, facts: [["Agent", `Agent number ${index}`]], url: `https://taskbay.test/tasks/number-${index}` })), before = h.platform.messages().length;
-      expect((await h.adapter.notify(h.channel, h.address, notices, signal())).kind).toBe("sent");
-      expect(h.platform.messages().length - before).toBe(1);
-      const { text, sent } = shown();
-      // Each with its own fact under it, and its own link.
-      notices.forEach(({ title, facts, url }, index) => { const from = text.indexOf(title), to = index + 1 < notices.length ? text.indexOf(notices[index + 1]!.title) : text.length; expect(from, title).toBeGreaterThanOrEqual(0); expect(text.slice(from, to)).toContain(facts[0]![1]); expect(sent).toContain(url); });
+      const count = h.adapter.noticesPerMessage;
+      // Short ones, and ones that are much too long: all of them count as sent.
+      for (const rest of ["", ` ${"x".repeat(5000)}`]) {
+        const notices = Array.from({ length: count }, (_, index) => { const nth = `${index + 1} of ${count}`; return { title: `Notice ${nth}`, agent: `Agent ${nth}`, url: `https://taskbay.test/tasks/${index + 1}-of-${count}` }; }), before = h.platform.messages().length;
+        expect((await h.adapter.notify(h.channel, h.address, notices.map(({ title, agent, url }) => sampleNotice({ title: title + rest, facts: [["Agent", agent + rest]], url })), signal())).kind).toBe("sent");
+        expect(h.platform.messages().length - before).toBe(1);
+        const { text, sent } = shown(), starts = [...notices.map(({ title }) => text.indexOf(title)), text.length];
+        // Each with its own fact under it, and its own link.
+        notices.forEach(({ title, agent, url }, index) => { expect(starts[index], title).toBeGreaterThanOrEqual(0); expect(text.slice(starts[index], starts[index + 1])).toContain(agent); expect(sent).toContain(url); });
+      }
     });
     it("5. finds a person by what one types", async () => {
       const located = await h.adapter.locate(h.channel, h.who, signal());
@@ -347,42 +360,46 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     it("9. reads a press: whose card, which version, who, what, why and where", async ({ skip }) => {
       skip(!chat(), NO_CHAT);
       const card = sampleCard(h.adapter), ref = await post(card), located = await h.adapter.locate(h.channel, h.who, signal());
-      const yes = h.platform.press(ref, "approve"), no = h.platform.press(ref, "reject", { reason: "Too much" });
+      const yes = h.platform.press(ref, "approve"), no = h.platform.press(ref, "reject", { reason: "Overpriced" });
       const first = await receive(yes), second = await receive(no);
       expect(first).toEqual({ kind: "click", delivery: expect.any(String), externalId: located.kind === "located" ? located.externalId : "", clickKey: card.clickKey, revision: 2, approve: true, reason: "", message: ref });
-      expect(second).toMatchObject({ approve: false, reason: "Too much", clickKey: card.clickKey });
-      expect(await receive(h.platform.press(ref, "approve", { reason: "Looks right" })), "a reason counts for both").toMatchObject({ approve: true, reason: "Looks right" });
+      expect(second).toMatchObject({ approve: false, reason: "Overpriced", clickKey: card.clickKey });
+      expect(await receive(h.platform.press(ref, "approve", { reason: "Affordable, as agreed" })), "a reason counts for both").toMatchObject({ approve: true, reason: "Affordable, as agreed" });
       expect(await receive(yes), "a repeat is the same press").toEqual(first);
       const found = await h.adapter.check({ ...h.channel, config: h.typed }, signal());
       expect(await receive(yes, { ...h.channel, config: { ...h.typed, ...(found.kind === "ok" ? found.config : {}) } }), "with nothing stored but what was typed and found").toEqual(first);
       const third = await receive(h.platform.press(ref, "approve"));
       expect(new Set([first, second, third].map((inbound) => inbound.kind === "click" && inbound.delivery)).size).toBe(3);
       expect(await receive(h.platform.press(ref, "approve", { by: "somebody-else" }))).toMatchObject({ kind: "click", externalId: "somebody-else" });
+      logHoldsNone(["Overpriced", "Affordable", ref.conversation, card.clickKey]);
     });
 
     it("10. refuses what the platform did not send", async ({ skip }) => {
       skip(!chat(), NO_CHAT);
-      const ref = await post();
-      for (const forge of ["signature", "empty", "old", "app", "tenant"] as const) await expect(receive(h.platform.press(ref, "approve", { forge })), forge).rejects.toBeInstanceOf(InboundRefused);
+      // One word, so that it would be found in a body that is encoded too.
+      const card = sampleCard(h.adapter), ref = await post(card), reason = "Overpriced";
+      for (const forge of ["signature", "empty", "old", "app", "tenant"] as const) await expect(receive(h.platform.press(ref, "approve", { forge, reason })), forge).rejects.toBeInstanceOf(InboundRefused);
       // Only then the channel is read again, because its secret may be another one by now.
-      await expect(receive(h.platform.press(ref, "approve", { forge: "signature" }))).rejects.toMatchObject({ status: 401 });
+      await expect(receive(h.platform.press(ref, "approve", { forge: "signature", reason }))).rejects.toMatchObject({ status: 401 });
       // In a group everybody could press.
-      expect(await receive(h.platform.press(ref, "approve", { forge: "group" })).catch((error: unknown) => error instanceof InboundRefused ? "refused" : error)).toSatisfy((answer: unknown) => answer === "refused" || (answer as Inbound).kind === "ignored");
-      const real = h.platform.press(ref, "approve"), other = (body: string): SignedRequest => ({ header: (name) => real.header(name), body: new TextEncoder().encode(body) });
+      expect(await receive(h.platform.press(ref, "approve", { forge: "group", reason })).catch((error: unknown) => error instanceof InboundRefused ? "refused" : error)).toSatisfy((answer: unknown) => answer === "refused" || (answer as Inbound).kind === "ignored");
+      const real = h.platform.press(ref, "approve", { reason }), other = (body: string): SignedRequest => ({ header: (name) => real.header(name), body: new TextEncoder().encode(body) });
       for (const body of ["", "{}", "not the format", JSON.stringify([1])]) await expect(receive(other(body)), body).rejects.toBeInstanceOf(InboundRefused);
       await expect(receive({ header: () => null, body: real.body }), "no headers").rejects.toBeInstanceOf(InboundRefused);
       const empty = (values: OpenChannel["config"]) => Object.fromEntries(Object.keys(values).map((key) => [key, ""]));
       for (const channel of [saved({ secret: {} }), saved({ config: {} }), saved({ secret: empty(h.channel.secret), config: empty(h.channel.config) })]) await expect(receive(real, channel), "nothing to compare with").rejects.toBeInstanceOf(InboundRefused);
       // Anybody can sign with nothing.
       for (const secret of [{}, empty(h.channel.secret)]) await expect(receive(h.platform.press(ref, "approve", { forge: "empty" }), saved({ secret })), `signed with an empty secret, for ${JSON.stringify(secret)}`).rejects.toBeInstanceOf(InboundRefused);
+      logHoldsNone([reason, ref.conversation, card.clickKey]);
     });
 
     it("10. refuses a press that is signed with a secret that was replaced", async ({ skip }) => {
       skip(!chat(), NO_CHAT); skip(Boolean(h.ownSignature), "No secret of the channel proves a press.");
-      const press = h.platform.press(await post(), "approve");
+      const card = sampleCard(h.adapter), ref = await post(card), press = h.platform.press(ref, "approve", { reason: "Overpriced" });
       expect((await receive(press)).kind).toBe("click");
       await expect(receive(press, saved({ secret: replaced() })), "as a wrong signature").rejects.toMatchObject({ status: 401 });
       expect((await receive(press)).kind).toBe("click");
+      logHoldsNone(["Overpriced", ref.conversation, card.clickKey]);
     });
 
     it("11. ignores the button of a test and what it does not know, and never answers with a result", async ({ skip }) => {
