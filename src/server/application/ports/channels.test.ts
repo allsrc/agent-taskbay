@@ -3,7 +3,7 @@ import type * as browser from "../../../shared/channel-types";
 import type { CardView } from "../../domain/card-view";
 import type * as domain from "../../domain/channel-model";
 import type { Decider } from "../services/channels/wiring";
-import { IS_CHAT, type Surface } from "./actor";
+import { IS_CHAT } from "./actor";
 import { InboundRefused, type ChannelAdapter } from "./channels";
 import type { Principal } from "./identity";
 
@@ -13,7 +13,7 @@ export const webhook: ChannelAdapter["kind"] = "webhook";
 // @ts-expect-error The buttons need the text of the action.
 export const card: CardView["decide"] = [];
 // @ts-expect-error A new way in has to say whether it is a chat.
-export const chats: Readonly<Record<Surface, boolean>> = { web: false, "ag-ui": false, slack: true };
+export const chats: typeof IS_CHAT = { web: false, "ag-ui": false, slack: true };
 export const decide = (service: Decider, principal: Principal) => service.decide({
   // @ts-expect-error Somebody without a way in cannot decide.
   principal, requestId: "", outcome: "approve", rationale: "", expectedRevision: 1, idempotencyKey: "" });

@@ -63,11 +63,11 @@ const NOT_THERE: ReadonlySet<NotificationKind> = new Set(["approval.not_sent", "
  * Whether what a notification asked its reader for is done: the approval request is closed, or the agent no longer waits for a person, also
  * after an approved text that did not reach it. A task
  * that was assigned or escalated asks its owner for more than one answer, so that is done when the task is finished or no longer the reader's.
- * A test asks for nothing, and neither does a channel.
+ * A test asks for nothing, and neither does a channel, which has no task.
  */
 export function notificationResolved(kind: NotificationKind, now: { requestOpen: boolean; taskState: string | null; owned: boolean }): boolean {
   if (kind.startsWith("approval.") && !NOT_THERE.has(kind)) return !now.requestOpen;
-  if (kind === "test" || kind.startsWith("channel.") || now.taskState === null) return false;
+  if (kind === "test" || now.taskState === null) return false;
   if (kind === "task.needs_input" || NOT_THERE.has(kind)) return !waitingTask(now.taskState);
   return terminalTask(now.taskState) || ((kind === "task.assigned" || kind === "task.escalated") && !now.owned);
 }
