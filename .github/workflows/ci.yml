@@ -122,7 +122,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@v5
       - run: helm lint deploy/helm/agent-taskbay --set secrets.values.A2A_DATABASE_URL=postgresql://u:p@h/d
       - run: docker build --target web --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:22.19.0-bookworm-slim -t agent-taskbay-web:ci .
       - run: docker build --target worker --build-arg NODE_IMAGE=public.ecr.aws/docker/library/node:22.19.0-bookworm-slim -t agent-taskbay-worker:ci .
