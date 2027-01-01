@@ -13,7 +13,7 @@ const HOST = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9]
 
 /**
  * The kinds of channel that `A2A_CHANNELS` opens, for example `slack,webhook,email:smtp.example.com`. Unset means none. Runs when the web
- * process and the worker start, and throws one sentence about the first thing that is wrong.
+ * process and the worker start, and throws one sentence about the first thing that is wrong. Then the worker ends, and Next.js answers 500.
  */
 export function channelsAllowed(environment: Environment = process.env): ChannelsAllowed {
   const testOrigin = testOriginOf(environment);
