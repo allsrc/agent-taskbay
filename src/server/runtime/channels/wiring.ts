@@ -4,6 +4,7 @@ import { systemActor, type SystemReason } from "../../application/ports/actor";
 import type { Adapters, ChannelAdapter } from "../../application/ports/channels";
 import type { ChannelWiring } from "../../application/services/channels/wiring";
 import { kindAllowed, type ChannelsAllowed, type PersonalChannelKind } from "../../domain/channel-model";
+import { linkCodeRateLimit } from "../rate-limit";
 import { channelsAllowed, consoleOrigin } from "./config";
 import { channelUnitOfWork } from "./ports";
 
@@ -22,6 +23,8 @@ export function channelAdapters(allowed: ChannelsAllowed): Adapters {
 let adapters: Adapters | undefined;
 
 /** What the channel services of a process work with. `reason` says which of them, in the audit trail. The adapters are made once: they may keep a token. */
-export function channelWiring(reason: Extract<SystemReason, `channel-${string}`>, options: { orm?: MikroORM; adapters?: Adapters } = {}): ChannelWiring {
-  return { work: channelUnitOfWork(options), adapters: options.adapters ?? (adapters ??= channelAdapters(channelsAllowed())), secrets: new VaultSecretBox(), origin: consoleOrigin(), as: systemActor(reason) };
+export function channelWiring(reason: Extract<SystemReason, `channel-${string}`>, options: { orm?: MikroORM; adapters?: Adapters; allowed?: ChannelsAllowed } = {}): ChannelWiring {
+  const allowed = options.allowed ?? channelsAllowed();
+  return { work: channelUnitOfWork(options), adapters: options.adapters ?? (adapters ??= channelAdapters(allowed)), allowed, secrets: new VaultSecretBox(), origin: consoleOrigin(), as: systemActor(reason),
+    limitCodes: (channelId, externalId) => linkCodeRateLimit(channelId, externalId, options.orm) };
 }

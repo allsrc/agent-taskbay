@@ -9,7 +9,7 @@ export async function takeRateLimit(em: EntityManager, id: string, limit: number
       { onConflictFields: ["id"], onConflictAction: "ignore" });
     const bucket = await tx.findOneOrFail(RateBucketEntity, {id}, {lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true});
     if (bucket.expiresAt <= now) { bucket.count = 0; bucket.expiresAt = new Date(now.getTime() + windowMs); }
-    if (bucket.count >= limit) throw new RateLimitError();
+    if (bucket.count >= limit) throw new RateLimitError(bucket.expiresAt.getTime() - now.getTime());
     bucket.count += 1;
     await tx.flush();
   });

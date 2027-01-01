@@ -21,6 +21,7 @@ export interface Sealed { ciphertext: string; keyId: string }
 export interface ChannelsAllowed { webhook: boolean; slack: boolean; teams: boolean; emailHosts: readonly string[];
   /** Replaces the address of every platform in tests. A loopback address, or null. */
   testOrigin: string | null }
+/** For a kind that has no settings yet. A stored channel is allowed only with its own settings: `channelAllowed`. */
 export const kindAllowed = (allowed: ChannelsAllowed, kind: ChannelKind): boolean => kind === "email" ? allowed.emailHosts.length > 0 : allowed[kind];
 
 /**

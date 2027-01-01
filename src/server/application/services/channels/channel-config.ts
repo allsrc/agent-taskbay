@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { receivesBy, type ChannelKind, type ChannelsAllowed, type Json } from "../../../domain/channel-model";
+import { kindAllowed, receivesBy, type ChannelKind, type ChannelRecord, type ChannelsAllowed, type Json } from "../../../domain/channel-model";
 import { ChannelError } from "./channel-error";
 
 const guid = z.string().regex(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, "Enter an ID such as 00000000-0000-0000-0000-000000000000.").toLowerCase();
@@ -9,6 +9,8 @@ const token = (start: string) => z.string().max(1000).regex(new RegExp(`^${start
 const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
 const publicOrigin = z.string().max(300).refine((value) => { const url = URL.canParse(value) ? new URL(value) : undefined;
   return url?.origin === value && (url.protocol === "https:" || LOOPBACK.includes(url.hostname)); }, "Enter an address such as https://taskbay.example.com, without a path.").optional();
+const webhookUrl = z.url({ protocol: /^https?$/ }).max(2000).refine((value) => { const { username, password, search, hash } = new URL(value); return !(username || password || search || hash); },
+  "Enter an address without a user name, a password, a query string or a fragment. The key is a field of its own.");
 const oneLine = z.string().trim().min(1).max(100).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, "Use one line.");
 
 interface Setup {
@@ -29,7 +31,7 @@ interface Setup {
 const SETUP: Readonly<Record<ChannelKind, Setup>> = {
   webhook: {
     // The operator's allowlist is checked where the environment can be read.
-    config: () => z.object({ url: z.url({ protocol: /^https?$/ }).max(2000) }).strict(),
+    config: () => z.object({ url: webhookUrl }).strict(),
     secret: z.object({ key: z.string().min(32, "Use at least 32 characters.").max(1000).optional() }).strict() as z.ZodType<Json>,
     needs: () => ["key"], secretAgain: ["url"], heardAgain: [], found: [],
   },
@@ -66,6 +68,14 @@ export function parseChannelInput(kind: ChannelKind, input: { config: unknown; s
   const typed = typeof input.secret === "object" && input.secret !== null ? Object.fromEntries(Object.entries(input.secret).filter(([, value]) => value !== "" && value !== undefined && value !== null)) : {};
   const config = read(SETUP[kind].config(allowed), input.config);
   return { config: Object.fromEntries(Object.entries(config).filter(([, value]) => value !== undefined)), secret: read(SETUP[kind].secret, typed) };
+}
+/**
+ * Whether the operator and this release still allow a stored channel. `A2A_CHANNELS` may name another mail server by now, and a release may
+ * refuse what an earlier one accepted. Names that the schema does not know are no reason: the check found them, or another release wrote them.
+ */
+export function channelAllowed(allowed: ChannelsAllowed, { kind, config }: Pick<ChannelRecord, "kind" | "config">): boolean {
+  const { error } = SETUP[kind].config(allowed).safeParse(config);
+  return kindAllowed(allowed, kind) && !error?.issues.some(({ code }) => code !== "unrecognized_keys");
 }
 /** The secrets that are still missing. A channel stays `off` until there are none: an empty value to compare with would switch the proof off. */
 export const missingSecrets = (kind: ChannelKind, config: Json, secret: Json): string[] => SETUP[kind].needs(config).filter((name) => typeof secret[name] !== "string" || !secret[name]);

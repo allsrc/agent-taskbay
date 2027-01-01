@@ -8,6 +8,7 @@ import { VaultSecretBox } from "../../adapters/db/secret-box";
 import { fakeChannel, type FakeChannel } from "../../adapters/testing/fake-channel";
 import type { PersonActor } from "../../application/ports/actor";
 import { CHANNEL_INBOUND_TOPIC, type ChannelPorts, type Inbound, type SignedRequest } from "../../application/ports/channels";
+import { RateLimitError } from "../../application/ports/rate-limit";
 import { channelSecretPlace } from "../../application/ports/secret-box";
 import { eventDigest } from "../../application/services/event-identity";
 import { refusalOf } from "../../application/services/decisions";
@@ -26,7 +27,9 @@ import { channelAdapters, channelWiring } from "./wiring";
 onEachDatabase("one approval through a channel", (open) => {
   let w: ApprovalWorld, close: () => Promise<void>, fake: FakeChannel, slack: ChannelRecord, store: ReturnType<typeof channelStore>;
   const work = <T>(run: (ports: ChannelPorts) => Promise<T>) => channelUnitOfWork({ orm: w.orm }).run(run);
-  const box = new VaultSecretBox();
+  const box = new VaultSecretBox(), allowed = { webhook: false, slack: true, teams: false, emailHosts: [], testOrigin: null };
+  /** The channel for one job. */
+  const opening = async (record: ChannelRecord) => { const opened = await openChannel(record, { secrets: box, origin: "https://taskbay.test", allowed }); if (typeof opened === "string") throw new Error(opened); return opened; };
   let clock = Date.now();
   const now = () => new Date(clock += 2000);
 
@@ -56,7 +59,7 @@ onEachDatabase("one approval through a channel", (open) => {
       const [taken] = await work(({ channels }) => channels.claim("slack", "worker", at, new Date(at.getTime() + 60_000), { pace: fake.adapter.pace, notices: 1 }));
       if (!taken) return sent;
       const { facts, channel } = await work(async (ports) => ({ facts: (await ports.cardFacts(taken, new Date()))!, channel: (await ports.channels.findById(taken.channelId))! }));
-      const { adapter } = fake, opened = (await openChannel(channel, { secrets: box, origin: "https://taskbay.test" }))!;
+      const { adapter } = fake, opened = await opening(channel);
       const card = cardView(facts, { shows: adapter.chat!.shows, origin: opened.origin, now: new Date() }), signal = new AbortController().signal;
       const address = (await work(({ channels }) => channels.findAccount(w.org, taken.accountId)))!.address!;
       for (const result of taken.messages.length ? await Promise.all(taken.messages.map((message) => adapter.chat!.update(opened, message, card, signal))) : [await adapter.chat!.post(opened, address, card, signal)]) {
@@ -68,8 +71,7 @@ onEachDatabase("one approval through a channel", (open) => {
   const card = (person: string) => fake.platform.messages().findLast(({ ref }) => ref.conversation === `D-${person}`)!;
   /** What the web process does with a request: prove it and save it. */
   const receive = async (request: SignedRequest) => {
-    const opened = (await openChannel(slack, { secrets: box, origin: "" }))!;
-    const inbound = await fake.adapter.chat!.receive(opened, request, new Date());
+    const inbound = await fake.adapter.chat!.receive(await opening(slack), request, new Date());
     if (inbound.kind !== "click") return false;
     const id = createHash("sha256").update(`${slack.id}.${inbound.delivery}`).digest("hex").replace(/^(.{8})(.{4}).(.{3}).(.{3})(.{12}).*$/, "$1-$2-5$3-8$4-$5"), at = new Date();
     return work(({ outbox }) => outbox.enqueueOnce({ id, organizationId: w.org, topic: CHANNEL_INBOUND_TOPIC, aggregateType: "channel", aggregateId: slack.id, orderingKey: inbound.clickKey, payloadJson: inbound as unknown as JsonValue,
@@ -183,12 +185,22 @@ onEachDatabase("one approval through a channel", (open) => {
     await w.enabled(w.bob, true);
   });
 
-  it("does not open a secret that was copied from another row, and has no adapter for what the operator did not open", async () => {
-    const copied = { ...slack, id: randomUUID() };
-    expect(await openChannel(copied, { secrets: box, origin: "" })).toBeUndefined();
-    expect((await openChannel({ ...slack, secret: null }, { secrets: box, origin: "" }))?.secret).toEqual({});
-    expect(channelAdapters({ webhook: true, slack: false, teams: false, emailHosts: [], testOrigin: null })).toEqual({ slack: undefined, teams: undefined, email: undefined });
+  it("opens no channel that is not allowed any more and no secret that was copied from another row, and has no adapter for what the operator did not open", async () => {
+    const open = (record: ChannelRecord, operator = allowed) => openChannel(record, { secrets: box, origin: "", allowed: operator });
+    expect([await open({ ...slack, id: randomUUID() }), await open(slack, { ...allowed, slack: false }), await open({ ...slack, config: { receive: "pigeon" } })]).toEqual(["secret_unreadable", "not_allowed", "not_allowed"]);
+    expect(await open({ ...slack, secret: null })).toMatchObject({ id: slack.id, secret: {} });
+    expect(channelAdapters({ ...allowed, webhook: true, slack: false })).toEqual({ slack: undefined, teams: undefined, email: undefined });
     vi.stubEnv("A2A_CHANNELS", "");
-    expect(channelWiring("channel-delivery", { orm: w.orm }).as).toMatchObject({ kind: "system", reason: "channel-delivery" });
+    expect(channelWiring("channel-delivery", { orm: w.orm })).toMatchObject({ as: { kind: "system", reason: "channel-delivery" }, allowed: { slack: false } });
+    expect(channelWiring("channel-delivery", { orm: w.orm, allowed }).allowed).toBe(allowed);
+  });
+
+  it("sends three link codes an hour to one outside account, and says how long to wait after that", async () => {
+    const { limitCodes } = channelWiring("channel-delivery", { orm: w.orm, allowed });
+    for (let code = 0; code < 3; code++) await limitCodes(slack.id, "U-BOB");
+    await limitCodes(slack.id, "U-CAROL");
+    const error = await limitCodes(slack.id, "U-BOB").catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(RateLimitError);
+    expect((error as RateLimitError).retryAfterMs).toBeGreaterThan(3_500_000); expect((error as RateLimitError).message).toBe("Too many requests. Try again in 60 minutes.");
   });
 });

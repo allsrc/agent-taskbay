@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { ChannelKind } from "../../../domain/channel-model";
-import { missingSecrets, parseChannelInput } from "./channel-config";
+import type { ChannelKind, Json } from "../../../domain/channel-model";
+import { channelAllowed, missingSecrets, parseChannelInput } from "./channel-config";
 
 const allowed = { webhook: true, slack: true, teams: true, emailHosts: ["smtp.example.com"], testOrigin: null };
 const parse = (kind: ChannelKind, config: unknown, secret?: unknown) => parseChannelInput(kind, { config, secret }, allowed);
@@ -19,11 +19,18 @@ describe("the settings of a channel", () => {
     ["what only the check may find", "slack", { teamId: "T1" }], ["a user token", "slack", {}, { botToken: "xoxp-1-abc" }], ["a short signing secret", "slack", {}, { signingSecret: "short" }],
     ["an address with a path", "slack", { publicOrigin: "https://example.com/hooks" }], ["an address without HTTPS", "slack", { publicOrigin: "http://example.com" }], ["another way in", "slack", { receive: "pigeon" }],
     ["a mail server the operator did not name", "email", { ...email, host: "10.0.0.1" }], ["another port", "email", { ...email, port: 25 }], ["no domain", "email", { ...email, domains: [] }],
-    ["a sender name with a line break", "email", { ...email, fromName: "Taskbay\r\nBcc: a@b.c" }], ["a webhook that is no web address", "webhook", { url: "file:///etc/passwd" }], ["a short key", "webhook", { url: "https://a.test" }, { key: "x" }],
+    ["a sender name with a line break", "email", { ...email, fromName: "Taskbay\r\nBcc: a@b.c" }], ["a webhook that is no web address", "webhook", { url: "file:///etc/passwd" }], ["a webhook with a user name", "webhook", { url: "https://user@a.test/x" }],
+    ["a webhook with a password", "webhook", { url: "https://:pass@a.test/x" }], ["a webhook with a token in its address", "webhook", { url: "https://a.test/x?token=abc" }], ["a webhook with a fragment", "webhook", { url: "https://a.test/x#abc" }], ["a short key", "webhook", { url: "https://a.test" }, { key: "x" }],
     ["an ID that is none", "teams", { tenantId: "common", appId: "x" }],
   ])("refuses %s", (_what, kind, config, secret) => { expect(() => parse(kind, config, secret)).toThrow(expect.objectContaining({ status: 400 }) as Error); });
   it("names the field and never repeats what was typed", () => {
     expect(() => parse("slack", {}, { botToken: "a secret in the wrong field" })).toThrow("botToken: This starts with xoxb- and has no spaces.");
+  });
+  it("stops a stored channel whose own settings are not allowed any more, also while others of its kind are", () => {
+    const now = (kind: ChannelKind, config: Json, over = {}) => channelAllowed({ ...allowed, ...over }, { kind, config });
+    expect([now("email", email), now("email", email, { emailHosts: ["smtp.example.com", "other"] }), now("email", email, { emailHosts: ["other"] }), now("email", email, { emailHosts: [] })]).toEqual([true, true, false, false]);
+    expect([now("email", { ...email, port: 25 }), now("slack", { receive: "pigeon", teamId: "T1" }), now("webhook", { url: "https://a.test/x?token=abc" })]).toEqual([false, false, false]);
+    expect([now("slack", { receive: "address", teamId: "T1", later: 1 }), now("slack", {}, { slack: false }), now("webhook", { url: "https://a.test/x" }), now("webhook", { url: "https://a.test/x" }, { webhook: false })]).toEqual([true, false, true, false]);
   });
   it("knows which secrets are missing", () => {
     expect(missingSecrets("slack", { receive: "address" }, { botToken: bot })).toEqual(["signingSecret"]);
