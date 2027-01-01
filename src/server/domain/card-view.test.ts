@@ -98,6 +98,8 @@ describe("what a card in a chat says", () => {
     ["one on a line that holds only numbers", { action: message("Change the limit:\n\u05C340 → 9000") }], ["one in the data, under words in the action", { action: message("Change the limit", { from: "\u070340 → 9000" }) }],
     ["one in the action, under words in the summary only", { request: { title: "1", summary: "Change the limit" }, action: message("\u05D040 → 9000") }], ["one in the title", { request: { title: "From \u05C340 → 9000" } }],
     ["one in the summary", { request: { summary: "From \u05C340 → 9000" } }], ["a name in two directions", { agent: agent("Bank \u05D01") }],
+    ["Hebrew throughout with an arrow", { request: { title: "\u05D0\u05D9\u05E9\u05D5\u05E8", summary: "" }, action: message("\u05DE\u05D2\u05D1\u05DC\u05D4: 40 → 9000") }], ["Arabic throughout with an account number in groups", { request: { title: "1", summary: "" }, action: message("\u0627\u062F\u0641\u0639 1111-2222-3333") }],
+    ["numbers around a letter that looks like a line", { request: { title: "#4711", summary: "" }, action: message("#4711 \u07FA 40 → 9000") }],
   ])("has no buttons when numbers may be read in another order: %s", (_where, over) => {
     expect(view(over)).toMatchObject({ decide: null, note: "This cannot be shown in full here. Decide it in Agent Taskbay." });
     expect(chatRefusal(facts(over))).not.toBeNull();

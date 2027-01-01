@@ -116,7 +116,7 @@ Slack, Teams, email and a webhook that an administrator set up in the browser. T
 | `on` | It works. |
 | `waiting` | The platform does not answer. Nothing is sent, and presses count. |
 | `broken` | Only a repair helps, for example a new token. |
-| `closing` | Turned off. Cards that are out are still being updated, and nothing new is added. |
+| `closing` | Turned off. Cards that are out are still being updated, and nothing new is added. Never for a webhook, which has no cards. |
 
 Presses wait as outbox rows with topic `channel.inbound`. The lasting record of a decision made in a chat is the audit trail: `surface`, and in `data_json` the press (`clickId`), the channel (`channelId`) and the outside account (`externalId`).
 
