@@ -135,7 +135,7 @@ export interface NotSentRow { id: string; name: string; what: string; errorCode:
 /**
  * Settings, links and messages. Every method runs in the caller's transaction. Whatever changes settings, a link or a message first locks all
  * channels of the organization, and holds them until that transaction ends. So these methods may follow each other in one transaction in any
- * order, and two transactions never wait for each other. Keep such a transaction short: nothing is sent in the meantime.
+ * order, and no two transactions wait for each other for ever. Keep such a transaction short: nothing is sent in the meantime.
  *
  * `heard`, `claim`, `claimCheck`, `deleteOld` and the three methods of the listener lock less. None of the others may follow them in the same transaction.
  */

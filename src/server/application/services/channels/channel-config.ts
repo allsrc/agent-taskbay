@@ -9,7 +9,8 @@ const token = (start: string) => z.string().max(1000).regex(new RegExp(`^${start
 const LOOPBACK = ["localhost", "127.0.0.1", "[::1]"];
 const publicOrigin = z.string().max(300).refine((value) => { const url = URL.canParse(value) ? new URL(value) : undefined;
   return url?.origin === value && (url.protocol === "https:" || LOOPBACK.includes(url.hostname)); }, "Enter an address such as https://taskbay.example.com, without a path.").optional();
-const webhookUrl = z.url({ protocol: /^https?$/ }).max(2000).refine((value) => { const { username, password, search, hash } = new URL(value); return !(username || password || search || hash); },
+// Also runs for a text that is no address at all. That has its own message.
+const webhookUrl = z.url({ protocol: /^https?$/ }).max(2000).refine((value) => { if (!URL.canParse(value)) return true; const { username, password, search, hash } = new URL(value); return !(username || password || search || hash); },
   "Enter an address without a user name, a password, a query string or a fragment. The key is a field of its own.");
 const oneLine = z.string().trim().min(1).max(100).regex(/^[^\p{Cc}\p{Zl}\p{Zp}]*$/u, "Use one line.");
 
