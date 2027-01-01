@@ -49,10 +49,10 @@ export class ReconciliationWorker {
         const final = terminalTask(task.state);
         // An agent that does not yet report the finished state cannot be authoritative about the finished content.
         if (final && (event as { task: { status: { state?: unknown } } }).task.status.state !== task.state) throw new Error("Final read is behind.");
-        const applied = await this.sink.ingest(cursor, task, event, readAt);
-        if (final && !applied) throw new Error("Final read lost to a concurrent update.");
-        // What was learned is as old as the start of the read, and from a read that was thrown away nothing was.
-        await this.finish(cursor, final ? "stopped" : "pending", null, 15_000, "", applied ? readAt : cursor.lastSyncedAt);
+        const outcome = await this.sink.ingest(cursor, task, event, readAt);
+        if (final && outcome !== "stored") throw new Error("Final read lost to a concurrent update.");
+        // What was learned is as old as the start of the read.
+        await this.finish(cursor, final ? "stopped" : "pending", null, 15_000, "", outcome === "outdated" ? cursor.lastSyncedAt : readAt);
       } else {
         const auto = this.discovery?.mode(agent) === "auto" && !agent.taskDiscoveryPausedReason;
         const now = this.clock.now();

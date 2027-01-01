@@ -10,8 +10,8 @@ export interface WaitingApproval { id: string; taskId: string; title: string; st
 export interface Delivery { requestId: string; reviewerMembershipId: string }
 /** The question that an approved text answers: what the agent asked in this task at this moment. */
 export interface ApprovedQuestion { taskId: string; askedAt: Date }
-/** What stands in the way of an answer to a task: an open request in its conversation, and the tasks there whose agent got no approval. */
-export interface HeldTask { open: boolean; unanswered: string[] }
+/** What stands in the way of an answer to a task: an open request in its conversation, and the tasks there whose agent asked for an approval that is open or was not given. */
+export interface HeldTask { open: boolean; asked: string[] }
 /** The agent's answer to a message was lost. `readAgain`: the message named a task, which is read again, so more will be known soon. */
 export interface LostAnswer { readAgain: boolean }
 export interface ApprovalGate {
@@ -19,7 +19,7 @@ export interface ApprovalGate {
   blocking(organizationId: string, agentId: string, target: SendTarget, now: Date, since?: Date): Promise<WaitingApproval[]>;
   /** Tasks in reach whose agent asked for an approval and has not been sent anything since: the newest such request of each. */
   unanswered(organizationId: string, agentId: string, target: SendTarget): Promise<WaitingApproval[]>;
-  /** The same two questions for an answer to each of many tasks, in one query. Tasks with nothing in the way are left out. */
+  /** The same two questions for an answer to each of many tasks, in one query. `asked` includes the task itself. Tasks with nothing in the way are left out. */
   holding(organizationId: string, taskIds: readonly string[], now: Date): Promise<Map<string, HeldTask>>;
   /** Who caused the work on each task (D11). One query for the whole list. */
   contributors(organizationId: string, taskIds: readonly string[]): Promise<Map<string, Contributor[]>>;

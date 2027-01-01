@@ -147,7 +147,9 @@ export class MikroOrmAgentRepository implements AgentRepository {
     id: string,
     registration: Pick<AgentRecord, "source" | "enabled" | "updatedAt">,
   ) {
-    return (await this.entityManager.nativeUpdate(AgentEntity, { organizationId, id }, registration)) > 0;
+    const found = (await this.entityManager.nativeUpdate(AgentEntity, { organizationId, id }, registration)) > 0;
+    if (found && registration.enabled) await new MikroOrmSyncCursorRepository(this.entityManager).resume(organizationId, id, registration.updatedAt);
+    return found;
   }
 
   async setStreamReplaysChunks(organizationId: string, id: string, streamReplaysChunks: boolean, now: Date) {

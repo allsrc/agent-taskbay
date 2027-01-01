@@ -17,7 +17,7 @@ describe("approval helpers", () => {
     expect([isOpen("pending"), isOpen("changes_requested"), isOpen("approved")]).toEqual([true, true, false]);
   });
   it("says why someone may not decide, from what the server answered", () => {
-    const viewer = (standing: Partial<ReviewerStanding>): ReviewerStanding => ({ mayDecide: false, mayReject: true, barred: null, ...standing });
+    const viewer = (standing: Partial<ReviewerStanding>): ReviewerStanding => ({ mayDecide: false, mayEdit: false, mayReject: true, barred: null, ...standing });
     expect(whyNotYou({ status: "pending", viewer: viewer({ mayDecide: true }) })).toBeNull();
     for (const barred of ["requester", "author", "starter", "sender"] as const) expect(whyNotYou({ status: "pending", viewer: viewer({ barred }) }, "Bob")).toBe(BAR_TEXT[barred]);
     expect(whyNotYou({ status: "pending", viewer: viewer({}) }, "Bob")).toBe("This approval is assigned to Bob.");

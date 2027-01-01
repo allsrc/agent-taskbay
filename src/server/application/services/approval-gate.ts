@@ -57,7 +57,7 @@ export async function sendBlock({ gate, access }: { gate: ApprovalGate; access: 
 export function answerBlock(held: HeldTask | undefined, contributes: (taskId: string) => boolean, unknown: boolean, selfReview: boolean): ApprovalBlock["kind"] | null {
   if (held?.open) return "approval_open";
   if (selfReview) return null;
-  return held?.unanswered.some(contributes) ? "approval_unanswered" : unknown ? "approval_unknown" : null;
+  return held?.asked.some(contributes) ? "approval_unanswered" : unknown ? "approval_unknown" : null;
 }
 
 export interface Involvement {
@@ -79,6 +79,19 @@ export async function loadInvolvement(ports: { gate: Pick<ApprovalGate, "contrib
 export const barFor = (request: DecisionRequestRecord, part: BarReason | null, selfReview: boolean) =>
   barReason(part, { selfReview, separationOfDuties: request.policy.separationOfDuties });
 
+/**
+ * Of the tasks under review, those whose approved text this person may also change. The text reaches the whole conversation, where it can pass
+ * for the answer to another task. So nobody writes it who caused work there that waits for an approval, or whose last message there got no
+ * answer: a chat message of theirs is held too. What they had to do with the task itself is for `barFor`.
+ */
+export async function loadEditable(gate: Pick<ApprovalGate, "holding" | "unconfirmedTasks" | "contributors">, organizationId: string, taskIds: readonly string[], userId: string, now: Date): Promise<ReadonlySet<string>> {
+  const held = await gate.holding(organizationId, taskIds, now);
+  const lost = await gate.unconfirmedTasks(organizationId, taskIds, userId);
+  const others = (taskId: string) => held.get(taskId)?.asked.filter((id) => id !== taskId) ?? [];
+  const contributors = await gate.contributors(organizationId, [...new Set(taskIds.flatMap(others))]);
+  return new Set(taskIds.filter((taskId) => !lost.has(taskId) && !others(taskId).some((id) => contributors.get(id)?.some((contributor) => contributor.userId === userId))));
+}
+
 /** Why someone cannot settle a request that is open and has not run out: decide it, or write the new version that a reviewer asked for. */
 export function requestBlock(request: DecisionRequestRecord, { access, barred }: { access: Access; barred: BarReason | null }): Extract<InboxBlock, "read_only" | "barred" | "assigned"> | null {
   if (!access.allows(request.agentId, "operate", request.skillId)) return "read_only";
@@ -91,14 +104,14 @@ export function requestBlock(request: DecisionRequestRecord, { access, barred }:
 }
 
 /** What a person may do with a request now. `decide` enforces the same rules. */
-export function reviewerStanding(request: DecisionRequestRecord, reader: { actor: PersonActor; mayOperate: boolean; part: BarReason | null; selfReview: boolean; now: Date }): ReviewerStanding {
+export function reviewerStanding(request: DecisionRequestRecord, reader: { actor: PersonActor; mayOperate: boolean; part: BarReason | null; likely?: boolean; editable: boolean; selfReview: boolean; now: Date }): ReviewerStanding {
   const { actor } = reader;
   const withdraws = request.requesterUserId === actor.userId;
   const running = request.expiresAt > reader.now;
   const pending = running && request.status === "pending";
-  if (!pending && !(running && request.status === "changes_requested")) return { mayDecide: false, mayReject: false, barred: null };
+  if (!pending && !(running && request.status === "changes_requested")) return { mayDecide: false, mayEdit: false, mayReject: false, barred: null };
   const barred = barFor(request, reader.part, reader.selfReview);
   const assignedToOther = request.assignedMembershipId !== null && request.assignedMembershipId !== actor.membershipId;
-  return { barred, mayDecide: reader.mayOperate && pending && !barred && (!assignedToOther || actor.role === "admin"),
-    mayReject: reader.mayOperate && (withdraws || pending) };
+  const mayDecide = reader.mayOperate && pending && !barred && (!assignedToOther || actor.role === "admin");
+  return { barred, ...(barred === "starter" && reader.likely ? { likely: true as const } : {}), mayDecide, mayEdit: mayDecide && reader.editable, mayReject: reader.mayOperate && (withdraws || pending) };
 }

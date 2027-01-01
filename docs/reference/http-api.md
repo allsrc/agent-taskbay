@@ -651,7 +651,8 @@ An approval request asks a reviewer to approve one exact action on a task. The d
 A request has `id`, `requesterUserId` (`null` when the agent asked), `taskId`, `agentId`, `tenant`, `skillId`, `kind` (`send_message` or `send_data`), `status`, `title`, `summary`, `risk`,
 `policy` (`{ allowedOutcomes, separationOfDuties }`), `assignedMembershipId`, `currentRevision`, `expiresAt`, `createdAt`, `updatedAt`.
 
-With `taskId` or `conversationOf`, each request also has `viewer`: `{ mayDecide, mayReject, barred }`, what you may do with it now. `barred` says why someone else must decide: `requester`, `author`, `starter`, `sender` or `null`.
+With `taskId` or `conversationOf`, each request also has `viewer`: `{ mayDecide, mayEdit, mayReject, barred }`, what you may do with it now. `barred` says why someone else must decide: `requester`, `author`, `starter`, `sender` or `null`. With `starter`, `likely: true` means that you may have started the work and nobody is known for certain.
+`mayEdit` is `false` where you may decide but not change the text ([when](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused)). Like `mayDecide`, it does not look at the outcomes that the policy allows.
 
 `?conversationOf=<local task ID>` returns `{ "decisions": [ <request> ], "block": <block> | null }`: the open requests in that task's conversation that you may read, and why the server would refuse a message from you now
 (the same object as `error.details` [above](#messages-that-wait-for-an-approval)). `404 Task not found.` for a task you cannot read.
@@ -678,7 +679,7 @@ Observed (development sign-in): a minimal body (`taskId`, `title`, `expiresAt`, 
 
 ### `GET /api/decisions/{decisionId}`
 
-`read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer", "origin" }`. `viewer` is `{ userId, membershipId, role, mayDecide, mayReject, barred }`. `origin` is `{ startedByUserId, outside }`: who started the task, or `outside: true` when it was started outside Taskbay by someone Taskbay does not know. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
+`read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer", "origin" }`. `viewer` is `{ userId, membershipId, role, mayDecide, mayEdit, mayReject, barred }`, as [above](#get-apidecisions). `origin` is `{ startedByUserId, outside }`: who started the task, or `outside: true` when it was started outside Taskbay by someone Taskbay does not know. `likely: true` is added when this person may have started it and nobody is known for certain. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
 Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer and delegate IDs, and `selfReview`: whether the reviewer had a part in the work (`false` on decisions made before this was recorded). Executions correlate each approval with the command it produced
 (`status`, `observedTaskState`). Reading refreshes execution status from the task. A non-UUID or invisible ID is `404 Decision request not found.`
 
@@ -700,7 +701,7 @@ Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer
 | `delegateMembershipId` | with `delegate` only | Not yourself; must be able to operate the agent and have had no part in the work (`422`). |
 
 Rules: the request must be `pending` and unexpired; the policy must allow the outcome (`403`), except `reject`, which is always allowed; an assigned request can be decided only by the assignee or an administrator. Someone who had a part in the work gets
-`403` with the reason, for example `You started this work, so someone else must decide it.` ([who that is](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused)). `reject` is open to everyone who may operate the agent,
+`403` with the reason, for example `You started this work, so someone else must decide it.` ([who that is](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused)). `edit` is also `403` while the agent waits in the same conversation for an approval of other work that you caused, or the answer to your last message there was lost; `approve`, `reject` and `request_changes` stay open to you. `reject` is open to everyone who may operate the agent,
 also when they had a part in the work or the request is assigned to someone else. The person who opened a request may reject it even when it waits for a new version. `approve` and `edit` send the exact
 revision to the agent once, as a command with `metadata.approval` (`requestId`, `decisionId`, `revision`, `revisionDigest`); `reject` and `request_changes` send nothing.
 Approving a request whose task has finished, or deciding after expiry, closes it (`superseded` or `expired`) and answers `409 This request is <reason> and can no longer authorize an action.`

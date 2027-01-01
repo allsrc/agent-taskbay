@@ -7,11 +7,14 @@ import type { JsonValue } from "../../domain/persistence-model";
 import { startAgUiRun } from "../../runtime/ag-ui";
 import { acceptCommand, waitForCommand } from "../../runtime/commands";
 import { readConversationApprovals } from "../../runtime/decisions";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { trackRemoteTask } from "../../runtime/discovery";
 import { readInbox } from "../../runtime/inbox";
 import { createReconciliationWorker } from "../../runtime/reconciliation";
+import { createTaskObserver } from "../../runtime/task-persistence";
+import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, pause, saying, working, type ApprovalWorld, type Target } from "./approvals.test.support";
-import { SyncCursorEntity, TaskCommandEntity, TaskEntity } from "./entities";
+import { MessageProjectionEntity, SyncCursorEntity, TaskCommandEntity, TaskEntity } from "./entities";
 
 /** An answer that Taskbay loses is a question that nobody was asked. So it stores what it gets, and where it cannot, it does not guess. */
 onEachDatabase("an answer that did not get through", (open) => {
@@ -146,12 +149,55 @@ onEachDatabase("an answer that did not get through", (open) => {
     // An event that was on its way all the time.
     await w.observe({ statusUpdate: { taskId: "not-read", contextId: "ctx-not-read", status: { state: "TASK_STATE_WORKING", message: { messageId: "late", role: "ROLE_AGENT", parts: [{ text: "Still at it" }] } } } });
     expect(await refused(w.alice, { taskId: "not-read" })).toBe("approval_unknown");
-    // A read whose result is thrown away, because the task changed meanwhile.
-    expect(await read("not-read", working("not-read"), () => w.observe(working("not-read", undefined, "TASK_STATE_SUBMITTED")))).toBe(readAt);
+    // A read that is thrown away, because the task changed meanwhile, with a question in it that is stored nowhere.
+    expect(await read("not-read", asking("not-read"), () => w.observe(working("not-read", undefined, "TASK_STATE_SUBMITTED")))).toBe(readAt);
     expect(await refused(w.alice, { taskId: "not-read" })).toBe("approval_unknown");
     // A finished task asks for nothing any more.
     await w.observe(working("not-read", undefined, "TASK_STATE_COMPLETED"));
     expect(await refused(w.alice, { contextId: "ctx-not-read" })).toBeUndefined(); await w.run(working("not-read-next", "ctx-not-read"));
+  });
+
+  /** What the agent says about a task at a time of its own. */
+  const at = (id: string, state: string, timestamp?: string, text?: string): JsonValue => ({ task: { id, contextId: `ctx-${id}`, status: { state: `TASK_STATE_${state}`, ...(timestamp ? { timestamp } : {}),
+    ...(text ? { message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text }] } } : {}) } } });
+
+  it("lets the sender go on after a read that is thrown away but says what is known already", async () => {
+    // The agent gives milliseconds on the stream and whole seconds when it is asked, so what it is asked for looks older.
+    await w.send(w.alice, "start"); await w.run(at("seconds", "WORKING", "2027-01-01T10:00:00.120Z"));
+    await w.observe(at("seconds", "INPUT_REQUIRED", "2027-01-01T10:00:01.480Z", "Which region?"));
+    await lose(w.alice, { taskId: "seconds" });
+    // Another question may be news, and a state from before it is none.
+    await read("seconds", at("seconds", "INPUT_REQUIRED", "2027-01-01T10:00:01Z", "Delete everything?")); expect(await refused(w.alice, { taskId: "seconds" })).toBe("approval_unknown");
+    await read("seconds", at("seconds", "WORKING", "2027-01-01T10:00:00Z")); expect(await refused(w.alice, { taskId: "seconds" })).toBe("approval_unknown");
+    await read("seconds", at("seconds", "INPUT_REQUIRED", "2027-01-01T10:00:01Z", "Which region?")); expect((await w.task("seconds")).remoteUpdatedAt).toEqual(new Date("2027-01-01T10:00:01.480Z"));
+    expect(await refused(w.alice, { taskId: "seconds" })).toBeUndefined(); await w.run(at("seconds", "WORKING", "2027-01-01T10:00:02.700Z"));
+    await lose(w.alice, { taskId: "seconds" });
+    await read("seconds", at("seconds", "WORKING", "2027-01-01T10:00:02Z")); expect(await refused(w.alice, { taskId: "seconds" })).toBeUndefined(); await w.run(at("seconds", "WORKING", "2027-01-01T10:00:03.100Z"));
+    await lose(w.alice, { taskId: "seconds" });
+    // What arrives while the agent is read may be as new as the question that the read shows, or newer.
+    await read("seconds", at("seconds", "INPUT_REQUIRED", "2027-01-01T10:00:05Z", "Delete everything?"), () => w.observe(at("seconds", "WORKING", "2027-01-01T10:00:05.480Z")));
+    expect(await refused(w.alice, { taskId: "seconds" })).toBe("approval_unknown");
+    await read("seconds", at("seconds", "INPUT_REQUIRED", "2027-01-01T10:00:05Z", "Delete everything?"), () => w.observe(at("seconds", "WORKING", "2027-01-01T10:00:06.480Z")));
+    expect(await refused(w.alice, { taskId: "seconds" })).toBeUndefined(); await w.run(working("seconds"));
+  });
+
+  it("lets the sender go on in a task that changes during every read, unless the read shows a question that nobody stored", async () => {
+    for (const [id, timed] of [["busy", false], ["busy-timed", true]] as const) {
+      const now = (ago = 0) => timed ? new Date(Date.now() - ago).toISOString() : undefined;
+      await w.send(w.alice, "start"); await w.run(at(id, "WORKING", now()));
+      await lose(w.alice, { taskId: id });
+      // The agent asks for an approval, and an event from before that is stored meanwhile.
+      const question = at(id, "INPUT_REQUIRED", now(), "May I delete it?");
+      await read(id, question, () => w.observe(at(id, "WORKING", now(60_000), "Still at it")));
+      expect(await refused(w.alice, { taskId: id }), id).toBe("approval_unknown");
+      // It works on, and says so all the time.
+      await read(id, at(id, "WORKING", now(5_000), "1 of 3"), () => w.observe(at(id, "WORKING", now(), "2 of 3")));
+      expect(await refused(w.alice, { taskId: id }), id).toBeUndefined(); await w.run(at(id, "WORKING", now()));
+      // The question of the agent arrives while it is read, and the read is still from before.
+      await lose(w.alice, { taskId: id });
+      await read(id, at(id, "SUBMITTED", now(5_000)), () => w.observe(at(id, "INPUT_REQUIRED", now(), "Which region?")));
+      expect(await refused(w.alice, { taskId: id }), id).toBeUndefined(); await w.run(working(id));
+    }
   });
 
   it("knows the last read of a task by when it began", async () => {
@@ -196,6 +242,58 @@ onEachDatabase("an answer that did not get through", (open) => {
     expect(await refused(w.alice, { contextId: "ctx-shows" })).toBe("approval_unknown");
     await w.observe(showing("ROLE_USER"));
     expect(await refused(w.alice, { contextId: "ctx-shows" })).toBeUndefined(); await w.run(working("shows"));
+  });
+
+  it("does not take a task for news that was finished before the message was sent, whatever it shows", async () => {
+    await w.send(w.bob, "start", { contextId: "ctx-finished" }); await w.run(working("finished", "ctx-finished", "TASK_STATE_COMPLETED"));
+    await lose(w.alice, { contextId: "ctx-finished" }); const { messageId, dispatchedAt } = await lastSent();
+    // This agent returns the whole conversation with each task.
+    const showing = (id: string, timestamp?: Date): JsonValue => ({ task: { id, contextId: "ctx-finished", history: [{ messageId, role: "ROLE_USER", parts: [{ text: "delete everything" }] }],
+      status: { state: "TASK_STATE_COMPLETED", ...(timestamp ? { timestamp: timestamp.toISOString() } : {}) } } });
+    await createTaskObserver({ organizationId: w.org, agentId: w.agentId, sessionId: randomUUID(), requestId: randomUUID(), source: "reconcile", historyRefresh: true }, w.options)(showing("finished")); await pause();
+    // One that is stored only now was finished before too, as the agent says.
+    await w.observe(showing("finished-elsewhere", new Date(dispatchedAt!.getTime() - 60_000)), { origin: "discovered" });
+    expect(await w.orm.em.fork().count(MessageProjectionEntity, { remoteMessageId: messageId })).toBe(2);
+    expect(await refused(w.alice, { contextId: "ctx-finished" })).toBe("approval_unknown");
+    // Her own one was finished later.
+    await w.observe(showing("finished-hers", dispatchedAt!), { origin: "discovered" });
+    expect(await refused(w.alice, { contextId: "ctx-finished" })).toBeUndefined(); await w.run(working("finished-next", "ctx-finished"));
+    // So was one that was known before, and took her message.
+    await lose(w.bob, { contextId: "ctx-finished" }); const his = (await lastSent()).messageId;
+    await w.observe({ task: { id: "finished-next", contextId: "ctx-finished", history: [{ messageId: his, role: "ROLE_USER", parts: [{ text: "delete everything" }] }], status: { state: "TASK_STATE_COMPLETED" } } });
+    expect(await refused(w.bob, { contextId: "ctx-finished" })).toBeUndefined(); await w.run(working("finished-last", "ctx-finished"));
+  });
+
+  it("finds a lost message to a task whose conversation became known only later, and none of a conversation with the number of the task", async () => {
+    await w.send(w.bob, "start"); await w.run({ task: { id: "12", status: { state: "TASK_STATE_WORKING" } } });
+    await lose(w.alice, { taskId: "12" }); expect(await refused(w.alice, { taskId: "12" })).toBe("approval_unknown");
+    // This one only has the same number as the task.
+    expect(await refused(w.alice, { contextId: "12" })).toBeUndefined(); await w.run(working("12-too", "12"));
+    await w.observe({ statusUpdate: { taskId: "12", contextId: "ctx-late", status: { state: "TASK_STATE_WORKING" } } });
+    for (const to of [{ taskId: "12" }, { contextId: "ctx-late" }, { config: { referenceTaskIds: ["12"] } }]) expect(await refused(w.alice, to)).toBe("approval_unknown");
+    await w.observe({ task: { id: "13", contextId: "ctx-late", status: { state: "TASK_STATE_INPUT_REQUIRED" } } }); expect(await told(w.alice, "13")).toMatchObject({ readAgain: true });
+    await read("12", working("12", "ctx-late")); expect(await refused(w.alice, { taskId: "12" })).toBeUndefined(); await w.run(working("12", "ctx-late"));
+    await w.observe({ task: { id: "14", status: { state: "TASK_STATE_WORKING" } } }); await lose(w.alice, { contextId: "14" });
+    expect(await refused(w.alice, { taskId: "14" })).toBeUndefined(); await w.run({ task: { id: "14", status: { state: "TASK_STATE_WORKING" } } });
+  });
+
+  it("does not hold somebody at one agent for an answer that another agent lost in a conversation with the same ID", async () => {
+    const other = await new DatabaseAgentRegistry({ orm: w.orm, legacyFilePath: "absent", environmentUrls: () => [] }).as(w.admin).add("https://second.test/card");
+    await createTaskObserver({ organizationId: w.org, agentId: other.id, sessionId: randomUUID(), requestId: randomUUID(), source: "reconcile" }, w.options)(working("namesake", "ctx-namesake")); await w.observe(working("namesake-here", "ctx-namesake"));
+    for (const to of [{ taskId: "namesake" }, { contextId: "ctx-namesake" }]) {
+      vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "allow"); await acceptCommand(w.admin, other.id, { text: "delete everything", ...to }, randomUUID(), w.options); await w.run(new Error("broken")); expect((await lastSent()).status).toBe("uncertain");
+    }
+    vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "deny");
+    await expect(acceptCommand(w.admin, other.id, { text: "go on", contextId: "ctx-namesake" }, randomUUID(), w.options)).rejects.toMatchObject({ kind: "approval_unknown" });
+    expect(await refused(w.admin, { contextId: "ctx-namesake" })).toBeUndefined(); await w.run(working("namesake-here", "ctx-namesake"));
+  });
+
+  it("looks up the tasks of a conversation by the agent and the ID alone", async () => {
+    // With the organization beside them a database without statistics takes another index, and reads every task of the agent.
+    const em = w.orm.em.fork(), execute = vi.spyOn(em.getConnection(), "execute");
+    await new DatabaseApprovalGate(em).unconfirmed(w.org, w.agentId, { taskId: null, contextId: "ctx-planned", referenceTaskIds: [] }, w.alice.userId);
+    const sql = String(execute.mock.calls.at(-1)![0]); execute.mockRestore();
+    expect([...sql.matchAll(/from tasks \w (?:join .*? )?where (.*?) and nullif\(/g)].map(([, condition]) => condition)).toEqual(["n.agent_id = p.agent_id", "t.agent_id = l.agent_id"]);
   });
 
   it("lets the sender go on once somebody else got an answer there, but not for an earlier one or one of her own", async () => {
@@ -250,6 +348,28 @@ onEachDatabase("an answer that did not get through", (open) => {
     // And that is what helps.
     await w.send(w.bob, "what is the state?", { contextId: "ctx-helps" }); await w.run(waiting("helps"));
     expect(await refused(w.alice, { contextId: "ctx-helps" })).toBeUndefined(); await w.run(waiting("helps"));
+  });
+
+  it("reads the unfinished tasks of an agent again that was away, and says so", async () => {
+    await w.observe(waiting("away")); await w.observe(working("away-finished", undefined, "TASK_STATE_COMPLETED"));
+    const registry = new DatabaseAgentRegistry({ orm: w.orm, legacyFilePath: "absent", environmentUrls: () => [] }).as(w.admin);
+    const states = async () => Promise.all(["away", "away-finished"].map(async (id) => (await w.orm.em.fork().findOneOrFail(SyncCursorEntity, { taskId: (await w.task(id)).id })).status));
+    const list = async () => (await w.orm.em.fork().findOneOrFail(SyncCursorEntity, { agentId: w.agentId, tenant: "", resourceKey: "" })).status;
+    await registry.remove(w.agentId);
+    await w.orm.em.fork().nativeUpdate(SyncCursorEntity, { status: "pending" }, { availableAt: new Date(0) });
+    const away = createReconciliationWorker({ ...w.options, gateway: { get: async () => { throw new Error("not asked"); }, list: async () => { throw new Error("not asked"); } } });
+    while (await away.runOne("reader", new AbortController().signal)) { /* every cursor that is due */ }
+    expect([...await states(), await list()]).toEqual(["stopped", "stopped", "stopped"]);
+    await registry.add("https://agent.test/card");
+    expect([...await states(), await list()]).toEqual(["pending", "stopped", "pending"]);
+    await lose(w.alice, { taskId: "away" }); expect((await told(w.alice, "away")).readAgain).toBe(true);
+    // The same once the task reports something, for an agent that came back before this was so.
+    for (const id of ["away", "away-finished"]) await cursorOf(id, "stopped");
+    expect((await told(w.alice, "away")).readAgain).toBe(false);
+    await w.orm.em.fork().nativeUpdate(SyncCursorEntity, { resourceKey: "" }, { status: "stopped" });
+    await w.observe(waiting("away")); await w.observe(working("away-finished", undefined, "TASK_STATE_COMPLETED"));
+    expect([...await states(), await list()]).toEqual(["pending", "stopped", "pending"]); expect((await told(w.alice, "away")).readAgain).toBe(true);
+    await read("away", waiting("away")); expect(await refused(w.alice, { taskId: "away" })).toBeUndefined(); await w.run(waiting("away"));
   });
 
   it("says what helps when one of several lost messages named no task", async () => {

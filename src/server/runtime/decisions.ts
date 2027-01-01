@@ -12,7 +12,7 @@ import { AuthorizationError } from "../application/ports/identity";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { AcceptCommandService } from "../application/services/accept-command";
-import { barFor, loadInvolvement, reviewerStanding, sendBlock } from "../application/services/approval-gate";
+import { barFor, loadEditable, loadInvolvement, reviewerStanding, sendBlock } from "../application/services/approval-gate";
 import { SystemAccess, personAccess } from "../application/services/access-policy";
 import { accessFor } from "./access";
 import { understoodExtensions } from "./agent-extensions";
@@ -122,13 +122,16 @@ export const executionView = (execution: DecisionExecutionRecord) => ({ id: exec
   status: execution.status, observedTaskState: execution.observedTaskState, observedAt: execution.observedAt?.toISOString() ?? null,
   error: execution.lastError, updatedAt: execution.updatedAt.toISOString() });
 
-/** What the person these ports are bound to may do with each request, and who caused the work. Two queries for a whole page. */
+/** What the person these ports are bound to may do with each request, and who caused the work. A fixed number of queries for a whole page. */
 async function standings({ actor, gate, decisions, mayOperate }: DecisionPorts, organizationId: string, requests: readonly DecisionRequestRecord[]) {
   if (actor.kind !== "person") throw new AuthorizationError();
   const involved = await loadInvolvement({ gate, requests: decisions }, organizationId, requests);
   const selfReview = selfReviewAllowed(), now = new Date();
+  const pending = [...new Set(requests.filter((request) => request.status === "pending").map((request) => request.taskId))];
+  const editable = selfReview ? new Set(pending) : await loadEditable(gate, organizationId, pending, actor.userId, now);
   return { contributors: involved.contributors, of: (request: DecisionRequestRecord) => reviewerStanding(request,
-    { actor, now, selfReview, mayOperate: mayOperate(request.agentId, request.skillId), part: involved.part(request, actor.userId) }) };
+    { actor, now, selfReview, mayOperate: mayOperate(request.agentId, request.skillId), part: involved.part(request, actor.userId), editable: editable.has(request.taskId),
+      likely: involved.contributors(request.taskId).find((contributor) => contributor.userId === actor.userId)?.likely }) };
 }
 
 /** Visibility mirrors task access: administrators see all, others need a read grant for the request's agent/skill. With `taskId`, each says what the person may do. */
@@ -173,9 +176,9 @@ export async function readDecision(actor: PersonActor, id: string, options: { or
     if (!found || !ports.canRead(found.request.agentId, found.request.skillId)) return undefined;
     const viewer = await standings(ports, actor.organizationId, [found.request]);
     const contributors = viewer.contributors(found.request.taskId);
-    const startedByUserId = contributors.find((contributor) => contributor.started)?.userId ?? null;
+    const starter = contributors.find((contributor) => contributor.started);
     const task = await ports.facts.task(actor.organizationId, found.request.taskId);
-    return { ...found, viewer: viewer.of(found.request), origin: { startedByUserId, outside: !contributors.length && task?.origin === "discovered" } };
+    return { ...found, viewer: viewer.of(found.request), origin: { startedByUserId: starter?.userId ?? null, ...(starter?.likely ? { likely: true as const } : {}), outside: !contributors.length && task?.origin === "discovered" } };
   });
   const detail = await load();
   if (!detail) return undefined;

@@ -8,8 +8,9 @@ import { IGNORED_AT_ENDS_ESCAPED } from "../../domain/conversation";
 export const contextSql = (id: string) => `nullif(translate(btrim(${id}, E'${IGNORED_AT_ENDS_ESCAPED}'), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'), '')`;
 
 /**
- * The key that messages of one conversation share in the queue, as `orderingKey` makes it. A message whose answer was lost says nowhere
- * else in the database which conversation it was for. `scope` is already a compared ID. Queue rows of such messages are kept for 30 days.
+ * The key that messages of one conversation share in the queue, as `orderingKey` makes it. Only the queue says which conversation a message
+ * was for whose answer was lost: by this key, and as `conversation` in the payload. `scope` is already a compared ID. Queue rows of such
+ * messages are kept for 30 days.
  */
 export const laneSql = (agentId: string, scope: string) => `${agentId}::text || ':' || encode(sha256(convert_to('{"scope":' || to_json(${scope})::text || '}', 'UTF8')), 'hex')`;
 export const LANE_TOPIC = `'${COMMAND_TOPIC}'`;

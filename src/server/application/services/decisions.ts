@@ -10,7 +10,7 @@ import type { Clock } from "../ports/clock";
 import type { AuditAction } from "../../../shared/audit-actions";
 import { BAR_TEXT } from "../../../shared/bar-text";
 import { DELIVERY_ID_PREFIX } from "./accept-command";
-import { barFor, loadInvolvement } from "./approval-gate";
+import { barFor, loadEditable, loadInvolvement } from "./approval-gate";
 import { authorize, isAdministrator } from "./authorization";
 import { eventDigest } from "./event-identity";
 import type { JsonValue } from "../../domain/persistence-model";
@@ -29,6 +29,8 @@ export const DEFAULT_POLICY: DecisionPolicy = { allowedOutcomes: ALL_OUTCOMES, s
 /** What reviewers may choose. A rejection is always among it, also on requests stored without: an open request holds its conversation, so anyone must be able to end it. */
 export const withRejection = (allowed: readonly DecisionOutcome[]): DecisionOutcome[] => [...new Set<DecisionOutcome>([...allowed, "reject"])];
 const BARRED_REVIEWER = "This person had a part in the work, so someone else must review it.";
+/** An edited text goes to the whole conversation, like a chat message, and there this person has to wait. */
+export const NO_EDIT = "You cannot change this text. It goes to a conversation where other work that you caused waits for an approval, or where the answer to your last message was lost. You can still approve it unchanged, reject it, or ask for changes.";
 const MAX_ACTION_DATA_BYTES = 64 * 1024;
 /** Closing a request that ran out or whose task is finished is Taskbay's own act, whoever happened to notice. */
 const SWEEP = systemActor("decision-sweep");
@@ -287,6 +289,7 @@ export class DecisionService {
       if (barred && !rejects) throw new DecisionError(BAR_TEXT[barred], 403);
       if (request.assignedMembershipId && request.assignedMembershipId !== input.principal.membershipId && !isAdministrator(ports.actor) && !rejects)
         throw new DecisionError("This request is assigned to someone else.", 403);
+      if (edit && !this.selfReview && !(await loadEditable(ports.gate, org, [request.taskId], input.principal.userId, now)).has(request.taskId)) throw new DecisionError(NO_EDIT, 403);
       if (input.expectedRevision !== request.currentRevision) throw new DecisionError("A newer revision exists; review it before deciding.", 409);
 
       const revisions = await ports.decisions.revisions(org, request.id);
