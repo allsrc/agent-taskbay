@@ -12,7 +12,15 @@ export type ProposedAction =
 /** The part a person had in the work under review, which keeps them from deciding it. Same names as the server's rule. */
 export type BarReason = "requester" | "author" | "starter" | "sender";
 /** Computed by the server; the browser never works it out. */
-export interface ReviewerStanding { mayDecide: boolean; mayReject: boolean; barred: BarReason | null }
+export interface ReviewerStanding {
+  mayDecide: boolean; mayReject: boolean; barred: BarReason | null;
+  /** `false`: may approve the text as it is, but not change it. */
+  mayEdit?: boolean;
+  /** With `barred: "starter"`: nobody knows for certain that this person started the work. */
+  likely?: boolean;
+  /** Nobody may approve this request. Everyone who may operate the agent had a part in the work, or the request is assigned to someone who had. Left out while somebody can. */
+  nobodyLeft?: boolean;
+}
 
 export interface DecisionRequestView {
   id: string; taskId: string; agentId: string; tenant: string; skillId: string | null; kind: ProposedAction["kind"];
@@ -39,6 +47,6 @@ export interface DecisionDetail { request: DecisionRequestView; revisions: Decis
   people: Record<string, string>;
   /** The signed-in reviewer, so the page can explain why a decision is unavailable. */
   viewer: { userId: string; membershipId: string; role: string } & ReviewerStanding;
-  /** Who started the task. `outside`: it was started outside Taskbay, by someone Taskbay does not know. */
-  origin: { startedByUserId: string | null; outside: boolean } }
+  /** Who started the task. `likely`: they may have, but nobody knows for certain. `outside`: it was started outside Taskbay, by someone Taskbay does not know. */
+  origin: { startedByUserId: string | null; likely?: boolean; outside: boolean } }
 export interface ReviewerOption { membershipId: string; displayName: string; role: string; self: boolean; barred: BarReason | null }

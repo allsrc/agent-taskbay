@@ -13,6 +13,7 @@ import type { ApprovalGate } from "../ports/approval-gate";
 import type { ArtifactStore } from "../ports/artifact-store";
 import type { AuditLog } from "../ports/audit-log";
 import type { Clock } from "../ports/clock";
+import type { DecisionPorts } from "../ports/decisions";
 import type { ObjectCatalog } from "../ports/object-catalog";
 import type { AgentRepository, OutboxRepository, TaskCommandRepository, TaskRepository } from "../ports/persistence";
 import { blockText, sendBlock, sendTarget } from "./approval-gate";
@@ -58,6 +59,7 @@ export interface AcceptCommandPorts {
   objects: ObjectCatalog;
   audit: AuditLog;
   gate: ApprovalGate;
+  operators: DecisionPorts["operators"];
 }
 
 /** The parameters stored for the agent. The same request and skill always give the same ones, so a repeated key can be compared. */

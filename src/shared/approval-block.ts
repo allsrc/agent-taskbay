@@ -10,7 +10,9 @@ export const DELIVERY_ID_PREFIX = "decision-";
  */
 export interface ApprovalBlock {
   kind: "approval_open" | "approval_unanswered" | "approval_unknown";
-  requests: Array<{ id: string; taskId: string; title: string; status: DecisionStatus; expiresAt: string }>;
+  requests: Array<{ id: string; taskId: string; title: string; status: DecisionStatus; expiresAt: string;
+    /** Only with `approval_unanswered`, as in `ReviewerStanding`: nobody may answer the agent in this task or approve a reply to it. */
+    nobodyLeft?: boolean }>;
   hidden: number;
   /**
    * Only with `approval_unknown`: whether Taskbay reads the task that the lost message named again, so that trying again in a minute can help.

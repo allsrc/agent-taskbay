@@ -12,7 +12,7 @@ import { AuthorizationError } from "../application/ports/identity";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { AcceptCommandService } from "../application/services/accept-command";
-import { barFor, loadInvolvement, reviewerStanding, sendBlock } from "../application/services/approval-gate";
+import { barFor, loadInvolvement, mayApprove, reviewerStanding, sendBlock, withNobodyLeft } from "../application/services/approval-gate";
 import { SystemAccess, personAccess } from "../application/services/access-policy";
 import { accessFor } from "./access";
 import { understoodExtensions } from "./agent-extensions";
@@ -66,15 +66,16 @@ export function decisionPorts(em: EntityManagerLike, access: Access, store: Arti
   const shared = sharedPorts(em, access);
   const audit = new DatabaseAuditLog(em);
   const gate = new DatabaseApprovalGate(em);
+  const operators: DecisionPorts["operators"] = (organizationId, { agentId, skillId }, only) => eligibleMembers(em, organizationId, { agentId, skillId }, "operate", only);
   return {
     actor: access.actor, decisions: new MikroOrmDecisionRepository(em), tasks: repositories.tasks, commands: repositories.commands,
     facts: { task: (organizationId, id) => createPersistenceRepositories(em, FACTS).tasks.findById(organizationId, id, false) },
     requireOperate: (agentId, skillId) => access.require(agentId, "operate", skillId), canRead: (agentId, skillId) => access.allows(agentId, "read", skillId),
     mayOperate: (agentId, skillId) => access.allows(agentId, "operate", skillId),
-    operators: (organizationId, { agentId, skillId }, only) => eligibleMembers(em, organizationId, { agentId, skillId }, "operate", only), gate,
+    operators, gate,
     freshen: shared.freshen, notify: shared.notify, audit,
     acceptCommand: (input) => new AcceptCommandService({ store, understoodExtensions: understoodExtensions() }).acceptWithin(
-      { ...repositories, access: personAccess(access), audit, gate },
+      { ...repositories, access: personAccess(access), audit, gate, operators },
       { agentId: input.agentId, tenant: input.tenant, action: "send", skillId: input.skillId ?? undefined, ...(input.parts ? { parts: input.parts } : { text: input.text }),
         taskId: input.taskRemoteId, contextId: input.contextId || undefined, messageId: input.messageId,
         // The approved revision's identity travels with the message so a cooperating agent can verify what it was approved to do.
@@ -122,13 +123,19 @@ export const executionView = (execution: DecisionExecutionRecord) => ({ id: exec
   status: execution.status, observedTaskState: execution.observedTaskState, observedAt: execution.observedAt?.toISOString() ?? null,
   error: execution.lastError, updatedAt: execution.updatedAt.toISOString() });
 
-/** What the person these ports are bound to may do with each request, and who caused the work. Two queries for a whole page. */
-async function standings({ actor, gate, decisions, mayOperate }: DecisionPorts, organizationId: string, requests: readonly DecisionRequestRecord[]) {
+const openRequest = (request: DecisionRequestRecord, now: Date) => ["pending", "changes_requested"].includes(request.status) && request.expiresAt > now;
+
+/** What the person these ports are bound to may do with each request, and who caused the work. The number of queries does not grow with the page. */
+async function standings({ actor, gate, decisions, mayOperate, operators }: DecisionPorts, organizationId: string, requests: readonly DecisionRequestRecord[]) {
   if (actor.kind !== "person") throw new AuthorizationError();
   const involved = await loadInvolvement({ gate, requests: decisions }, organizationId, requests);
   const selfReview = selfReviewAllowed(), now = new Date();
-  return { contributors: involved.contributors, of: (request: DecisionRequestRecord) => reviewerStanding(request,
-    { actor, now, selfReview, mayOperate: mayOperate(request.agentId, request.skillId), part: involved.part(request, actor.userId) }) };
+  const standing = (request: DecisionRequestRecord) => reviewerStanding(request,
+    { actor, now, selfReview, mayOperate: mayOperate(request.agentId, request.skillId), part: involved.part(request, actor.userId) });
+  // Where this person may not decide, somebody else should be able to.
+  const waiting = requests.filter((request) => openRequest(request, now) && !standing(request).mayDecide);
+  const stuck = await withNobodyLeft({ operators }, organizationId, waiting, (request, operator) => mayApprove(request, involved, selfReview, operator));
+  return { contributors: involved.contributors, of: (request: DecisionRequestRecord): ReviewerStanding => ({ ...standing(request), ...(stuck.has(request.id) ? { nobodyLeft: true } : {}) }) };
 }
 
 /** Visibility mirrors task access: administrators see all, others need a read grant for the request's agent/skill. With `taskId`, each says what the person may do. */
@@ -157,7 +164,7 @@ export async function readConversationApprovals(actor: PersonActor, taskId: stri
     const task = await ports.tasks.findById(actor.organizationId, taskId);
     if (!task) return undefined;
     const target = { taskId: task.remoteTaskId ?? null, contextId: task.remoteContextId ?? null, referenceTaskIds: [] };
-    const block = await sendBlock({ gate: ports.gate, access }, selfReviewAllowed(), task.agentId, target, new Date());
+    const block = await sendBlock({ ...ports, access }, selfReviewAllowed(), task.agentId, target, new Date());
     const open = block?.kind === "approval_open" ? await ports.decisions.listRequests(actor.organizationId, { ids: block.requests.map((request) => request.id) }, 100) : [];
     const context = await contextFor(em, actor.organizationId, open);
     const viewer = await standings(ports, actor.organizationId, open);
@@ -208,17 +215,16 @@ async function peopleFor(detail: { origin: { startedByUserId: string | null }; r
 
 /**
  * Enabled operator-capable members who could review this task's agent/skill, for assignment and delegation, with the reason someone may
- * not. It is about the request that is open on the task, or else about one that the person asking would open.
+ * not. It is about the request that is open on the task, or else, and with `forProposal` always, about one that the person asking would open.
  */
-export async function listEligibleReviewers(actor: PersonActor, taskId: string, options: { orm?: MikroORM } = {}): Promise<ReviewerOption[] | undefined> {
+export async function listEligibleReviewers(actor: PersonActor, taskId: string, options: { orm?: MikroORM; forProposal?: boolean } = {}): Promise<ReviewerOption[] | undefined> {
   if (!UUID.test(taskId)) return undefined;
   return withJobEntityManager(async (em) => {
     const p = decisionPorts(em, await accessFor(em, actor));
     const task = await p.tasks.findById(actor.organizationId, taskId);
     if (!task) return undefined;
     const now = new Date(), selfReview = selfReviewAllowed();
-    const open = (await p.decisions.listRequests(actor.organizationId, { taskId: task.id }, 20))
-      .find((request) => ["pending", "changes_requested"].includes(request.status) && request.expiresAt > now);
+    const open = options.forProposal ? undefined : (await p.decisions.listRequests(actor.organizationId, { taskId: task.id }, 20)).find((request) => openRequest(request, now));
     const involved = open && await loadInvolvement({ gate: p.gate, requests: p.decisions }, actor.organizationId, [open]);
     const contributors = open ? [] : (await p.gate.contributors(actor.organizationId, [task.id])).get(task.id) ?? [];
     const barred = (userId: string) => open && involved ? barFor(open, involved.part(open, userId), selfReview)

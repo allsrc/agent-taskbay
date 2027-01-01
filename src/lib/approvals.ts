@@ -1,4 +1,4 @@
-import { BAR_TEXT } from "@/shared/bar-text";
+import { barText, startOver } from "@/shared/bar-text";
 import type { DecisionDetail, DecisionExecutionView, DecisionOutcome, DecisionRequestView, DecisionRisk, DecisionStatus, DecisionView, ExecutionStatus, ReviewerOption, ReviewerStanding } from "@/shared/decision-types";
 import type { Tone } from "../shared/tone";
 import { stateLabel } from "../shared/task-view";
@@ -29,8 +29,11 @@ export const currentRevision = ({ request, revisions }: Pick<DecisionDetail, "re
  */
 export function whyNotYou({ status, viewer }: { status: DecisionStatus; viewer?: ReviewerStanding }, assignee?: string): string | null {
   if (viewer?.mayDecide) return null;
-  if (status === "changes_requested") return "A reviewer asked for changes. It can be decided once there is a new version.";
-  if (viewer?.barred) return BAR_TEXT[viewer.barred];
+  // Only whoever opened it can close a request that was sent back.
+  if (status === "changes_requested") return viewer?.nobodyLeft ? `A reviewer asked for changes, and nobody is left who may approve a new version. ${startOver(viewer.mayReject ? "Withdraw it" : "Cancel the task")}`
+    : "A reviewer asked for changes. It can be decided once there is a new version.";
+  if (viewer?.barred) return barText({ ...viewer, barred: viewer.barred });
+  if (viewer?.nobodyLeft) return `Nobody is left who may approve it. ${viewer.mayReject ? startOver("Reject it") : "An administrator can give somebody else access to the agent."}`;
   if (assignee) return `This approval is assigned to ${assignee}.`;
   return viewer?.mayReject ? "Someone else must decide it." : "Someone else must decide it. You can read it.";
 }

@@ -47,7 +47,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     // Intent and outbox either both commit or both roll back.
     await expect(orm.em.fork().transactional(async (em) => {
       const access = await accessFor(em, admin);
-      const ports = { ...createPersistenceRepositories(em, access), access, audit: new DatabaseAuditLog(em), gate: new DatabaseApprovalGate(em) };
+      const ports = { ...createPersistenceRepositories(em, access), access, audit: new DatabaseAuditLog(em), gate: new DatabaseApprovalGate(em), operators: async () => [] };
       ports.outbox.enqueue = async () => { throw new Error("Outbox failure"); };
       return new AcceptCommandService({ store, understoodExtensions: [] }).acceptWithin(ports, parseCommandRequest(agent.id, { text: "Rollback" }), "rollback");
     })).rejects.toThrow("Outbox failure");

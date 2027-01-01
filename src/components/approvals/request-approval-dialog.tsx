@@ -4,6 +4,7 @@ import { useId, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { Callout } from "@/components/patterns/data-display";
 import { ResponsiveDialog } from "@/components/patterns/responsive-dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,6 +14,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { apiFetch } from "@/lib/api-fetch";
 import { reviewerLabel } from "@/lib/approvals";
 import { useServerResource } from "@/lib/use-server-resource";
+import { startOver } from "@/shared/bar-text";
 import { FormFields } from "@/components/chat/structured-form";
 import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE, formFromPart, initialValues, validateForm, type FormValues } from "@/shared/structured-form";
 import type { DecisionRequestView, DecisionRisk, ProposedAction, ReviewerOption } from "@/shared/decision-types";
@@ -29,7 +31,7 @@ export function RequestApprovalDialog({ taskId, open, onOpenChange, onCreated }:
   const formId = useId();
   const titleField = useRef<HTMLInputElement>(null);
   const router = useRouter();
-  const reviewers = useServerResource<{ reviewers: ReviewerOption[] }>(`/api/reviewers?taskId=${encodeURIComponent(taskId)}`);
+  const reviewers = useServerResource<{ reviewers: ReviewerOption[] }>(`/api/reviewers?taskId=${encodeURIComponent(taskId)}&for=proposal`);
   const [title, setTitle] = useState("");
   const [summary, setSummary] = useState("");
   const [text, setText] = useState("");
@@ -59,7 +61,10 @@ export function RequestApprovalDialog({ taskId, open, onOpenChange, onCreated }:
   }, [task.data, agents.data]);
   const formValues = values ?? (offered ? initialValues(offered.form) : {});
   const formErrors = offered && mode === "form" ? validateForm(offered.form, formValues).errors : {};
-  const valid = title.trim().length > 0 && (mode === "form" && offered ? Object.keys(formErrors).length === 0 : text.trim().length > 0);
+  const people = reviewers.data?.reviewers ?? [];
+  // The request would hold the conversation, and nobody could ever approve it.
+  const nobodyLeft = people.length > 0 && people.every((reviewer) => reviewer.barred !== null);
+  const valid = !nobodyLeft && title.trim().length > 0 && (mode === "form" && offered ? Object.keys(formErrors).length === 0 : text.trim().length > 0);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();
@@ -80,7 +85,6 @@ export function RequestApprovalDialog({ taskId, open, onOpenChange, onCreated }:
     } finally { setBusy(false); }
   }
 
-  const people = reviewers.data?.reviewers ?? [];
   return (
     <ResponsiveDialog
       open={open}
@@ -96,6 +100,7 @@ export function RequestApprovalDialog({ taskId, open, onOpenChange, onCreated }:
       }
     >
       <form id={formId} onSubmit={submit} className="flex flex-col gap-3 md:max-h-[60dvh] md:overflow-y-auto md:p-1 md:-m-1">
+        {nobodyLeft && <Callout tone="warning" title="Nobody is left who may approve it">{startOver("Cancel the task")}</Callout>}
         <div className="flex flex-col gap-1.5"><Label htmlFor="ra-title">What needs approval</Label>
           <Input ref={titleField} id="ra-title" value={title} maxLength={300} onChange={(event) => setTitle(event.target.value)} placeholder="Delete the staging cluster" /></div>
         <div className="flex flex-col gap-1.5"><Label htmlFor="ra-summary">Context for the reviewer <span className="text-muted-foreground font-normal">(optional)</span></Label>
