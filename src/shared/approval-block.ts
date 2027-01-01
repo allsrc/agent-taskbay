@@ -16,7 +16,7 @@ export interface ApprovalBlock {
   hidden: number;
   /**
    * Only with `approval_unknown`: whether Taskbay reads the task that the lost message named again, so that trying again in a minute can help.
-   * If not, as when the message named no task, nothing opens the conversation by itself. `NOTHING_TO_READ` says what helps then.
+   * If not, as when the message named no task, do not count on the conversation opening by itself. `NOTHING_TO_READ` says what helps then.
    */
   readAgain?: boolean;
 }

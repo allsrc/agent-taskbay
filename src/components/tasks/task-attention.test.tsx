@@ -1,3 +1,4 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { LastApproval } from "@/components/approvals/use-last-approval";
 import type { ConversationApprovals } from "@/components/chat/composer-state";
@@ -5,7 +6,7 @@ import { APPROVAL_REQUEST_MEDIA_TYPE } from "@/lib/chat-activity";
 import { BAR_TEXT } from "@/shared/bar-text";
 import type { DecisionRequestView, ExecutionStatus, ReviewerStanding } from "@/shared/decision-types";
 import type { DurableTaskView } from "@/shared/task-types";
-import { attentionOf } from "./task-attention";
+import { attentionOf, TaskAttention } from "./task-attention";
 
 const task = (extra: Partial<DurableTaskView> = {}): DurableTaskView => ({ localId: "own", taskId: "remote", agentId: "a", agentName: "Deployer", tenant: "", contextId: "ctx", kind: "task", state: "TASK_STATE_INPUT_REQUIRED", canOperate: true,
   createdAt: "", updatedAt: "", artifacts: [], referenceLinks: {}, messages: [{ id: "q", role: "agent", fromStatus: true, timestamp: "", parts: [{ id: "p", kind: "text", value: "Which region?", mediaType: "text/plain" }] }], ...extra });
@@ -67,6 +68,10 @@ describe("what a task waits for", () => {
     expect(attentionOf(asked, none, given("uncertain"))!.text, "the agent may have gone on").toBe("“Delete it”: Taskbay can't tell whether the approved answer arrived. Look at what the agent did before you answer.");
     expect(attentionOf(asked, { decisions: [], block: { kind: "approval_unanswered", hidden: 0, requests: [{ id: "ap", taskId: "own", title: "Delete it", status: "changes_requested", expiresAt: "" }] } }, { id: "ap", title: "Delete it", status: "changes_requested" }))
       .toMatchObject({ title: "Someone else must answer the agent", propose: false });
+  });
+  it("shortens a long question of the agent, but never what helps", () => {
+    const html = (yours: boolean) => renderToStaticMarkup(<TaskAttention attention={{ title: "", text: "Long", yours }} />);
+    expect([html(true), html(false)].map((shown) => shown.includes("line-clamp"))).toEqual([true, false]);
   });
   it("is nothing for a task that runs or is finished, a direct reply, or before the server answered", () => {
     expect(attentionOf(task({ state: "TASK_STATE_WORKING" }), open("other", mine), null)).toBeNull();
