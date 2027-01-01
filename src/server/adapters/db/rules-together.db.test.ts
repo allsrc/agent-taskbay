@@ -3,8 +3,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { NO_EDIT_TEXT } from "../../../shared/bar-text";
 import type { PersonActor } from "../../application/ports/actor";
 import type { JsonValue } from "../../domain/persistence-model";
+import { acceptCommand } from "../../runtime/commands";
 import { detailView, readDecision } from "../../runtime/decisions";
-import { asking, onEachDatabase, said, saying, working, type ApprovalWorld } from "./approvals.test.support";
+import { asking, onEachDatabase, pause, said, saying, working, type ApprovalWorld } from "./approvals.test.support";
 import { DecisionRequestEntity, OutboxMessageEntity, TaskCommandEntity, TaskEntity } from "./entities";
 
 /** Each rule about approvals has a suite of its own. Here two of them meet, where one could rely on something that the other one changes. */
@@ -54,6 +55,12 @@ onEachDatabase("rules about approvals that meet", (open) => {
       await w.send(w.bob, "No, keep it", { taskId: "no" }); await w.run(asking("no"));
       expect([await requestsOn("no"), await w.contributors("no")]).toEqual([["rejected", "pending"], ["alice: starter", "bob: sender"]]);
       await w.decide(w.carol, await w.latest("no"), "reject");
+    });
+
+    it("stays closed after somebody tried to cancel the task, because that says nothing to the agent", async () => {
+      await w.decide(w.bob, await w.start(w.alice, "kept-on"), "reject");
+      await acceptCommand(w.carol, w.agentId, { action: "cancelTask", taskId: "kept-on" }, randomUUID(), w.options); await pause(); await w.run(asking("kept-on")); await w.observe(asking("kept-on"));
+      expect([await requestsOn("kept-on"), await w.refused(w.alice, { taskId: "kept-on" })]).toEqual([["rejected"], "approval_unanswered"]);
     });
 
     it("can be decided again after the approved text got lost, and not by whoever caused it", async () => {
