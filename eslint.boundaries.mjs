@@ -50,7 +50,7 @@ const UI = ["components", "hooks", "lib", "store", "shared"];
 
 const boundaries = [
   layer("shared", [`shared/${CODE}`], ["shared"], "src/shared is pure code for browser and server; it imports only src/shared.", { packages: onlyPackages(), pure: true }),
-  layer("domain", [`server/domain/${CODE}`], ["server/domain"], "Domain code imports only domain code.", { packages: onlyPackages(), pure: true }),
+  layer("domain", [`server/domain/${CODE}`], ["server/domain", "shared"], "Domain code imports only domain code and src/shared.", { packages: onlyPackages(), pure: true }),
   layer("ports", [`server/application/ports/${CODE}`], ["server/domain", "server/application/ports", "shared"],
     "A port is a contract: it imports domain, other ports and src/shared, never a service.", { packages: onlyPackages(), pure: true }),
   layer("application", [`server/application/${CODE}`], INWARD,

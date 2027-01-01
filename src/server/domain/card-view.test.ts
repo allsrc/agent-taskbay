@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ShareAction } from "./channel-model";
-import { cardView, chatRefusal, exactAction, type CardFacts } from "./card-view";
+import { cardView, chatRefusal, exactAction, oneLine, type CardFacts } from "./card-view";
 import type { DecisionRequestRecord, ProposedAction } from "./decision-model";
 import type { JsonValue } from "./persistence-model";
 
@@ -46,7 +46,10 @@ describe("what a card in a chat says", () => {
     ["the title runs backwards", { request: { title: "Pay \u202E001" } }], ["the agent's name hides something", { agent: agent("Bank\u200B") }],
     ["the platform would draw an emoji", { action: message("delete :white_check_mark:") }], ["the platform would decode it", { action: message("delete &lt;b&gt;") }],
   ])("has no buttons when %s", (_when, over) => { expect(view(over).decide).toBeNull(); });
-  it("has no buttons when the platform would change the title", () => { expect(view({ request: { title: "Pay {{DATE(2026-01-01)}}" } }, teams).decide).toBeNull(); });
+  it("has no buttons when the platform would change the title, or a name it shows", () => {
+    expect(view({ request: { title: "Pay {{DATE(2026-01-01)}}" } }, teams).decide).toBeNull();
+    for (const over of [{ requestedBy: "Anna :white_check_mark:" }, { revision: 2, request: { currentRevision: 2 }, writtenBy: "Anna :white_check_mark:" }]) { expect(view(over).decide).toBeNull(); expect(view(over, teams).decide).not.toBeNull(); }
+  });
 
   it("has buttons without a stated risk only where an administrator allowed that, and says so", () => {
     const allowed = view({ request: { risk: "unstated" }, agent: agent("R", "unstated") });
@@ -58,9 +61,48 @@ describe("what a card in a chat says", () => {
     expect(view({ request: { policy: { allowedOutcomes: ["approve"], separationOfDuties: true } } }).decide).not.toBeNull();
   });
 
-  it.each(["\u0378", "\uFDD0", "\u{10FFFF}", "\uE000", "\uF8FF", "\u{F0000}", "\uFFFC", "\u{13440}", "\u{13441}", "\u{13442}", "\u{16FE4}", "\u{1BC9D}", "\u{1D159}", "\u{1D173}", "\uFFA0", "\u3000", "\u1680", "\u200B", "\u202E", "\u3164", "\u115F", "\u2800", "\u00A0", "\u2003", "\u034F", "\uFE0F", "\u17B4", "\u{E0100}", "\u{E0041}", "\u2028", "\uD800", "\r"]
+  it.each(["\u0378", "\uFDD0", "\u{10FFFF}", "\uE000", "\uF8FF", "\u{F0000}", "\uFFFC", "\u{13440}", "\u{13441}", "\u{13442}", "\u{16FE4}", "\u{1BC9D}", "\u{1D159}", "\u{1D173}", "\uFFA0", "\u1680", "\u200B", "\u202E", "\u3164", "\u115F", "\u2800", "\u2003", "\u034F", "\uFE0F", "\u17B4", "\u{E0100}", "\u{E0041}", "\u2028", "\uD800", "\r"]
     .map((character) => [character.codePointAt(0)!.toString(16), character]))("refuses the hidden character U+%s", (_code, character) => { expect(exactAction(message(`a${character}b`))).toBeNull(); });
-  it.each(["Größe über 40 €", "承認してください", "الموافقة على الطلب", "ok \u2705", "אשר את הבקשה", "अनुरोध स्वीकृत करें", "அனுமதி", "อนุมัติคำขอ", "សូមអនុម័ត", "အတည်ပြုပါ", "승인해 주세요", "请批准", "Việt Nam", "cafe\u0301", "👍🏽 🇩🇪 🎉", "a\n\nb\n c", "1 + 1 ≠ 3 \u{1D538}", "a\nb\n\nc", "at 10:20:30", "https://x.test/a?b=1"])("shows %j", (text) => { expect(view({ action: message(text) }).decide).not.toBeNull(); });
+  it.each(["Größe über 40 €", "承認してください", "الموافقة على الطلب", "ok \u2705", "אשר את הבקשה", "अनुरोध स्वीकृत करें", "அனுமதி", "อนุมัติคำขอ", "សូមអនុម័ត", "အတည်ပြုပါ", "승인해 주세요", "请批准", "Việt Nam", "cafe\u0301", "👍🏽 🇩🇪 🎉", "a\n\nb\n c", "1 + 1 ≠ 3 \u{1D538}", "a\nb\n\nc", "at 10:20:30", "https://x.test/a?b=1"])("shows %j", (text) => { expect(view({ action: message(text), request: { title: "1", summary: "" } }).decide).not.toBeNull(); });
+  it.each([
+    ["French amounts", "Payer 1\u202F234,50\u00A0€"], ["German ones", "1.234,50\u00A0€ überweisen"], ["Japanese with its wide space", "承認\u3000してください"], ["line ends of Windows", "a\r\nb\r\n\r\nc\r\n"],
+    ["a red heart", "\u2764\uFE0F ok"], ["a warning sign at the end", "ok \u26A0\uFE0F"], ["a key with a digit", "1\uFE0F\u20E3 and #\uFE0F\u20E3"], ["a family", "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}"],
+    ["a person at a computer, with a skin tone", "\u{1F469}\u{1F3FD}\u200D\u{1F4BB}"], ["a flag that is joined", "\u{1F3F3}\uFE0F\u200D\u{1F308}"], ["a heart between two people", "\u{1F469}\u200D\u2764\uFE0F\u200D\u{1F468}"],
+    ["Persian", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645"], ["Persian with a vowel sign", "\u06A9\u0650\u200C\u0647\u0627"], ["Hindi", "\u0915\u094D\u200D\u0937"], ["Bengali", "\u09B0\u200D\u09CD\u09AF"], ["Sinhala", "\u0DC1\u0DCA\u200D\u0DBB\u0DD3"],
+  ])("shows %s, with the characters that belong there", (_what, text) => {
+    expect(view({ action: message(text), request: { title: "1", summary: "" } }).decide).toEqual([["Sent to the agent, exactly", text]]);
+    // In a title too, which is then drawn as it is.
+    const title = text.replace(/\s*\r\n\s*/g, " ");
+    expect(view({ request: { title, summary: "" }, action: message("5") })).toMatchObject({ title: expect.stringContaining(title), decide: expect.anything() });
+  });
+  it.each([
+    ["two no-break spaces", "a\u00A0\u00A0b"], ["a no-break space beside a plain one", "a \u202Fb"], ["two wide spaces", "a\u3000\u3000b"], ["lines with one no-break space", `Refund 5 EUR${"\n\u00A0".repeat(200)}\nand 5000 EUR`],
+    ["a line of wide spaces", "a\n\u3000\u3000\u3000\nb"], ["empty lines of Windows", `a${"\r\n".repeat(3)}b`], ["a carriage return without a line feed", "a\rb"], ["one before another", "a\r\r\nb"],
+    ["a selector after a letter", "a\uFE0F"], ["a selector after a digit that is no key", "1\uFE0F"], ["two selectors", "\u2764\uFE0F\uFE0F"], ["the other selector", "\u2764\uFE0E"],
+    ["a joiner after the last picture", "\u{1F468}\u200D"], ["a joiner between a picture and a letter", "\u{1F468}\u200Da"], ["two joiners between pictures", "\u{1F468}\u200D\u200D\u{1F469}"], ["the other joiner between pictures", "\u{1F468}\u200C\u{1F469}"],
+    ["a joiner between Latin letters", "a\u200Cb"], ["a joiner between Arabic digits", "\u0664\u200C\u0660"], ["a joiner at the end of a word", "\u0647\u200D \u0647"], ["two joiners in a word", "\u0645\u06CC\u200C\u200C\u062E"], ["a joiner after a mark without a letter", "\u094D\u200D\u0937"],
+    ["a wider space", "a\u2003b"], ["a zero-width space in Persian", "\u0645\u06CC\u200B\u062E"], ["the tags of a flag", "\u{1F3F4}\u{E0067}\u{E007F}"],
+    ["a mark without a letter at the start", "\u0340"], ["lines that hold only a mark", `Refund 5 EUR${"\n\u0340".repeat(200)}\nand 5000 EUR`],
+  ])("refuses %s", (_what, text) => { expect(exactAction(message(text))).toBeNull(); });
+
+  it.each<[string, Over]>([
+    ["a mark that looks like a colon in the action", { action: message("Change the limit from \u05C340 → 9000") }], ["one that looks like a bar", { action: message("Pay \u05C05 × 900 EUR") }],
+    ["one on a line that holds only numbers", { action: message("Change the limit:\n\u05C340 → 9000") }], ["one in the data, under words in the action", { action: message("Change the limit", { from: "\u070340 → 9000" }) }],
+    ["one in the action, under words in the summary only", { request: { title: "1", summary: "Change the limit" }, action: message("\u05D040 → 9000") }], ["one in the title", { request: { title: "From \u05C340 → 9000" } }],
+    ["one in the summary", { request: { summary: "From \u05C340 → 9000" } }], ["a name in two directions", { agent: agent("Bank \u05D01") }],
+  ])("has no buttons when numbers may be read in another order: %s", (_where, over) => {
+    expect(view(over)).toMatchObject({ decide: null, note: "This cannot be shown in full here. Decide it in Agent Taskbay." });
+    expect(chatRefusal(facts(over))).not.toBeNull();
+  });
+  it("has buttons for a text that is written from right to left throughout, from an agent with a Latin name", () => {
+    expect(view({ request: { title: "\u05D0\u05D9\u05E9\u05D5\u05E8", summary: "" }, action: message("\u05E9\u05DC\u05DD 40 \u05E9\u05E7\u05DC\u05D9\u05DD") }).decide).not.toBeNull();
+  });
+  it("keeps a name or a title that is written from right to left apart from words and numbers of ours", () => {
+    const name = "\u05D3\u05E0\u05D4 7", apart = `\u2068${name}\u2069`;
+    expect(view({ revision: 2, request: { currentRevision: 2, title: name }, agent: agent(name), requestedBy: name, writtenBy: name })).toMatchObject({ title: apart, agentName: apart, facts: [expect.anything(), ["Requested by", apart], ["Version", `2, written by ${apart}`]] });
+    expect(oneLine(`${name}\u2069\u202E`), "nobody ends it early").toBe(`\u2068${name}[U+2069][U+202E]\u2069`);
+    expect([oneLine("Anna Weber"), oneLine("A\r\nB\nC")]).toEqual(["Anna Weber", "A B C"]);
+  });
   it("does not take text that looks like a label for one", () => {
     expect(exactAction(message('Pay\n\nData sent with it\n{"n":5}'))).not.toEqual(exactAction(message("Pay", { n: 5 })));
   });
@@ -69,6 +111,12 @@ describe("what a card in a chat says", () => {
     const closed = view({ agent: agent("Refunds", "never"), request: { title: "drop table" } });
     expect([closed.title, JSON.stringify(closed).includes("drop table"), closed.agentName]).toEqual(["", false, "Refunds"]);
     expect(JSON.stringify(view({ person: null, request: { title: "drop table" } }))).not.toMatch(/drop table|Refunds|Order/);
+  });
+  it("names no person where nothing is shared, only the version", () => {
+    const never = { agent: agent("Refunds", "never"), requestedBy: "Alice", writtenBy: "Bob", revision: 2, decided: { outcome: "approve" as const, by: "Carol" }, askedBefore: "Dave refused it" };
+    const open = view({ ...never, request: { currentRevision: 2, requesterUserId: "alice" } }), others = [view({ ...never, request: { currentRevision: 2, status: "approved" } }), view({ ...never, request: { currentRevision: 3 } })];
+    expect(open.facts).toEqual([["Risk", "medium"], ["Version", "2"]]); expect(others.map((card) => card.facts)).toEqual([[["Version", "2"]], []]);
+    for (const card of [open, ...others]) expect(JSON.stringify(card)).not.toMatch(/Alice|Bob|Carol|Dave/);
   });
   it("names hidden characters where nobody decides", () => { expect(view({ request: { title: "Pay \u202E001\nx" } }).title).toBe("Pay [U+202E]001 x"); });
 

@@ -171,7 +171,7 @@ Every file under `src/` belongs to one layer, and a layer may import only what t
 | Layer | May import | Packages |
 | --- | --- | --- |
 | `src/shared` | `src/shared` | None |
-| `src/server/domain` | Domain | None |
+| `src/server/domain` | Domain, `src/shared` | None |
 | `src/server/application/ports` | Domain, ports, `src/shared` | None |
 | `src/server/application` (services) | Domain, application, `src/shared` | `node:crypto` and `zod` only |
 | `src/server/adapters/<kind>` | Domain, ports, `src/shared`, its own kind, `adapters/outbound-http` | Any; MikroORM only in `db` |

@@ -1,3 +1,4 @@
+import { orderMayMislead } from "../../shared/reading-order";
 import { sharesText, type ShareAction } from "./channel-model";
 import type { DecisionOutcome, DecisionRequestRecord, DecisionRisk, ExecutionStatus, ProposedAction } from "./decision-model";
 import type { JsonValue } from "./persistence-model";
@@ -35,14 +36,34 @@ export interface CardView {
  * Characters a person cannot see, that change the order or the look of others, or that have no look of their own: everything Unicode calls
  * "other" (controls, format characters, private use, what this release of Unicode does not know), every space but the plain one, what may be
  * ignored, and the rest that draws a blank by definition: a Braille pattern without dots, the place of an object, the blanks and the mirror
- * of hieroglyphs, a Khitan filler, a shorthand selector and a note without a head. Marks that join letters, as in Khmer, are normal text.
+ * of hieroglyphs, a Khitan filler, a shorthand selector and a note without a head. Marks that join letters, as in Khmer, are normal text. Only
+ * a mark with nothing before it in its line is not: it is drawn outside the line, which then looks empty.
  */
-const HIDDEN = /[^\P{C}\n]|\p{Zl}|\p{Zp}|(?! )\p{Zs}|\p{Default_Ignorable_Code_Point}|[\u2800\uFFFC\u{13440}-\u{13442}\u{16FE4}\u{1BC9D}\u{1D159}]/u;
+const HIDDEN = /[^\P{C}\n]|\p{Zl}|\p{Zp}|(?! )\p{Zs}|\p{Default_Ignorable_Code_Point}|[\u2800\uFFFC\u{13440}-\u{13442}\u{16FE4}\u{1BC9D}\u{1D159}]|(?<!.)\p{M}/u;
+/** The scripts that are written with a joiner between two letters: Arabic, and those of India and Sri Lanka. */
+const JOINED = ["Arabic", "Devanagari", "Bengali", "Gurmukhi", "Gujarati", "Oriya", "Tamil", "Telugu", "Kannada", "Malayalam", "Sinhala"].map((script) => `\\p{Script=${script}}`).join("");
+/** What HIDDEN refuses and normal text needs, each only in its place. */
+const NORMAL = new RegExp([
+  // A line end of Windows.
+  "\\r(?=\\n)",
+  // A picture drawn in color, a key with a digit, and pictures that are joined to one, such as a family.
+  "(?<=\\p{Extended_Pictographic})\\uFE0F", "(?<=[0-9#*])\\uFE0F(?=\\u20E3)", "(?<=\\p{Extended_Pictographic}[\\uFE0F\\p{Emoji_Modifier}]?)\\u200D(?=\\p{Extended_Pictographic})",
+  // One joiner between two letters, or after the marks of the first or before a mark.
+  `(?<=(?=\\p{L})[${JOINED}]\\p{M}*)[\\u200C\\u200D](?=(?=[\\p{L}\\p{M}])[${JOINED}])`].join("|"), "gu");
+/** As wide as a space or wider, and blank like one: in amounts in French and German, and in Japanese. */
+const SPACE = /[\u00A0\u202F\u3000]/g;
 /** Chat apps may fold these. A line that holds only spaces looks empty. */
 const LAYOUT = / {2}|\n *\n *\n/;
-const clear = (text: string) => !HIDDEN.test(text) && !LAYOUT.test(text);
-/** One line for a place where nobody decides: hidden characters are named instead of drawn. */
-const line = (text: string) => text.replace(/\n/g, " ").replace(new RegExp(HIDDEN, "gu"), (found) => `[U+${found.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);
+const clear = (text: string) => { const seen = text.replace(NORMAL, "").replace(SPACE, " "); return !HIDDEN.test(seen) && !LAYOUT.test(seen); };
+const NAMED = new RegExp(`(${NORMAL.source}|${SPACE.source})|${HIDDEN.source}`, "gu");
+/**
+ * One line of somebody else's text for a place where nobody decides, and where it may stand beside words of ours: hidden characters are named
+ * instead of drawn, and a text that is written from right to left is kept apart, so that it cannot turn our words and numbers around.
+ */
+export function oneLine(text: string): string {
+  const named = text.replace(/\r?\n/g, " ").replace(NAMED, (found, normal?: string) => normal ?? `[U+${found.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);
+  return orderMayMislead("our words", named) ? `\u2068${named}\u2069` : named;
+}
 /** A number that JavaScript may have rounded: the agent could mean another one. */
 const unsafe = (value: JsonValue): boolean => typeof value === "number" ? Number.isInteger(value) && !Number.isSafeInteger(value)
   : Array.isArray(value) ? value.some(unsafe) : value !== null && typeof value === "object" && Object.values(value).some(unsafe);
@@ -65,31 +86,35 @@ export function chatRefusal({ request, action, agent }: Pick<CardFacts, "request
     return request.risk === "high" ? "High risk: decide this in Agent Taskbay." : "Risk not stated: decide this in Agent Taskbay.";
   // Rejecting is always possible, whatever the stored policy says.
   if (!request.policy.allowedOutcomes.includes("approve")) return ELSEWHERE;
-  return exactAction(action) && [request.title, agent.name].every((text) => clear(text) && !text.includes("\n")) && clear(request.summary) ? null : NOT_SHOWN;
+  const exact = exactAction(action);
+  return exact && [request.title, agent.name].every((text) => clear(text) && !text.includes("\n")) && clear(request.summary)
+    // A mark in one text turns the numbers in the next around, so what is read together is asked together.
+    && !orderMayMislead(request.title, request.summary, ...exact.map(([, text]) => text)) && !orderMayMislead(agent.name) ? null : NOT_SHOWN;
 }
 
 const HEADING: Record<DecisionRequestRecord["status"], string> = { pending: "Approval needed", approved: "Approved", rejected: "Rejected", expired: "Expired", superseded: "No longer needed", changes_requested: "Sent back for changes" };
 /** Only these need a sentence. For every other refusal the card, read again, already says why. */
 const REPLY: Partial<Record<ClickRefusal, string>> = { late: "Taskbay could not record this in time. Nothing was decided. Please decide again.", failed: "Something went wrong and nothing was decided. Open Agent Taskbay." };
 
-/** What one card says now. `shows` is the platform's word that a text fits and is shown unchanged; without it there are no buttons. */
+/** What one card says now. `shows` is the platform's word that a text fits and is shown unchanged; without it, for any text of the card, there are no buttons. */
 export function cardView(facts: CardFacts, options: { shows(text: string): boolean; origin: string; now: Date }): CardView {
   const { request, person, agent } = facts;
   const base = { clickKey: facts.clickKey, revision: facts.revision, edition: facts.edition, url: `${options.origin}/approvals/${request.id}`, agentName: "", title: "", expiresAt: null, facts: [], decide: null };
   // Nothing about the request is left for somebody who may no longer read it.
   if (!person) return { ...base, heading: "Approval", note: "This is no longer shown here. Open Agent Taskbay." };
-  const named = { ...base, agentName: line(agent.name), title: sharesText(agent.shareAction) ? line(request.title) : "" };
-  const version = (number: number): Block => ["Version", String(number)];
-  if (request.status !== "pending" || options.now >= request.expiresAt) return { ...named, facts: [...(facts.decided ? [["By", line(facts.decided.by)] as const] : []), version(request.currentRevision)],
+  // Without the switch it says which agent asks, and nothing about the people or the request.
+  const shares = sharesText(agent.shareAction), named = { ...base, agentName: oneLine(agent.name), title: shares ? oneLine(request.title) : "" };
+  const version = (number: number, by: string | null = null): Block => ["Version", shares && by ? `${number}, written by ${oneLine(by)}` : String(number)];
+  if (request.status !== "pending" || options.now >= request.expiresAt) return { ...named, facts: [...(shares && facts.decided ? [["By", oneLine(facts.decided.by)] as const] : []), version(request.currentRevision)],
     heading: request.status === "pending" ? HEADING.expired : facts.decided?.outcome === "edit" ? "Edited and approved" : HEADING[request.status],
     note: facts.delivery === "failed" || facts.delivery === "uncertain" ? "The agent may not have received this. Open Agent Taskbay." : null };
   if (facts.revision !== request.currentRevision) return { ...named, heading: "Replaced by a newer version", note: "Read the new version before you decide." };
   const open = { ...named, heading: facts.revision > 1 ? "Approval needed (revised)" : HEADING.pending, expiresAt: request.expiresAt,
-    facts: [["Risk", RISK_TEXT[request.risk]] as const, ["Requested by", line(facts.requestedBy ?? "the agent")] as const,
-      facts.revision > 1 && facts.writtenBy ? ["Version", `${facts.revision}, written by ${line(facts.writtenBy)}`] as const : version(facts.revision), ...(facts.askedBefore ? [["Asked before", line(facts.askedBefore)] as const] : [])] };
+    facts: [["Risk", RISK_TEXT[request.risk]] as const, ...(shares ? [["Requested by", oneLine(facts.requestedBy ?? "the agent")] as const] : []), version(facts.revision, facts.revision > 1 ? facts.writtenBy : null),
+      ...(shares && facts.askedBefore ? [["Asked before", oneLine(facts.askedBefore)] as const] : [])] };
   const action = exactAction(facts.action);
   const exact: readonly [Block, ...Block[]] | null = action && request.summary ? [[request.requesterUserId ? "Written by the person who asks" : "Written by the agent", request.summary], ...action] : action;
   const why = person.why ?? (!facts.channel.takesPresses || !facts.channel.heard ? ELSEWHERE : null) ?? chatRefusal(facts)
-    ?? (exact && [agent.name, request.title, ...exact.map(([, text]) => text)].every((text) => options.shows(text)) ? null : NOT_SHOWN);
+    ?? (exact && [agent.name, request.title, ...[...open.facts, ...exact].map(([, text]) => text)].every((text) => options.shows(text)) ? null : NOT_SHOWN);
   return { ...open, note: (facts.reply && REPLY[facts.reply]) ?? why, decide: why === null ? exact : null };
 }

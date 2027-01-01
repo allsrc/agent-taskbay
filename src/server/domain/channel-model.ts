@@ -26,11 +26,12 @@ export const kindAllowed = (allowed: ChannelsAllowed, kind: ChannelKind): boolea
 
 /**
  * How much of an agent's approvals may be shown outside Taskbay, and with it whether they can be decided there. `never`: only that there is
- * one. `stated`: titles, and the exact action with buttons when the agent says that the risk is low or medium. `unstated`: also when it says nothing.
+ * one, and no person's name. `stated`: titles, and the exact action with buttons when the agent says that the risk is low or medium. `unstated`:
+ * also when it says nothing.
  */
 export type ShareAction = "never" | "stated" | "unstated";
 export const SHARE_ACTIONS: readonly ShareAction[] = ["never", "stated", "unstated"];
-/** Titles, and other text a person or an agent wrote, may leave Taskbay. */
+/** Titles, other text a person or an agent wrote, and the names of the people who had a part in it may leave Taskbay. */
 export const sharesText = (share: ShareAction): boolean => share !== "never";
 
 /** Where one person is written to, and where one message lies. A press is only accepted from a conversation we already know. */

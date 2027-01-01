@@ -61,6 +61,7 @@ onEachDatabase("a decision made in a chat", (open) => {
     expect(await refusal(press(await proposed({ risk: "high" })))).toBe("403 console_only");
     expect(await refusal(press(await proposed({ action: { kind: "send_data", form, values: { environment: "staging" } } })))).toBe("403 console_only");
     expect(await refusal(press(await proposed({ action: { kind: "send_message", text: "Refund \u202E04 EUR" } })))).toBe("403 console_only");
+    expect(await refusal(press(await proposed({ action: { kind: "send_message", text: "Change the limit from \u05C340 → 9000" } }))), "drawn as: from 9000 → 40").toBe("403 console_only");
     const request = await proposed();
     expect(await refusal(press(request, { outcome: "edit", rationale: "x", edit: { kind: "send_message", text: "Refund 4 EUR" } }))).toBe("403 console_only");
     expect(await refusal(press(request, { outcome: "delegate", rationale: "x", delegateMembershipId: w.carol.membershipId }))).toBe("403 console_only");
