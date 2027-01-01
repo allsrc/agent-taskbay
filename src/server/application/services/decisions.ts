@@ -14,6 +14,7 @@ import { DELIVERY_ID_PREFIX } from "./accept-command";
 import { barFor, loadInvolvement } from "./approval-gate";
 import { authorize, isAdministrator } from "./authorization";
 import { eventDigest } from "./event-identity";
+import { CommandError } from "./task-command";
 import type { JsonValue } from "../../domain/persistence-model";
 import { barReason, involvement } from "../../domain/review-rule";
 import { finishedTask } from "../../domain/task-state";
@@ -24,9 +25,13 @@ export class DecisionError extends Error {
   /** `code` is there for every refusal of `decide`. */
   constructor(message: string, public readonly status: number, public readonly code?: DecisionRefusal) { super(message); }
 }
+/** These, and every status of 500 or more, say nothing about the request itself. */
+const MAY_PASS: readonly number[] = [408, 429];
 /** Why `decide` said no, whatever kind of error it used. Undefined for a fault that may pass, such as a lost database. */
 export function refusalOf(error: unknown): DecisionRefusal | undefined {
   if (error instanceof DecisionError) return error.code ?? "invalid";
+  // The approved text cannot be sent: the agent was removed, for example, or it requires an extension that Taskbay does not support.
+  if (error instanceof CommandError) return error.status >= 400 && error.status < 500 && !MAY_PASS.includes(error.status) ? "invalid" : undefined;
   return error instanceof AuthorizationError || error instanceof AuthenticationError ? "not_allowed" : undefined;
 }
 

@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { personActor, type PersonActor } from "../../application/ports/actor";
 import { COMMAND_TOPIC, SafeDispatchRetry } from "../../application/ports/command-dispatch";
+import { RateLimitError } from "../../application/ports/rate-limit";
 import { RemoteRejection } from "../../application/ports/remote-errors";
 import { refusalOf, type DecideInput } from "../../application/services/decisions";
+import { CommandError } from "../../application/services/task-command";
 import type { ShareAction } from "../../domain/channel-model";
 import { createAuditService } from "../../runtime/audit";
 import { createDecisionService, detailView, readDecision } from "../../runtime/decisions";
@@ -113,6 +115,22 @@ onEachDatabase("a decision made in a chat", (open) => {
     await w.decide(w.bob, request, "request_changes");
     expect(await refusal(press(request))).toBe("409 awaiting_revision");
     expect(refusalOf(new Error("lost the database"))).toBeUndefined();
+  });
+
+  it("says for good that the approved text cannot be sent, and not when that may pass", async () => {
+    const sql = (text: string, args: unknown[]) => w.orm.em.fork().getConnection().execute(text, args);
+    const request = await proposed(), card = (extensions: unknown[]) => sql("update agent_card_snapshots set normalized_card_json = jsonb_set(normalized_card_json, '{capabilities,extensions}', ?::jsonb) where agent_id = ?", [JSON.stringify(extensions), w.agentId]);
+    const [{ known }] = await sql("select normalized_card_json #> '{capabilities,extensions}' as known from agent_card_snapshots where agent_id = ?", [w.agentId]) as [{ known: unknown[] }];
+    await card([...known, { uri: "https://example.test/unknown/v1", required: true }]);
+    expect(await refusal(press(request))).toBe("409 invalid");
+    await card(known);
+    await sql("update agents set enabled = false where id = ?", [w.agentId]);
+    expect(await refusal(w.decide(w.bob, request, "approve"))).toBe("404 invalid");
+    expect(await refusal(press(request)), "the card has no buttons any more").toBe("403 console_only");
+    await sql("update agents set enabled = true where id = ?", [w.agentId]);
+    expect(await refusal(press(request))).toBe("decided");
+    expect([400, 404, 409, 422, 499, 408, 429, 500, 503].map((status) => refusalOf(new CommandError("No.", status)))).toEqual(["invalid", "invalid", "invalid", "invalid", "invalid", undefined, undefined, undefined, undefined]);
+    expect(refusalOf(new RateLimitError())).toBeUndefined();
   });
 
   it("needs no reason to reject, here or in Taskbay, and one for every other outcome but approve", async () => {

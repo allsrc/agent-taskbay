@@ -72,9 +72,11 @@ export function decisionPorts(em: EntityManagerLike, access: Access, store: Arti
     requireOperate: (agentId, skillId) => access.require(agentId, "operate", skillId), canRead: (agentId, skillId) => access.allows(agentId, "read", skillId),
     mayOperate: (agentId, skillId) => access.allows(agentId, "operate", skillId),
     operators: (organizationId, { agentId, skillId }, only) => eligibleMembers(em, organizationId, { agentId, skillId }, "operate", only), gate,
-    chat: async (organizationId, agentId, membershipId) => ({
-      agent: { name: await shared.agentName(organizationId, agentId), shareAction: (await repositories.agents.findById(organizationId, agentId))?.shareAction ?? "never" },
-      signedInAt: developmentSignIn() ? "development" : (await em.findOne(MembershipEntity, { id: membershipId, organizationId }, { refresh: true }))?.signedInAt ?? null }),
+    chat: async (organizationId, agentId, membershipId) => {
+      const agent = await repositories.agents.findById(organizationId, agentId);
+      return { agent: { name: await shared.agentName(organizationId, agentId), shareAction: (agent?.enabled ? agent.shareAction : undefined) ?? "never" },
+        signedInAt: developmentSignIn() ? "development" : (await em.findOne(MembershipEntity, { id: membershipId, organizationId }, { refresh: true }))?.signedInAt ?? null };
+    },
     freshen: shared.freshen, notify: shared.notify, audit,
     acceptCommand: (input) => new AcceptCommandService({ store, understoodExtensions: understoodExtensions() }).acceptWithin(
       { ...repositories, access: personAccess(access), audit, gate },

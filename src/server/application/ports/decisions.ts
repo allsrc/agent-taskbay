@@ -84,7 +84,7 @@ export interface DecisionPorts {
   /** The enabled members who may operate the agent (or skill) now; with `only`, just those of them. */
   operators(organizationId: string, target: { agentId: string; skillId: string | null }, only?: readonly string[]): Promise<Array<{ membershipId: string; userId: string }>>;
   gate: ApprovalGate;
-  /** What decides whether this member may decide about this agent in a chat: the agent's name and switch, and when the member last signed in to Taskbay. */
+  /** What decides whether this member may decide about this agent in a chat: the agent's name and switch, which is `never` for one that was removed, and when the member last signed in to Taskbay. */
   chat(organizationId: string, agentId: string, membershipId: string): Promise<{ agent: { name: string; shareAction: ShareAction }; signedInAt: LastSignIn }>;
   /** Command intent and outbox row commit with the surrounding transaction. Refused when Taskbay itself is acting. */
   acceptCommand(input: DecisionCommandInput): Promise<TaskCommandRecord>;
