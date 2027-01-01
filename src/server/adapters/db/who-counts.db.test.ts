@@ -83,7 +83,8 @@ onEachDatabase("who counts when several things come together", (open) => {
     await w.decide(w.carol, await w.propose(w.alice, "moved", "Delete it"), "approve"); await w.run(asking("moved-text", undefined, { contextId: "ctx-moved-text" }));
     await w.send(w.bob, "delete it", { taskId: "moved" }); await w.run(asking("moved-message", undefined, { contextId: "ctx-moved-message" }));
     expect([await w.contributors("moved-text"), await w.contributors("moved-message")]).toEqual([["alice: starter"], ["bob: starter"]]);
-    // So does a second task there that shows a message which named another conversation.
+    // So does a second task there that shows a message which named another conversation, one that is known here.
+    await w.observe(working("she-named", "ctx-she-named"));
     const named = await w.send(w.alice, "start", { contextId: "ctx-she-named" }); await w.run(working("renamed", "ctx-renamed"));
     await w.observe(asking("renamed-too", undefined, { contextId: "ctx-renamed", history: [said(named)] }), { origin: "discovered" });
     expect(await w.contributors("renamed-too")).toEqual(["alice: starter"]);

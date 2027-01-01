@@ -63,6 +63,10 @@ onEachDatabase("when nobody is left who may approve", (open) => {
     expect(await standing(w.carol, request), "Bob can").not.toHaveProperty("nobodyLeft");
     await w.enabled(w.bob, false);
     expect(await standing(w.carol, request)).toMatchObject({ barred: null, mayDecide: false, mayReject: true, nobodyLeft: true });
+    // An administrator without a part in it decides also what is assigned to somebody else.
+    await w.enabled(w.bob, true); await w.send(w.alice, "start"); await w.run(working("assigned-too"));
+    const other = await w.propose(w.alice, "assigned-too", "Yes", { assignedMembershipId: w.bob.membershipId }); await w.enabled(w.bob, false);
+    expect(await standing(w.carol, other)).not.toHaveProperty("nobodyLeft");
     await w.enabled(w.bob, true);
   });
 
