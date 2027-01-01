@@ -80,7 +80,7 @@ describe("what a card in a chat says", () => {
     ["a line of wide spaces", "a\n\u3000\u3000\u3000\nb"], ["empty lines of Windows", `a${"\r\n".repeat(3)}b`], ["a carriage return without a line feed", "a\rb"], ["one before another", "a\r\r\nb"],
     ["a selector after a letter", "a\uFE0F"], ["a selector after a digit that is no key", "1\uFE0F"], ["two selectors", "\u2764\uFE0F\uFE0F"], ["the other selector", "\u2764\uFE0E"],
     ["a joiner after the last picture", "\u{1F468}\u200D"], ["a joiner between a picture and a letter", "\u{1F468}\u200Da"], ["two joiners between pictures", "\u{1F468}\u200D\u200D\u{1F469}"], ["the other joiner between pictures", "\u{1F468}\u200C\u{1F469}"],
-    ["a joiner between Latin letters", "a\u200Cb"], ["a joiner between Arabic digits", "\u0664\u200C\u0660"], ["a joiner at the end of a word", "\u0647\u200D \u0647"], ["two joiners in a word", "\u0645\u06CC\u200C\u200C\u062E"], ["a joiner after a mark without a letter", "\u094D\u200D\u0937"],
+    ["a joiner between Latin letters", "a\u200Cb"], ["a joiner between Arabic digits", "\u0664\u200C\u0660"], ["a joiner at the end of a word", "\u0647\u200D \u0647"], ["two joiners in a word", "\u0645\u06CC\u200C\u200C\u062E"], ["a joiner after the mark of a digit", "5\u094D\u200D\u0937"], ["a joiner between a Latin letter and an Arabic one", "a\u200C\u0645"],
     ["a wider space", "a\u2003b"], ["a zero-width space in Persian", "\u0645\u06CC\u200B\u062E"], ["the tags of a flag", "\u{1F3F4}\u{E0067}\u{E007F}"],
     ["a mark without a letter at the start", "\u0340"], ["lines that hold only a mark", `Refund 5 EUR${"\n\u0340".repeat(200)}\nand 5000 EUR`],
   ])("refuses %s", (_what, text) => { expect(exactAction(message(text))).toBeNull(); });
