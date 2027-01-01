@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import type { JsonValue, TaskRecord, TaskEventSource } from "../../domain/persistence-model";
 import type { TaskOrigin } from "../../domain/discovery-mode";
+import { conversationKey } from "../../domain/conversation";
 import { terminalTask } from "../../domain/task-state";
 import type { AgentRepository, TaskRepository, TaskEventRepository, OutboxRepository } from "../ports/persistence";
 import { enqueueTaskFreshness } from "./task-freshness";
@@ -47,6 +48,12 @@ export interface TaskObservation {
   streamMetadata?: StreamMetadata;
 }
 
+/** A local ID made of what identifies a row, so the same row is found when it is observed again. */
+function stableId(identity: string[]) {
+  const hex = createHash("sha256").update(JSON.stringify(identity)).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+}
+
 /** A task a person chose to track is not news. One found by automatic discovery notifies only when it is waiting on a person and the agent said so recently. */
 export const DISCOVERED_NOTIFY_WINDOW_MS = 24 * 60 * 60 * 1000;
 export function suppressFirstSight(input: Pick<TaskObservation, "origin" | "trackedByUserId">, previousState: string, nextState: string, remoteUpdatedAt: Date | null, now: Date) {
@@ -74,14 +81,11 @@ export class ObserveTaskService {
     const { subject, kind, remoteTaskId } = eventSubject(input.event);
     if (kind !== "message" && !remoteTaskId) throw new Error("Task observation requires a remote task ID.");
     const now = this.clock.now();
-    // Stable local UUID for a direct Message; it remains a nullable-remote-ID row.
-    const messageIdentity = !remoteTaskId && typeof subject.messageId === "string" && subject.messageId;
-    const identityHex = messageIdentity ? createHash("sha256").update(JSON.stringify([agent.id, input.tenant, messageIdentity])).digest("hex") : undefined;
-    const directId = identityHex ? `${identityHex.slice(0, 8)}-${identityHex.slice(8, 12)}-8${identityHex.slice(13, 16)}-a${identityHex.slice(17, 20)}-${identityHex.slice(20, 32)}` : input.directThreadId;
+    const contextId = String(subject.contextId || object(input.userMessage).contextId || "");
     const task = await this.tasks.getOrCreate({
-      id: remoteTaskId ? randomUUID() : directId,
+      id: remoteTaskId ? randomUUID() : typeof subject.messageId === "string" && subject.messageId ? await this.directId(input, subject.messageId, contextId) : input.directThreadId,
       organizationId: input.organizationId, agentId: input.agentId, tenant: input.tenant,
-      remoteTaskId: remoteTaskId || null, remoteContextId: String(subject.contextId || object(input.userMessage).contextId || "") || null,
+      remoteTaskId: remoteTaskId || null, remoteContextId: contextId || null,
       kind: remoteTaskId ? "task" : "message", state: remoteTaskId ? "TASK_STATE_UNSPECIFIED" : "MESSAGE_ONLY",
       title: null, skillId: input.skillId ?? null, ownerUserId: null, ownerTeamId: null, createdAt: now, remoteCreatedAt: null,
       updatedAt: now, remoteUpdatedAt: null, terminalAt: null, version: 1, contentJson: {},
@@ -162,6 +166,16 @@ export class ObserveTaskService {
         await enqueueNotificationEvent(this.outbox, input.organizationId, { ...NOTIFY[next], taskId: task.id }, now);
     }
     return head;
+  }
+
+  /**
+   * The row of a direct message, which has no remote task ID to be known by. Agents may number their messages in each conversation, so the
+   * conversation is a part of what identifies one. A row that an older release stored without it is used again for the same conversation.
+   */
+  private async directId({ organizationId, agentId, tenant }: TaskObservation, messageId: string, contextId: string): Promise<string> {
+    const conversation = conversationKey(contextId);
+    const older = await this.tasks.findById(organizationId, stableId([agentId, tenant, messageId]), false);
+    return older && conversationKey(older.remoteContextId) === conversation ? older.id : stableId([agentId, tenant, messageId, conversation]);
   }
 
   /** Applies the ledger rows the saved state has not seen, normally just the new one. Undefined when only a full replay can. */

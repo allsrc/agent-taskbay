@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { SafeDispatchRetry } from "../../application/ports/command-dispatch";
 import { RemoteRejection } from "../../application/ports/remote-errors";
@@ -14,7 +14,7 @@ import { createTaskObserver, withTaskQueries } from "../../runtime/task-persiste
 import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, pause, working, type ApprovalWorld } from "./approvals.test.support";
 import { DatabaseAuditLog } from "./audit-log";
-import { DecisionRequestEntity, OutboxMessageEntity, TaskCommandEntity } from "./entities";
+import { DecisionRequestEntity, OutboxMessageEntity, TaskCommandEntity, TaskEntity } from "./entities";
 import { createPersistenceRepositories } from "./repositories";
 
 // A message is recognized by its ID, which its sender may choose. Two messages with one ID in one conversation would hide who sent which.
@@ -125,6 +125,33 @@ onEachDatabase("message IDs", (open, postgres) => {
     expect(await state()).toEqual(["TASK_STATE_WORKING", "agent"]);
     await read(question("crossed", "crossed-1", "ctx-crossed"));
     expect(await state()).toEqual(["TASK_STATE_INPUT_REQUIRED", "agent"]);
+  });
+
+  it("keeps the direct answers of an agent apart that numbers them in each conversation", async () => {
+    const reply = async (who: PersonActor, contextId: string, said?: string) => {
+      const command = await w.send(who, "hi", { contextId });
+      await w.run({ message: { messageId: "1", role: "ROLE_AGENT", parts: [{ text: "Hello" }], ...(said ? { contextId: said } : {}) } });
+      const { status, resultJson } = await w.command(command.id);
+      return { status, row: await w.orm.em.fork().findOne(TaskEntity, { id: (resultJson as { localId: string }).localId }) };
+    };
+    // The agent names the conversation, or leaves it to the message.
+    for (const [contextId, said] of [["numbers-a", "numbers-a"], ["numbers-b", "numbers-b"], ["numbers-c", undefined], ["numbers-d", undefined]] as const)
+      expect(await reply(w.alice, contextId, said), contextId).toMatchObject({ status: "succeeded", row: { kind: "message", remoteContextId: contextId } });
+    // Everyone can go on where they wrote.
+    expect((await reply(w.alice, "numbers-b", "numbers-b")).status).toBe("succeeded");
+    // So whoever wrote in one of them counts there, whatever was answered elsewhere.
+    await w.send(w.bob, "How is it going?", { contextId: "numbers-d" }); await w.run(asking("numbers", undefined, { contextId: "numbers-d" }));
+    await expect(w.decide(w.alice, await w.latest("numbers"), "approve")).rejects.toMatchObject({ status: 403 });
+    await w.decide(w.carol, await w.latest("numbers"), "reject");
+  });
+
+  it("uses the row of a direct answer again that an older release stored for the same conversation", async () => {
+    const hex = createHash("sha256").update(JSON.stringify([w.agentId, "", "older-1"])).digest("hex");
+    const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+    await w.orm.em.fork().insert(TaskEntity, { id, organizationId: w.org, agentId: w.agentId, tenant: "", remoteTaskId: null, remoteContextId: "ctx-older", kind: "message", state: "MESSAGE_ONLY", createdAt: new Date(), updatedAt: new Date(), version: 1, contentJson: {} } as never);
+    const row = async (contextId: string) => { const command = await w.send(w.alice, "hi", { contextId }); await w.run(answer("older-1", contextId)); return ((await w.command(command.id)).resultJson as { localId: string }).localId; };
+    expect(await row("CTX-older")).toBe(id);
+    expect(await row("ctx-newer")).not.toBe(id);
   });
 
   it("lets someone correct and resend a message that certainly never reached the agent", async () => {
