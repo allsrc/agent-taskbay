@@ -210,6 +210,7 @@ export interface SyncCursorRecord {
   status: "pending" | "syncing" | "stopped" | "unsupported";
   pageToken: string; availableAt: Date; attempts: number;
   leaseOwner: string | null; leaseUntil: Date | null; lastError: string | null;
+  /** When the last read whose result was used began. What the agent did later may be missing from it. */
   lastSyncedAt: Date | null; createdAt: Date; updatedAt: Date;
   /** Automatic discovery: when the whole agent was last listed without a time filter. */
   lastFullSweepAt?: Date | null;
