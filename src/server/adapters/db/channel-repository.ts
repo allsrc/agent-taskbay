@@ -46,7 +46,8 @@ const ofAccounts = (ids: readonly string[]) => `organization_id in (select organ
 /**
  * Settings, links and messages of the channels (docs/reference/data-model.md). Whatever changes a link or a message locks the channels of
  * the organization first, by ID, and that one lock protects everything below them. Locking links and messages in an order would not do:
- * others may add a row between two statements, and then two transactions wait for each other.
+ * others may add a row between two statements, and then two transactions wait for each other. What goes over every organization passes over
+ * the rows that somebody else holds instead, and so never waits while it holds something itself.
  */
 export class DatabaseChannelRepository implements ChannelRepository {
   constructor(private readonly em: EntityManager) {}
