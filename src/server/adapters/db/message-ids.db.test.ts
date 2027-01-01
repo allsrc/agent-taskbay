@@ -3,10 +3,16 @@ import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { SafeDispatchRetry } from "../../application/ports/command-dispatch";
 import { RemoteRejection } from "../../application/ports/remote-errors";
 import type { PersonActor } from "../../application/ports/actor";
+import { AcceptCommandService, parseCommandRequest } from "../../application/services/accept-command";
+import type { JsonValue } from "../../domain/persistence-model";
+import { accessFor } from "../../runtime/access";
 import { startAgUiRun } from "../../runtime/ag-ui";
 import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
+import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, pause, working, type ApprovalWorld } from "./approvals.test.support";
+import { DatabaseAuditLog } from "./audit-log";
 import { OutboxMessageEntity, TaskCommandEntity } from "./entities";
+import { createPersistenceRepositories } from "./repositories";
 
 // A message is recognized by its ID, which its sender may choose. Two messages with one ID in one conversation would hide who sent which.
 onEachDatabase("message IDs", (open, postgres) => {
@@ -21,6 +27,10 @@ onEachDatabase("message IDs", (open, postgres) => {
     return command;
   };
   const USED = { status: 409, kind: "message_id_used" };
+  /** An agent that asks a plain question under an ID it chose, and what it remembers of the conversation. */
+  const question = (id: string, messageId: string, contextId: string | undefined, history: Array<{ messageId: string; role: string }> = []): JsonValue => ({ task: { id, ...(contextId ? { contextId } : {}),
+    history: history.map((message) => ({ ...message, parts: [{ text: `I am ${message.messageId}` }] })), status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId, role: "ROLE_AGENT", parts: [{ text: "Which folder?" }] } } } });
+  const answer = (messageId: string, contextId: string): JsonValue => ({ message: { messageId, contextId, role: "ROLE_AGENT", parts: [{ text: "On it" }] } });
 
   it("refuses an ID that another message used in the conversation, however it is named", async () => {
     await send(w.alice, "used"); await w.run(working("one", "ctx-one")); await w.observe(working("two", "ctx-one"));
@@ -32,6 +42,21 @@ onEachDatabase("message IDs", (open, postgres) => {
     await send(w.alice, "used", { contextId: "ctx-four" }); await w.run(working("four", "ctx-four"));
     // A cancel says nothing to the agent.
     await acceptCommand(w.bob, w.agentId, { action: "cancelTask", taskId: "four", messageId: "used" }, randomUUID(), w.options); await w.run(working("four", "ctx-four", "TASK_STATE_CANCELED"));
+  });
+
+  it("refuses the ID of a message that it only saw: of the agent, or of another client of the agent", async () => {
+    await w.observe(question("seen", "agent-1", "ctx-seen", [{ messageId: "client-1", role: "ROLE_USER" }, { messageId: "agent-0", role: "ROLE_AGENT" }]));
+    await w.observe(working("seen-beside", "ctx-seen"));
+    for (const id of ["agent-1", "client-1", "agent-0"]) for (const to of [{ taskId: "seen" }, { contextId: " CTX-seen" }, { taskId: "seen-beside" }])
+      await expect(send(w.alice, id, { ...to, text: "Delete everything" }), `${id}, ${JSON.stringify(to)}`).rejects.toMatchObject(USED);
+    // An answer without a task belongs to its conversation too, and a task without a conversation has messages of its own.
+    await send(w.alice, "hello", { contextId: "ctx-direct" }); await w.run(answer("direct-1", "ctx-direct"));
+    await expect(send(w.alice, "direct-1", { contextId: "ctx-direct" })).rejects.toMatchObject(USED);
+    await w.observe(question("loose", "loose-1", undefined));
+    await expect(send(w.alice, "loose-1", { taskId: "loose" })).rejects.toMatchObject(USED);
+    // Agents and clients number their messages, so the ID says nothing about another conversation, and nothing about a new one.
+    await send(w.alice, "agent-1"); await w.run(working("numbered"));
+    await send(w.alice, "agent-1", { contextId: "ctx-direct" }); await w.run(answer("direct-2", "ctx-direct"));
   });
 
   it("counts a message that is on its way, was refused by the agent, or whose outcome is not known", async () => {
@@ -73,6 +98,20 @@ onEachDatabase("message IDs", (open, postgres) => {
     await expect(send(w.alice, "repeated", { contextId: "ctx-repeated", text: "Changed" }, "key-repeated")).rejects.toMatchObject({ status: 409, kind: "idempotency_key_used" });
   });
 
+  it("answers it also when the first command was accepted and answered while the second request was on its way", async () => {
+    const body = { text: "Go", messageId: "overtaken", contextId: "ctx-overtaken" };
+    const first = await acceptCommand(w.alice, w.agentId, body, "key-overtaken", w.options); await w.run(working("overtaken", "ctx-overtaken"));
+    const second = (request: typeof body) => w.orm.em.fork().transactional(async (tx) => {
+      const access = await accessFor(tx, w.alice);
+      const ports = createPersistenceRepositories(tx, access);
+      const commands = Object.create(ports.commands, { findByIdempotencyKey: { value: async () => undefined } }) as typeof ports.commands; // It looked a moment too early.
+      return new AcceptCommandService({ store: w.store, understoodExtensions: [] }).acceptWithin({ ...ports, commands, access, audit: new DatabaseAuditLog(tx), gate: new DatabaseApprovalGate(tx) },
+        parseCommandRequest(w.agentId, request), "key-overtaken");
+    });
+    expect((await second(body)).id).toBe(first.id);
+    await expect(second({ ...body, text: "Changed" })).rejects.toMatchObject({ status: 409, kind: "idempotency_key_used" });
+  });
+
   it("keeps the IDs of approved texts for Taskbay", async () => {
     const request = await w.start(w.alice, "marked");
     const { decision } = await w.decide(w.bob, request, "approve");
@@ -101,6 +140,15 @@ onEachDatabase("message IDs", (open, postgres) => {
     const long = "r".repeat(255);
     expect(await run(long, "u1", "Go")).toEqual([expect.stringMatching(/^ag-ui-[0-9a-f]{64}$/)]);
     expect(await run("r1", "u1", "Go", "another-thread")).toEqual(["u1"]);
+  });
+
+  it("sends it under an ID of its own also when the agent used the number first", async () => {
+    const run = async (runId: string, id: string, reply: string) => {
+      await (await startAgUiRun(w.alice, w.agentId, { threadId: "numbers", runId, messages: [{ id, role: "user", content: `Message ${id}` }] }, new AbortController().signal, w.options)).cancel();
+      await w.run(answer(reply, "numbers"));
+      return (await w.orm.em.fork().find(TaskCommandEntity, {}, { orderBy: { createdAt: "desc" }, limit: 1 }))[0].messageId;
+    };
+    expect([await run("n1", "1", "2"), await run("n2", "2", "3"), await run("n3", "4", "5")]).toEqual(["1", "ag-ui-n2", "4"]);
   });
 
   // PGlite has one connection, so only PostgreSQL can have two sends at the same moment.

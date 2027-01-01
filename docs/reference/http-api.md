@@ -412,7 +412,7 @@ An agent and Taskbay recognize a message by its `messageId`. Leave it out, or us
 
 | Refused before anything is saved | When |
 | --- | --- |
-| `409` `error.kind` `message_id_used` | A different command already brought this ID to the agent, or is about to, in the same conversation. |
+| `409` `error.kind` `message_id_used` | A message with this ID is already stored in the same conversation or the task you name, whoever wrote it: a person, the agent, or another client of the agent. Or another command brought the ID there, or is about to. |
 | `400` `error.kind` `message_id_reserved` | The ID starts with `decision-`. Those are the IDs of texts that were approved in Taskbay. |
 
 - An ID may be used again in a conversation that is known to be another one. While the conversation of the earlier message is not known, for example because it started one and has no answer yet, the ID counts as used.

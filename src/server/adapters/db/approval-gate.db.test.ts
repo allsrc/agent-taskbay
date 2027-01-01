@@ -86,7 +86,7 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     const plan = await w.orm.em.fork().transactional(async (tx) => {
       const run = (statement: string, args: unknown[] = []) => tx.getConnection().execute<Array<Record<string, string>>>(statement, args, "all", tx.getTransactionContext());
       await run("set local enable_seqscan = off");
-      return (await run(`explain select id from tasks t where t.agent_id = ? and ${contextSql("t.remote_context_id")} = ${contextSql("?")}`, [w.agentId, "team-chat"])).map((row) => row["QUERY PLAN"]).join("\n");
+      return (await run(`explain select id from tasks t where t.agent_id = ? and ${contextSql("t.remote_context_id")} = ${contextSql("?")}`, [w.agentId, "team-chat"])).map((row: Record<string, string>) => row["QUERY PLAN"]).join("\n");
     });
     // The condition on the ID is answered by the index too, not only the one on the agent.
     expect(plan).toMatch(/idx_tasks_conversation[^]*Index Cond: .*btrim/);

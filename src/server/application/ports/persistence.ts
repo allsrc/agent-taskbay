@@ -162,5 +162,7 @@ export interface TaskCommandRepository {
    * known to belong to. Until the transaction ends nobody else gets an answer for the same ID.
    */
   lockMessageId(organizationId: string, agentId: string, messageId: string): Promise<Array<{ command: TaskCommandRecord; contextIds: string[] }>>;
+  /** Whether a message with this ID is stored in the task or in the conversation, whoever wrote it: a person, the agent, or another client of it. */
+  messageStored(organizationId: string, agentId: string, messageId: string, where: { taskId: string | null; contextId: string | null }): Promise<boolean>;
   update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt" | "errorKind" | "taskId">): Promise<void>;
 }
