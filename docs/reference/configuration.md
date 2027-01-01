@@ -64,7 +64,7 @@ Run `npm run db:migrate` once per release before starting the new version. See t
 
 | Variable | Default | Valid values | Effect |
 | --- | --- | --- | --- |
-| `A2A_TENANCY` | `single` | `single`; `multi` is reserved | How many organizations the deployment serves. `single` is one organization per deployment: `A2A_AUTH_ORGANIZATION_SLUG` with OIDC, `local` with development sign-in. `multi` is refused by this version with `Invalid deployment configuration: A2A_TENANCY=multi is not available in this version; use single.`; any other value with `Invalid deployment configuration: A2A_TENANCY must be one of single, multi.` The worker exits with that error at start. The web process logs it at start and [`GET /api/health/ready`](http-api.md#health-routes) stays `503`, so a load balancer never sends it traffic. See [Deployment model](../concepts/deployment-model.md). |
+| `A2A_TENANCY` | `single` | `single`; `multi` is reserved | How many organizations the deployment serves. `single` is one organization per deployment: `A2A_AUTH_ORGANIZATION_SLUG` with OIDC, `local` with development sign-in. `multi` is refused by this version with `Invalid deployment configuration: A2A_TENANCY=multi is not available in this version; use single.`; any other value with `Invalid deployment configuration: A2A_TENANCY must be one of single, multi.` The worker exits with that error at start. The web process logs it at start and answers every request with `500`, the [health routes](http-api.md#health-routes) included, so a load balancer never sends it traffic. See [Deployment model](../concepts/deployment-model.md). |
 
 There is no license variable yet. Licensed features are not enforced in this version; see [Deployment model](../concepts/deployment-model.md#licensed-features).
 
@@ -222,7 +222,7 @@ Variables read only by the repository's test and verification scripts, not by th
 | Symptom | Likely cause | Fix |
 | --- | --- | --- |
 | `Invalid database configuration: A2A_DATABASE_URL: ...` | Profile is `postgresql` and the URL is missing or malformed. | Set `A2A_DATABASE_URL` to a `postgresql://` URL. |
-| `Invalid deployment configuration: A2A_TENANCY ...` at start, and readiness `503` with `"configuration":"failed"` | `A2A_TENANCY` is `multi` or misspelled. | Unset it or set `single`. |
+| `Invalid deployment configuration: A2A_TENANCY ...` in the log at start. The worker ends, and the web process answers every request with `500` | `A2A_TENANCY` is `multi` or misspelled. | Unset it or set `single`. |
 | `External command workers require PostgreSQL.` at start | `A2A_COMMAND_WORKER_MODE=external` with PGlite. | Use PostgreSQL, or unset the mode. |
 | Every API call returns `503 Identity service unavailable.` | OIDC (or a production default) is selected and a variable is missing, malformed or not HTTPS. | Check the table above; all of issuer, origin, client ID, client secret, organization slug and a 64-hex flow key are required. |
 | `A2A_CHANNELS cannot contain "…".` in the log at start | A kind that this version does not have, or `email` without its server. | Use `slack`, `webhook` and `email:<mail server>`. |

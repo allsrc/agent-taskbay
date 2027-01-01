@@ -139,7 +139,8 @@ The full list is in `deploy/helm/agent-taskbay/values.yaml`, with a comment on e
 | Pods stay in `Init:0/1` | The migration job has not finished | `kubectl logs job/<release>-agent-taskbay-migrate-<revision>`. Usually a wrong `A2A_DATABASE_URL` or a database the cluster cannot reach. |
 | Pods restart with `Gave up after 600 s. Waiting for the database: ...` | The database is unreachable from the cluster | Check the URL, network policies on the database side and DNS. |
 | `wait-for-schema` fails with `newer than the v<n> this release knows` | The database belongs to a newer release (for example after `helm rollback`) | Deploy the newer images, or restore the pre-upgrade backup. |
-| Web pods are not ready; `/api/health/ready` shows `"configuration":"failed"` | A setting is missing, usually an OIDC value or `A2A_TENANCY` | `kubectl logs` on a web pod shows the reason, prefixed `[agent-taskbay] readiness:`. |
+| Web pods are not ready; `/api/health/ready` shows `"configuration":"failed"` | A setting is missing, usually an OIDC value | `kubectl logs` on a web pod shows the reason, prefixed `[agent-taskbay] readiness:`. |
+| Web pods restart, and every address answers `500`, `/api/health/live` included | A setting that this version cannot run with, such as `A2A_TENANCY=multi` | `kubectl logs` on a web pod shows the reason after `Failed to prepare server`. |
 | Worker pods restart, liveness `503` with `stalledLoops` | A background loop stopped starting passes | Check worker logs; the restart is the intended recovery. |
 | A second web pod stays `ContainerCreating` with a multi-attach error | The artifact claim is `ReadWriteOnce` and pods are on different nodes | Use a `ReadWriteMany` storage class, or S3 or Azure Blob Storage. |
 | `helm install` fails with `chart requires kubeVersion` | Kubernetes older than 1.27 | Upgrade the cluster. |

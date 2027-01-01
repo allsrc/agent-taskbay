@@ -1,6 +1,7 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME !== "nodejs" || process.env.NEXT_PHASE === "phase-production-build") return;
-  // An unsupported deployment shape (for example A2A_TENANCY=multi) stops the server here rather than serving with it.
+  // A setting that this version cannot run with, such as A2A_TENANCY=multi, throws here. Next.js logs the error, keeps running and answers every
+  // request with 500, also /api/health/live. So nothing is served with it, but the process does not end.
   const { loadDeploymentProfile } = await import("./server/runtime/deployment");
   loadDeploymentProfile();
   const { loadArtifactStoreConfig } = await import("./server/runtime/artifact-store");
