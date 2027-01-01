@@ -9,7 +9,7 @@ import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { personActor, systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
-import { withTaskQueries } from "../../runtime/task-persistence";
+import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
 import { browseRemoteTasks, trackRemoteTask } from "../../runtime/discovery";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { OutboxMessageEntity, SecurityAuditEntity, SubscriptionEntity, SyncCursorEntity, TaskEntity, TaskEventEntity, TaskCommandEntity, RateBucketEntity } from "./entities";
@@ -179,6 +179,16 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await track(whole, "ask", "made-up")).toEqual({ localId: tracked.localId, created: false });
     await card([""]);
     expect(await track(whole, "ask", "made-up")).toEqual({ localId: tracked.localId, created: false });
+    // It is the same when the task is stored under none while the files of this one are still being saved.
+    const slow = Object.create(store, { put: { value: async (...file: Parameters<typeof store.put>) => {
+      await createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: "send", requestId: "send", source: "command_response" }, { orm, store })({ task: { id: "meanwhile", contextId: "ctx-meanwhile", status: { state: "TASK_STATE_WORKING" } } });
+      return store.put(...file);
+    } } }) as typeof store;
+    gateway.override = (id) => ({ task: remote(id, "TASK_STATE_WORKING", { metadata: {}, artifacts: [{ artifactId: "file", parts: [{ raw: "aGk=" }] }] }) }) as JsonValue;
+    const late = await trackRemoteTask(whole, agent.id, { taskId: "meanwhile", tenant: "made-up" }, { ...options, store: slow });
+    const [row, ...copies] = await orm.em.fork().find(TaskEntity, { remoteTaskId: "meanwhile" });
+    expect([late, row.tenant, row.origin, copies]).toEqual([{ localId: row.id, created: false }, "", "created", []]);
+    expect(await orm.em.fork().count(SecurityAuditEntity, { action: "task.discovery.tracked", targetId: row.id })).toBe(0);
     // An agent that names its tenants has tasks of its own for each, whatever their IDs.
     await card(["acme", "beta", "default"]);
     const [acme, beta] = [await track(whole, "ask", "acme"), await track(whole, "ask", "beta")];

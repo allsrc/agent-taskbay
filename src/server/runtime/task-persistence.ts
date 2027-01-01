@@ -67,6 +67,8 @@ export function createTaskObserver(session: ObservationSession, options: {
    */
   connectionId?: string;
   beforeObserve?: (transaction: EntityManager) => Promise<void>;
+  /** The tenant under which the task of this event is stored, asked in the transaction that stores the event. Left out, it is the one of the session. */
+  tenantOf?: (event: JsonValue, transaction: EntityManager) => Promise<string>;
   onObserved?: (view: TaskHead, event: JsonValue, transaction: EntityManager) => Promise<void>;
 } = {}) {
   const occurrences = new Map<string, number>();
@@ -90,7 +92,7 @@ export function createTaskObserver(session: ObservationSession, options: {
       const ports = createPersistenceRepositories(transaction, access);
       const service = new ObserveTaskService(ports.agents, ports.tasks, ports.taskEvents, ports.outbox, undefined, ports.taskLinks);
       const view = await service.observe({
-        ...session, organizationId: organization.id, tenant: session.tenant ?? "",
+        ...session, organizationId: organization.id, tenant: await options.tenantOf?.(event, transaction) ?? session.tenant ?? "",
         event: archived.event, originalEventObjectKey: archived.originalEventObjectKey,
         payloadDigest: digest, source: session.source ?? "stream", stableSourceIdentity: options.stableSourceIdentity,
         // A new send/reply is a new observation even if the peer repeats an

@@ -113,6 +113,8 @@ export interface TaskRepository {
    * to an agent any other tenant means nothing, so it answers with the same task.
    */
   findUnderOtherTenant(identity: { organizationId: string; agentId: string; tenant: string; remoteTaskId: string }, named: readonly string[]): Promise<string | undefined>;
+  /** Until the transaction ends nobody else stores this task of the agent, under whatever tenant. For whoever is about to store it, before it looks for the task. */
+  lockRemoteTask(agentId: string, remoteTaskId: string): Promise<void>;
   /** Tasks stored because someone tracked them or automatic discovery found them, of those the caller may see. */
   countDiscovered(organizationId: string, agentId: string): Promise<number>;
   insert(task: TaskRecord): Promise<TaskRecord>;
@@ -168,5 +170,7 @@ export interface TaskCommandRepository {
   lockMessageId(organizationId: string, agentId: string, messageId: string): Promise<Array<{ command: TaskCommandRecord; contextIds: string[] }>>;
   /** Whether a message with this ID is stored in the task or in the conversation, whoever wrote it: a person, the agent, or another client of it. */
   messageStored(organizationId: string, agentId: string, messageId: string, where: { taskId: string | null; contextId: string | null }): Promise<boolean>;
+  /** Whether a message that went out under this tenant belongs to this task, because it named the task or was answered with it. */
+  answeredWith(organizationId: string, tenant: string, taskId: string): Promise<boolean>;
   update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt" | "errorKind" | "taskId">): Promise<void>;
 }

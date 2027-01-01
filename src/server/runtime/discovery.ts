@@ -92,6 +92,9 @@ export async function browseRemoteTasks(actor: PersonActor, agentId: string, que
   return { rows: result, nextPageToken: page.nextPageToken.length <= 4096 ? page.nextPageToken : "", dropped, tenant };
 }
 
+/** The task was stored while the agent was asked for it. */
+class StoredMeanwhile extends Error { constructor(readonly localId: string) { super("The task is stored already."); } }
+
 /** Stores one task from the agent and starts following it. Idempotent: a task already stored is returned as it is. */
 export async function trackRemoteTask(actor: PersonActor, agentId: string, input: { taskId: string; tenant?: string }, options: DiscoveryOptions = {}) {
   let tenant = input.tenant ?? "";
@@ -123,12 +126,14 @@ export async function trackRemoteTask(actor: PersonActor, agentId: string, input
   if (invalid) throw new DiscoveryError(invalid, 502, "agent_response_invalid");
   // Resolve the default from the fresh gateway read, not a possibly stale stored card. Re-tracking keeps the canonical row.
   // Access is checked again, because the agent may have taken a while to answer.
-  const existing = await withRequestEntityManager(async (em) => {
+  const find = async (em: Em, storing = false) => {
     const { ports } = await discoverable(em, actor, agentId);
+    if (storing) await ports.tasks.lockRemoteTask(agent.id, input.taskId);
     const identity = { organizationId, agentId: agent.id, tenant, remoteTaskId: input.taskId };
     return (await ports.tasks.findByRemoteIdentity(identity))?.id
       ?? await ports.tasks.findUnderOtherTenant(identity, tenantsOf((await ports.agents.findLatestCardSnapshot(agent.id))?.normalizedCardJson));
-  }, options.orm);
+  };
+  const existing = await withRequestEntityManager((em) => find(em), options.orm);
   if (existing) return { localId: existing, created: false };
 
   // The browser contributed only an ID. What is stored is what the agent returned, observed like any other task update.
@@ -136,8 +141,8 @@ export async function trackRemoteTask(actor: PersonActor, agentId: string, input
     source: "reconcile", origin: "discovered", trackedByUserId: actor.userId },
   { orm: options.orm, store: options.store ?? artifactStore,
     // And once more in the transaction that stores it: saving its files can take a while too.
-    beforeObserve: async (transaction) => { await discoverable(transaction, actor, agentId); },
+    beforeObserve: async (transaction) => { const meanwhile = await find(transaction, true); if (meanwhile) throw new StoredMeanwhile(meanwhile); },
     onObserved: (task, _event, transaction) => new DatabaseAuditLog(transaction).append(organizationId, actor,
-    { action: "task.discovery.tracked", targetId: task.localId, eventKey: `track:${task.localId}`, agentId: agent.id, taskId: task.localId }) })(event);
-  return { localId: view.localId, created: true };
+    { action: "task.discovery.tracked", targetId: task.localId, eventKey: `track:${task.localId}`, agentId: agent.id, taskId: task.localId }) })(event).catch((error: unknown) => { if (error instanceof StoredMeanwhile) return error; throw error; });
+  return { localId: view.localId, created: !(view instanceof StoredMeanwhile) };
 }

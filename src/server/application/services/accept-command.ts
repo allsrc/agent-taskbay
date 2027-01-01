@@ -18,6 +18,7 @@ import { BLOCK_TEXT, sendBlock, sendTarget } from "./approval-gate";
 import { authorize } from "./authorization";
 import { eventDigest } from "./event-identity";
 import { inlineBinary } from "./protocol-archive";
+import { findNamedTask } from "./stored-task";
 import { COMMAND_TOPIC, CommandError } from "./task-command";
 
 /** The marks of a real approval (D16). Only `DecisionService` sets them, on a text that someone approved. */
@@ -52,7 +53,7 @@ export function parseCommandRequest(agentId: string, body: unknown): CommandRequ
 export interface AcceptCommandPorts {
   access: PersonAccess;
   agents: AgentRepository;
-  tasks: Pick<TaskRepository, "findByRemoteIdentity">;
+  tasks: Pick<TaskRepository, "findById" | "findByRemoteIdentity" | "findManyByRemoteIds" | "findUnderOtherTenant">;
   commands: TaskCommandRepository;
   outbox: OutboxRepository;
   objects: ObjectCatalog;
@@ -115,7 +116,8 @@ export class AcceptCommandService {
 
     const agent = await ports.agents.findById(organizationId, agentId);
     if (!agent?.enabled) throw new CommandError("Unknown agent.", 404);
-    const task = request.taskId ? await ports.tasks.findByRemoteIdentity({ organizationId, agentId, tenant, remoteTaskId: request.taskId }) : undefined;
+    const named = (remoteTaskId: string) => findNamedTask(ports, { organizationId, agentId, tenant, remoteTaskId });
+    const task = request.taskId ? await named(request.taskId) : undefined;
     if (request.taskId && !task) throw new CommandError("Task not found.", 404);
     const skillId = (task ? task.skillId : request.skillId) ?? null;
     access.require(agentId, "operate", skillId);
@@ -126,7 +128,7 @@ export class AcceptCommandService {
       if (terminalTask(task.state)) throw new CommandError("This task is finished. Start a new task in the same conversation.", 409, "task_terminal");
     } else if (request.contextId && !access.allows(agentId, "operate")) throw new CommandError("A skill-scoped send must start a new context.", 403);
     for (const remoteTaskId of request.config?.referenceTaskIds ?? []) {
-      if (!await ports.tasks.findByRemoteIdentity({ organizationId, agentId, tenant, remoteTaskId })) throw new CommandError("Referenced task not found.", 404);
+      if (!await named(remoteTaskId)) throw new CommandError("Referenced task not found.", 404);
     }
     const card = (await ports.agents.findLatestCardSnapshot(agentId))?.normalizedCardJson as
       { skills?: Array<{ id?: string }>; capabilities?: { extensions?: Array<{ uri?: string }> } } | undefined;

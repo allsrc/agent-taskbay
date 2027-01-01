@@ -56,6 +56,9 @@ export class MikroOrmTaskCommandRepository implements TaskCommandRepository {
       ) t join message_projections m on m.task_id = t.id and m.projection_version = t.projection_version and m.remote_message_id = ? limit 1`,
     [organizationId, taskId, organizationId, agentId, contextId, messageId])).length > 0;
   }
+  async answeredWith(organizationId: string, tenant: string, taskId: string) {
+    return await this.entityManager.findOne(TaskCommandEntity, { taskId, organizationId, tenant, action: "send", status: "succeeded" }, { fields: ["id"] }) !== null;
+  }
   async update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt" | "errorKind" | "taskId">) {
     await this.entityManager.nativeUpdate(TaskCommandEntity, { organizationId, id }, changes);
   }

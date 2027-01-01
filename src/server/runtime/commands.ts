@@ -12,7 +12,9 @@ import { AcceptCommandService, parseCommandRequest } from "../application/servic
 import { commandOutcome, findCommand } from "../application/services/command-query";
 import { CommandDispatcher } from "../application/services/dispatch-command";
 import { eventDigest } from "../application/services/event-identity";
+import { tenantToStoreUnder } from "../application/services/stored-task";
 import { CommandError } from "../application/services/task-command";
+import { eventSubject } from "../application/services/task-projection";
 import { accessFor } from "./access";
 import { agentCredentials } from "./agent-credentials";
 import { cardKeeper } from "./agent-discovery";
@@ -74,6 +76,13 @@ export function createCommandDispatcher(options: { orm?: MikroORM; store?: Artif
         typeof (event as { tenant?: unknown }).tenant === "string" ? (event as { tenant: string }).tenant : command.tenant;
       await createTaskObserver({ organizationId: command.organizationId, agentId: command.agentId, tenant: effectiveTenant, sessionId: command.id,
         requestId: command.id, source: "command_response", userMessage, skillId: command.skillId }, { orm: options.orm, store: options.store,
+        // Callers choose the tenant, and one that means nothing to the agent must not give its task a second row, with approvals of its own.
+        tenantOf: async (answer, transaction) => {
+          const { subject, remoteTaskId } = eventSubject(answer);
+          if (!remoteTaskId) return effectiveTenant;
+          const ports = createPersistenceRepositories(transaction, await accessFor(transaction, systemActor("command-dispatch")));
+          return tenantToStoreUnder(ports, { organizationId: command.organizationId, agentId: command.agentId, tenant: effectiveTenant, remoteTaskId }, String(subject.contextId ?? ""));
+        },
         onObserved: async (view, safeEvent, transaction) => {
           const ports = createPersistenceRepositories(transaction, await accessFor(transaction, systemActor("command-dispatch")));
           // A message stays with the task it named, even when a direct message or another task answered it. One that the previous
