@@ -22,6 +22,20 @@ describe("REL-002 SCL-001 reconciliation lease heartbeat", () => {
     expect(finish).toHaveBeenCalledWith(cursor, expect.any(Date), expect.objectContaining({ lastError: null }));
   });
 
+  it.each([["used", true, 1_000], ["thrown away because the task changed meanwhile", false, 500]])("says how new a read is that was %s", async (_name, applied, lastSynced) => {
+    let time = 1_000;
+    const cursor = { id: "cursor", taskId: "task", organizationId: "org", agentId: "agent", leaseOwner: "owner", attempts: 1, pageToken: "", lastSyncedAt: new Date(500) } as SyncCursorRecord;
+    const finish = vi.fn().mockResolvedValue(true), ingest = vi.fn().mockResolvedValue(applied);
+    const ports = { agents: { findById: async () => ({ enabled: true } as AgentRecord) }, syncCursors: {
+      claim: async () => cursor, knownTasks: async () => [{ id: "task", remoteTaskId: "remote", tenant: "", state: "TASK_STATE_WORKING" } as TaskRecord], finish,
+    } };
+    const work = { run: async (callback: (value: typeof ports) => Promise<unknown>) => callback(ports) } as unknown as ReconciliationUnitOfWork;
+    const event = { task: { id: "remote", status: { state: "TASK_STATE_WORKING" } } };
+    await new ReconciliationWorker(work, { get: async () => { time = 9_000; return event; }, list: vi.fn() }, { ingest }, { now: () => new Date(time) }).runOne("owner", new AbortController().signal);
+    expect(ingest).toHaveBeenCalledWith(cursor, expect.objectContaining({ id: "task" }), event, new Date(1_000));
+    expect(finish).toHaveBeenCalledWith(cursor, new Date(9_000), expect.objectContaining({ status: "pending", lastError: null, lastSyncedAt: new Date(lastSynced) }));
+  });
+
   it("aborts a quiet read when ownership is lost and never ingests its late result", async () => {
     vi.useFakeTimers();
     try {

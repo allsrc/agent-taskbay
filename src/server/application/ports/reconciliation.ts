@@ -31,8 +31,8 @@ export interface A2AReconciliationGateway {
   list(agent: AgentRecord, cursor: SyncCursorRecord, signal: AbortSignal, options?: ListOptions): Promise<{ tasks: JsonValue[]; nextPageToken: string; tenant?: string }>;
 }
 export interface ReconciliationSink {
-  /** Ingest under a task-version check and unexpired lease fence. False means a concurrent update won. */
-  ingest(cursor: SyncCursorRecord, task: TaskRecord, event: JsonValue): Promise<boolean>;
+  /** Ingest under a task-version check and unexpired lease fence, what a read that began at `readAt` brought. False means a concurrent update won. */
+  ingest(cursor: SyncCursorRecord, task: TaskRecord, event: JsonValue, readAt: Date): Promise<boolean>;
   /** Automatic discovery: store a task found on the agent. Fenced by the same lease. */
   discover?(cursor: SyncCursorRecord, event: JsonValue): Promise<boolean>;
   /** After a page: tell the audit trail what was found. */

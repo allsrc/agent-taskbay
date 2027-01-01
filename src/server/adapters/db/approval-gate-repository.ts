@@ -3,23 +3,28 @@ import type { ApprovalGate, Delivery, HeldTask, SendTarget, WaitingApproval } fr
 import type { DecisionRequestStatus } from "../../domain/decision-model";
 import type { Contributor } from "../../domain/review-rule";
 import { LANE_TOPIC, contextSql, laneSql } from "./conversation-sql";
+import { sentSql } from "./sent-sql";
 import { TERMINAL_STATES_SQL } from "./task-state-sql";
 
-/** A send with one of these may have reached the agent. */
-const SENT = "('dispatching', 'succeeded', 'uncertain')";
-/** The same, once its outcome cannot change any more. One that is still on its way may yet fail, and then it answered nothing. */
-const SETTLED = "('succeeded', 'uncertain')";
+/** The agent got the command `c` and answered it. One that is on its way may yet fail, and one whose outcome is unknown may never have arrived. */
+const DELIVERED = "c.status = 'succeeded'";
+/** When the command `c` was sent. Rows of the previous release say only when it was accepted. */
+const SENT_AT = "coalesce(c.dispatched_at, c.created_at)";
+/** The command `c` was sent before the task `t` was stored here, so it may have started it. One that the agent refused did not. */
+const BEFORE = `${SENT_AT} <= t.stored_at and c.status <> 'rejected'`;
 /** A request `r` that waits for a decision. One argument: now. */
 const OPEN = "r.status = 'pending' and r.expires_at > ?";
 /** The agent of a task `t` asked for the approval `r` and has not been sent anything since. */
 const UNANSWERED = `t.state = 'TASK_STATE_INPUT_REQUIRED' and r.requester_user_id is null and not exists (select 1 from task_commands c
-  where c.task_id = t.id and c.action = 'send' and c.status in ${SETTLED} and c.created_at >= r.created_at)`;
+  where c.task_id = t.id and c.action = 'send' and ${DELIVERED} and c.created_at >= r.created_at)`;
 const marks = (count: number) => Array(count).fill("?").join(", ");
 
 /** Who sent the command `c`. Rows that the previous release wrote name them only in their audit fact, which is looked up for those alone. */
 const SENDER = "coalesce(c.actor_user_id, (select a.actor_user_id from security_audit_events a where a.event_key = 'command:' || c.id::text))";
 /** Approvals travel as commands too. Those are answers, not messages from the people who caused the work. */
 const TYPED = "c.action = 'send' and not exists (select 1 from decision_executions x where x.command_id = c.id)";
+/** The command `c` named another conversation than that of the task `t`. Until it is answered only its place in the queue says so. */
+const NAMED_ELSEWHERE = "exists (select 1 from outbox_messages q where q.aggregate_type = 'TaskCommand' and q.aggregate_id = c.id and q.ordering_key <> t.lane)";
 
 /**
  * The unfinished tasks a message can reach: the ones it names or refers to, and every task in its conversation, also when it names only
@@ -85,55 +90,68 @@ export class DatabaseApprovalGate implements ApprovalGate {
   }
 
   /**
-   * Everyone whose message reached the agent since the last approval that did, whoever started the task, and whoever wrote a text that
-   * someone else approved in that delivery. The earliest message comes first, so the first starter is the one who opened the task.
-   * A message that named another task of the conversation belongs to that one (docs/security/threat-model.md). While nobody is known to have
-   * started a task, everyone who wrote in its conversation counts.
+   * Who caused the work on each task: whoever started it, and everyone whose message reached the agent since the last approval of the task
+   * that was delivered. A message belongs to the task it named and to the one that answered it, and if there is neither, to every task of its
+   * conversation (docs/security/threat-model.md).
+   *
+   * Each part of `message` below is one way in which a message has to do with a task:
+   * - `certain`: it counts whatever else is known. What is not certain counts only while nobody is known for certain to have started the task.
+   * - `start`: how well it is known that it started the task. 3: the task answered it. 2: only the history of the task shows it. 1: it may have.
+   *   0: it did not. Whoever has the best known start is the starter, and everybody else who counts is a sender.
+   * The earliest message comes first.
    */
   async contributors(organizationId: string, taskIds: readonly string[]) {
     const found = new Map<string, Contributor[]>();
     if (!taskIds.length) return found;
     const rows = await this.query<{ task_id: string; user_id: string; started: boolean }>(`
-      with subject as (select id, organization_id, agent_id, origin, remote_task_id, ${contextSql("remote_context_id")} as context, created_at from tasks where organization_id = ? and id in (${marks(taskIds.length)})),
-      linked as ( -- a message belongs to the task it named, and to the task that shows it. Senders choose the message ID, so one that ended in another conversation is another message
-        select t.id as task_id, c.id as command_id from subject t join task_commands c on c.task_id = t.id
-        union
-        select t.id, c.id from subject t join message_projections m on m.task_id = t.id and m.content_json->>'role' = 'user'
+      with asked as (
+        select id, organization_id, agent_id, origin, created_at, remote_task_id, ${contextSql("remote_context_id")} as context from tasks where organization_id = ? and id in (${marks(taskIds.length)})
+      ), subject as ( -- a task can have a second row, under another tenant. What belongs to one belongs to both, and the task is as old as the first
+        select a.*, ${laneSql("a.agent_id", "a.context")} as lane, stored.row_ids, stored.stored_at from asked a cross join lateral (
+          select array_agg(s.id) as row_ids, min(s.created_at) as stored_at from (select a.id, a.created_at union all
+            select o.id, o.created_at from tasks o where o.agent_id = a.agent_id and ${contextSql("o.remote_context_id")} = a.context and o.remote_task_id = a.remote_task_id and o.id <> a.id) s) stored
+      ), message as (
+        -- It named this task, or this task answered it.
+        select t.id as task_id, c.id as command_id, true as certain, case when ${BEFORE} then 3 else 0 end as start
+        from subject t join task_commands c on c.task_id = any(t.row_ids)
+        union all -- The history of this task shows it, and it named another task or none. If another task answered it, it belongs to that one.
+        select t.id, c.id, o.here or not o.other, case when not (${BEFORE}) then 0 when o.here then 3 when o.other then 1 else 2 end
+        from subject t join message_projections m on m.task_id = any(t.row_ids) and m.content_json->>'role' = 'user'
           join task_commands c on c.agent_id = t.agent_id and c.message_id = m.remote_message_id
-        where not exists (select 1 from tasks o where o.id = (c.result_json->>'localId')::uuid and ${contextSql("o.remote_context_id")} <> t.context)
-      ), conversation as ( -- the same task in a second row, and what the agent answered in the conversation without a task
-        select t.id as task_id, c.id as command_id, o.remote_task_id = t.remote_task_id and c.created_at <= o.created_at as started,
-          coalesce(o.remote_task_id = t.remote_task_id, false) or o.kind = 'message' and c.created_at >= t.created_at as certain
-        from subject t join tasks o on o.organization_id = t.organization_id and o.agent_id = t.agent_id and ${contextSql("o.remote_context_id")} = t.context and o.id <> t.id
-          join task_commands c on c.task_id = o.id
-        union all -- a message whose answer was lost names its conversation only by its place in the queue
-        select t.id, c.id, false, c.created_at >= t.created_at from subject t join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = ${laneSql("t.agent_id", "t.context")}
-          join task_commands c on c.id = q.aggregate_id and c.task_id is null and c.status in ('dispatching', 'uncertain')
-      ), delivered as ( -- approvals that reached the agent
-        select r.task_id, d.created_at, d.reviewer_user_id, v.author_type, v.author_user_id, c.status
-        from subject t join decision_requests r on r.task_id = t.id join decisions d on d.request_id = r.id join decision_revisions v on v.id = d.revision_id
-          join decision_executions x on x.decision_id = d.id join task_commands c on c.id = x.command_id and c.status in ${SENT}
+          cross join lateral (select coalesce(bool_or(o.id = any(t.row_ids)), false) as here, coalesce(bool_or(o.kind = 'task'), false) as other,
+            coalesce(bool_or(${contextSql("o.remote_context_id")} <> t.context), false) as elsewhere from tasks o where o.id in (c.task_id, (c.result_json->>'localId')::uuid)) o
+        -- Senders choose the message ID. With the ID of a message that is known to be from here, or from another conversation, it is another message.
+        where not exists (select 1 from task_commands own where own.agent_id = t.agent_id and own.message_id = m.remote_message_id and own.task_id = any(t.row_ids) and ${sentSql("own")})
+          and (o.here or not o.elsewhere and not (c.task_id is null and ${NAMED_ELSEWHERE}))
+        union all -- It belongs to something else in this conversation: to another task, or to the whole conversation if the agent answered directly.
+        select t.id, c.id, o.kind <> 'task', 0
+        from subject t join tasks o on o.agent_id = t.agent_id and ${contextSql("o.remote_context_id")} = t.context and o.id <> all(t.row_ids) join task_commands c on c.task_id = o.id
+        union all -- It named this conversation and got no answer: lost, on its way, or refused by the agent.
+        select t.id, c.id, true, 0
+        from subject t join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = t.lane join task_commands c on c.id = q.aggregate_id and c.task_id is null and c.status <> 'succeeded'
+        union all -- It was lost or is on its way, and named this conversation or nothing. A task that was found within a day may have come from it.
+        select t.id, c.id, false, 1 -- the 30 days are for the index: a message can wait in the queue before it is sent, but not that long
+        from subject t join task_commands c on c.organization_id = t.organization_id and c.agent_id = t.agent_id and c.task_id is null and c.status in ('dispatching', 'uncertain')
+          and c.created_at between t.stored_at - interval '30 days' and t.stored_at and ${SENT_AT} >= t.stored_at - interval '1 day' and ${BEFORE}
+        where t.origin = 'discovered' and not ${NAMED_ELSEWHERE}
       ), caused as (
-        select t.id as task_id, ${SENDER} as user_id, c.created_at,
-          c.created_at <= t.created_at as started, true as certain -- accepted before the task existed here: it started it
-        from linked l join subject t on t.id = l.task_id join task_commands c on c.id = l.command_id
-        where ${TYPED} and c.status in ${SENT}
-        union all
-        select v.task_id, ${SENDER}, c.created_at, coalesce(v.started, false), v.certain
-        from conversation v join task_commands c on c.id = v.command_id
-        where ${TYPED} and c.status in ${SENT}
-        union all
-        select task_id, author_user_id, created_at, false, true from delivered where author_type = 'user' and author_user_id <> reviewer_user_id
-        union all -- a first message whose outcome is not known yet, or never was
-        select t.id, ${SENDER}, c.created_at, true, false from subject t join task_commands c on c.organization_id = t.organization_id and c.agent_id = t.agent_id
-          and c.action = 'send' and c.status in ('dispatching', 'uncertain') and c.task_id is null and c.created_at between t.created_at - interval '1 day' and t.created_at
-        where t.origin = 'discovered'
+        select m.task_id, ${SENDER} as user_id, ${SENT_AT} as sent_at, m.certain, m.start
+        from message m join task_commands c on c.id = m.command_id where ${TYPED} and ${sentSql("c")}
+        union all -- A text that was approved for this task, or that this task answered: whoever wrote any version of it, except the person who decided.
+        select m.task_id, v.author_user_id, d.created_at, m.certain, m.start
+        from message m join task_commands c on c.id = m.command_id join decision_executions x on x.command_id = c.id join decisions d on d.id = x.decision_id
+          join decision_revisions v on v.request_id = d.request_id and v.author_type = 'user' and v.author_user_id <> d.reviewer_user_id
+        where m.certain and ${sentSql("c")}
+      ), counted as (
+        select task_id, user_id, sent_at, start > 0 and start >= known as started
+        from (select *, coalesce(max(start) filter (where certain) over (partition by task_id), 0) as known from caused where user_id is not null) s where certain or known = 0
+      ), cleared as ( -- up to the last approval that the agent got
+        select t.id as task_id, max(d.created_at) as since from subject t join decision_requests r on r.task_id = t.id join decisions d on d.request_id = r.id
+          join decision_executions x on x.decision_id = d.id join task_commands c on c.id = x.command_id and ${DELIVERED} group by t.id
       )
-      select s.task_id, s.user_id, bool_or(s.started) as started
-      from caused s left join (select task_id, max(created_at) as since from delivered where status in ${SETTLED} group by task_id) round on round.task_id = s.task_id
-      where s.user_id is not null and (s.started or round.since is null or s.created_at >= round.since)
-        and (s.certain or not exists (select 1 from caused k where k.task_id = s.task_id and k.certain and k.started))
-      group by s.task_id, s.user_id order by s.task_id, min(s.created_at), s.user_id`, [organizationId, ...taskIds]);
+      select s.task_id, s.user_id, bool_or(s.started) as started from counted s left join cleared on cleared.task_id = s.task_id
+      where s.started or cleared.since is null or s.sent_at >= cleared.since
+      group by s.task_id, s.user_id order by s.task_id, min(s.sent_at), s.user_id`, [organizationId, ...taskIds]);
     for (const row of rows) found.set(row.task_id, [...found.get(row.task_id) ?? [], { userId: row.user_id, started: row.started }]);
     return found;
   }
@@ -151,23 +169,30 @@ export class DatabaseApprovalGate implements ApprovalGate {
   }
 
   /**
-   * The keys in `scope` where an answer of the agent to this person was lost, and nothing was learned since. A task is known again once it
-   * was read. A message that named only the conversation may have started a task, so that takes a new task there, the message in one, or
-   * somebody else's message that was answered.
+   * The keys in `scope` where an answer of the agent to this person was lost, and nothing was learned since.
+   * - The message named a task: that one is known again once it is finished, or was read, and the read began after the loss.
+   * - It named only the conversation, so it may have started a task. Then it takes a task there that is newer than the message or shows it, or
+   *   somebody else's later message there that was answered.
    */
   private async lost(scope: string, args: unknown[], organizationId: string, userId: string) {
-    return (await this.query<{ key: string }>(`with scope as (${scope}), lost as (
-        select s.key, s.agent_id, s.context, c.task_id, c.message_id, c.created_at, c.updated_at from scope s
-          join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = ${laneSql("s.agent_id", "coalesce(s.context, s.task)")}
+    return (await this.query<{ key: string }>(`with scope as (select s.*, ${laneSql("s.agent_id", "coalesce(s.context, s.task)")} as lane from (${scope}) s), lost as (
+        select s.lane, s.agent_id, s.context, c.task_id, c.message_id, c.created_at, c.updated_at, coalesce(c.dispatched_at, c.updated_at) as sent_at
+        from (select distinct lane, agent_id, context from scope) s join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = s.lane
           join task_commands c on c.id = q.aggregate_id and c.status = 'uncertain'
         where ${TYPED} and ${SENDER} = ?
+      ), unclear as materialized ( -- asked once for each conversation, because a great many tasks can share one
+        select distinct l.lane from lost l where case when l.task_id is not null then not exists (
+            select 1 from tasks t where t.id = l.task_id and (t.terminal_at is not null or t.state in ${TERMINAL_STATES_SQL} or exists (select 1 from sync_cursors y
+              where y.organization_id = t.organization_id and y.agent_id = t.agent_id and y.tenant = t.tenant and y.resource_key = t.id::text and y.last_synced_at > l.updated_at)))
+          else not exists (
+            select 1 from tasks t where t.organization_id = ? and t.agent_id = l.agent_id and ${contextSql("t.remote_context_id")} = l.context and (
+              -- An old task can be found only now. The agent says how old it is, maybe in whole seconds. If it does not, the sender may have picked the task.
+              t.kind = 'task' and t.created_at > l.sent_at and case when t.remote_updated_at is null then t.tracked_by_user_id is distinct from ? else t.remote_updated_at >= date_trunc('second', l.sent_at) end
+              or exists (select 1 from message_projections m where m.task_id = t.id and m.remote_message_id = l.message_id and m.content_json->>'role' = 'user')
+              or exists (select 1 from task_commands o where o.task_id = t.id and o.action = 'send' and o.status = 'succeeded' and o.created_at > l.created_at and o.actor_user_id <> ?))) end
       )
-      select distinct l.key from lost l where not exists (select 1 from tasks t where t.id = l.task_id and (t.updated_at > l.updated_at or exists (select 1 from sync_cursors y
-          where y.organization_id = t.organization_id and y.agent_id = t.agent_id and y.tenant = t.tenant and y.resource_key = t.id::text and y.last_synced_at > l.updated_at)))
-        and (l.task_id is not null or not exists (select 1 from tasks t where t.organization_id = ? and t.agent_id = l.agent_id and ${contextSql("t.remote_context_id")} = l.context
-          and (t.created_at > l.created_at or exists (select 1 from message_projections m where m.task_id = t.id and m.remote_message_id = l.message_id)
-            or exists (select 1 from task_commands o where o.task_id = t.id and o.action = 'send' and o.status = 'succeeded' and o.created_at > l.created_at and o.actor_user_id <> ?))))`,
-    [...args, userId, organizationId, userId])).map(({ key }) => key);
+      select distinct s.key from scope s join unclear u on u.lane = s.lane`,
+    [...args, userId, organizationId, userId, userId])).map(({ key }) => key);
   }
 
   async sender(commandId: string) {

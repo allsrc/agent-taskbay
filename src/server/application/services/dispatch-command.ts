@@ -53,7 +53,7 @@ export class CommandDispatcher {
       await this.work.run(async (ports) => {
         const time = this.clock.now();
         if (!await ports.outbox.renew(message.id, message.organizationId, this.owner, time, new Date(time.getTime() + COMMAND_LEASE_MS))) throw new Error("Lease lost.");
-        await ports.commands.update(command.organizationId, command.id, { status: "dispatching", resultJson: null, lastError: null, updatedAt: time });
+        await ports.commands.update(command.organizationId, command.id, { status: "dispatching", resultJson: null, lastError: null, dispatchedAt: time, updatedAt: time });
       });
       handedOver = true;
       const event = await this.gateway.dispatch(agent, command, params, check);

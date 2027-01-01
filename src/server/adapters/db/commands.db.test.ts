@@ -67,6 +67,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(deliveries).toEqual(["stable-input"]);
     const success = (await createPersistenceRepositories(orm.em.fork()).commands.findById(org.id, command.id))!;
     expect(success.status).toBe("succeeded");
+    expect(success.dispatchedAt!.getTime()).toBeGreaterThan(success.createdAt.getTime());
     expect(success.resultJson).toMatchObject({ event: { task: { id: "remote-command" } } });
     expect(await orm.em.fork().count(TaskEventEntity, {})).toBe(2);
     expect((await orm.em.fork().findOneOrFail(OutboxMessageEntity, { aggregateId: command.id })).status).toBe("processed");
@@ -101,16 +102,22 @@ async function contract(config: DatabaseConfig, directory: string) {
     })).toBe(false);
     await failing.runOne();
     expect(attempts).toBe(1);
-    expect(await createPersistenceRepositories(orm.em.fork()).commands.findById(org.id, interrupted.id)).toMatchObject({ status: "uncertain" });
+    expect(await createPersistenceRepositories(orm.em.fork()).commands.findById(org.id, interrupted.id)).toMatchObject({ status: "uncertain", dispatchedAt: null });
     // Pre-dispatch discovery failures retry with stable message IDs and a bound.
     const retry = await acceptCommand(admin, agent.id, { text: "Retry" }, "retry", { orm, store });
     const retryIds: string[] = [];
-    const safe = createCommandDispatcher({ orm, store, gateway: { dispatch: async (_agent, cmd) => { retryIds.push(cmd.messageId); throw new SafeDispatchRetry("Before network dispatch"); } } });
+    const handedOver: Array<number | undefined> = [];
+    const safe = createCommandDispatcher({ orm, store, gateway: { dispatch: async (_agent, cmd) => {
+      retryIds.push(cmd.messageId); handedOver.push((await createPersistenceRepositories(orm.em.fork()).commands.findById(org.id, retry.id))!.dispatchedAt?.getTime());
+      throw new SafeDispatchRetry("Before network dispatch");
+    } } });
     for (let count = 0; count < 3; count++) {
       await orm.em.fork().nativeUpdate(OutboxMessageEntity, { aggregateId: retry.id }, { availableAt: new Date(0) });
       await safe.runOne();
     }
     expect(retryIds).toEqual([retry.messageId, retry.messageId, retry.messageId]);
+    // Each attempt says when it was handed over.
+    expect(handedOver).toEqual([...new Set(handedOver)].sort()); expect(handedOver).toHaveLength(3);
     expect(await createPersistenceRepositories(orm.em.fork()).commands.findById(org.id, retry.id)).toMatchObject({ status: "failed" });
     // Losing a lease during response ingestion rolls back its event/projection.
     const fenced = await acceptCommand(admin, agent.id, { text: "Fenced" }, "fenced", { orm, store });

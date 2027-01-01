@@ -75,9 +75,14 @@ The ways on are to decide the request, reject it, cancel the task, or start a ne
 
 The check runs when a message is accepted, again before a worker starts sending it, and once more right before the request leaves. A message that was accepted earlier is held if an approval in its conversation is open or changed in any way since, even if it was already decided. It ends `rejected` with the same kind, is recorded in the audit trail, and is never sent again. An approved text looks only at its own task, so two waiting tasks in one conversation do not block each other. It is held too when the agent asked for something else after it was approved, even if that newer request is closed by now. The reviewer who approved it is told, and the approval's page says what to do next.
 
-**An approval that was not given is not permission.** When the agent's request expired, was rejected, sent back for changes or replaced, or its delivery failed, the people who caused the work still cannot answer the agent themselves (`409`, `approval_unanswered`). Someone else can, and the trail shows who did. The people who caused the work can propose a reply as an approval request (after "sent back", as a revised proposal on that request), cancel the task, or start a new conversation. An approved text that is still queued or on its way counts as not given, because its delivery may still fail. The question counts as answered once a message was sent to the task after the request opened and its outcome is settled: delivered, or `uncertain`.
+**An approval that was not given is not permission.** When the agent's request expired, was rejected, sent back for changes or replaced, or its delivery failed, the people who caused the work still cannot answer the agent themselves (`409`, `approval_unanswered`). Someone else can, and the trail shows who did. The people who caused the work can propose a reply as an approval request (after "sent back", as a revised proposal on that request), cancel the task, or start a new conversation. An approved text that is still queued or on its way counts as not given, because its delivery may still fail. So does one whose outcome is `uncertain`: it may never have arrived. The question counts as answered once a message that was sent to the task after the request opened was delivered.
 
-**An answer that was lost is not a yes either.** When the outcome of a message is `uncertain`, the agent may have answered with a request that Taskbay never saw. The person who sent it cannot go on in that conversation until Taskbay knows more (`409`, `approval_unknown`): a known task was read again, which takes about 15 seconds while the agent answers; the task that the message started was found or tracked; or somebody else wrote there and got an answer. A new conversation is always possible. This does not apply where people may review their own work.
+**An answer that was lost is not a yes either.** When the outcome of a message is `uncertain`, the agent may have answered with a request that Taskbay never saw. The person who sent it cannot go on in that conversation until Taskbay knows more (`409`, `approval_unknown`):
+
+- The message named a task: that task was read again, which takes about 15 seconds while the agent answers, or it is finished. A read counts only if it began after the answer was lost.
+- The message named only the conversation: a newer task was stored there, a task there shows the message, or somebody else wrote there later and got an answer. A task is not newer if the agent says that it last changed before the message was sent. If the agent gives no time, a task that the sender tracked does not count.
+
+A new conversation is always possible. This does not apply where people may review their own work.
 
 "Request changes" does not hold the conversation: nobody can decide the request until someone writes a new version, so people who had no part in the work may reply meanwhile.
 
@@ -88,11 +93,22 @@ Approve, edit, request changes and delegate are refused (`403`) for:
 - the person who opened the request;
 - the person who wrote the version under review;
 - the person who started the task;
-- everyone whose message reached the agent since the last approval that was delivered, and whoever wrote a text that someone else approved in that delivery.
+- everyone whose message reached the agent since the last approval of the task that was delivered, and everyone who wrote a version of the request that was approved then, except the person who decided it.
 
-This holds for administrators too. They can all still **reject** it, and the person who opened a request can always withdraw it that way. A rejection clears nobody. A reviewer who used **Edit** is not barred from the next request: the edit was itself a decision.
+This holds for administrators too. They can all still **reject** it, and the person who opened a request can always withdraw it that way. A rejection clears nobody, and neither does an approval whose delivery is `uncertain`. A reviewer who used **Edit** is not barred from the next request: the edit was itself a decision.
 
-A message belongs to the task it named and to the tasks of its conversation that show it. One that named only the conversation, and got a direct answer or none, belongs to every task that is open there. As long as nobody is known to have started a task, everyone who wrote in its conversation counts. A message that named another task of the conversation belongs to that other task alone. If nobody in Taskbay wrote in the conversation of a task, it was started elsewhere: its starter is unknown and any eligible reviewer may decide. The approval says so. A message that is still on its way, or whose outcome was never confirmed, counts as the start of a task that appears at that agent within 24 hours.
+A message belongs to what answered it:
+
+| The message | It counts for |
+| --- | --- |
+| named a task, or was answered by one | that task alone, or both if another task answered than the one it named |
+| named only the conversation and got a direct answer, or none yet, or the answer was lost | every task of the conversation, those that appear later included |
+| was refused by the agent | the same, because the agent may have kept it. It is never the start of a task |
+| was held back by Taskbay, or never left | nothing |
+
+So a colleague's "How is it going?" frees nobody. If the agent answers it with a task, the colleague started that task, and everyone who got a direct answer in the conversation before is barred too, until an approval of the task was delivered. In a conversation that many people share this can be everyone; then start a new one. The other side: whoever wrote to another task of the conversation, or was answered by one, may approve here.
+
+The person who started a task is the one whose message it answered. Whoever wrote while that message was on its way is a sender. As long as nobody is known to have started a task, everyone who wrote in its conversation counts, whatever answered them. A first message that named no conversation, and is still on its way or whose outcome was never confirmed, then counts as the possible start of any task that is found at that agent within 24 hours after it was sent. One that named a conversation counts only there. If none of this points to anybody, the task was started elsewhere: its starter is unknown and any eligible reviewer may decide. The approval says so.
 
 **People who work alone** set `A2A_APPROVAL_SELF_REVIEW=allow`. It is the default with development sign-in, as with `npx agent-taskbay`, and `deny` otherwise. An installation with real sign-in and one person must set it, or that person can only reject and cancel. It also lifts the rules about an approval that was not given and an answer that was lost, but an open approval holds the conversation in either case. Every decision records whether the reviewer had a part in the work (`selfReview`), in both modes. There is no switch in the console, because the person it restrains could turn it off.
 

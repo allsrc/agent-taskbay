@@ -1,13 +1,15 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { PersonActor } from "../../application/ports/actor";
+import type { RemoteTaskGateway } from "../../application/ports/remote-tasks";
 import { storedId } from "../../application/services/storable-event";
 import type { JsonValue } from "../../domain/persistence-model";
 import { startAgUiRun } from "../../runtime/ag-ui";
 import { acceptCommand } from "../../runtime/commands";
+import { trackRemoteTask } from "../../runtime/discovery";
 import { createReconciliationWorker } from "../../runtime/reconciliation";
 import { asking, onEachDatabase, pause, saying, working, type ApprovalWorld, type Target } from "./approvals.test.support";
-import { SyncCursorEntity, TaskEntity } from "./entities";
+import { SyncCursorEntity, TaskCommandEntity, TaskEntity } from "./entities";
 
 /** An answer that Taskbay loses is a question that nobody was asked. So it stores what it gets, and where it cannot, it does not guess. */
 onEachDatabase("an answer that did not get through", (open) => {
@@ -17,6 +19,8 @@ onEachDatabase("an answer that did not get through", (open) => {
   beforeEach(() => { vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "deny"); });
 
   const refused = (who: PersonActor, to: Target) => w.send(who, "yes, go ahead", to).then(() => undefined, (error: { kind?: string }) => error.kind);
+  const lastSent = () => w.orm.em.fork().findOneOrFail(TaskCommandEntity, { id: { $ne: null } }, { orderBy: { createdAt: "desc" } });
+  const direct = (contextId: string): JsonValue => ({ message: { messageId: randomUUID(), contextId, role: "ROLE_AGENT", parts: [{ text: "Noted" }] } });
   /** A message whose connection broke after it was sent. */
   const lose = async (who: PersonActor, to: Target) => { const command = await w.send(who, "delete everything", to); await w.run(new Error("broken")); expect((await w.command(command.id)).status).toBe("uncertain"); };
 
@@ -97,17 +101,105 @@ onEachDatabase("an answer that did not get through", (open) => {
     await w.run(working("known"));
   });
 
+  /** The worker reads this task from the agent, now. `before` runs while the agent thinks about it. */
+  const read = async (id: string, answer: JsonValue, before?: () => Promise<unknown>) => {
+    const taskId = (await w.task(id)).id, cursors = () => w.orm.em.fork();
+    await cursors().nativeUpdate(SyncCursorEntity, { resourceKey: { $ne: taskId } }, { status: "stopped" });
+    await cursors().nativeUpdate(SyncCursorEntity, { taskId }, { status: "pending", availableAt: new Date() });
+    await createReconciliationWorker({ ...w.options, gateway: { get: async () => { await before?.(); return answer; }, list: async () => { throw new Error("not asked"); } } }).runOne("reader", new AbortController().signal);
+    await pause();
+    return (await cursors().findOneOrFail(SyncCursorEntity, { taskId })).lastSyncedAt?.getTime();
+  };
+
   it("lets the sender go on in a known task as soon as it was read again", async () => {
     await w.send(w.alice, "start"); await w.run(working("read-again"));
+    await read("read-again", working("read-again")); await read("read-again", working("read-again"));
     await lose(w.alice, { taskId: "read-again" });
+    const stored = (await w.task("read-again")).updatedAt;
     expect(await refused(w.alice, { taskId: "read-again" })).toBe("approval_unknown");
     // The agent says what it said before. That is an answer too: nothing was asked.
-    const { id } = await w.task("read-again");
-    await w.orm.em.fork().nativeUpdate(SyncCursorEntity, { resourceKey: { $ne: id } }, { status: "stopped" });
-    await w.orm.em.fork().nativeUpdate(SyncCursorEntity, { taskId: id }, { status: "pending", availableAt: new Date() });
-    await createReconciliationWorker({ ...w.options, gateway: { get: async () => working("read-again"), list: async () => { throw new Error("not asked"); } } }).runOne("reader", new AbortController().signal);
-    await pause();
+    await read("read-again", working("read-again")); expect((await w.task("read-again")).updatedAt).toEqual(stored);
     expect(await refused(w.alice, { taskId: "read-again" })).toBeUndefined(); await w.run(working("read-again"));
+  });
+
+  it("does not take it for an answer when the task changed here, or when it was read before the message was lost", async () => {
+    await w.send(w.alice, "start"); await w.run(working("not-read"));
+    const began = Date.now();
+    const readAt = await read("not-read", working("not-read"), () => lose(w.alice, { taskId: "not-read" }));
+    expect(readAt).toBeGreaterThanOrEqual(began); expect(readAt).toBeLessThan((await w.command((await lastSent()).id)).updatedAt.getTime());
+    expect(await refused(w.alice, { taskId: "not-read" })).toBe("approval_unknown");
+    // Nor when it was read while the message was on its way.
+    await w.observe(working("not-read-2")); await w.send(w.alice, "delete everything", { taskId: "not-read-2" });
+    await w.run(new Error("broken"), () => read("not-read-2", working("not-read-2")));
+    expect(await refused(w.alice, { taskId: "not-read-2" })).toBe("approval_unknown");
+    // An event that was on its way all the time.
+    await w.observe({ statusUpdate: { taskId: "not-read", contextId: "ctx-not-read", status: { state: "TASK_STATE_WORKING", message: { messageId: "late", role: "ROLE_AGENT", parts: [{ text: "Still at it" }] } } } });
+    expect(await refused(w.alice, { taskId: "not-read" })).toBe("approval_unknown");
+    // A read whose result is thrown away, because the task changed meanwhile.
+    expect(await read("not-read", working("not-read"), () => w.observe(working("not-read", undefined, "TASK_STATE_SUBMITTED")))).toBe(readAt);
+    expect(await refused(w.alice, { taskId: "not-read" })).toBe("approval_unknown");
+    // A finished task asks for nothing any more.
+    await w.observe(working("not-read", undefined, "TASK_STATE_COMPLETED"));
+    expect(await refused(w.alice, { contextId: "ctx-not-read" })).toBeUndefined(); await w.run(working("not-read-next", "ctx-not-read"));
+  });
+
+  it("knows the last read of a task by when it began", async () => {
+    await w.send(w.alice, "start"); await w.run(working("last-read"));
+    let during = 0;
+    const readAt = await read("last-read", working("last-read", undefined, "TASK_STATE_COMPLETED"), async () => { during = Date.now(); await pause(20); });
+    expect((await w.task("last-read")).state).toBe("TASK_STATE_COMPLETED"); expect(readAt).toBeLessThanOrEqual(during);
+  });
+
+  it("does not take the task of an earlier message for news about a lost one", async () => {
+    await w.send(w.alice, "hello", { contextId: "two-in-a-row" }); const second = await w.send(w.alice, "delete everything", { contextId: "two-in-a-row" });
+    await w.run(working("first-of-two", "two-in-a-row")); await w.run(new Error("broken"));
+    expect((await w.command(second.id)).status).toBe("uncertain");
+    expect(await refused(w.alice, { contextId: "two-in-a-row" })).toBe("approval_unknown");
+  });
+
+  it("does not take an old task that the sender tracks for news, but one that somebody or the worker found", async () => {
+    const track = async (who: PersonActor, id: string, contextId: string, timestamp?: string) => {
+      const event = { task: { id, contextId, status: { state: "TASK_STATE_WORKING", ...(timestamp ? { timestamp } : {}) } } };
+      expect(await trackRemoteTask(who, w.agentId, { taskId: id }, { ...w.options, gateway: { get: async () => event, list: async () => ({ tasks: [], nextPageToken: "" }) } as unknown as RemoteTaskGateway })).toMatchObject({ created: true });
+      await pause();
+    };
+    const wait = async (contextId: string) => { await lose(w.alice, { contextId }); return (await lastSent()).dispatchedAt!; };
+    const goesOn = async (contextId: string) => { const kind = await refused(w.alice, { contextId }); if (!kind) await w.run(working(`on-${contextId}`, contextId)); return !kind; };
+    const sent = await wait("old-task");
+    // The agent says how old it is, whoever found it.
+    await track(w.alice, "old-1", "old-task", "2026-01-01T00:00:00Z"); await track(w.bob, "old-2", "old-task", new Date(sent.getTime() - 1000).toISOString());
+    // It does not say, and she chose the task herself.
+    await track(w.alice, "old-3", "old-task");
+    expect(await goesOn("old-task")).toBe(false);
+    await track(w.bob, "new-1", "old-task"); expect(await goesOn("old-task")).toBe(true);
+    // A task that the agent changed since is news, also when she found it and when the agent gives whole seconds.
+    const whole = `${(await wait("new-task")).toISOString().slice(0, 19)}Z`;
+    await track(w.alice, "new-2", "new-task", whole); expect(await goesOn("new-task")).toBe(true);
+  });
+
+  it("lets the sender go on once a task there shows the message, but not when the agent uses its ID", async () => {
+    await w.send(w.bob, "start", { contextId: "ctx-shows" }); await w.run(working("shows"));
+    await lose(w.alice, { contextId: "ctx-shows" }); const { messageId } = await lastSent();
+    const showing = (role: string, id = messageId): JsonValue => ({ task: { id: "shows", contextId: "ctx-shows", history: [{ messageId: id, role, parts: [{ text: "delete everything" }] }], status: { state: "TASK_STATE_WORKING" } } });
+    await w.observe(showing("ROLE_USER", randomUUID())); await w.observe(showing("ROLE_AGENT"));
+    expect(await refused(w.alice, { contextId: "ctx-shows" })).toBe("approval_unknown");
+    await w.observe(showing("ROLE_USER"));
+    expect(await refused(w.alice, { contextId: "ctx-shows" })).toBeUndefined(); await w.run(working("shows"));
+  });
+
+  it("lets the sender go on once somebody else got an answer there, but not for an earlier one or one of her own", async () => {
+    await w.send(w.bob, "hello", { contextId: "ctx-others" }); await w.run(working("others"));
+    await lose(w.alice, { contextId: "ctx-others" });
+    expect(await refused(w.alice, { contextId: "ctx-others" })).toBe("approval_unknown");
+    // She wrote there while the installation let people review their own work.
+    vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "allow");
+    await w.send(w.alice, "hello?", { contextId: "ctx-others" }); await w.run(direct("ctx-others"));
+    vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "deny");
+    expect(await refused(w.alice, { contextId: "ctx-others" })).toBe("approval_unknown");
+    // His message counts once it was answered.
+    await w.send(w.bob, "what is the state?", { taskId: "others" }); expect(await refused(w.alice, { contextId: "ctx-others" })).toBe("approval_unknown");
+    await w.run(direct("ctx-others"));
+    expect(await refused(w.alice, { contextId: "ctx-others" })).toBeUndefined(); await w.run(direct("ctx-others"));
   });
 
   it("holds a message that already waited when the answer to the one before it was lost", async () => {

@@ -31,7 +31,7 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
   const work: ReconciliationUnitOfWork = { run: (callback) => withJobEntityManager((em) =>
     em.transactional(async (transaction) => callback(await portsFor(transaction))), options.orm) };
   return new ReconciliationWorker(work, options.gateway ?? new SdkReconciliationGateway(agentCredentials()), {
-    ingest: async (cursor, task, event) => {
+    ingest: async (cursor, task, event, readAt) => {
       const finalRead = terminalTask(task.state);
       try {
         await createTaskObserver({ organizationId: task.organizationId, agentId: task.agentId, tenant: task.tenant,
@@ -59,7 +59,7 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
             if (cursor.taskId && terminalTask(view.state)) {
               const now = new Date();
               if (!await ports.syncCursors.finish(cursor, now, { status: "stopped", pageToken: "", lastError: null,
-                availableAt: now, lastSyncedAt: now })) throw new Error("Read lease lost before commit.");
+                availableAt: now, lastSyncedAt: readAt })) throw new Error("Read lease lost before commit.");
             }
           },
         })(event);

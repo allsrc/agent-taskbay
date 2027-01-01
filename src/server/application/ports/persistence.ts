@@ -162,5 +162,5 @@ export interface TaskCommandRepository {
    * known to belong to. Until the transaction ends nobody else gets an answer for the same ID.
    */
   lockMessageId(organizationId: string, agentId: string, messageId: string): Promise<Array<{ command: TaskCommandRecord; contextIds: string[] }>>;
-  update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt" | "errorKind" | "taskId">): Promise<void>;
+  update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt" | "errorKind" | "taskId" | "dispatchedAt">): Promise<void>;
 }
