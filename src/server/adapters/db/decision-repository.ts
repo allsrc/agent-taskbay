@@ -79,6 +79,10 @@ export class MikroOrmDecisionRepository implements DecisionRepository {
     { orderBy: { createdAt: "desc", id: "asc" }, limit, refresh: true });
     return entities.map(requestRecord);
   }
+  async newestFromAgent(organizationId: string, taskId: string) {
+    const entity = await this.em.findOne(DecisionRequestEntity, { organizationId, taskId, requesterUserId: null }, { orderBy: { createdAt: "desc", id: "desc" }, refresh: true });
+    return entity ? requestRecord(entity) : undefined;
+  }
   async lockActiveForTask(organizationId: string, taskId: string) {
     const entities = await this.em.find(DecisionRequestEntity, { organizationId, taskId, status: { $in: ACTIVE as never[] } },
       { orderBy: { id: "asc" }, lockMode: LockMode.PESSIMISTIC_WRITE, refresh: true });

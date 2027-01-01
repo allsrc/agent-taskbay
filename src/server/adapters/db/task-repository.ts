@@ -142,10 +142,9 @@ export class MikroOrmTaskRepository implements TaskRepository {
     return rows.map((row) => ({ id: row.id, remoteTaskId: row.remoteTaskId ?? null, state: row.state }));
   }
 
-  async findUnderOtherTenant({ tenant, ...identity }: { organizationId: string; agentId: string; tenant: string; remoteTaskId: string }, named: readonly string[]) {
-    if (tenant && named.includes(tenant)) return undefined;
-    const row = await this.entityManager.findOne(TaskEntity, { ...identity, tenant: { $nin: [tenant, ...named.filter(Boolean)] }, $and: [taskFilter(this.access)] }, { fields: ["id"], orderBy: { createdAt: "asc", id: "asc" } });
-    return row?.id;
+  async findUnderOtherTenants({ tenant, ...identity }: { organizationId: string; agentId: string; tenant: string; remoteTaskId: string }) {
+    const rows = await this.entityManager.find(TaskEntity, { ...identity, tenant: { $ne: tenant }, $and: [taskFilter(this.access)] }, { fields: ["id", "tenant", "remoteContextId"], orderBy: { createdAt: "asc", id: "asc" } });
+    return rows.map((row) => ({ id: row.id, tenant: row.tenant, remoteContextId: row.remoteContextId ?? null }));
   }
 
   async lockRemoteTask(agentId: string, remoteTaskId: string) {

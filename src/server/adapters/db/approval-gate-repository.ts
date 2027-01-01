@@ -262,8 +262,8 @@ export class DatabaseApprovalGate implements ApprovalGate {
   }
 
   async approvedQuestion(commandId: string): Promise<ApprovedQuestion | undefined> {
-    const [row] = await this.query<{ task_id: string; asked_at: string | Date }>(`select r.task_id, case when r.requester_user_id is null then r.created_at else d.created_at end as asked_at
-      from decision_executions x join decisions d on d.id = x.decision_id join decision_requests r on r.id = d.request_id where x.command_id = ?`, [commandId]);
+    const [row] = await this.query<{ task_id: string; asked_at: string | Date }>(`select r.task_id, case when r.requester_user_id is null then r.created_at else v.created_at end as asked_at
+      from decision_executions x join decisions d on d.id = x.decision_id join decision_requests r on r.id = d.request_id join decision_revisions v on v.id = d.revision_id where x.command_id = ?`, [commandId]);
     return row && { taskId: row.task_id, askedAt: new Date(row.asked_at) };
   }
 }

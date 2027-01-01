@@ -1,7 +1,7 @@
 import type { Clock } from "../ports/clock";
 import type { ArtifactStore } from "../ports/artifact-store";
 import type { Delivery } from "../ports/approval-gate";
-import type { CommandUnitOfWork, A2ACommandGateway, CommandResponseSink } from "../ports/command-dispatch";
+import type { CommandPorts, CommandUnitOfWork, A2ACommandGateway, CommandResponseSink } from "../ports/command-dispatch";
 import { HeldMessage, SafeDispatchRetry, PermanentDispatchFailure } from "../ports/command-dispatch";
 import { RemoteRejection } from "../ports/remote-errors";
 import { systemActor } from "../ports/actor";
@@ -9,13 +9,14 @@ import type { JsonValue, OutboxMessageRecord, CommandStatus, TaskCommandRecord }
 import { heldBehindLost, sendTarget } from "./approval-gate";
 import { asksSomethingElse } from "./approved-question";
 import { enqueueNotificationEvent } from "./notification-fanout";
+import { findNamedTask } from "./stored-task";
 import { COMMAND_TOPIC } from "./task-command";
 import { object } from "./task-projection";
 
 export const COMMAND_LEASE_MS = 60_000;
-/** For the person who approved a text that no longer answers what the agent asks: it asked for another approval, or it asks another question. */
+/** For the person who approved a text that does not answer what the agent asks now: it asked for another approval, or it asks another question. */
 const NEWER_REQUEST = "Not sent: after this was approved, the agent asked for something else. Decide its newer request. If that one is closed already, request an approval for what the agent should be told.";
-const OTHER_QUESTION = "Not sent: the agent now asks something else than what this was approved for. Read its question, then answer it in the chat or request an approval for the answer.";
+const OTHER_QUESTION = "Not sent: the agent now asks something else than what this text was written for. Read its question, then answer it in the chat or request an approval for the answer.";
 export class CommandDispatcher {
   constructor(private readonly work: CommandUnitOfWork, private readonly gateway: A2ACommandGateway,
     private readonly store: ArtifactStore, private readonly sink: CommandResponseSink,
@@ -53,12 +54,12 @@ export class CommandDispatcher {
       const check = command.action === "send" ? () => this.check(command, params, object(message.payloadJson).separateDuties === true) : undefined;
       await check?.();
       await this.work.run(async (ports) => {
-        const time = this.clock.now();
-        if (!await ports.outbox.renew(message.id, message.organizationId, this.owner, time, new Date(time.getTime() + COMMAND_LEASE_MS))) throw new Error("Lease lost.");
-        await ports.commands.update(command.organizationId, command.id, { status: "dispatching", resultJson: null, lastError: null, dispatchedAt: time, updatedAt: time });
+        const time = await this.keep(ports, message);
+        command.taskId ??= await this.namedTask(ports, command, params);
+        await ports.commands.update(command.organizationId, command.id, { status: "dispatching", resultJson: null, lastError: null, taskId: command.taskId, dispatchedAt: time, updatedAt: time });
       });
       handedOver = true;
-      const event = await this.gateway.dispatch(agent, command, params, check);
+      const event = await this.gateway.dispatch(agent, command, params, async () => { await this.work.run((ports) => this.keep(ports, message)); await check?.(); });
       const userMessage = command.action === "send" ? {
         messageId: command.messageId, role: "ROLE_USER", taskId: params.taskId ?? "", contextId: params.contextId ?? "",
         parts: typeof params.text === "string" && params.text.trim() ? [{ text: params.text }, ...(Array.isArray(params.parts) ? params.parts : [])] : params.parts ?? [],
@@ -85,6 +86,18 @@ export class CommandDispatcher {
     return true;
   }
 
+  /** Extends the lease from now on. A worker that stood still may have lost it. Another one has then given the message up, so it must not leave any more. */
+  private async keep({ outbox }: CommandPorts, { id, organizationId }: OutboxMessageRecord): Promise<Date> {
+    const time = this.clock.now();
+    if (!await outbox.renew(id, organizationId, this.owner, time, new Date(time.getTime() + COMMAND_LEASE_MS))) throw new Error("Lease lost.");
+    return time;
+  }
+
+  /** The task that a message names, where the previous release accepted it and stored no link. Once it left, its answer can get lost, and then nothing else says whom it concerns. */
+  private async namedTask(ports: CommandPorts, { organizationId, agentId, tenant }: TaskCommandRecord, { taskId }: Record<string, JsonValue>): Promise<string | null> {
+    return typeof taskId === "string" && taskId ? (await findNamedTask(ports, { organizationId, agentId, tenant, remoteTaskId: taskId }))?.id ?? null : null;
+  }
+
   /**
    * Holds back a message that must not go out any more (D9, D33): an approval in its conversation is open or changed since the message was
    * accepted, the answer to an earlier message of its sender was lost, or its sender lost access. The target is read from the message itself, so one that the previous release accepted is judged too.
@@ -101,7 +114,7 @@ export class CommandDispatcher {
         // What the agent asked after this was approved is another question, also when somebody has closed it by now.
         const newer = await ports.gate.blocking(organizationId, agentId, own, now, command.createdAt);
         if (newer.some((request) => request.fromAgent || request.status === "pending" && request.expiresAt > now)) throw new HeldMessage("approval_open", NEWER_REQUEST, delivery);
-        // So is a plain question, whether it came after the approval or while the reviewer still decided.
+        // So is a plain question that the author of the text did not see, whether it came before the approval or after.
         const question = await ports.gate.approvedQuestion(command.id);
         if (question && await asksSomethingElse(ports, organizationId, question)) throw new HeldMessage("approval_open", OTHER_QUESTION, delivery);
         return; // The decision was valid when it was made, so it is carried out whatever became of the reviewer.

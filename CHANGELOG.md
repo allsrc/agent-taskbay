@@ -10,6 +10,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 ### Before you upgrade
 
 - **Real sign-in and only one person: set `A2A_APPROVAL_SELF_REVIEW=allow` for the web process and the worker first.** Outside development sign-in, nobody can approve work they caused any more, administrators included. Without the setting, a person who works alone can only reject and cancel. Local mode (`npx agent-taskbay`) works as before.
+- **Let the queue run empty before you stop 1.0.0, and look at messages whose outcome is `uncertain`.** What they led to is not known after the upgrade ([how to check](docs/guides/upgrading-and-backups.md#before-you-upgrade-from-100)).
 - **Microsoft Entra ID: check `A2A_OIDC_ISSUER`, or nobody can sign in.** It must be `https://login.microsoftonline.com/<tenant ID>/v2.0`, or the same on the US Government or China host. `common`, `organizations`, `consumers` and the older and name-based addresses are refused.
 - **Microsoft Entra ID: people are now identified by their Object ID.** Those you added by `sub` keep working, and Taskbay adds their Object ID at their next sign-in. Add new people by Object ID. If one person ends up with two active entries, sign-in is refused until you deactivate one.
 - **API clients get answers they did not get before:**
@@ -35,6 +36,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - **An answer that was lost is not a yes either.** If Taskbay did not get the agent's answer to your message (`uncertain`), the agent may have asked for an approval. You can go on in that conversation once Taskbay read the task again or found a newer one there, or somebody else got an answer there, or in a new conversation at once. Where waiting does not help, because your message named no task, Taskbay says so and what does. This does not apply where self-review is allowed.
 - **An approved text answers only what was approved.** If the agent asks for another approval or another question before the text leaves, or changes its question while the reviewer still decides, the text is not sent, and the reviewer gets a notification that says so.
 - **An approval cannot be imitated or pushed aside.** A client could send a message that carried a forged approval, and a person's own request could replace the one the agent had opened.
+- **A message cannot hide what the agent asks.** Senders choose message IDs, and some agents number theirs. If a message has the ID of the agent's next question, the thread shows the question and its approval opens. The text that gave way stays in the record of the message.
 - **Lost access takes effect at once.** A changed role or grant, or a deactivation, now also applies to requests and live streams that are already running. A queued message is not sent if its sender has lost access.
 - **The last administrator who can sign in cannot be removed or lose the role,** from the console or with `auth:provision`, also when several changes arrive at once. You also cannot give yourself another role by adding yourself again.
 - Updated Next.js to 16.5.0, DOMPurify to 3.5.1 and Vitest to 4.1.12, and refreshed vulnerable transitive dependencies (including `cross-spawn`). `npm audit` reported no known vulnerabilities after the update.
@@ -124,10 +126,14 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - **An agent's answer was lost, with any approval it asked for,** when it carried a file of more than about 3 MB, text that a database cannot hold or an ID of more than 512 characters, when your first message had an emoji exactly at character 500, or when you wrote without a skill to a task that has one. Everything is stored now. A file that is damaged or larger than 16 MB is replaced by a line that says so.
 - An agent's request for an approval was ignored when its title was longer than 300 characters or its summary longer than 4,000, for example because it quoted a long message. They are cut now.
 - Tracking a task, or writing to its conversation, under a tenant that its agent does not know stored it a second time, with approvals of its own. An agent that has several tenants should name them on its card.
+- An agent that numbers its tasks in each tenant could have a task that tracking and automatic discovery took for another one with the same number, so it never appeared, and neither did its approval.
+- Direct answers of an agent that numbers its messages in each conversation were taken for one another. The message ended as `uncertain` although it was answered, or its answer was stored in another conversation.
 - An approval said that a task was "started outside Taskbay" although someone in Taskbay had written in its conversation.
 - An agent that was removed and connected again is read again. Before, its open tasks were no longer polled, and automatic discovery stayed off for it.
 - An agent could be connected twice by spelling its address differently. Agents that exist twice stay until you remove one.
 - The message about an agent address that is not allowed names the setting to change, `A2A_ALLOWED_AGENT_ORIGINS`.
+- A status of the agent that arrived after a newer one could replace the approval request that was open, or keep an approved answer from being sent.
+- An agent that makes a new message ID whenever it is read replaced its own request every 15 seconds, so nobody could decide it. The same question is now the same request until a message was sent to the task.
 - An approval request could be closed when a reviewer who could not see its task tried to decide it. One from an agent with very long message IDs was never opened.
 - Trying a decision again after a server error no longer makes a second decision. Text typed for one version of an approval is not carried over to a newer one.
 - Quick replies and form answers go to the task that asked, not to the one chosen under **Send to**. **Try again** sends a message to the same task as the first time.
@@ -135,6 +141,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - **Stop and restart** no longer cancels a task when Taskbay already knows that the new one would be refused.
 - Opening another screen right after starting a chat no longer gets lost.
 - **New conversation** and the browser's Back button work after a new chat has become a conversation.
+- A worker that had stood still for more than a minute could send a message that another worker had already given up as `uncertain`.
 - A command that failed before anything was sent could end as `uncertain`. It is now tried up to three times and then ends as `failed`.
 - A failed AG-UI run answers `503` when the fault is Taskbay's, and can be retried with the same `runId`.
 - A misconfigured notification webhook no longer keeps the background loops from starting.

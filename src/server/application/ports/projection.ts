@@ -86,10 +86,10 @@ export class ProjectionWork {
   }
 
   message(id: string) { this.require(this.loaded.messages, id); return this.messages.get(id)?.value; }
-  /** Records when a message was said. False when a newer copy is already known. */
-  tick(id: string, clock: number) {
+  /** Records when a message was said. False when a newer copy is already known, unless this one counts `anyway`. */
+  tick(id: string, clock: number, anyway = false) {
     this.require(this.loaded.messages, id);
-    if (clock < (this.clocks.get(id) ?? -Infinity)) return false;
+    if (!anyway && clock < (this.clocks.get(id) ?? -Infinity)) return false;
     this.clocks.set(id, clock);
     return true;
   }
@@ -98,10 +98,11 @@ export class ProjectionWork {
     // Which message is the last from a user depends on every message, so only a full replay can answer again.
     const recast = known !== undefined && known.value.role !== value.role;
     if (recast && !this.complete) throw new ReplayRequired("A message changed its role.");
-    this.messages.set(value.id, { value, position: known?.position ?? this.state.nextMessage++, clock: this.clocks.get(value.id)! });
+    // By another author it is another message, said now and not where the first one stood: the newest question must stand last.
+    this.messages.set(value.id, { value, position: known && !recast ? known.position : this.state.nextMessage++, clock: this.clocks.get(value.id)! });
     this.changed.messages.add(value.id);
     if (recast) {
-      const users = [...this.messages.values()].filter((row) => row.value.role === "user");
+      const users = [...this.messages.values()].filter((row) => row.value.role === "user").sort((a, b) => a.position - b.position);
       this.state.lastUser = users.at(-1)?.value.id ?? null;
     } else if (!known && value.role === "user") {
       this.state.lastUser = value.id;

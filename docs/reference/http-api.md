@@ -339,7 +339,7 @@ say whether Taskbay already stores the task. `dropped` counts entries the agent 
 (`GetTask`), checks that it is the task asked for, in the right tenant and with a valid state, and stores it as a discovered task: `origin` `discovered`, tracked by the caller, no owner, no skill.
 Non-finished tasks are then followed like any other (stream, push, polling); a finished one is stored as read-only history. Tracking does not notify anyone about the task's current state.
 
-`201 { "localId", "created": true }` for a new task, `200 { "localId", "created": false }` when Taskbay already stored it. A tenant that is not on the agent's card means nothing to the agent, so the task is then looked for under any such tenant; tenants on the card have tasks of their own. Audited as `task.discovery.tracked`.
+`201 { "localId", "created": true }` for a new task, `200 { "localId", "created": false }` when Taskbay already stored it. A tenant that is not on the agent's card usually means nothing to the agent, so a task in the same conversation that is stored under another tenant is the same task; two tenants that are both on the card have tasks of their own. If the agent does not answer, a task stored with this ID under such another tenant is returned. Audited as `task.discovery.tracked`.
 Errors: as above, plus `404` `task_not_found_on_agent`, `502` `agent_response_invalid` when the agent answers with a different task, another tenant or an invalid state, and `429` after 20 tracks in a minute.
 
 ### `DELETE /api/agents/{agentId}`
@@ -361,7 +361,7 @@ All sends are recorded as a durable command first, then dispatched by a worker. 
 | `parts` | array of objects | A2A v1 part objects, for example `{ "text": "...", "mediaType": "text/plain" }` or `{ "data": { ... }, "mediaType": "application/json" }`. A `send` needs non-empty `text` or at least one part. |
 | `taskId` | string, at most 512 | Remote task ID. Required for `cancelTask`; on `send` it continues that task. |
 | `contextId` | string, at most 512 | Remote context ID. Must match the task's context when `taskId` is given (`403 Task context mismatch.`). |
-| `tenant` | string, at most 255 | Omitted or empty uses the selected interface’s default for new work. Existing empty-tenant tasks retain their identity. An explicit tenant selects a compatible advertised interface within connection pins. One that the agent's card does not name usually means nothing to the agent. If it answers with a task that is already stored under another such tenant, in the same conversation, the answer goes to that task, and `result.tenant` is the one the task is stored with. You may then name the task under either. |
+| `tenant` | string, at most 255 | Omitted or empty uses the selected interface’s default for new work. Existing empty-tenant tasks retain their identity. An explicit tenant selects a compatible advertised interface within connection pins. One that the agent's card does not name usually means nothing to the agent. If it answers with a task that is already stored under another tenant, in the same conversation, the answer goes to that task, and `result.tenant` is the one the task is stored with. You may then name the task under either. |
 | `messageId` | string, 1 to 255 | Becomes the A2A `messageId`; generated if omitted. Use each ID once: see [Message IDs](#message-ids). |
 | `skillId` | string, 1 to 255 | Restrict the send to one skill. Needs a skill-routing agent; see [Skill routing](extensions/skill-routing.md). |
 | `config` | object | `returnImmediately`, `historyLength`, `acceptedOutputModes`, `referenceTaskIds`, `extensions`, `metadata`, `requestMetadata`. Strict. Referenced tasks must be known (`404 Referenced task not found.`). `metadata` and `requestMetadata` may not have a key `approval` or `decision` (`400`): those mark an approved text. |
@@ -417,6 +417,7 @@ An agent and Taskbay recognize a message by its `messageId`. Leave it out, or us
 
 - An ID may be used again in a conversation that is known to be another one. While the conversation of the earlier message is not known, for example because it started one and has no answer yet, the ID counts as used.
 - You may correct a message and send it again with the same ID when the first one certainly never reached the agent: its command is `failed`, or `rejected` with `errorKind` `approval_open`, `approval_unknown` or `sender_not_permitted`. A message that the agent refused counts as used, because the agent may have kept it.
+- If the agent asks something under the ID of your message, the thread shows its question in place of your text. Taskbay keeps what you sent with the command.
 - A retry with the same idempotency key is not a second message. It returns the first command.
 
 #### Messages that wait for an approval

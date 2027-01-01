@@ -17,8 +17,8 @@ export const question = (state: string, prompt: Pick<ThreadMessage, "parts"> | u
   eventDigest([stateName(state), ...(prompt?.parts ?? []).map(({ kind, value }) => [kind, (value ?? null) as JsonValue])]);
 
 /**
- * Whether the agent waits for the answer to another question than the one that was approved. What it asked then is read from the ledger,
- * which never changes: the stored message does, when an agent puts new words under the same message ID.
+ * Whether the agent waits for the answer to another question than at that moment, also when it asked nothing then. What it asked is read from the
+ * ledger, which never changes: the stored message does, when an agent puts new words under the same message ID.
  */
 export async function asksSomethingElse({ tasks, taskEvents }: QuestionPorts, organizationId: string, { taskId, askedAt }: ApprovedQuestion): Promise<boolean> {
   const task = await tasks.findById(organizationId, taskId, false);

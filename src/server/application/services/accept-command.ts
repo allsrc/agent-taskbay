@@ -53,7 +53,7 @@ export function parseCommandRequest(agentId: string, body: unknown): CommandRequ
 export interface AcceptCommandPorts {
   access: PersonAccess;
   agents: AgentRepository;
-  tasks: Pick<TaskRepository, "findById" | "findByRemoteIdentity" | "findManyByRemoteIds" | "findUnderOtherTenant">;
+  tasks: Pick<TaskRepository, "findById" | "findByRemoteIdentity" | "findManyByRemoteIds" | "findUnderOtherTenants">;
   commands: TaskCommandRepository;
   outbox: OutboxRepository;
   objects: ObjectCatalog;
@@ -146,12 +146,14 @@ export class AcceptCommandService {
     if (action === "send" && !delivery) {
       const block = await sendBlock(ports, this.options.selfReview ?? false, agentId, sendTarget(params), now);
       if (block) throw new CommandError(blockText(block), 409, block.kind, { ...block });
+      // A message is recognized by its ID, so a second one in a conversation would take the place of the first in the record, or hide who sent it.
+      // Agents and clients may number their messages, so the ID may be used again in a conversation that is known to be another one.
       if (request.messageId) {
-        const sent = await ports.commands.lockMessageId(organizationId, agentId, request.messageId);
+        const target = { taskId: task?.id ?? null, contextId: (task ? task.remoteContextId : request.contextId) || null };
+        const sent = await ports.commands.lockMessageId(organizationId, agentId, request.messageId, { idempotencyKey, ...target });
         // The same request, accepted a moment ago. Its message may be stored by now, and that one is not another message.
-        const same = sent.find(({ command }) => command.idempotencyKey === idempotencyKey);
-        if (same) return this.repeated(access, request, same.command);
-        if (await this.taken(ports, request, sent, task))
+        if (sent.same) return this.repeated(access, request, sent.same);
+        if (sent.used || await ports.commands.messageStored(organizationId, agentId, request.messageId, target) || await this.mayBelong(sent.unclear, target))
           throw new CommandError("This conversation already has a message with this ID, or one is on its way to the agent. Send this one with a new message ID.", 409, "message_id_used");
       }
     }
@@ -174,29 +176,15 @@ export class AcceptCommandService {
     return command;
   }
 
-  /**
-   * Whether the conversation already has a message with this ID, whoever wrote it, or a command is bringing one there. A message is recognized
-   * by its ID, so a second one would take the place of the first in the record, or hide who sent it. Agents and clients may number their
-   * messages, so the ID may be used again in a conversation that is known to be another one. A message without a conversation starts one.
-   */
-  private async taken(ports: AcceptCommandPorts, { agentId, messageId, contextId }: CommandRequest, sent: Awaited<ReturnType<TaskCommandRepository["lockMessageId"]>>, task: TaskRecord | undefined) {
-    const { organizationId } = ports.access.actor;
-    const target = (task ? task.remoteContextId : contextId) || null;
-    if (await ports.commands.messageStored(organizationId, agentId, messageId!, { taskId: task?.id ?? null, contextId: target })) return true;
-    for (const { command, contextIds } of sent) {
-      const known = contextIds.length ? contextIds : await this.namedContext(command);
-      const elsewhere = known.length > 0 && (target ? !known.some((contextId) => sameConversation(contextId, target)) : !task);
-      if (!elsewhere) return true;
+  /** Whether one of these messages may be in the conversation. Until it is answered, only the message itself says which one it named. One that named none can be anywhere. */
+  private async mayBelong(commands: TaskCommandRecord[], { contextId }: { contextId: string | null }): Promise<boolean> {
+    for (const { payloadObjectKey } of commands) {
+      const [organizationId, digest] = payloadObjectKey.split("/");
+      const bytes = await this.options.store.get(organizationId, digest);
+      const named = sendTarget(bytes ? JSON.parse(Buffer.from(bytes).toString()) as Record<string, JsonValue> : {}).contextId;
+      if (!named || contextId && sameConversation(named, contextId)) return true;
     }
     return false;
-  }
-
-  /** The conversation a message named, from the message itself: until it is answered nothing else says so. */
-  private async namedContext(command: TaskCommandRecord): Promise<string[]> {
-    const [organizationId, digest] = command.payloadObjectKey.split("/");
-    const bytes = await this.options.store.get(organizationId, digest);
-    const { contextId } = sendTarget(bytes ? JSON.parse(Buffer.from(bytes).toString()) as Record<string, JsonValue> : {});
-    return contextId ? [contextId] : [];
   }
 
   /** A repeated key answers with the first command, for someone who may still operate what it addressed and asks for the same thing. */

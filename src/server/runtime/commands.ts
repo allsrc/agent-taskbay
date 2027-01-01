@@ -85,11 +85,9 @@ export function createCommandDispatcher(options: { orm?: MikroORM; store?: Artif
         },
         onObserved: async (view, safeEvent, transaction) => {
           const ports = createPersistenceRepositories(transaction, await accessFor(transaction, systemActor("command-dispatch")));
-          // A message stays with the task it named, even when a direct message or another task answered it. One that the previous
-          // release accepted carries no link yet, so its task is looked up by the name it was sent with.
+          // A message stays with the task it named, even when a direct message or another task answered it.
           const named = (userMessage as { taskId?: string } | undefined)?.taskId;
-          const taskId = command.taskId ?? (named ? (await ports.tasks.findByRemoteIdentity({ organizationId: command.organizationId,
-            agentId: command.agentId, tenant: command.tenant, remoteTaskId: named }))?.id : view.localId);
+          const taskId = command.taskId ?? (named ? undefined : view.localId);
           const now = new Date();
           if (!await ports.outbox.finish(message.id, command.organizationId, owner, now,
             { status: "processed", processedAt: now, availableAt: now, lastError: null })) throw new Error("Dispatch lease lost before completion.");

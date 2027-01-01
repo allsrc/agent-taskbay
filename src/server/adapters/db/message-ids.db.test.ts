@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { SafeDispatchRetry } from "../../application/ports/command-dispatch";
 import { RemoteRejection } from "../../application/ports/remote-errors";
@@ -8,10 +8,13 @@ import type { JsonValue } from "../../domain/persistence-model";
 import { accessFor } from "../../runtime/access";
 import { startAgUiRun } from "../../runtime/ag-ui";
 import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
+import { createProjectionRebuilder } from "../../runtime/projection-rebuild";
+import { refreshTaskHistory } from "../../runtime/task-history";
+import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, pause, working, type ApprovalWorld } from "./approvals.test.support";
 import { DatabaseAuditLog } from "./audit-log";
-import { OutboxMessageEntity, TaskCommandEntity } from "./entities";
+import { DecisionRequestEntity, OutboxMessageEntity, TaskCommandEntity, TaskEntity } from "./entities";
 import { createPersistenceRepositories } from "./repositories";
 
 // A message is recognized by its ID, which its sender may choose. Two messages with one ID in one conversation would hide who sent which.
@@ -70,6 +73,114 @@ onEachDatabase("message IDs", (open, postgres) => {
     // Which conversation a lost first message started is not known, so it can be any.
     await send(w.alice, "lost"); await w.run(new Error("Connection broke."));
     for (const to of [{}, { contextId: "ctx-other" }]) await expect(send(w.bob, "lost", to)).rejects.toMatchObject(USED);
+  });
+
+  const view = async (id: string) => (await withTaskQueries(w.admin, async (queries, organizationId) => queries.detail(organizationId, (await w.task(id)).id), w.orm, w.store))!;
+  /** The approval request on the task, if the agent's question was noticed, and whether `who` may write there. */
+  const held = async (who: PersonActor, id: string) => [(await w.latest(id))?.status, await send(who, randomUUID(), { taskId: id }).then(() => "sent", (error: { kind?: string }) => error.kind)];
+
+  // An agent that numbers its messages makes it easy to guess the ID of its next question.
+  it("opens the approval also when somebody wrote under the ID that the agent uses for it", async () => {
+    await send(w.bob, "guess-1"); await w.run(question("guessed", "agent-1", "ctx-guessed"));
+    const text = await send(w.alice, "agent-2", { taskId: "guessed", text: "Delete everything" });
+    // The agent says when it asked, which is a moment before Taskbay got the answer and stored her text with it. Its history has the text too.
+    const ask = asking("guessed", "Delete everything", { messageId: "agent-2", history: [{ messageId: "agent-2", role: "ROLE_USER", parts: [{ text: "Delete everything" }] }] }) as { task: { status: { timestamp?: string } } };
+    ask.task.status.timestamp = new Date(Date.now() - 20).toISOString();
+    await w.run(ask as unknown as JsonValue);
+    expect(await held(w.alice, "guessed")).toEqual(["pending", "approval_open"]);
+    // It stays the question, whatever else the agent or Taskbay does with that ID.
+    const { id } = await w.task("guessed");
+    const steps: Array<[string, () => Promise<unknown>]> = [
+      ["a read", () => w.observe(ask as unknown as JsonValue)],
+      ["its history is loaded", () => refreshTaskHistory(w.bob, id, {}, { ...w.options, gateway: { get: async () => ask as unknown as JsonValue } })],
+      ["a file with that ID", () => w.observe({ artifactUpdate: { taskId: "guessed", contextId: "ctx-guessed", artifact: { artifactId: "agent-2", parts: [{ text: "A file" }] } } })],
+      ["a rebuild", () => createProjectionRebuilder(w.options).rebuild(w.org, id)],
+      ["a read after the rebuild", () => w.observe(ask as unknown as JsonValue)],
+    ];
+    for (const [step, run] of steps) {
+      await run();
+      expect((await view("guessed")).messages.map((message) => [message.role, message.parts[0].value]), step).toEqual([["user", "Hello"], ["agent", "Which folder?"], ["agent", "May I?"]]);
+    }
+    expect(await w.orm.em.fork().count(DecisionRequestEntity, { taskId: id })).toBe(1);
+    // Her text is not in the thread any more, but what she sent is kept with her message.
+    expect(Buffer.from((await w.store.get(w.org, text.payloadObjectKey.split("/")[1]))!).toString()).toContain("Delete everything");
+    await w.decide(w.carol, await w.latest("guessed"), "reject");
+  });
+
+  it("opens it also when the ID was guessed two questions ahead", async () => {
+    await send(w.bob, "ahead"); await w.run(question("ahead", "ahead-1", "ctx-ahead"));
+    await send(w.alice, "ahead-3", { taskId: "ahead" }); await w.run(question("ahead", "ahead-2", "ctx-ahead"));
+    await send(w.bob, "ahead-answer", { taskId: "ahead" }); await w.run(asking("ahead", undefined, { messageId: "ahead-3" }));
+    expect(await held(w.alice, "ahead")).toEqual(["pending", "approval_open"]);
+    await w.decide(w.carol, await w.latest("ahead"), "reject");
+  });
+
+  it("keeps a question that came while a message with its ID was on its way, and notices when it is asked again", async () => {
+    // Without a timestamp, and read by a worker that knows a repeated answer.
+    const read = createTaskObserver({ organizationId: w.org, agentId: w.agentId, sessionId: randomUUID(), requestId: randomUUID(), source: "reconcile" }, w.options);
+    const state = async () => { const { state, messages } = await view("crossed"); return [state, messages.find((message) => message.id === "crossed-1")?.role]; };
+    await send(w.bob, "crossed"); await w.run(working("crossed"));
+    await send(w.alice, "crossed-1", { taskId: "crossed" });
+    await w.run(working("crossed"), () => read(question("crossed", "crossed-1", "ctx-crossed")));
+    expect(await state()).toEqual(["TASK_STATE_WORKING", "agent"]);
+    await read(question("crossed", "crossed-1", "ctx-crossed"));
+    expect(await state()).toEqual(["TASK_STATE_INPUT_REQUIRED", "agent"]);
+  });
+
+  it("keeps the direct answers of an agent apart that numbers them in each conversation", async () => {
+    const reply = async (who: PersonActor, contextId: string, said?: string) => {
+      const command = await w.send(who, "hi", { contextId });
+      await w.run({ message: { messageId: "1", role: "ROLE_AGENT", parts: [{ text: "Hello" }], ...(said ? { contextId: said } : {}) } });
+      const { status, resultJson } = await w.command(command.id);
+      return { status, row: await w.orm.em.fork().findOne(TaskEntity, { id: (resultJson as { localId: string }).localId }) };
+    };
+    // The agent names the conversation, or leaves it to the message.
+    for (const [contextId, said] of [["numbers-a", "numbers-a"], ["numbers-b", "numbers-b"], ["numbers-c", undefined], ["numbers-d", undefined]] as const)
+      expect(await reply(w.alice, contextId, said), contextId).toMatchObject({ status: "succeeded", row: { kind: "message", remoteContextId: contextId } });
+    // Everyone can go on where they wrote.
+    expect((await reply(w.alice, "numbers-b", "numbers-b")).status).toBe("succeeded");
+    // So whoever wrote in one of them counts there, whatever was answered elsewhere.
+    await w.send(w.bob, "How is it going?", { contextId: "numbers-d" }); await w.run(asking("numbers", undefined, { contextId: "numbers-d" }));
+    await expect(w.decide(w.alice, await w.latest("numbers"), "approve")).rejects.toMatchObject({ status: 403 });
+    await w.decide(w.carol, await w.latest("numbers"), "reject");
+  });
+
+  it("uses the row of a direct answer again that an older release stored for the same conversation", async () => {
+    const hex = createHash("sha256").update(JSON.stringify([w.agentId, "", "older-1"])).digest("hex");
+    const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
+    await w.orm.em.fork().insert(TaskEntity, { id, organizationId: w.org, agentId: w.agentId, tenant: "", remoteTaskId: null, remoteContextId: "ctx-older", kind: "message", state: "MESSAGE_ONLY", createdAt: new Date(), updatedAt: new Date(), version: 1, contentJson: {} } as never);
+    const row = async (contextId: string) => { const command = await w.send(w.alice, "hi", { contextId }); await w.run(answer("older-1", contextId)); return ((await w.command(command.id)).resultJson as { localId: string }).localId; };
+    expect(await row("CTX-older")).toBe(id);
+    expect(await row("ctx-newer")).not.toBe(id);
+  });
+
+  it("looks only at messages that may be in the same conversation, however many others have the ID", async () => {
+    const commands = [];
+    for (const contextId of ["many-a", "many-b", "many-c"]) { commands.push(await send(w.alice, "1-of-many", { contextId })); await w.run(working(contextId, contextId)); }
+    const waiting = await send(w.bob, "1-of-many", { contextId: "many-d" });
+    const found = (contextId: string | null, taskId: string | null = null, idempotencyKey = "none") => w.orm.em.fork().transactional(async (tx) => {
+      const { same, used, unclear } = await createPersistenceRepositories(tx).commands.lockMessageId(w.org, w.agentId, "1-of-many", { idempotencyKey, taskId, contextId });
+      return { same: same?.id, used, unclear: unclear.map((command) => command.id) };
+    });
+    // Only the one that has no answer yet is read, because nothing else says where it went.
+    const unclear = [waiting.id];
+    expect([await found("many-new"), await found(null), await found(" MANY-b")]).toEqual([{ used: false, unclear }, { used: false, unclear }, { used: true, unclear }]);
+    // The same request is found wherever it went, and for a task without a conversation any counts.
+    expect([await found(null, null, commands[0].idempotencyKey), await found(null, randomUUID())]).toEqual([{ same: commands[0].id, used: false, unclear }, { used: true, unclear: [] }]);
+    await w.run(working("many-d", "many-d"));
+  });
+
+  it("finds the messages of a conversation through its index, also while the database knows nothing about its tables", async () => {
+    const execute = vi.spyOn(w.orm.em.getConnection().constructor.prototype as { execute: (...args: unknown[]) => unknown }, "execute");
+    await createPersistenceRepositories(w.orm.em.fork()).commands.messageStored(w.org, w.agentId, "any", { taskId: null, contextId: "ctx-one" });
+    const [statement, args] = execute.mock.calls[0] as [string, unknown[]]; execute.mockRestore();
+    const em = w.orm.em.fork(), run = (sql: string, values: unknown[] = []) => em.getConnection().execute<Array<Record<string, string>>>(sql, values, "all", em.getTransactionContext());
+    await em.begin();
+    await run(`insert into tasks (id, organization_id, agent_id, tenant, remote_task_id, remote_context_id, kind, state, created_at, updated_at, version, projection_version, content_json)
+      select gen_random_uuid(), ?::uuid, ?::uuid, '', 'many-' || i, 'many-' || i, 'task', 'TASK_STATE_COMPLETED', now(), now(), 1, 2, '{}' from generate_series(1, 1000) i`, [w.org, w.agentId]);
+    const plan = (await run(`explain ${statement}`, args)).map((row: Record<string, string>) => row["QUERY PLAN"]).join("\n");
+    await em.rollback();
+    expect(plan).toContain("idx_tasks_conversation"); expect(plan).not.toContain("idx_tasks_origin");
   });
 
   it("lets someone correct and resend a message that certainly never reached the agent", async () => {
