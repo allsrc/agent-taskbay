@@ -61,11 +61,15 @@ Check these before you start the new version.
 
 - **One person and real sign-in: set `A2A_APPROVAL_SELF_REVIEW=allow` first**, for the web process and the worker. Outside development sign-in, nobody can approve work they caused any more. Without the setting, a person who works alone can only reject approvals and cancel tasks. Local mode (`npx agent-taskbay`) needs nothing. See [If you work alone](approvals-and-ownership.md#if-you-work-alone).
 - **Two or more people: check that somebody else can decide.** For each agent that asks for approvals, at least two people need the `operator` or `admin` role and access to it. Administrators cannot approve work they caused either.
-- **Let the queue run empty before you stop 1.0.0, and look at messages whose outcome is `uncertain`.** What those led to is not known after the upgrade: 1.0.0 did not store which task a message was for. So its sender is not held back, and could approve work that the message caused. Ask people to stop sending, wait until this query shows no `pending` and no `dispatching`, and open the task of each `uncertain` message that is still running. Where an agent asks for an approval there, let somebody decide it who did not write to it.
+- **Let the queue run empty before you stop 1.0.0, and look at messages whose outcome is `uncertain`.** What those led to is not known after the upgrade: 1.0.0 did not store which task a message was for. So its sender is not held back, and could approve work that the message caused. Ask people to stop sending, and wait until this query shows no `pending` and no `dispatching`:
 
   ```sql
-  select status, count(*) from task_commands where status in ('pending', 'dispatching', 'uncertain') group by status;
+  select c.created_at, c.status, u.display_name from task_commands c
+    left join security_audit_events a on a.event_key = 'command:' || c.id left join users u on u.id = a.actor_user_id
+    where c.status in ('pending', 'dispatching', 'uncertain') order by c.created_at;
   ```
+
+  Ask the senders of recent `uncertain` messages which task they wrote to. If it still runs and the agent asks for an approval there, let somebody else decide it.
 
 - **Microsoft Entra ID: check `A2A_OIDC_ISSUER`.** Only `https://login.microsoftonline.com/<tenant ID>/v2.0` and its US Government and China hosts are accepted. With any other form nobody can sign in. People you added by `sub` keep working; add new ones by Object ID. See [Your provider](sign-in-and-roles.md#your-provider).
 - **Scripts that read the audit trail or call the API:** some audit entries have a new name, the CSV export has more columns, and API clients can get answers they did not get before. The [changelog](../../CHANGELOG.md#unreleased) lists them.
