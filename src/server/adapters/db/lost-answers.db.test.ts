@@ -91,6 +91,15 @@ onEachDatabase("an answer that did not get through", (open) => {
     await w.send(w.alice, "again", { contextId: "lost-alone" }); await w.run(working("alone", "lost-alone"));
   });
 
+  it("sends a message that waited behind a lost one where people may review their own work", async () => {
+    vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "allow");
+    const [first, second] = [await w.send(w.alice, "a long question", { contextId: "alone-in-a-row" }), await w.send(w.alice, "and another", { contextId: "alone-in-a-row" })];
+    // The worker does not know how the installation is set up. What was true when the message was accepted travels with it.
+    vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "deny");
+    await w.run(new Error("broken")); await w.run(working("alone-in-a-row", "alone-in-a-row"));
+    expect([(await w.command(first.id)).status, (await w.command(second.id)).status]).toEqual(["uncertain", "succeeded"]);
+  });
+
   it("lets the sender go on once the task of a lost first message is known, unless it asks for an approval", async () => {
     for (const [id, answer] of [["known", working("known")], ["asks", asking("asks")]] as const) { await lose(w.alice, { contextId: `ctx-${id}` }); await w.observe(answer, { origin: "discovered" }); }
     expect([await refused(w.alice, { contextId: "ctx-known" }), await refused(w.alice, { contextId: "ctx-asks" })]).toEqual([undefined, "approval_open"]);
