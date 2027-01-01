@@ -321,7 +321,7 @@ onEachDatabase("the channel repository", (open, postgres) => {
   it.each<[string, (message: MessageRef) => Settlement["row"]]>([
     ["with the message it changed", (message) => ({ status: "sent", shown: "open", message })], ["without it", () => ({ status: "sent", shown: "open" })], ["without an answer", () => ({ status: "pending", errorCode: "timeout" })],
   ])("sends a card once more when a worker that lost it still reached the platform: %s", async (_how, late) => {
-    const request = randomUUID(), { messages: _none, ...first } = await posted(alice, request, 0), message = { conversation: "D", message: first.id };
+    const request = randomUUID(), first = await posted(alice, request, 0), message = { conversation: "D", message: first.id };
     await store.run((channels) => channels.refreshRequest(world.org, request, at(10)));
     // The first worker reads the approval as open and stalls. Then it is rejected, and another worker shows that.
     const [slow] = await claim(11, "slow");
