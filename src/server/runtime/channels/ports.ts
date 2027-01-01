@@ -92,12 +92,13 @@ export function channelPorts(em: EntityManager): ChannelPorts {
       const { organizationId, taskId, subjectId, kind } = notification, { membershipId } = reader.actor;
       const task = await reader.shared.tasks.findById(organizationId, taskId, false);
       if (!task) return { ...notification, stillUseful: false, agent: null, approval: null };
+      // Whoever may read the task may read its approval.
       const request = subjectId && kind.startsWith("approval.") ? await reader.ports.decisions.findRequest(organizationId, subjectId) : undefined;
       const done = asksToAct(kind) && notificationResolved(kind, { taskState: task.state, requestOpen: subjectId !== null && (await notifications.openRequests(organizationId, [subjectId], new Date())).has(subjectId),
         // Whoever had the task before is told that it moved, although it is not theirs any more.
         owned: kind === "task.escalated" || (await new MikroOrmWorkflowRepository(em).findAssignment(organizationId, taskId))?.assigneeMembershipId === membershipId });
       return { ...notification, stillUseful: !done, agent: (await reader.ports.chat(organizationId, task.agentId, membershipId)).agent,
-        approval: request && reader.ports.canRead(request.agentId, request.skillId) ? { risk: request.risk, expiresAt: request.expiresAt } : null };
+        approval: request ? { risk: request.risk, expiresAt: request.expiresAt } : null };
     },
 
     async everyoneElseAt(organizationId, requestId, revision) {

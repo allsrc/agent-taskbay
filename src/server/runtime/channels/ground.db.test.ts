@@ -187,8 +187,8 @@ onEachDatabase("one approval through a channel", (open) => {
   });
 
   it("knows whether a notice is still worth sending", async () => {
-    const account = await store.linked(slack.id, w.bob.membershipId, "U-BOB"), request = await asked();
-    const notice = async (kind: string, taskId: string | null, subjectId: string | null = null) => { const id = randomUUID();
+    const bob = await store.linked(slack.id, w.bob.membershipId, "U-BOB"), stranger = await store.linked(slack.id, (await w.person(`without-${randomUUID()}`)).membershipId, "U-STRANGER"), request = await asked();
+    const notice = async (kind: string, taskId: string | null, subjectId: string | null = null, account = bob) => { const id = randomUUID();
       await store.sql("insert into notifications (id, organization_id, kind, task_id, subject_id, title, body, link, created_at) values (?, ?, ?, ?, ?, 'T', 'B', '/', now())", [id, w.org, kind, taskId, subjectId]);
       return work(async (ports) => { await ports.channels.plan([{ ...store.card({ channelId: slack.id, accountId: account }, id), kind: "notice", notificationId: id, requestId: null, revision: null }], new Date());
         const [row] = await ports.channels.claim("slack", "w", now(), new Date(clock + 3_600_000), { pace: fake.adapter.pace, notices: 1 });
@@ -196,6 +196,7 @@ onEachDatabase("one approval through a channel", (open) => {
     expect(await notice("test", null)).toMatchObject({ title: "T", stillUseful: true, agent: null });
     expect(await notice("test", null)).toMatchObject({ approval: null });
     expect(await notice("approval.requested", request.taskId, request.id)).toMatchObject({ stillUseful: true, agent: { name: "Agent", shareAction: "stated" }, approval: { risk: "medium", expiresAt: request.expiresAt } });
+    expect(await notice("approval.requested", request.taskId, request.id, stranger), "no grant").toMatchObject({ stillUseful: false, agent: null, approval: null });
     expect(await notice("task.assigned", request.taskId), "it is not his").toMatchObject({ stillUseful: false, approval: null });
     expect(await notice("task.escalated", request.taskId)).toMatchObject({ stillUseful: true });
     await w.decide(w.carol, request, "reject"); await pause();
