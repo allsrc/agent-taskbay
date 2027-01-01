@@ -1,6 +1,6 @@
 import { createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import type { CardView } from "../../domain/card-view";
-import type { MessageRef, PersonalChannelKind } from "../../domain/channel-model";
+import type { Json, MessageRef, PersonalChannelKind } from "../../domain/channel-model";
 import { InboundRefused, type ChannelAdapter, type ChatAdapter, type Failed, type Inbound, type Notice, type OpenChannel, type SignedRequest } from "../../application/ports/channels";
 import { PLATFORM_TEXT, WAIT_MS, type AdapterHarness, type Button, type Fault } from "./channel-contract";
 
@@ -9,7 +9,9 @@ const LIMIT = 3000;
 const EMOJI = /:(?!\d\d:)[a-z0-9_+'-]+:/;
 const cut = (text: string) => text.length > LIMIT ? `${text.slice(0, LIMIT - 1)}…` : text;
 
-interface Shown { ref: MessageRef; text: string; preview: string; buttons: Button[]; value: string }
+interface Shown { ref: MessageRef; text: string; preview: string; buttons: Button[]; value: string;
+  /** What nobody sees: the addresses behind the buttons, and which edition of a card it is. */
+  behind: string }
 type Answer = { status: number; retryAfterMs?: number; error?: "login" | "forbidden" | "no_person" | "bad_message" | "no_message" | "no_conversation"; words?: string };
 /** Nothing left this process, or the answer never came. */
 class Unanswered extends Error { constructor(readonly sent: boolean) { super("No answer."); } }
@@ -19,16 +21,25 @@ export interface FakeOptions {
   people?: Readonly<Record<string, string>>;
   pace?: ChannelAdapter["pace"];
 }
+/** What a check finds. */
+const FOUND: Readonly<Record<PersonalChannelKind, Json>> = { slack: { appId: "A-FAKE", teamId: "W-FAKE", teamName: "Acme" }, teams: {}, email: {} };
+/** Settings that an administrator could have typed. */
+const TYPED: Readonly<Record<PersonalChannelKind, Json>> = { slack: { receive: "address" }, teams: { appId: "0f8fad5b-d9cb-469f-a165-70867728950e", tenantId: "7c9e6679-7425-40de-944b-e07fc1f90ae7" },
+  email: { host: "smtp.example.com", port: 587, user: "taskbay", from: "taskbay@example.com", fromName: "Taskbay", domains: ["example.com"] } };
+/** A mail server does not say how long to wait. */
+const MAIL_WAIT_MS = 600_000;
 export type FakeChannel = AdapterHarness & { platform: Required<Omit<AdapterHarness["platform"], "disconnect">> & {
   /** The outbound connection breaks. */
   disconnect(): void } };
 
 /**
  * A platform in memory, and an adapter for it, for tests of everything above the adapters. It passes the shared suite. Slack and Teams have
- * cards and presses; email has neither. Store `channel.config` and `channel.secret` to make a stored channel talk to it.
+ * cards and presses; email has neither, and does not know who exists. Store `channel.config` and `channel.secret` to make a stored channel
+ * talk to it. With another `teamId` in them a check finds `other_workspace`.
  */
 export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "dana@example.com": "U-DANA" }, pace = { postMs: 0, updateMs: 0 } }: FakeOptions = {}): FakeChannel {
-  const channel: OpenChannel = { id: randomUUID(), version: 1, origin: "https://taskbay.test", config: { appId: "A-FAKE", workspace: "W-FAKE" }, secret: { token: "token-of-the-fake", signing: "signing-secret-of-the-fake" } };
+  const mail = kind === "email", home = kind === "teams" ? "tenantId" : "teamId", config: Json = { ...TYPED[kind], ...FOUND[kind] };
+  const channel: OpenChannel = { id: randomUUID(), version: 1, origin: "https://taskbay.test", config, secret: { token: "token-of-the-fake", signing: "signing-secret-of-the-fake" } };
   const messages: Shown[] = [];
   let fault: { kind: Fault; left: number } | undefined, calls = 0, connection: { deliver(request: SignedRequest): Promise<boolean>; drop(): void } | undefined;
 
@@ -42,7 +53,7 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
     if (signal.aborted || now === "not-connected") throw new Unanswered(false);
     if (now === "silent") return new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Unanswered(true)), { once: true }));
     if (now === "login-refused" || open.secret.token !== channel.secret.token) return { status: 401, error: "login", words: PLATFORM_TEXT };
-    if (now === "wait") return { status: 429, retryAfterMs: WAIT_MS, words: PLATFORM_TEXT };
+    if (now === "wait") return { status: 429, ...(mail ? {} : { retryAfterMs: WAIT_MS }), words: PLATFORM_TEXT };
     if (now === "server-error") return { status: 500, words: PLATFORM_TEXT };
     const errors: Partial<Record<Fault, Answer["error"]>> = { "posting-forbidden": "forbidden", "person-gone": "no_person", "message-refused": "bad_message", "message-gone": "no_message", "conversation-gone": "no_conversation" };
     if (now && errors[now]) return { status: 400, error: errors[now], words: PLATFORM_TEXT };
@@ -68,20 +79,22 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
   async function ask(open: OpenChannel, signal: AbortSignal, work: () => Answer): Promise<Failed | null> {
     try {
       const answer = await call(open, signal, work);
-      if (answer.status === 429) return { kind: "later", afterMs: answer.retryAfterMs ?? 1000 };
+      if (answer.status === 429) return { kind: "later", afterMs: answer.retryAfterMs ?? MAIL_WAIT_MS };
       if (answer.status >= 500) return { kind: "retry", code: "server_error", mayHaveArrived: true };
       return answer.error ? FAILED[answer.error] : null;
     } catch (error) { return { kind: "retry", code: error instanceof Unanswered && !error.sent ? "not_connected" : "no_answer", mayHaveArrived: !(error instanceof Unanswered) || error.sent }; }
   }
   const publish = async (open: OpenChannel, conversation: string, content: Omit<Shown, "ref">, signal: AbortSignal, existing?: MessageRef) => {
     const ref = existing ?? { conversation, message: `M-${randomUUID()}` }, failed = await ask(open, signal, () => accept(ref, content, Boolean(existing)));
-    return failed ?? { kind: "sent" as const, message: kind === "email" ? null : ref };
+    return failed ?? { kind: "sent" as const, message: mail ? null : ref };
   };
-  const card = (view: CardView): Omit<Shown, "ref"> => ({ preview: cut([view.heading, view.agentName].filter(Boolean).join(", ")), value: `${view.clickKey}.${view.revision}`,
-    text: [view.heading, cut(view.agentName), cut(view.title), ...view.facts.flatMap(([label, text]) => [label, cut(text)]), ...(view.note ? [view.note] : []), ...(view.decide ?? []).flatMap(([label, text]) => [label, text]), `(${view.edition})`].filter(Boolean).join("\n"),
+  const card = (view: CardView): Omit<Shown, "ref"> => ({ behind: JSON.stringify([view.url, view.edition]), preview: cut([view.heading, view.agentName].filter(Boolean).join(", ")), value: `${view.clickKey}.${view.revision}`,
+    text: [view.heading, cut(view.agentName), cut(view.title), ...view.facts.flatMap(([label, text]) => [label, cut(text)]), ...(view.note ? [view.note] : []), ...(view.expiresAt ? [`Expires ${view.expiresAt.toISOString()}`] : []), ...(view.decide ?? []).flatMap(([label, text]) => [label, text])].filter(Boolean).join("\n"),
     buttons: [...(view.decide ? ["approve", "reject"] as const : []), "open"] });
-  const notice = (notices: readonly Notice[]): Omit<Shown, "ref"> => ({ preview: "Agent Taskbay", value: "", buttons: [...(notices.some(({ probe }) => probe) ? ["probe"] as const : []), "open"],
-    text: notices.flatMap(({ title, detail, facts }) => [cut(title), ...(detail ? [cut(detail)] : []), ...facts.flatMap(([label, value]) => [label, cut(value)])]).join("\n") });
+  /** A mail program makes a link of what looks like one. */
+  const named = (text: string) => mail && /:\/\//.test(text) ? "an agent" : text;
+  const notice = (notices: readonly Notice[]): Omit<Shown, "ref"> => ({ preview: "Agent Taskbay", value: "", buttons: mail ? [] : [...(notices.some(({ probe }) => probe) ? ["probe"] as const : []), "open"], behind: JSON.stringify(notices.map(({ url }) => url)),
+    text: notices.flatMap(({ title, detail, facts, url }) => [cut(title), ...(detail ? [cut(detail)] : []), ...facts.flatMap(([label, value]) => [label, cut(named(value))]), ...(mail ? [url] : [])]).join("\n") });
 
   const sign = (secret: string, time: string, body: string) => createHmac("sha256", secret).update(`${time}.${body}`).digest("hex");
   const refuse = (status: 400 | 401 | 403 = 401): never => { throw new InboundRefused(status); };
@@ -94,8 +107,8 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
   };
   /** What is checked whichever way it came in. */
   const inboundOf = (open: OpenChannel, body: Uint8Array): Inbound => {
-    const pressed = read(body), { appId, workspace } = open.config;
-    if (!appId || !workspace || pressed.app !== appId || pressed.workspace !== workspace || pressed.group) return refuse(403);
+    const pressed = read(body), { appId, [home]: at } = open.config;
+    if (!appId || !at || pressed.app !== appId || pressed.workspace !== at || pressed.group) return refuse(403);
     if (pressed.action !== "approve" && pressed.action !== "reject") return { kind: "ignored" };
     const [clickKey, revision] = pressed.value.split(".");
     return { kind: "click", delivery: pressed.id, externalId: pressed.from, clickKey: clickKey ?? "", revision: Number(revision), approve: pressed.action === "approve", reason: pressed.reason, message: { conversation: pressed.conversation, message: pressed.message } };
@@ -125,27 +138,33 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
     },
   };
   const adapter: ChannelAdapter = {
-    kind, pace, noticesPerMessage: kind === "email" ? 20 : 1,
-    async check(open, signal) { return await ask(open, signal, () => ({ status: 200 })) ?? { kind: "ok", config: { workspaceName: "Acme" } }; },
+    kind, pace, noticesPerMessage: mail ? 20 : 1,
+    async check(open, signal) {
+      const failed = await ask(open, signal, () => ({ status: 200 })), { teamId } = FOUND[kind];
+      if (!failed && teamId && open.config.teamId && open.config.teamId !== teamId) return { kind: "broken", code: "other_workspace", checkShows: true };
+      return failed ?? { kind: "ok", config: FOUND[kind] };
+    },
     async locate(open, who, signal) {
+      if (mail) return (open.config.domains as string[]).some((domain) => who.endsWith(`@${domain}`)) ? { kind: "located", externalId: people[who] ?? who, address: { conversation: `D-${people[who] ?? who}` }, label: who } : { kind: "unreachable", code: "other_domain" };
       const externalId = people[who] ?? Object.values(people).find((id) => id === who);
       const failed = await ask(open, signal, () => externalId ? { status: 200 } : { status: 400, error: "no_person", words: PLATFORM_TEXT });
       return failed ?? { kind: "located", externalId: externalId!, address: { conversation: `D-${externalId}` }, label: `Label of ${externalId}` };
     },
     notify: (open, address, notices, signal) => publish(open, address.conversation, notice(notices), signal),
-    ...(kind === "email" ? {} : { chat }),
+    ...(mail ? {} : { chat }),
   };
 
   const [who, externalId] = Object.entries(people)[0]!;
   return {
     adapter, channel, who, address: { conversation: `D-${externalId}` }, altered: ["x".repeat(LIMIT), "delete :white_check_mark:"],
+    workspace: kind === "slack" ? "teamId" : null, outsider: mail ? "dana@elsewhere.test" : null, namesWait: !mail, nameShown: named,
     platform: {
       fail: (next, times = 1) => { fault = { kind: next, left: times }; },
-      messages: () => messages.map(({ ref, text, preview, buttons }) => ({ ref, text, preview, buttons: [...buttons] })),
+      messages: () => messages.map(({ ref, text, preview, buttons, ...rest }) => ({ ref, text, preview, buttons: [...buttons], sent: [text, preview, buttons, rest.value, rest.behind].join("\n") })),
       calls: () => calls,
       press(ref, button, { reason = "", by, forge } = {}) {
         const message = messages.find(({ ref: known }) => known.message === ref.message);
-        const pressed: Pressed = { app: forge === "app" ? "A-OTHER" : String(channel.config.appId), workspace: forge === "tenant" ? "W-OTHER" : String(channel.config.workspace), from: by ?? ref.conversation.slice("D-".length), conversation: ref.conversation,
+        const pressed: Pressed = { app: forge === "app" ? "A-OTHER" : String(config.appId), workspace: forge === "tenant" ? "W-OTHER" : String(config[home]), from: by ?? ref.conversation.slice("D-".length), conversation: ref.conversation,
           group: forge === "group", message: ref.message, action: button, value: message?.value ?? "", reason, id: randomUUID() };
         const body = JSON.stringify(pressed), time = String(Date.now() - (forge === "old" ? 600_000 : 0));
         const headers: Record<string, string> = { "x-fake-time": time, "x-fake-signature": sign(forge === "signature" ? "another secret" : String(channel.secret.signing), time, body) };

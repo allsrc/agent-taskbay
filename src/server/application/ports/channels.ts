@@ -56,7 +56,11 @@ export interface ChannelAdapter {
   readonly noticesPerMessage: number;
   /** The shortest time between two calls that post, and between two that update, for the whole channel. */
   readonly pace: { readonly postMs: number; readonly updateMs: number };
-  /** Whether the settings work. Also names the workspace or tenant: `config` holds only what the check found. */
+  /**
+   * Whether the settings work. `config` holds only what the check found, such as the workspace, under the names that `channelSetup` calls
+   * `found`; they are added to the stored settings. The adapter compares: when `channel.config` names another workspace than the one it
+   * found, the answer is `broken`, code `other_workspace`, with `checkShows`. Links and cards belong to the stored one.
+   */
   check(channel: OpenChannel, signal: AbortSignal): Promise<{ kind: "ok"; config: Json } | Failed>;
   /** Finds an outside account and opens a conversation with it. `who`: what a person typed; for Teams always an Entra object ID. */
   locate(channel: OpenChannel, who: string, signal: AbortSignal): Promise<Located | Failed>;
@@ -137,7 +141,7 @@ export interface NotSentRow { id: string; name: string; what: string; errorCode:
  */
 export interface ChannelRepository {
   list(organizationId: string): Promise<ChannelRecord[]>;
-  /** Of every organization. The loops and the public route read it through the list in `runtime/channels/channel-list.ts`. */
+  /** Of every organization. The loops and the public route read it through the list in `runtime/channels/list.ts`. */
   all(): Promise<ChannelRecord[]>;
   find(organizationId: string, kind: ChannelKind): Promise<ChannelRecord | undefined>;
   findById(id: string): Promise<ChannelRecord | undefined>;

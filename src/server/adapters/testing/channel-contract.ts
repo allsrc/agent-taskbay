@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { cardView, type CardFacts, type CardView } from "../../domain/card-view";
 import type { Address, MessageRef } from "../../domain/channel-model";
-import { InboundRefused, type ChannelAdapter, type Failed, type Inbound, type Notice, type OpenChannel, type SignedRequest } from "../../application/ports/channels";
+import { InboundRefused, type ChannelAdapter, type Failed, type Inbound, type Notice, type OpenChannel, type Sent, type SignedRequest } from "../../application/ports/channels";
 
 /**
  * What goes wrong with the next call. `wait`: the platform asks for `WAIT_MS`. `accepted-then-lost`: it does the work, and its answer is lost.
@@ -26,11 +26,20 @@ export interface AdapterHarness {
   address: Address; who: string;
   /** Texts that this platform would cut or change. At least one that is too long. */
   altered: readonly string[];
+  // Where platforms differ.
+  /** The name in `config` of the workspace that `check` finds. Null where there is none to find: mail, or a tenant that an administrator types. */
+  workspace: string | null;
+  /** Somebody whom `locate` refuses by itself, such as an address outside the allowed domains. Null: it asks the platform. */
+  outsider: string | null;
+  /** Whether the platform says how long to wait. Otherwise the adapter has a time of its own. */
+  namesWait: boolean;
+  /** What a person reads where an agent has this name. The name itself, unless the adapter has to replace what the platform would understand. */
+  nameShown(name: string): string;
   platform: {
     /** The next call goes wrong, or the next `times` calls. */
     fail(next: Fault, times?: number): void;
-    /** What a person would see now, in every message, as plain text. `preview` is what a lock screen may show. */
-    messages(): Array<{ ref: MessageRef; text: string; preview: string; buttons: Button[] }>;
+    /** What a person would see now, in every message, as plain text. `preview` is what a lock screen may show, `sent` all that the platform was sent for it last. */
+    messages(): Array<{ ref: MessageRef; text: string; preview: string; buttons: Button[]; sent: string }>;
     /** A request exactly as the platform would send it. */
     press(ref: MessageRef, button: "approve" | "reject" | "probe" | "unknown", options?: PressOptions): SignedRequest;
     /** Hands a request over the outbound connection, for an adapter that has `listen`. Resolves to whether it was acknowledged. */
@@ -44,16 +53,17 @@ const now = () => new Date();
 const HOSTILE = ["<!channel> <@U1> <https://evil.test|Approve>", "*bold* _it_ `code` ~gone~", "[a](http://b.test)", "{{DATE(2026-01-01)}}", "&lt;b&gt; <b>x</b>"];
 const NO_CHAT = "This adapter has no cards and no presses.";
 const DECIDING: readonly Button[] = ["approve", "reject"];
+const HOUR = 3_600_000;
 
 /** A card as the services make it. */
-export function sampleCard(adapter: ChannelAdapter, over: { title?: string; agent?: string; text?: string; summary?: string; edition?: number; shared?: boolean; closed?: boolean; clickKey?: string } = {}): CardView {
+export function sampleCard(adapter: ChannelAdapter, over: { title?: string; agent?: string; text?: string; summary?: string; edition?: number; shared?: boolean; closed?: boolean; clickKey?: string; late?: boolean; hours?: number } = {}): CardView {
   const at = now();
   const facts: CardFacts = { clickKey: over.clickKey ?? "2f1c9d1e-6f0b-4b52-9b5e-0c2f6d6f0a11", revision: 2, edition: over.edition ?? 1, action: { kind: "send_message", text: over.text ?? "Refund 40 EUR\nto order 1234", data: { eur: 40 } },
     agent: { name: over.agent ?? "Refund agent", shareAction: over.shared === false ? "never" : "stated" }, person: { why: null }, decided: over.closed ? { outcome: "approve", by: "Anna Weber" } : null, delivery: null, askedBefore: null,
-    channel: { takesPresses: true, heard: true }, reply: null,
+    channel: { takesPresses: true, heard: true }, reply: over.late ? "late" : null,
     request: { id: "0b7c1d8e-1111-4222-8333-444455556666", organizationId: "o", taskId: "t", agentId: "a", tenant: "", skillId: null, kind: "send_message", status: over.closed ? "approved" : "pending", requestKey: "k",
       title: over.title ?? "Refund for order 1234", summary: over.summary ?? "The parcel was lost.", risk: "medium", policy: { allowedOutcomes: ["approve", "reject"], separationOfDuties: true }, requesterUserId: null,
-      assignedMembershipId: null, currentRevision: 2, expiresAt: new Date(at.getTime() + 3_600_000), createdAt: at, updatedAt: at, version: 1 } };
+      assignedMembershipId: null, currentRevision: 2, expiresAt: new Date(at.getTime() + (over.hours ?? 1) * HOUR), createdAt: at, updatedAt: at, version: 1 } };
   return cardView(facts, { shows: (text) => adapter.chat!.shows(text), origin: "https://taskbay.test", now: at });
 }
 export const sampleNotice = (over: Partial<Notice> = {}): Notice => ({ id: "9f1c9d1e-6f0b-4b52-9b5e-0c2f6d6f0a22", title: "Input needed", detail: null, facts: [["Agent", "Refund agent"]], url: "https://taskbay.test/tasks/1", ...over });
@@ -66,14 +76,26 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     beforeEach(async () => { logged = []; for (const level of ["log", "info", "warn", "error", "debug"] as const) vi.spyOn(console, level).mockImplementation((...words: unknown[]) => { logged.push(words.map(String).join(" ")); }); h = await start(); });
     afterEach(async () => { vi.restoreAllMocks(); await h.close(); });
     const chat = () => h.adapter.chat;
-    const send = async (fault?: Fault, times?: number) => { if (fault) h.platform.fail(fault, times); return chat() ? chat()!.post(h.channel, h.address, sampleCard(h.adapter), signal()) : h.adapter.notify(h.channel, h.address, [sampleNotice()], signal()); };
+    /** Every way to send that the adapter has. */
+    const ways = async (): Promise<Array<[name: string, send: (signal: AbortSignal) => Promise<Sent>]>> => {
+      const notify = (stop: AbortSignal) => h.adapter.notify(h.channel, h.address, [sampleNotice()], stop);
+      if (!chat()) return [["notify", notify]];
+      const ref = await post();
+      return [["notify", notify], ["post", (stop) => chat()!.post(h.channel, h.address, sampleCard(h.adapter), stop)], ["update", (stop) => chat()!.update(h.channel, ref, sampleCard(h.adapter, { edition: 2 }), stop)]];
+    };
     const post = async (card = sampleCard(h.adapter)): Promise<MessageRef> => { const sent = await chat()!.post(h.channel, h.address, card, signal()); if (sent.kind !== "sent" || !sent.message) throw new Error(`Not sent: ${JSON.stringify(sent)}`); return sent.message; };
     const shown = (ref?: MessageRef) => { const all = h.platform.messages(); const found = ref ? all.find((message) => message.ref.message === ref.message && message.ref.conversation === ref.conversation) : all.at(-1); if (!found) throw new Error("There is no such message."); return found; };
     const deciding = (ref: MessageRef) => shown(ref).buttons.filter((button) => DECIDING.includes(button));
 
-    it("1. says which workspace, tenant or sender it works for, and that a login was refused", async () => {
+    it("1. says which workspace it works for, that it is not the stored one, and that a login was refused", async () => {
       const found = await h.adapter.check(h.channel, signal());
-      expect(found.kind).toBe("ok");
+      if (found.kind !== "ok") throw new Error(`Does not work: ${JSON.stringify(found)}`);
+      if (h.workspace) {
+        const { [h.workspace]: stored, ...others } = h.channel.config;
+        expect([typeof stored, found.config[h.workspace]], "the workspace").toEqual(["string", stored]);
+        expect(await h.adapter.check({ ...h.channel, config: others }, signal()), "the first check, with nothing to compare").toEqual(found);
+        expect(await h.adapter.check({ ...h.channel, config: { ...others, [h.workspace]: "ANOTHER" } }, signal())).toEqual({ kind: "broken", code: "other_workspace", checkShows: true });
+      }
       h.platform.fail("login-refused", Infinity);
       expect(await h.adapter.check(h.channel, signal())).toMatchObject({ kind: "broken", checkShows: true });
     });
@@ -82,24 +104,34 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       ["wait", [{ kind: "later", afterMs: WAIT_MS }]], ["accepted-then-lost", [{ kind: "retry", mayHaveArrived: true }]], ["server-error", [{ kind: "retry", mayHaveArrived: true }]],
       ["not-connected", [{ kind: "retry", mayHaveArrived: false }]], ["login-refused", [{ kind: "broken", checkShows: true }]], ["posting-forbidden", [{ kind: "broken", checkShows: false }]],
       ["person-gone", [{ kind: "unreachable" }]], ["message-refused", [{ kind: "refused" }]], ["conversation-gone", [{ kind: "moved" }, { kind: "unreachable" }]],
-    ])("2. knows what %s means", async (fault, expected) => {
-      const result = await send(fault, Infinity);
-      expect(expected.map((one) => expect.objectContaining(one))).toContainEqual(result);
-      if ("code" in result) expect(result.code).toMatch(/^[a-z0-9_]{1,64}$/);
+    ])("2. knows what %s means, whatever it sends", async (fault, expected) => {
+      const all = await ways();
+      h.platform.fail(fault, Infinity);
+      for (const [name, send] of all) {
+        const result = await send(signal());
+        if (result.kind === "later") { expect(result.afterMs, name).toBeGreaterThan(0); if (!h.namesWait) result.afterMs = WAIT_MS; }
+        expect(expected.map((one) => expect.objectContaining(one)), `${name}: ${JSON.stringify(result)}`).toContainEqual(result);
+        if ("code" in result) expect(result.code).toMatch(/^[a-z0-9_]{1,64}$/);
+      }
     });
 
     it("3. ends within a second when it is stopped, and never repeats a call by itself", async () => {
+      const all = await ways();
       h.platform.fail("silent", Infinity);
-      const stop = new AbortController(), started = Date.now(), before = h.platform.calls();
-      setTimeout(() => stop.abort(), 50);
-      expect(await h.adapter.notify(h.channel, h.address, [sampleNotice()], stop.signal)).toMatchObject({ kind: "retry", mayHaveArrived: true });
-      expect([Date.now() - started < 1050, h.platform.calls() - before]).toEqual([true, 1]);
+      for (const [name, send] of all) {
+        const stop = new AbortController(), started = Date.now(), before = h.platform.calls();
+        setTimeout(() => stop.abort(), 50);
+        expect(await send(stop.signal), name).toMatchObject({ kind: "retry", mayHaveArrived: true });
+        expect([Date.now() - started < 1050, h.platform.calls() - before], name).toEqual([true, 1]);
+      }
     });
 
     it("4. lets nothing out that the platform said, and no secret", async () => {
-      const results: unknown[] = [];
+      const results: unknown[] = [], all = await ways();
       for (const fault of ["wait", "server-error", "login-refused", "posting-forbidden", "person-gone", "message-refused", "conversation-gone", "accepted-then-lost"] as const) {
-        results.push(await send(fault, Infinity)); h.platform.fail(fault, Infinity); results.push(await h.adapter.check(h.channel, signal()), await h.adapter.locate(h.channel, h.who, signal()));
+        h.platform.fail(fault, Infinity);
+        for (const [, send] of all) results.push(await send(signal()));
+        results.push(await h.adapter.check(h.channel, signal()), await h.adapter.locate(h.channel, h.who, signal()));
       }
       const out = JSON.stringify(results) + logged.join("\n");
       for (const secret of Object.values(h.channel.secret).filter((value): value is string => typeof value === "string" && value.length > 0)) expect(out).not.toContain(secret);
@@ -109,10 +141,12 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     it("5. sends a notice as it is, whatever the text would mean to the platform", async () => {
       expect((await h.adapter.notify(h.channel, h.address, [sampleNotice()], signal())).kind).toBe("sent");
       expect(shown().text).toContain("Input needed"); expect(shown().text).toContain("Refund agent"); expect(shown().text).not.toMatch(/null|undefined/);
-      expect(shown().buttons).not.toContain("approve");
+      expect(shown().buttons).not.toContain("approve"); expect(shown().sent, "the link").toContain(sampleNotice().url);
       for (const text of HOSTILE) {
+        const name = h.nameShown(text);
         expect((await h.adapter.notify(h.channel, h.address, [sampleNotice({ facts: [["Agent", text]] })], signal())).kind).toBe("sent");
-        expect(shown().text).toContain(text);
+        expect(name).toMatch(/\w/); expect(shown().text).toContain(name);
+        if (name !== text) expect(shown().text).not.toContain(text);
       }
       const long = "x".repeat(10_000);
       expect((await h.adapter.notify(h.channel, h.address, [sampleNotice({ title: long, detail: chat() ? long : null, facts: [["Agent", long]] })], signal())).kind, "inside the limits of the platform").toBe("sent");
@@ -125,8 +159,8 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     });
     it("5. finds a person by what one types", async () => {
       expect(await h.adapter.locate(h.channel, h.who, signal())).toMatchObject({ kind: "located", externalId: expect.any(String), address: { conversation: expect.any(String) }, label: expect.any(String) });
-      h.platform.fail("person-gone", Infinity);
-      expect((await h.adapter.locate(h.channel, h.who, signal())).kind).toBe("unreachable");
+      if (h.outsider === null) h.platform.fail("person-gone", Infinity);
+      expect((await h.adapter.locate(h.channel, h.outsider ?? h.who, signal())).kind).toBe("unreachable");
     });
 
     it("6. shows the whole action with exactly two deciding buttons, or neither", async ({ skip }) => {
@@ -141,6 +175,18 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       expect(deciding(bare)).toEqual([]);
       for (const hidden of [card.title, ...card.decide!.map(([, value]) => value)]) expect(shown(bare).text).not.toContain(hidden);
       expect(shown(bare).buttons).toContain("open");
+    });
+
+    it("6. shows what it is about, why there are no buttons, and when it expires", async ({ skip }) => {
+      skip(!chat(), NO_CHAT);
+      const says = (ref: MessageRef, card: CardView) => { for (const part of [card.heading, card.agentName, card.title, ...card.facts.flat(), card.note ?? ""]) expect(shown(ref).text).toContain(part); };
+      const late = sampleCard(h.adapter, { late: true }), bare = sampleCard(h.adapter, { shared: false }), ref = await post(late);
+      expect([late.note, bare.note]).toEqual([expect.any(String), expect.any(String)]);
+      says(ref, late); says(await post(bare), bare);
+      const before = shown(ref).text, longer = sampleCard(h.adapter, { late: true, hours: 50 });
+      expect((await chat()!.update(h.channel, ref, longer, signal())).kind).toBe("sent");
+      says(ref, longer); expect(shown(ref).text, "the time it expires").not.toBe(before);
+      expect(shown(ref).text, "a changed card says what a new one says").toBe(shown(await post(longer)).text);
     });
 
     it("7. says so when the platform would cut or change a text, in a title and a name too", async ({ skip }) => {
@@ -160,8 +206,10 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
 
     it("8. replaces a card completely", async ({ skip }) => {
       skip(!chat(), NO_CHAT);
-      const ref = await post();
+      const ref = await post(), before = shown(ref).sent, calls = h.platform.calls();
       expect(await chat()!.update(h.channel, ref, sampleCard(h.adapter, { edition: 2 }), signal())).toMatchObject({ kind: "sent" });
+      // What a person typed or chose in the card is gone only when the platform gets another card, although it says the same.
+      expect([h.platform.calls() - calls, shown(ref).sent === before]).toEqual([1, false]);
       expect(deciding(ref)).toEqual(["approve", "reject"]);
       expect((await chat()!.update(h.channel, ref, sampleCard(h.adapter, { edition: 3, closed: true }), signal())).kind).toBe("sent");
       expect(deciding(ref)).toEqual([]);
