@@ -62,6 +62,7 @@ The one dangerous moment is a failure after the request has left the console. Th
 | The agent answers with a definite A2A error (task not found, not cancelable, unsupported operation, unsupported content type, required extension, unsupported version, malformed request) | Marks the command `rejected` with the kind of error. The agent said it did not act, so sending again with a new idempotency key is safe. Nothing is resent automatically. |
 | Anything else after the request was dispatched (timeout, connection drop, an error that does not say the agent refused, such as an internal error or an invalid response) | Marks the command `uncertain`. Does not resend. |
 | The worker dies mid-dispatch and its lease expires | Marks the command `uncertain`. |
+| The worker stands still, as on a paused machine, and its lease expires before the request leaves | Another worker marks the command `uncertain`. The first one does not send it any more when it goes on. |
 
 What an agent sends is always stored. Taskbay replaces characters that a database cannot hold (NUL, half of a surrogate pair) with "�", shortens IDs of more than 512 characters, and puts a line of text in place of a file that is damaged or larger than 16 MB. The same input from a person is refused with `400` before anything is sent, because the answer to it could not be stored beside it.
 

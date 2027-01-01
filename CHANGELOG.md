@@ -10,6 +10,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 ### Before you upgrade
 
 - **Real sign-in and only one person: set `A2A_APPROVAL_SELF_REVIEW=allow` for the web process and the worker first.** Outside development sign-in, nobody can approve work they caused any more, administrators included. Without the setting, a person who works alone can only reject and cancel. Local mode (`npx agent-taskbay`) works as before.
+- **Let the queue run empty before you stop 1.0.0, and look at messages whose outcome is `uncertain`.** What they led to is not known after the upgrade ([how to check](docs/guides/upgrading-and-backups.md#before-you-upgrade-from-100)).
 - **Microsoft Entra ID: check `A2A_OIDC_ISSUER`, or nobody can sign in.** It must be `https://login.microsoftonline.com/<tenant ID>/v2.0`, or the same on the US Government or China host. `common`, `organizations`, `consumers` and the older and name-based addresses are refused.
 - **Microsoft Entra ID: people are now identified by their Object ID.** Those you added by `sub` keep working, and Taskbay adds their Object ID at their next sign-in. Add new people by Object ID. If one person ends up with two active entries, sign-in is refused until you deactivate one.
 - **API clients get answers they did not get before:**
@@ -136,6 +137,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - **Stop and restart** no longer cancels a task when Taskbay already knows that the new one would be refused.
 - Opening another screen right after starting a chat no longer gets lost.
 - **New conversation** and the browser's Back button work after a new chat has become a conversation.
+- A worker that had stood still for more than a minute could send a message that another worker had already given up as `uncertain`.
 - A command that failed before anything was sent could end as `uncertain`. It is now tried up to three times and then ends as `failed`.
 - A failed AG-UI run answers `503` when the fault is Taskbay's, and can be retried with the same `runId`.
 - A misconfigured notification webhook no longer keeps the background loops from starting.

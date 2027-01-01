@@ -5,7 +5,7 @@ import { RemoteRejection } from "../../application/ports/remote-errors";
 import type { PersonActor } from "../../application/ports/actor";
 import type { JsonValue } from "../../domain/persistence-model";
 import { startAgUiRun } from "../../runtime/ag-ui";
-import { acceptCommand, waitForCommand } from "../../runtime/commands";
+import { acceptCommand, createCommandDispatcher, waitForCommand } from "../../runtime/commands";
 import { readConversationApprovals, readDecision } from "../../runtime/decisions";
 import { createAuditService } from "../../runtime/audit";
 import { createNotificationFanout } from "../../runtime/notification-delivery";
@@ -16,7 +16,7 @@ import { DatabaseApprovalGate } from "./approval-gate-repository";
 import { asking, onEachDatabase, saying, working, type ApprovalWorld, type Target } from "./approvals.test.support";
 import { contextSql, laneSql } from "./conversation-sql";
 import { Migration0014_CommandAuthorship } from "./migrations/Migration0014_CommandAuthorship";
-import { AccessGrantEntity, DecisionExecutionEntity, DecisionRequestEntity, MembershipEntity, OutboxMessageEntity, SecurityAuditEntity, TaskCommandEntity } from "./entities";
+import { AccessGrantEntity, DecisionExecutionEntity, DecisionRequestEntity, MembershipEntity, OutboxMessageEntity, SecurityAuditEntity, SyncCursorEntity, TaskCommandEntity } from "./entities";
 
 onEachDatabase("an open approval holds its conversation", (open, postgres) => {
   let w: ApprovalWorld, close: () => Promise<void>;
@@ -182,6 +182,29 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     expect(sentTexts()).not.toContain("in between");
   });
 
+  /** This worker stands still for more than a minute, and another one gives up the message that it was about to send. */
+  const takenOver = async () => {
+    await w.orm.em.fork().nativeUpdate(OutboxMessageEntity, { status: "processing" }, { leaseUntil: new Date(0) });
+    await createCommandDispatcher({ ...w.options, owner: "another worker", gateway: { dispatch: async () => { throw new Error("Nothing may be sent."); } } }).runOne();
+  };
+
+  it("sends nothing after another worker gave the message up, because people went on since", async () => {
+    await w.observe(working("stood-still"));
+    const late = await w.send(w.alice, "Delete the whole archive", { taskId: "stood-still" });
+    await w.run(asking("stood-still"), async () => {
+      await takenOver();
+      // The wait for the lost answer is over as soon as the task was read again.
+      await w.orm.em.fork().nativeUpdate(SyncCursorEntity, { taskId: (await w.task("stood-still")).id }, { lastSyncedAt: new Date(Date.now() + 1000) });
+    });
+    expect([(await w.command(late.id)).status, sentTexts().includes("Delete the whole archive")]).toEqual(["uncertain", false]);
+    // An approved text, after somebody else said no, and a cancel.
+    const { execution } = await w.decide(w.bob, await w.start(w.alice, "stood-still-too"), "approve");
+    const cancel = await acceptCommand(w.bob, w.agentId, { action: "cancelTask", taskId: "stood-still" }, randomUUID(), w.options);
+    const before = w.delivered.length;
+    await w.run(working("stood-still-too"), takenOver); await w.run(working("stood-still"), takenOver);
+    expect([w.delivered.length, (await w.command(execution!.commandId)).status, (await w.command(cancel.id)).status]).toEqual([before, "uncertain", "uncertain"]);
+  });
+
   it("checks again when it tries again", async () => {
     await w.observe(working("again"));
     const waiting = await w.send(w.bob, "try again", { taskId: "again" });
@@ -200,6 +223,18 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     await w.observe(asking("older"));
     await w.run(working("older"));
     await held(waiting.id);
+  });
+
+  it("knows the task of a message that the previous release accepted also when its answer is lost", async () => {
+    await w.send(w.bob, "start"); await w.run(working("older-lost"));
+    const lost = await w.send(w.alice, "Delete the whole archive", { taskId: "older-lost" });
+    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { id: lost.id }, { taskId: null });
+    await w.orm.em.fork().nativeUpdate(OutboxMessageEntity, { aggregateId: lost.id }, { orderingKey: null, payloadJson: { commandId: lost.id } });
+    await w.run(new Error("The connection broke."));
+    expect(await w.command(lost.id)).toMatchObject({ status: "uncertain", taskId: (await w.task("older-lost")).id });
+    await w.observe(asking("older-lost", "Delete the whole archive"));
+    await expect(w.decide(w.alice, await w.latest("older-lost"), "approve")).rejects.toMatchObject({ status: 403 });
+    await w.decide(w.carol, await w.latest("older-lost"), "reject");
   });
 
   it("never holds a cancel", async () => {
