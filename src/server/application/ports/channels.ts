@@ -129,8 +129,11 @@ export interface ToldRow { name: string; kind: PersonalChannelKind; revision: nu
 export interface NotSentRow { id: string; name: string; what: string; errorCode: string | null; at: Date }
 
 /**
- * Settings, links and messages. Every method runs in the caller's transaction and locks in one order everywhere: channel, account, then
- * messages by ID. Plan first and refresh second.
+ * Settings, links and messages. Every method runs in the caller's transaction. Whatever changes settings, a link or a message first locks all
+ * channels of the organization, and holds them until that transaction ends. So these methods may follow each other in one transaction in any
+ * order, and two transactions never wait for each other. Keep such a transaction short: nothing is sent in the meantime.
+ *
+ * `heard`, `claim`, `claimCheck` and the three methods of the listener lock less. None of the others may follow them in the same transaction.
  */
 export interface ChannelRepository {
   list(organizationId: string): Promise<ChannelRecord[]>;
@@ -157,7 +160,7 @@ export interface ChannelRepository {
   releaseListener(id: string, owner: string): Promise<void>;
 
   findAccount(organizationId: string, id: string): Promise<AccountRecord | undefined>;
-  /** Before `saveAccount`: locked until the transaction ends, so that saving cannot bring back a link that was ended meanwhile. */
+  /** Before `saveAccount`: nobody else changes a link until the transaction ends, so that saving cannot bring back one that was ended meanwhile. `link`, `endLinks` and `settle` may follow. */
   lockAccount(organizationId: string, id: string): Promise<AccountRecord | undefined>;
   /** Pending and linked ones of these members. */
   accountsOf(organizationId: string, membershipIds: readonly string[]): Promise<AccountRecord[]>;
@@ -178,18 +181,18 @@ export interface ChannelRepository {
   /** For each account, when its card number `MAX_CARDS_PER_HOUR` for this agent, counted backwards, was or will be sent. Accounts with fewer are left out. */
   busyWith(agentId: string, accountIds: readonly string[]): Promise<ReadonlyMap<string, Date>>;
   /** The cards of a request, or of links, have to be compared with the present again. */
-  refreshRequest(requestId: string, now: Date): Promise<number>;
+  refreshRequest(organizationId: string, requestId: string, now: Date): Promise<number>;
   refreshAccounts(accountIds: readonly string[], now: Date): Promise<number>;
   /** One card that differs from what it should show. */
   refresh(deliveryId: string, now: Date): Promise<void>;
-  /** Cards that are out, of open requests or changed ones, and that nobody has looked at since `before`. Marks them as looked at. */
+  /** Cards that are out, of open requests or changed ones, and that nobody has looked at since `before`. Marks them as looked at. Compare them after this transaction: it holds the channels of every organization. */
   lookAgain(before: Date, limit: number, now: Date): Promise<DeliveryRecord[]>;
   /** The next message of a kind that is due, for one worker until `leaseUntil`. More than one only for notices to the same person, up to `notices`. */
   claim(kind: PersonalChannelKind, owner: string, now: Date, leaseUntil: Date, options: { pace: ChannelAdapter["pace"]; notices: number }): Promise<DeliveryRecord[]>;
   /** Fenced by the lease owner. After a lost lease only the message reference is kept, and nothing else is written. `sent` goes back to waiting when the card changed meanwhile. */
   settle(owner: string, delivery: DeliveryRecord, settlement: Settlement, now: Date): Promise<Settled>;
   byClickKey(channelId: string, clickKey: string): Promise<DeliveryRecord | undefined>;
-  /** After a press: this card first, with the reason if it did not count, and a copy we did not know. Not in one transaction with a refresh, which locks the other cards too. */
+  /** After a press: this card first, with the reason if it did not count, and a copy we did not know. `refreshRequest` may follow. */
   answered(deliveryId: string, reply: ClickRefusal | null, copy: MessageRef | null, now: Date): Promise<void>;
   told(organizationId: string, requestId: string): Promise<ToldRow[]>;
   /** What was given up, newest first. */

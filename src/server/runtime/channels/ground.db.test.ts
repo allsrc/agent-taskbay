@@ -87,9 +87,8 @@ onEachDatabase("one approval through a channel", (open) => {
     expect(account.externalId).toBe(press.externalId);
     const answer = await createDecisionService(w.options).decide({ principal: person!, requestId: delivery.requestId!, outcome: press.approve ? "approve" : "reject", rationale: press.reason, expectedRevision: press.revision,
       idempotencyKey: `click:${clickId}`, evidence: { clickId, channelId: slack.id, externalId: press.externalId } }).then((result) => result.kind, refusalOf);
-    await work(async ({ channels, outbox }) => { await channels.answered(delivery.id, null, press.message, new Date());
+    await work(async ({ channels, outbox }) => { await channels.answered(delivery.id, null, press.message, new Date()); await channels.refreshRequest(w.org, delivery.requestId!, new Date());
       await outbox.finish(clickId, w.org, "worker", new Date(), { status: "processed", availableAt: at, processedAt: new Date(), lastError: null }); });
-    await work(({ channels }) => channels.refreshRequest(delivery.requestId!, new Date()));
     return answer;
   };
 
@@ -111,7 +110,7 @@ onEachDatabase("one approval through a channel", (open) => {
 
     // The agent refuses the text: the same cards say so.
     await w.run(new Error("connection broke"));
-    await work(({ channels }) => channels.refreshRequest(request.id, new Date()));
+    await work(({ channels }) => channels.refreshRequest(w.org, request.id, new Date()));
     await deliver();
     expect(card("U-CAROL").text).toContain("The agent may not have received this.");
   });
@@ -137,7 +136,7 @@ onEachDatabase("one approval through a channel", (open) => {
     const bob = await store.linked(slack.id, w.bob.membershipId, "U-BOB"); await store.linked(slack.id, w.carol.membershipId, "U-CAROL");
     const request = await asked();
     await plan(request.id, [w.bob, w.carol]); await deliver();
-    const again = async () => { await work(({ channels }) => channels.refreshRequest(request.id, new Date())); await deliver(); };
+    const again = async () => { await work(({ channels }) => channels.refreshRequest(w.org, request.id, new Date())); await deliver(); };
     await share("never"); await again();
     expect(card("U-BOB")).toMatchObject({ buttons: ["open"], text: expect.not.stringContaining("Refund") });
     await share("stated"); await store.sql("update memberships set signed_in_at = now() - interval '15 days' where id = ?", [w.carol.membershipId]); await again();

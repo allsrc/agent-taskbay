@@ -1,14 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import type { Settlement } from "../../application/ports/channels";
+import type { ChannelRepository, Settlement } from "../../application/ports/channels";
 import type { ChannelRecord, DeliveryRecord } from "../../domain/channel-model";
-import { onEachDatabase, type ApprovalWorld } from "./approvals.test.support";
+import { onEachDatabase, pause, type ApprovalWorld } from "./approvals.test.support";
 import { channelStore } from "./channels.test.support";
 
 const PACE = { pace: { postMs: 250, updateMs: 1300 }, notices: 1 };
 const DAY = 86_400_000;
 
-onEachDatabase("the channel repository", (open) => {
+onEachDatabase("the channel repository", (open, postgres) => {
   let world: ApprovalWorld, close: () => Promise<void>, store: ReturnType<typeof channelStore>;
   let slack: ChannelRecord, alice: string, bob: string;
   let start = 0;
@@ -99,15 +99,49 @@ onEachDatabase("the channel repository", (open) => {
     expect((await plan(alice, request, { revision: 2 })).size, "a new version is a new card").toBe(0);
   });
 
-  it("does not block itself when a request changes, a link ends and the channel is turned off at the same moment", async () => {
-    // Only PostgreSQL runs these side by side. It ends one of two transactions that wait for each other, and that one fails here.
-    for (let round = 0; round < 20; round++) {
-      const request = randomUUID(), carol = await store.linked(slack.id, world.carol.membershipId, `UC${round}`), cards = (...accounts: string[]) => accounts.map((accountId) => store.card({ channelId: slack.id, accountId }, request));
-      await store.run((channels) => channels.plan(cards(carol, alice, bob), at(0)));
-      await store.sql("update channel_deliveries set status = 'sent', messages_json = '[{\"conversation\":\"D\",\"message\":\"1\"}]' where request_id = ?", [request]);
-      const again = (...accounts: string[]) => store.run(async (channels) => { await channels.plan(cards(...accounts), at(1)); await channels.plan(accounts.map((accountId) => ({ ...store.card({ channelId: slack.id, accountId }, request), revision: 2 })), at(1)); return channels.refreshRequest(request, at(1)); });
-      await Promise.all([again(bob), again(carol, alice), store.run((channels) => channels.refreshRequest(request, at(1))), store.run((channels) => channels.withdraw(slack.id, at(1))), store.run((channels) => channels.endLinks([carol], at(1)))]);
+  // Only PostgreSQL runs transactions side by side. It ends one of two that wait for each other.
+  /** Keeps rows locked for somebody else, until the function it gives is called. */
+  const hold = (from: string, ids: string[]) => new Promise<() => Promise<void>>((held) => {
+    let end!: () => void;
+    const ended = new Promise<void>((resolve) => { end = resolve; });
+    const done = store.run(async (_channels, em) => { await em.getConnection().execute(`select id from ${from} where id in (${ids.map(() => "?").join(", ")}) for update`, ids, "all", em.getTransactionContext()); held(async () => { end(); await done; }); await ended; });
+  });
+  /** When as many transactions as that wait for a lock. */
+  const waiting = async (count: number) => { while ((await store.sql("select 1 from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()")).length < count) await pause(); return "waits" as const; };
+  it.runIf(postgres)("waits for every channel of the organization before it locks a link or a message", async () => {
+    const request = randomUUID(), other = await store.channel("email"), taken = await posted(alice, request), pending = store.newAccount(slack.id, world.carol.membershipId);
+    await store.run((channels) => channels.saveAccount(pending));
+    const calls: Partial<Record<keyof ChannelRepository, (channels: ChannelRepository) => Promise<unknown>>> = {
+      save: (channels) => channels.save({ ...slack, config: { a: 1 } }), setState: (channels) => channels.setState(slack, ["on"], "broken", {}), withdraw: (channels) => channels.withdraw(slack.id, at(1)), forget: (channels) => channels.forget(slack.id, at(1)),
+      lockAccount: (channels) => channels.lockAccount(world.org, alice), saveAccount: (channels) => channels.saveAccount(pending), link: (channels) => channels.link(pending.id, { externalId: "UC", address: null, label: "" }, at(1)), endLinks: (channels) => channels.endLinks([alice], at(1)),
+      plan: (channels) => channels.plan([store.card({ channelId: slack.id, accountId: bob }, request)], at(1)), refreshRequest: (channels) => channels.refreshRequest(world.org, request, at(1)), refreshAccounts: (channels) => channels.refreshAccounts([alice], at(1)),
+      refresh: (channels) => channels.refresh(taken.id, at(1)), lookAgain: (channels) => channels.lookAgain(at(1), 200, at(1)), settle: (channels) => channels.settle("worker", taken, { row: { status: "sent" } }, at(1)), answered: (channels) => channels.answered(taken.id, "late", null, at(1)) };
+    const seen: Record<string, unknown> = {};
+    for (const [name, call] of Object.entries(calls)) {
+      const release = await hold("channels", [other.id]);
+      const ran = store.run(async (channels) => { await call(channels); throw new Error("Nothing of this is kept."); }).catch(() => "did not wait" as const);
+      // What nobody else has locked, while it waits.
+      seen[name] = [await Promise.race([ran, waiting(1)]), (await store.sql("select id from channel_accounts for update skip locked")).length, (await store.sql("select id from channel_deliveries for update skip locked")).length];
+      await release(); await ran;
     }
+    expect(seen).toEqual(Object.fromEntries(Object.keys(calls).map((name) => [name, ["waits", 3, 1]])));
+  });
+  it.runIf(postgres)("is not stopped by cards that are added while a channel is turned off", async () => {
+    // Somebody else's card makes turning off wait, and meanwhile a request gets two cards and is refreshed. Locking the cards by ID does not help: they are added between two statements.
+    const [old, open, request] = [randomUUID(), (await world.start(world.alice, `added-${randomUUID()}`))!.id, (await world.start(world.alice, `added-${randomUUID()}`))!.id];
+    const id = (place: number) => `${place}0000000-0000-4000-8000-000000000000`;
+    const add = async (place: number, accountId: string, requestId: string, out: boolean) => { await plan(accountId, requestId);
+      await store.sql("update channel_deliveries set id = ?, messages_json = ?::jsonb where account_id = ? and request_id = ?", [id(place), out ? '[{"conversation":"D","message":"1"}]' : "[]", accountId, requestId]); };
+    await add(4, alice, old, false); await add(1, alice, open, true); await add(2, alice, request, true); await add(3, bob, request, false);
+    const added = await store.sql("delete from channel_deliveries where id <> ? returning *", [id(4)]);
+    const first = await hold("channel_deliveries", [id(4)]), off = store.run((channels) => channels.withdraw(slack.id, at(1)));
+    await waiting(1);
+    for (const row of added) await store.sql("insert into channel_deliveries select * from jsonb_populate_record(null::channel_deliveries, ?::jsonb)", [JSON.stringify(row)]);
+    const second = await hold("channel_deliveries", [id(1)]);
+    await first(); await waiting(1);
+    const refreshed = store.run((channels) => channels.refreshRequest(world.org, request, at(1)));
+    await waiting(2); await second();
+    expect([await off, await refreshed]).toEqual([3, 2]);
   });
 
   it("keeps its distance between messages, and between two to one person", async () => {
@@ -124,7 +158,7 @@ onEachDatabase("the channel repository", (open) => {
   it("keeps its distance between updates, and lets the card of the person who pressed go one step early", async () => {
     const request = randomUUID();
     const mine = await posted(alice, request, 0); await posted(bob, request, 2);
-    await store.run((channels) => channels.refreshRequest(request, at(10)));
+    await store.run((channels) => channels.refreshRequest(world.org, request, at(10)));
     const [first] = await claim(10);
     expect([Boolean(first), (await claim(10.1)).length]).toEqual([true, 0]);
     await settle(first!, { status: "sent", shown: "new" }, 10.1);
@@ -142,7 +176,7 @@ onEachDatabase("the channel repository", (open) => {
     const request = randomUUID();
     await plan(alice, request);
     const [taken] = await claim(0);
-    await store.run((channels) => channels.refreshRequest(request, at(1)));
+    await store.run((channels) => channels.refreshRequest(world.org, request, at(1)));
     expect(await settle(taken!, { status: "sent", shown: "old", message: { conversation: "D", message: "1" } }, 2)).toEqual({ held: true, noted: false });
     expect(await row(alice, request)).toMatchObject({ status: "pending", shown: "old" });
     const [again] = await claim(3);
@@ -190,7 +224,7 @@ onEachDatabase("the channel repository", (open) => {
     const request = randomUUID();
     await posted(alice, request, 0); await plan(bob, request, { availableAt: at(900) });
     await store.sql("update channel_deliveries set status = 'failed' where account_id = ?", [alice]);
-    expect(await store.run((channels) => channels.refreshRequest(request, at(5)))).toBe(2);
+    expect(await store.run((channels) => channels.refreshRequest(world.org, request, at(5)))).toBe(2);
     expect([(await row(alice, request)).status, (await row(bob, request)).wanted]).toEqual(["pending", 2]);
     expect((await claim(10)).map(({ accountId }) => accountId)).toEqual([alice]);
   });
