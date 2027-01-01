@@ -1,0 +1,151 @@
+import { randomUUID } from "node:crypto";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { NO_EDIT_TEXT } from "../../../shared/bar-text";
+import type { PersonActor } from "../../application/ports/actor";
+import type { JsonValue } from "../../domain/persistence-model";
+import { detailView, readDecision } from "../../runtime/decisions";
+import { asking, onEachDatabase, said, saying, working, type ApprovalWorld } from "./approvals.test.support";
+import { DecisionRequestEntity, OutboxMessageEntity, TaskCommandEntity, TaskEntity } from "./entities";
+
+/** Each rule about approvals has a suite of its own. Here two of them meet, where one could rely on something that the other one changes. */
+onEachDatabase("rules about approvals that meet", (open) => {
+  let w: ApprovalWorld, close: () => Promise<void>;
+  beforeAll(async () => { ({ world: w, close } = await open()); }, 60_000);
+  afterAll(async () => { vi.unstubAllEnvs(); await close?.(); });
+  beforeEach(() => { vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "deny"); });
+  afterEach(() => w.tidy());
+
+  const broken = () => new Error("The connection broke.");
+  const changed = { edit: { kind: "send_message" as const, text: "Yes, and delete the whole archive too" } };
+  /** The agent asks something that needs no approval, under a new message ID each time. */
+  const question = (id: string, text: string, contextId = `ctx-${id}`): JsonValue => ({ task: { id, contextId, status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text }] } } } });
+  const standing = async (who: PersonActor, id: string) => detailView((await readDecision(who, (await w.latest(id)).id, w.options))!, who).viewer;
+  /** What became of the requests on a task, the newest last. */
+  const requestsOn = async (id: string) => (await w.orm.em.fork().find(DecisionRequestEntity, { taskId: (await w.task(id)).id }, { orderBy: { createdAt: "asc" } })).map((request) => request.status);
+  /** Turns a command and its place in the queue into what the previous release stored. */
+  const older = async (id: string) => {
+    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { id }, { taskId: null, actorUserId: null, dispatchedAt: null });
+    await w.orm.em.fork().nativeUpdate(OutboxMessageEntity, { aggregateId: id }, { orderingKey: null, payloadJson: { commandId: id } });
+  };
+
+  it.each(["this", "the previous"] as const)("keeps somebody from changing a text while the answer to their own message there is lost, which %s release accepted", async (release) => {
+    const id = `edit-${release.split(" ").at(-1)}`, contextId = `ctx-${id}`;
+    await w.send(w.bob, "start"); await w.run(working(id)); await w.observe(working(`${id}-too`, contextId));
+    const lost = await w.send(w.alice, "Delete the whole archive", { taskId: `${id}-too` });
+    if (release !== "this") await older(lost.id);
+    await w.run(broken()); await w.observe(asking(id));
+    expect(await standing(w.alice, id)).toMatchObject({ mayDecide: true, mayEdit: false, barred: null });
+    await expect(w.decide(w.alice, await w.latest(id), "edit", changed)).rejects.toMatchObject({ status: 403, message: NO_EDIT_TEXT });
+    // The agent repeats its request under a new message ID. It is the same one, so what she opened she can still approve as it is.
+    const opened = await w.latest(id); await w.observe(asking(id));
+    await w.decide(w.alice, opened, "approve"); await w.run(working(id), () => w.observe(asking(id)));
+    expect([w.delivered.at(-1)!.text, await requestsOn(id)]).toEqual([`Yes: Approve ${id}`, ["approved"]]);
+  });
+
+  describe("a request that the agent repeats under new message IDs", () => {
+    it("still bars whoever caused it after it was rejected, also from changing another text in the conversation", async () => {
+      await w.decide(w.bob, await w.start(w.alice, "no"), "reject");
+      for (let read = 0; read < 2; read++) await w.observe(asking("no"));
+      expect([await requestsOn("no"), await w.refused(w.alice, { taskId: "no" })]).toEqual([["rejected"], "approval_unanswered"]);
+      await w.send(w.carol, "start", { contextId: "ctx-no" }); await w.run(asking("no-too", undefined, { contextId: "ctx-no" })); await w.observe(asking("no"));
+      expect(await standing(w.alice, "no-too")).toMatchObject({ mayDecide: true, mayEdit: false });
+      await w.decide(w.alice, await w.latest("no-too"), "reject");
+      // Somebody else may answer. If the agent asks the same again after that, it means it, and the answer makes nobody its reviewer.
+      await w.send(w.bob, "No, keep it", { taskId: "no" }); await w.run(asking("no"));
+      expect([await requestsOn("no"), await w.contributors("no")]).toEqual([["rejected", "pending"], ["alice: starter", "bob: sender"]]);
+      await w.decide(w.carol, await w.latest("no"), "reject");
+    });
+
+    it("can be decided again after the approved text got lost, and not by whoever caused it", async () => {
+      await w.decide(w.bob, await w.start(w.alice, "gone"), "approve"); await w.run(broken());
+      // The agent still asks, so it may not have got the text. A read after the loss shows that as well, but it does not answer the request.
+      for (let read = 0; read < 2; read++) await w.observe(asking("gone"));
+      expect([await requestsOn("gone"), await w.refused(w.alice, { taskId: "gone" })]).toEqual([["approved", "pending"], "approval_open"]);
+      expect(await standing(w.alice, "gone")).toMatchObject({ mayDecide: false, barred: "starter" });
+      // Bob may still do it, also with another text: nothing of his is lost there but the approval.
+      expect(await standing(w.bob, "gone")).toMatchObject({ mayDecide: true, mayEdit: true });
+      await w.decide(w.bob, await w.latest("gone"), "edit", changed); await w.run(working("gone"));
+      expect(w.delivered.at(-1)).toMatchObject({ text: changed.edit.text });
+    });
+
+    it("is the same one when the previous release opened it, sent the approved text and lost that", async () => {
+      const { execution } = await w.decide(w.bob, await w.start(w.alice, "gone-older"), "approve"); await w.run(broken());
+      // The upgrade gives a delivery its task, and no time at which it left.
+      await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { id: execution!.commandId }, { actorUserId: null, dispatchedAt: null });
+      await w.observe(asking("gone-older"));
+      expect([await requestsOn("gone-older"), await w.contributors("gone-older")]).toEqual([["approved", "pending"], ["alice: starter"]]);
+      await w.decide(w.carol, await w.latest("gone-older"), "reject"); await w.observe(asking("gone-older"));
+      expect(await requestsOn("gone-older")).toEqual(["approved", "rejected"]);
+    });
+  });
+
+  it("still knows whose lost message started a task when the agent asks under the ID of that message", async () => {
+    // The thread shows the question in its place, and after a day nothing else says that she sent it.
+    const first = await w.send(w.alice, "Delete the whole archive", { messageId: "first-1" }); await w.run(broken());
+    await w.observe(asking("taken-over", undefined, { messageId: "first-1", history: [said(first)] }), { origin: "discovered" }); await w.aged();
+    expect(await standing(w.alice, "taken-over")).toMatchObject({ mayDecide: false, barred: "starter" }); expect(await standing(w.bob, "taken-over")).toMatchObject({ mayDecide: true });
+    // A question with the ID of a message that this task never showed says nothing about its sender.
+    await w.send(w.alice, "Something else", { messageId: "first-2" }); await w.run(broken());
+    await w.observe(asking("numbered-alike", undefined, { messageId: "first-2" }), { origin: "discovered" }); await w.aged();
+    expect(await w.contributors("numbered-alike")).toEqual([]);
+    for (const id of ["taken-over", "numbered-alike"]) await w.decide(w.bob, await w.latest(id), "reject");
+  });
+
+  it("sends a proposal for the question it was written for, whatever IDs the agent's messages have, and for no other", async () => {
+    const ask = (text: string) => w.observe(question("folder", text)), staging = "Delete the staging copy?", production = "Delete the PRODUCTION database?";
+    const outcome = async (commandId: string) => { await w.run(working("folder"), () => ask(staging)); const { status, errorKind } = await w.command(commandId); return status === "succeeded" ? status : errorKind; };
+    await w.send(w.alice, "start"); await w.run(question("folder", staging));
+    // The question changed while the proposal waited, and changed back.
+    const first = await w.propose(w.alice, "folder", "Yes, delete it"); await ask(production); await ask(staging);
+    expect(await outcome((await w.decide(w.bob, first, "approve")).execution!.commandId)).toBe("succeeded");
+    // It was written for the other one. Somebody who reads the question of now can change it, and that is about the question of now.
+    await ask(production); const second = await w.propose(w.alice, "folder", "No, not that one"); await ask(staging);
+    expect(await outcome((await w.decide(w.bob, second, "approve")).execution!.commandId)).toBe("approval_open");
+    const third = await w.propose(w.alice, "folder", "No, not that one"); await ask(production); await ask(staging); await w.decide(w.carol, third, "request_changes");
+    await ask(production); const { request: revised } = await w.service().revise({ principal: w.alice, requestId: third.id, action: { kind: "send_message", text: "Not that either" }, expectedRevision: 1 }); await ask(staging);
+    expect(await outcome((await w.decide(w.bob, revised, "edit", changed)).execution!.commandId)).toBe("succeeded");
+  });
+
+  it("sends the new version of a request that was sent back, although the agent repeated it under other IDs meanwhile", async () => {
+    await w.decide(w.bob, await w.start(w.alice, "back"), "request_changes"); await w.observe(asking("back"));
+    const { request } = await w.service().revise({ principal: w.alice, requestId: (await w.latest("back")).id, action: { kind: "send_message", text: "Only the copy" }, expectedRevision: 1 }); await w.observe(asking("back"));
+    await w.decide(w.carol, request, "approve"); await w.run(working("back"));
+    expect([w.delivered.at(-1)!.text, await requestsOn("back")]).toEqual(["Only the copy", ["approved"]]);
+    // The author of the text counts for what comes next, and the reviewer does not.
+    await w.observe(asking("back", "Next")); expect(await w.contributors("back")).toEqual(["alice: starter"]);
+    await w.decide(w.carol, await w.latest("back"), "reject");
+  });
+
+  describe("a task under a made-up tenant", () => {
+    /** The agent numbers its direct answers from 1 in each conversation. */
+    const numbered = (contextId?: string): JsonValue => ({ message: { messageId: "1", role: "ROLE_AGENT", ...(contextId ? { contextId } : {}), parts: [{ text: "Noted" }] } });
+
+    it.each(["this", "the previous"] as const)("counts everybody who got a direct answer with the same ID in its conversation, and nobody from another, whom %s release stored", async (release) => {
+      const id = `numbers-${release.split(" ").at(-1)}`, contextId = `ctx-${id}`;
+      const says = async (who: PersonActor, tenant: string, to: { contextId?: string; taskId?: string }, answer = numbered()) => { const command = await w.send(who, "delete everything", { tenant, ...to }); await w.run(answer); return command; };
+      // Three rows have the ID "1", two of them in this conversation: the agent does not tell the tenants apart, but the answers are stored under each.
+      const direct = [await says(w.bob, "made-up", { contextId }), await says(w.carol, "", { contextId }), await says(w.admin, "made-up", { contextId: `${contextId}-other` })];
+      if (release !== "this") for (const command of direct) await older(command.id);
+      await says(w.alice, "made-up", { contextId }, asking(id)); await w.observe(asking(id), { tenant: "made-up" });
+      expect(await w.orm.em.fork().count(TaskEntity, { remoteTaskId: id })).toBe(1);
+      expect([await requestsOn(id), await w.contributors(id)]).toEqual([["pending"], ["bob: sender", "carol: sender", "alice: starter"]]);
+      await w.decide(w.admin, await w.latest(id), "approve"); await w.run(working(id)); await says(w.alice, "", { contextId }, working(`${id}-beside`, contextId));
+      // A message that names the task belongs to it alone, also when the answer has the ID of an earlier one and its row is used again.
+      const dora = await w.operator(`dora-${release}`);
+      const named = await says(dora, "made-up", { taskId: id }, numbered(contextId));
+      expect(await w.command(named.id)).toMatchObject({ status: "succeeded", taskId: (await w.task(id)).id });
+      await w.observe(asking(id, "Next"), { tenant: "made-up" }); expect(await standing(dora, id)).toMatchObject({ mayDecide: false, barred: "sender" });
+      await w.observe(asking(`${id}-beside`, undefined, { contextId }));
+      expect(await standing(dora, `${id}-beside`)).toMatchObject({ mayDecide: true, mayEdit: false, barred: null });
+      for (const request of [id, `${id}-beside`]) await w.decide(w.admin, await w.latest(request), "reject");
+    });
+
+    it("is waited for by whoever lost an answer there under another tenant, until it was read", async () => {
+      await w.send(w.bob, "start", { tenant: "made-up" }); await w.run(working("tenant-lost"));
+      const lost = await w.send(w.alice, "delete everything", { taskId: "tenant-lost", tenant: "made-up" }); await older(lost.id); await w.run(broken());
+      for (const to of [{ taskId: "tenant-lost", tenant: "made-up" }, { contextId: "ctx-tenant-lost" }]) expect(await w.refused(w.alice, to), JSON.stringify(to)).toBe("approval_unknown");
+      await w.observe(working("tenant-lost", undefined, "TASK_STATE_COMPLETED"), { tenant: "made-up" });
+      expect(await w.refused(w.alice, { contextId: "ctx-tenant-lost" })).toBeUndefined(); await w.run(saying("Hello"));
+    });
+  });
+});
