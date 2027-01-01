@@ -137,7 +137,7 @@ export interface NotSentRow { id: string; name: string; what: string; errorCode:
  * channels of the organization, and holds them until that transaction ends. So these methods may follow each other in one transaction in any
  * order, and two transactions never wait for each other. Keep such a transaction short: nothing is sent in the meantime.
  *
- * `heard`, `claim`, `claimCheck` and the three methods of the listener lock less. None of the others may follow them in the same transaction.
+ * `heard`, `claim`, `claimCheck`, `deleteOld` and the three methods of the listener lock less. None of the others may follow them in the same transaction.
  */
 export interface ChannelRepository {
   list(organizationId: string): Promise<ChannelRecord[]>;
@@ -202,7 +202,7 @@ export interface ChannelRepository {
   /** Fenced by the lease owner. After a lost lease only the message reference is kept, and nothing else is written; not even that when the channel was forgotten. `sent` goes back to waiting when the card changed meanwhile. */
   settle(owner: string, delivery: DeliveryRecord, settlement: Settlement, now: Date): Promise<Settled>;
   byClickKey(channelId: string, clickKey: string): Promise<DeliveryRecord | undefined>;
-  /** After a press: this card first, with the reason if it did not count, and a copy we did not know. `refreshRequest` may follow. */
+  /** After a press: this card first, with the reason if it did not count, and a copy we did not know. A `refreshRequest` in the same transaction clears the reason, so it comes first. */
   answered(deliveryId: string, reply: ClickRefusal | null, copy: MessageRef | null, now: Date): Promise<void>;
   told(organizationId: string, requestId: string): Promise<ToldRow[]>;
   /** What was given up, newest first. */
