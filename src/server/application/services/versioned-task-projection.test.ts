@@ -173,6 +173,14 @@ describe("a person's message with the ID of a question of the agent", () => {
     expect(replayTaskLedger(task, "Agent", ledger(sent("1"), asks("2"), sent("2"))).state.lastUser).toBe("2");
   });
 
+  it("leaves a trace on the question, because whoever sent it may have started the work", () => {
+    const marked = (...events: JsonValue[]) => reduceTaskLedger(task, "Agent", ledger(...events)).messages.filter((message) => message.alsoUser).map((message) => message.id);
+    // Sent before the question or after it, known only from the history, and still there after the next read and in new words.
+    for (const events of [[sent("2"), asks("2")], [asks("2"), sent("2")], [asks("2", { history: [person("2")] })], [asks("2", { history: [person("2")] }), asks("2", { text: "another question" })], [asks("2"), asks("2", { history: [person("2")] })]])
+      expect(marked(...events), JSON.stringify(events)).toEqual(["2"]);
+    expect(marked(sent("1"), asks("2", { history: [person("1")] }), sent("3"))).toEqual([]);
+  });
+
   it("does not bring back an old question that arrives late", () => {
     const late = (id: string, state = "TASK_STATE_INPUT_REQUIRED"): JsonValue => ({ statusUpdate: { taskId: "remote", status: { state, timestamp: new Date(2000).toISOString(), message: agent(id) } } });
     expect(thread(sent("1"), sent("2"), asks("3", { second: 3 }), late("2"))).toEqual(["text 1", "text 2", "*question 3"]);

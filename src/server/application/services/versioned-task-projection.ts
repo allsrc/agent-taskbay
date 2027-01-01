@@ -96,6 +96,7 @@ export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: Task
   const prompt = object(status.message);
   // Where one event has two messages under one ID, of a person and of the agent, the later one is meant.
   const byUser = new Map(messages.map(({ id, message }) => [id, isUser(message.role)]));
+  const ofBoth = new Set(messages.flatMap(({ id, message }) => (isUser(message.role) && !byUser.get(id) ? [id] : [])));
   const current = messages.flatMap(({ id, message }) => {
     const user = isUser(message.role), known = work.message(id);
     if (user !== byUser.get(id)) return [];
@@ -103,6 +104,7 @@ export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: Task
     // it takes the place of their text whatever the clocks say, and no text of theirs takes its place.
     if (user && known?.role === "agent" && known.fromStatus) {
       if (kind === "message") work.state.lastUser = id; // It begins a turn. Without one, an agent that asks the same again would seem to repeat itself.
+      if (!known.alsoUser) work.putMessage({ ...known, alsoUser: true });
       return [];
     }
     const overText = !user && known?.role === "user";
@@ -112,9 +114,9 @@ export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: Task
     const clock = stamp === -Infinity ? row.receivedAt.getTime() : stamp;
     if (!work.tick(id, clock, overText && fromStatus)) return [];
     if (user) work.state.turn = id;
-    return [{ id, message: { ...message, role: user ? "ROLE_USER" : "ROLE_AGENT", messageId: id }, fromStatus }];
+    return [{ id, message: { ...message, role: user ? "ROLE_USER" : "ROLE_AGENT", messageId: id }, fromStatus, alsoUser: overText || ofBoth.has(id) }];
   });
-  for (const { id, message, fromStatus } of current) {
+  for (const { id, message, fromStatus, alsoUser } of current) {
     // What is stored of another author's message with this ID is not a part of this one.
     const seen = work.message(id)?.role === (isUser(message.role) ? "user" : "agent");
     const next = projectTaskEvent(work.viewOf(seen ? [id] : [], []), json({ message }), receivedAt, id, false);
@@ -123,6 +125,7 @@ export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: Task
     // that later arrives on a stream, push or command reply was received live after all. Taskbay's own re-reads do not count as live.
     if (!seen && context.historyRefresh === true && !fromStatus) projected.origin = "agent-history";
     else if (seen && projected.origin && row.source !== "reconcile") delete projected.origin;
+    if (alsoUser) projected.alsoUser = true;
     if (fromStatus) {
       projected.fromStatus = true;
       if (state) projected.statusState = state;

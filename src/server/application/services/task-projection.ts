@@ -48,7 +48,7 @@ export function projectTaskEvent(base: DurableTaskView, event: JsonValue, receiv
       referenceTaskIds: Array.isArray(raw.referenceTaskIds) ? raw.referenceTaskIds.map(String) : undefined,
       fromStatus,
       statusState: statusMessageId !== undefined && statusMessageId === raw.messageId && typeof status.state === "string" ? status.state : known?.statusState,
-      ...(known?.origin ? { origin: known.origin } : {}),
+      ...(known?.origin ? { origin: known.origin } : {}), ...(known?.alsoUser ? { alsoUser: true } : {}),
     };
     messages.set(id, message);
   }
