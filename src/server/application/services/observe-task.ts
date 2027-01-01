@@ -80,17 +80,19 @@ export class ObserveTaskService {
     if (!agent) throw new Error("Unknown agent in organization.");
     const { subject, kind, remoteTaskId } = eventSubject(input.event);
     if (kind !== "message" && !remoteTaskId) throw new Error("Task observation requires a remote task ID.");
-    const now = this.clock.now();
+    const found = this.clock.now();
     const contextId = String(subject.contextId || object(input.userMessage).contextId || "");
     const task = await this.tasks.getOrCreate({
       id: remoteTaskId ? randomUUID() : typeof subject.messageId === "string" && subject.messageId ? await this.directId(input, subject.messageId, contextId) : input.directThreadId,
       organizationId: input.organizationId, agentId: input.agentId, tenant: input.tenant,
       remoteTaskId: remoteTaskId || null, remoteContextId: contextId || null,
       kind: remoteTaskId ? "task" : "message", state: remoteTaskId ? "TASK_STATE_UNSPECIFIED" : "MESSAGE_ONLY",
-      title: null, skillId: input.skillId ?? null, ownerUserId: null, ownerTeamId: null, createdAt: now, remoteCreatedAt: null,
-      updatedAt: now, remoteUpdatedAt: null, terminalAt: null, version: 1, contentJson: {},
-      ...(input.origin === "discovered" ? { origin: "discovered" as const, discoveredAt: now, trackedByUserId: input.trackedByUserId ?? null } : {}),
+      title: null, skillId: input.skillId ?? null, ownerUserId: null, ownerTeamId: null, createdAt: found, remoteCreatedAt: null,
+      updatedAt: found, remoteUpdatedAt: null, terminalAt: null, version: 1, contentJson: {},
+      ...(input.origin === "discovered" ? { origin: "discovered" as const, discoveredAt: found, trackedByUserId: input.trackedByUserId ?? null } : {}),
     }, false);
+    // Events of one task wait for each other up to here. So what is stored later has the later time too, and whoever asks what the agent said until a moment gets all of it.
+    const now = this.clock.now();
     // A message without a skill needs access to the whole agent, so an answer about a task of one skill crosses nothing.
     if (input.source === "command_response" && input.skillId && input.skillId !== task.skillId)
       throw new Error("Agent response crossed a task skill boundary.");

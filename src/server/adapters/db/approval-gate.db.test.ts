@@ -7,6 +7,7 @@ import type { JsonValue } from "../../domain/persistence-model";
 import { startAgUiRun } from "../../runtime/ag-ui";
 import { acceptCommand, createCommandDispatcher, waitForCommand } from "../../runtime/commands";
 import { readConversationApprovals, readDecision } from "../../runtime/decisions";
+import { createTaskObserver } from "../../runtime/task-persistence";
 import { createAuditService } from "../../runtime/audit";
 import { createNotificationFanout } from "../../runtime/notification-delivery";
 import { listInbox } from "../../runtime/notifications";
@@ -319,6 +320,20 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     expect((await held(execution!.commandId)).lastError).toContain(OTHER);
   });
 
+  // PGlite has one connection, so only PostgreSQL can have two events at the same moment.
+  it.runIf(postgres)("notices them also when they arrive at the moment in which the request opens", async () => {
+    await w.send(w.alice, "start"); await w.run(working("same-moment"));
+    const ask = (text: string) => { const event = asking("same-moment", "Delete it", { messageId: "same-moment-ask" }) as { task: { status: { message: { parts: JsonValue[] } } } }; event.task.status.message.parts[0] = { text }; return event as unknown as JsonValue; };
+    const observe = (text: string, onObserved?: () => Promise<void>) => createTaskObserver({ organizationId: w.org, agentId: w.agentId, sessionId: randomUUID(), requestId: randomUUID(), source: "stream" }, { ...w.options, sourceKey: randomUUID(), onObserved })(ask(text));
+    const waiting = () => w.orm.em.fork().getConnection().execute<unknown[]>("select pid from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'");
+    let stored = () => {}; const isStored = new Promise<void>((resolve) => { stored = resolve; });
+    const first = observe("Delete the copy?", async () => { stored(); await vi.waitFor(async () => expect(await waiting()).toHaveLength(1), { timeout: 20_000, interval: 20 }); });
+    await isStored; // Not in the callback: whatever starts there runs in the same transaction.
+    await Promise.all([first, observe("Delete the original?")]);
+    const { execution } = await w.decide(w.bob, await w.latest("same-moment"), "approve"); await w.run(working("same-moment"));
+    expect((await held(execution!.commandId)).lastError).toContain(OTHER);
+  }, 60_000);
+
   it("delivers a person's text for the question that stood there when they wrote it, however often the agent repeats it", async () => {
     const ask = () => w.observe(question("stood", "Which drive?"));
     await ask(); const proposal = await w.propose(w.alice, "stood", "The first one"); await ask();
@@ -576,6 +591,8 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
   });
 
   it.runIf(postgres)("lets people send, agents ask and reviewers decide at the same time without a deadlock", async () => {
+    const stuck = () => w.orm.em.fork().count(TaskCommandEntity, { status: { $in: ["pending", "dispatching", "uncertain"] } as never, idempotencyKey: { $like: "decision:%" } });
+    const before = await stuck(); // Other tests here lose an answer on purpose.
     for (let round = 0; round < 50; round++) {
       const id = `race-${round}`;
       await w.observe(asking(id));
@@ -588,7 +605,6 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
       for (const result of settled) if (result.status === "rejected") expect((result.reason as { status?: number }).status, String(result.reason)).toBeTypeOf("number");
     }
     while (await w.run(saying("done"))) { /* Whatever the last rounds left. */ }
-    const stuck = await w.orm.em.fork().count(TaskCommandEntity, { status: { $in: ["pending", "dispatching", "uncertain"] } as never, idempotencyKey: { $like: "decision:%" } });
-    expect(stuck).toBe(0);
+    expect(await stuck() - before).toBe(0);
   }, 120_000);
 });
