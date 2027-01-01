@@ -87,9 +87,9 @@ export const actionLabel = (action: ProposedAction) => rendererFor(action).label
 export const isActionValid = (action: ProposedAction) => rendererFor(action).isValid(action);
 export function ProposedActionView({ action }: { action: ProposedAction }) { return <>{rendererFor(action).view(action)}</>; }
 export const actionTexts = (action: ProposedAction) => rendererFor(action).texts(action);
-/** The exact action, wherever somebody decides on it. The title and the summary are read together with it, so a character in one can mislead about all. */
-export function ActionToDecide({ action, request: { title, summary } }: { action: ProposedAction; request: Pick<DecisionRequestView, "title" | "summary"> }) {
-  return <><ProposedActionView action={action} /><ReadingOrder texts={[["Title", title], ["Summary", summary], ...actionTexts(action)]} /></>;
+/** Belongs under the exact action wherever somebody decides on it. The title and the summary are read together with it, so a character in one can mislead about all. */
+export function ActionInOrder({ action, request: { title, summary }, className }: { action: ProposedAction; request: Pick<DecisionRequestView, "title" | "summary">; className?: string }) {
+  return <ReadingOrder className={className} texts={[["Title", title], ["Summary", summary], ...actionTexts(action)]} />;
 }
 export function ProposedActionEditor(props: { action: ProposedAction; onChange: (action: ProposedAction) => void; disabled?: boolean; id: string }) {
   return <>{rendererFor(props.action).editor(props)}</>;

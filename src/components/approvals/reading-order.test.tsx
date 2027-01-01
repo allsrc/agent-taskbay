@@ -1,9 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { ProposedAction } from "@/shared/decision-types";
-import { ActionToDecide } from "./proposed-action";
+import { ActionInOrder } from "./proposed-action";
 
-const note = (action: ProposedAction, { title = "Change the limit", summary = "" } = {}) => renderToStaticMarkup(<ActionToDecide action={action} request={{ title, summary }} />).split('data-testid="reading-order"')[1];
+const note = (action: ProposedAction, { title = "Change the limit", summary = "" } = {}) => renderToStaticMarkup(<ActionInOrder action={action} request={{ title, summary }} />).split('data-testid="reading-order"')[1];
 /** The texts that are shown once more, in the order of their characters. */
 const inOrder = (...args: Parameters<typeof note>) => [...(note(...args) ?? "").matchAll(/<p class="text-xs">([^<]*)<\/p><bdo dir="ltr"[^>]*>([^<]*)<\/bdo>/g)].map(([, label, text]) => [label, text]);
 const message = (text: string, data?: Record<string, unknown>): ProposedAction => ({ kind: "send_message", text, ...(data ? { data } : {}) });

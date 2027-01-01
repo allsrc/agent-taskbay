@@ -34,6 +34,7 @@ it("does not open an approval that nobody could ever give, because it would hold
   await open([person("Ada", "requester"), person("Bob", "sender")]);
   expect(document.body.textContent).toContain("Nobody is left who may approve it");
   expect(document.body.textContent).toContain("Cancel the task and start a new conversation");
+  expect(document.body.textContent).not.toContain("Someone else must decide it");
   expect(submit().disabled).toBe(true);
   expect(reads, "about the proposal, not about a request that is open already").toContain("/api/reviewers?taskId=t&for=proposal");
 });

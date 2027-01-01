@@ -19,7 +19,7 @@ export function barText({ barred, likely, nobodyLeft }: { barred: BarReason } & 
 }
 
 /** Why someone who may decide may not change the text: it would reach the other work like a message of theirs. */
-export const NO_EDIT_TEXT = "Other work that you had a part in waits for an approval in this conversation, or may do so, so you cannot change the text. You can approve it as it is, reject it or ask for changes.";
+export const NO_EDIT_TEXT = "You cannot change the text: other work that you had a part in waits for an approval in this conversation, or may wait for one. You can approve it as it is, reject it, or ask for changes.";
 
 /** The ordinary case. */
 export const BAR_TEXT: Record<BarReason, string> = { requester: barText({ barred: "requester" }), author: barText({ barred: "author" }), starter: barText({ barred: "starter" }), sender: barText({ barred: "sender" }) };

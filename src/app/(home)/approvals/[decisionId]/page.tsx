@@ -8,7 +8,7 @@ import { Page, PageMessage, ScreenFailed } from "@/components/console/page";
 import { Callout } from "@/components/patterns/data-display";
 import { DecisionStatusChip, RiskChip } from "@/components/approvals/badges";
 import { DecisionButton } from "@/components/approvals/decision-button";
-import { ActionToDecide, actionLabel, actionTexts, isActionValid, ProposedActionEditor, ProposedActionView } from "@/components/approvals/proposed-action";
+import { ActionInOrder, actionLabel, actionTexts, isActionValid, ProposedActionEditor, ProposedActionView } from "@/components/approvals/proposed-action";
 import { ReadingOrder } from "@/components/approvals/reading-order";
 import { useDecision } from "@/components/approvals/use-decision";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -134,7 +134,8 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
         <div className="space-y-4 2xl:col-span-2">
         <InfoCard label={`Proposed action · revision ${current.number}`}>
           <p className="text-muted-foreground mb-2 text-xs">{actionLabel(current.action)}</p>
-          <ActionToDecide action={current.action} request={request} />
+          <ProposedActionView action={current.action} />
+          <ActionInOrder action={current.action} request={request} />
           <div className="text-muted-foreground mt-4 space-y-1 border-t pt-3 text-xs">
             {mayDecide && <p>Approving sends exactly this content, once.</p>}
             <p data-testid="origin">

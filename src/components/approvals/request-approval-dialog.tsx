@@ -132,7 +132,7 @@ export function RequestApprovalDialog({ taskId, open, onOpenChange, onCreated }:
             <option value="">Anyone with access</option>
             {people.map((reviewer) => <option key={reviewer.membershipId} value={reviewer.membershipId} disabled={reviewer.barred !== null}>{reviewerLabel(reviewer)}</option>)}
           </NativeSelect>
-          {people.some((reviewer) => reviewer.self && reviewer.barred) && <p className="text-muted-foreground text-xs">Someone else must decide it. You can withdraw it.</p>}</div>
+          {!nobodyLeft && people.some((reviewer) => reviewer.self && reviewer.barred) && <p className="text-muted-foreground text-xs">Someone else must decide it. You can withdraw it.</p>}</div>
         {error && <p role="alert" className="text-danger text-sm">{error}</p>}
       </form>
     </ResponsiveDialog>
