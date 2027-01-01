@@ -57,6 +57,14 @@ onEachDatabase("rules about approvals that meet", (open) => {
       await w.decide(w.carol, await w.latest("no"), "reject");
     });
 
+    it("does not take the place of a reply that somebody proposed after it was rejected", async () => {
+      await w.decide(w.bob, await w.start(w.alice, "instead"), "reject");
+      const proposal = await w.propose(w.alice, "instead", "Only the copy"); await w.observe(asking("instead"));
+      expect(await requestsOn("instead")).toEqual(["rejected", "pending"]);
+      await w.decide(w.carol, proposal, "approve"); await w.run(working("instead"));
+      expect(w.delivered.at(-1)).toMatchObject({ text: "Only the copy" });
+    });
+
     it("stays closed after somebody tried to cancel the task, because that says nothing to the agent", async () => {
       await w.decide(w.bob, await w.start(w.alice, "kept-on"), "reject");
       await acceptCommand(w.carol, w.agentId, { action: "cancelTask", taskId: "kept-on" }, randomUUID(), w.options); await pause(); await w.run(asking("kept-on")); await w.observe(asking("kept-on"));

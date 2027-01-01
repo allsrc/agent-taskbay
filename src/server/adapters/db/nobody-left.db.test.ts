@@ -92,6 +92,16 @@ onEachDatabase("when nobody is left who may approve", (open) => {
     expect(await standing(w.bob, proposal)).toMatchObject({ mayDecide: true });
   });
 
+  it("looks at the people of each skill by themselves", async () => {
+    for (const who of [w.admin, w.bob, w.carol]) { await w.send(who, "hello", { contextId: "ctx-skills" }); await w.run(saying("Hello", "ctx-skills")); }
+    const frank = await w.person("frank"); await w.grant(frank, "other");
+    const requests = [];
+    for (const skillId of ["public", "other"]) { await w.observe(working(`skill-${skillId}`, "ctx-skills"), { skillId }); requests.push(await w.propose(w.alice, `skill-${skillId}`, "Yes")); }
+    const { decisions } = await inConversation(w.alice, requests[0]);
+    expect(requests.map(({ id }) => decisions.find((decision) => decision.id === id)!.viewer!.nobodyLeft ?? false)).toEqual([true, false]);
+    await w.enabled(frank, false);
+  });
+
   it("asks for the people once, however many approvals are open in a conversation", async () => {
     const count = async (taskId: string) => {
       const execute = vi.spyOn(w.orm.em.getConnection().constructor.prototype as { execute: (...args: unknown[]) => unknown }, "execute");

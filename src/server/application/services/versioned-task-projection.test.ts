@@ -164,13 +164,19 @@ describe("a person's message with the ID of a question of the agent", () => {
     expect(thread(sent("1"), sent("2"), asks("2", { second: 1.5, history }), asks("2", { second: 1.5, history }))).toEqual(["text 1", "*question 2"]);
     // An ID two questions ahead: the first question does not come after the second.
     expect(thread(sent("1"), asks("q1"), sent("q3"), asks("q2"), sent("2"), asks("q3"))).toEqual(["text 1", "*question q1", "*question q2", "text 2", "*question q3"]);
+    // What the agent says without asking is an ordinary message, and there the clock decides.
+    const says = (second: number): JsonValue => ({ task: { id: "remote", history: [agent("2", "by the way")], status: { state: "TASK_STATE_WORKING", timestamp: new Date(second * 1000).toISOString() } } });
+    expect([thread(sent("2"), says(0.5)), thread(sent("2"), says(1.5))]).toEqual([["text 2"], ["by the way"]]);
     const question = reduceTaskLedger(task, "Agent", ledger(sent("2"), asks("2"))).messages[0];
     expect([question.metadata, question.timestamp]).toEqual([undefined, new Date(2000).toISOString()]);
   });
 
   it("does not take the place of a question that is there already, and still begins a turn", () => {
     expect(thread(sent("1"), asks("2"), sent("2"))).toEqual(["text 1", "*question 2"]);
-    expect(replayTaskLedger(task, "Agent", ledger(sent("1"), asks("2"), sent("2"))).state.lastUser).toBe("2");
+    const lastUser = (...events: JsonValue[]) => replayTaskLedger(task, "Agent", ledger(...events)).state.lastUser;
+    expect(lastUser(sent("1"), asks("2"), sent("2"))).toBe("2");
+    // So does one that takes the place of what the agent said without asking.
+    expect(lastUser({ message: { ...agent("1"), taskId: "remote" } }, sent("2"), sent("1"))).toBe("1");
   });
 
   it("leaves a trace on the question, because whoever sent it may have started the work", () => {
