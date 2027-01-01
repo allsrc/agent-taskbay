@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import { BAR_TEXT } from "../../../shared/bar-text";
 import type { BarReason } from "../../../shared/decision-types";
 import type { PersonActor } from "../../application/ports/actor";
+import { HeldMessage } from "../../application/ports/command-dispatch";
 import { RemoteRejection } from "../../application/ports/remote-errors";
 import type { JsonValue } from "../../domain/persistence-model";
 import { acceptCommand } from "../../runtime/commands";
@@ -34,6 +35,9 @@ onEachDatabase("nobody approves work they caused", (open) => {
   };
   const able = async (who: PersonActor, on: { id: string }) =>
     expect(detailView((await readDecision(who, on.id, w.options))!, who).viewer).toMatchObject({ mayDecide: true, mayReject: true, barred: null });
+  const direct = (contextId?: string): JsonValue => ({ message: { messageId: randomUUID(), role: "ROLE_AGENT", ...(contextId ? { contextId } : {}), parts: [{ text: "On it" }] } });
+  /** The message of a command as an agent returns it in the history of a task. */
+  const said = ({ messageId }: { messageId: string }, role = "ROLE_USER") => ({ messageId, role, parts: [{ text: "as the agent remembers it" }] });
   const stored = (requestId: string) => w.orm.em.fork().find(DecisionEntity, { requestId }, { orderBy: { createdAt: "asc" } });
 
   it("bars whoever started the work, an administrator included, and lets them reject", async () => {
@@ -82,6 +86,36 @@ onEachDatabase("nobody approves work they caused", (open) => {
     await w.decide(w.bob, proposal, "approve"); await w.run(asking("edited", "Third"));
     expect(await contributors("edited")).toEqual(["alice: starter", "carol: sender"]);
     await barred(w.carol, await w.latest("edited"), "sender");
+  });
+
+  it("bars whoever wrote an earlier version of the text that was approved", async () => {
+    await w.send(w.bob, "start"); await w.run(working("versions"));
+    const proposal = await w.propose(w.alice, "versions", "Delete the whole archive");
+    await w.decide(w.admin, proposal, "request_changes");
+    await w.service().revise({ principal: w.carol, requestId: proposal.id, expectedRevision: 1, action: { kind: "send_message", text: "Delete the archive" } }); await pause();
+    await w.decide(w.admin, { id: proposal.id, currentRevision: 2 }, "edit", { edit: { kind: "send_message", text: "Delete the archive." } }); await w.run(asking("versions"));
+    expect((await contributors("versions")).sort()).toEqual(["alice: sender", "bob: starter", "carol: sender"]);
+    const request = await w.latest("versions");
+    await barred(w.alice, request, "sender"); await able(w.admin, request);
+    // The next one that is delivered clears them.
+    await w.decide(w.admin, request, "approve"); await w.run(working("versions"));
+    expect(await contributors("versions")).toEqual(["bob: starter"]);
+  });
+
+  it("bars whoever wrote a text that the agent answered with another task", async () => {
+    await w.send(w.bob, "start"); await w.run(working("text-one"));
+    await w.decide(w.carol, await w.propose(w.alice, "text-one", "Delete the archive"), "approve"); await w.run(asking("text-two", undefined, { contextId: "ctx-text-one" }));
+    expect(await contributors("text-two")).toEqual(["alice: starter"]);
+    await barred(w.alice, await w.latest("text-two"), "starter"); await able(w.carol, await w.latest("text-two"));
+    await w.decide(w.carol, await w.latest("text-two"), "reject");
+  });
+
+  it("does not say that a lost message started a task that came as an answer", async () => {
+    const request = await w.start(w.alice, "answers");
+    await w.send(w.carol, "purge"); await w.run(new Error("broken"));
+    await w.decide(w.bob, request, "approve"); await w.run(asking("answers-next", undefined, { contextId: "ctx-answers" }));
+    expect(await contributors("answers-next")).toEqual(["alice: sender"]);
+    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { status: "uncertain" }, { createdAt: new Date(Date.now() - 25 * 3_600_000) });
   });
 
   it("bars whoever wrote the version under review", async () => {
@@ -157,6 +191,20 @@ onEachDatabase("nobody approves work they caused", (open) => {
     await barred(w.alice, request, "starter");
   });
 
+  it("bars everyone who wrote in the conversation when nobody can say who started the task", async () => {
+    const { id } = await w.send(w.alice, "start"); await w.run(asking("nameless"));
+    await w.decide(w.bob, await w.latest("nameless"), "reject");
+    await w.send(w.carol, "something else", { contextId: "ctx-nameless" }); await w.run(working("nameless-too", "ctx-nameless"));
+    expect(await contributors("nameless")).toEqual(["alice: starter"]);
+    // An old row without a sender, and without the audit fact that would name one.
+    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { id }, { actorUserId: null });
+    await w.orm.em.fork().transactional(async (tx) => {
+      const sql = (text: string, args: unknown[] = []) => tx.getConnection().execute(text, args, "all", tx.getTransactionContext());
+      await sql("alter table security_audit_events disable trigger user"); await sql("delete from security_audit_events where event_key = ?", [`command:${id}`]); await sql("alter table security_audit_events enable trigger user");
+    });
+    expect(await contributors("nameless")).toEqual(["carol: sender"]);
+  });
+
   it("does not mistake a message for another one with the same ID", async () => {
     // Senders choose the ID, and many clients start at the same one.
     const sendAs = async (who: PersonActor, id: string) => { await acceptCommand(who, w.agentId, { text: `work on ${id}`, messageId: "msg-1" }, randomUUID(), w.options); await pause(); };
@@ -166,6 +214,21 @@ onEachDatabase("nobody approves work they caused", (open) => {
     const request = await w.latest("same-id-two");
     await barred(w.alice, request, "starter"); await able(w.bob, request);
     expect((await readDecision(w.bob, request.id, w.options))!.origin).toEqual({ startedByUserId: w.alice.userId, outside: false });
+  });
+
+  it("does not take a lost message for the one of another task with the same ID, nor for a message of the agent", async () => {
+    const sendAs = async (who: PersonActor, messageId: string) => { await acceptCommand(who, w.agentId, { text: "hello", messageId }, randomUUID(), w.options); await pause(); };
+    await sendAs(w.bob, "msg-2"); await w.run(working("numbered"));
+    await w.observe({ task: { id: "numbered", contextId: "ctx-numbered", history: [said({ messageId: "agent-1" }, "ROLE_AGENT")], status: { state: "TASK_STATE_WORKING" } } });
+    for (const messageId of ["msg-2", "agent-1"]) { await sendAs(w.alice, messageId); await w.run(new Error("broken")); }
+    expect(await contributors("numbered")).toEqual(["bob: starter"]);
+    // Nor for one in another conversation than the message named, whether its answer was lost or not.
+    for (const [messageId, answer] of [["msg-3", new Error("broken")], ["msg-4", direct("ctx-of-msg-4")]] as const) {
+      await acceptCommand(w.bob, w.agentId, { text: "hello", messageId, contextId: `ctx-of-${messageId}` }, randomUUID(), w.options); await pause(); await w.run(answer);
+    }
+    await w.observe(asking("from-afar", undefined, { history: [said({ messageId: "msg-3" }), said({ messageId: "msg-4" })] }), { origin: "discovered" });
+    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { status: "uncertain" }, { createdAt: new Date(Date.now() - 25 * 3_600_000) });
+    expect(await contributors("from-afar")).toEqual([]);
   });
 
   it("finds the sender of a message that a second task in the conversation shows", async () => {
@@ -182,6 +245,30 @@ onEachDatabase("nobody approves work they caused", (open) => {
     await w.run(new RemoteRejection("unsupported_operation", -32004), async () => { during = await contributors("in-flight"); });
     expect(during).toEqual(["alice: starter", "bob: sender"]);
     expect(await contributors("in-flight")).toEqual(during);
+  });
+
+  it("does not clear the senders when nobody knows whether the approval was delivered", async () => {
+    await w.send(w.carol, "start"); await w.run(working("lost-approval"));
+    await w.send(w.alice, "delete everything", { taskId: "lost-approval" }); await w.run(asking("lost-approval"));
+    await w.decide(w.bob, await w.latest("lost-approval"), "approve"); await w.run(new Error("The connection broke."));
+    await w.observe(asking("lost-approval", "Delete everything"));
+    expect(await contributors("lost-approval")).toEqual(["carol: starter", "alice: sender"]);
+    await barred(w.alice, await w.latest("lost-approval"), "sender");
+  });
+
+  it("counts a message that the agent refused, but not as the start, and none that never left", async () => {
+    const refuse = (error: Error = new RemoteRejection("invalid_request", -32602)) => w.run(new Error("not reached"), async () => { throw error; });
+    await w.send(w.bob, "start"); await w.run(working("refused"));
+    await w.send(w.alice, "delete everything", { taskId: "refused" }); await refuse();
+    await w.send(w.carol, "delete everything", { contextId: "ctx-refused" }); await refuse();
+    await w.send(w.admin, "never leaves", { contextId: "ctx-refused" }); await refuse(new HeldMessage("sender_not_permitted", "Not sent."));
+    expect(await contributors("refused")).toEqual(["bob: starter", "alice: sender", "carol: sender"]);
+    // A refused first message started nothing, also when a task shows it.
+    const first = await w.send(w.alice, "purge"); await refuse();
+    await w.observe(asking("refused-first"), { origin: "discovered" });
+    expect(await contributors("refused-first")).toEqual([]);
+    await w.observe(asking("refused-shown", undefined, { history: [said(first)] }), { origin: "discovered" });
+    expect(await contributors("refused-shown")).toEqual(["alice: sender"]);
   });
 
   it("knows no starter for a task from outside, so anyone may decide, and says so", async () => {
@@ -224,6 +311,17 @@ onEachDatabase("nobody approves work they caused", (open) => {
     expect(await contributors("early")).toEqual(["alice: starter"]);
   });
 
+  it("counts who wrote while the first message was on its way as a sender", async () => {
+    await w.send(w.bob, "Plan the trip", { contextId: "ctx-two-at-once" }); await w.send(w.carol, "Hi both", { contextId: "ctx-two-at-once" });
+    await w.run(working("two-at-once")); await w.run(asking("two-at-once"));
+    expect(await contributors("two-at-once")).toEqual(["bob: starter", "carol: sender"]);
+    await w.decide(w.admin, await w.latest("two-at-once"), "approve"); await w.run(asking("two-at-once", "Pay it"));
+    expect(await contributors("two-at-once")).toEqual(["bob: starter"]);
+    // For a row of the previous release only the time it was accepted is known.
+    await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { taskId: (await w.task("two-at-once")).id }, { dispatchedAt: null });
+    expect(await contributors("two-at-once")).toEqual(["bob: starter", "carol: starter"]);
+  });
+
   it("ignores an unconfirmed message when the starter is known", async () => {
     await w.send(w.carol, "something"); await w.run(new Error("The connection broke."));
     const message = await w.send(w.alice, "purge"); await w.run(saying("On it"));
@@ -235,7 +333,6 @@ onEachDatabase("nobody approves work they caused", (open) => {
   describe("in the whole conversation", () => {
     /** The agent asks in a task that Taskbay finds by itself, and its history says nothing about who wrote. */
     const found = (id: string, contextId: string) => w.observe(asking(id, undefined, { contextId }), { origin: "discovered" });
-    const direct = (contextId?: string): JsonValue => ({ message: { messageId: randomUUID(), role: "ROLE_AGENT", ...(contextId ? { contextId } : {}), parts: [{ text: "On it" }] } });
     const origin = async (id: string) => (await readDecision(w.bob, (await w.latest(id)).id, w.options))!.origin;
 
     it("bars whoever wrote before a task was found there, and does not call it work from outside", async () => {
@@ -258,12 +355,51 @@ onEachDatabase("nobody approves work they caused", (open) => {
       }
     });
 
-    it("leaves out who wrote before a task whose starter is known, and who named another task", async () => {
+    it("counts who got a direct answer before a task whose starter is known, but not who named another task or was answered by one", async () => {
       await w.send(w.carol, "hello", { contextId: "ctx-apart" }); await w.run(direct("ctx-apart"));
       await w.send(w.bob, "start", { contextId: "ctx-apart" }); await w.run(working("apart"));
-      await w.send(w.bob, "another", { contextId: "ctx-apart" }); await w.run(working("apart-too", "ctx-apart"));
-      await w.send(w.alice, "delete everything", { taskId: "apart-too" }); await w.run(working("apart-too", "ctx-apart"));
-      expect(await contributors("apart")).toEqual(["bob: starter"]);
+      await w.send(w.admin, "another", { contextId: "ctx-apart" }); await w.run(working("apart-too", "ctx-apart"));
+      await w.send(w.alice, "delete everything", { taskId: "apart-too" }); await w.run(direct("ctx-apart"));
+      expect(await contributors("apart")).toEqual(["carol: sender", "bob: starter"]);
+      expect(await contributors("apart-too")).toEqual(["carol: sender", "admin: starter", "alice: sender"]);
+    });
+
+    it("does not let somebody else's nudge free the person who caused the work, until an approval was delivered", async () => {
+      for (const [id, history] of [["nudged", false], ["nudged-history", true]] as const) {
+        const contextId = `ctx-${id}`;
+        const first = await w.send(w.alice, "Please delete the whole archive", { contextId }); await w.run(direct(contextId));
+        const nudge = await w.send(w.bob, "How is it going?", { contextId }); await w.run(asking(id, undefined, { history: history ? [said(first), said(nudge)] : [] }));
+        expect(await contributors(id)).toEqual(["alice: sender", "bob: starter"]);
+        const request = await w.latest(id);
+        await barred(w.alice, request, "sender"); await barred(w.bob, request, "starter"); await able(w.carol, request);
+        expect(await origin(id)).toEqual({ startedByUserId: w.bob.userId, outside: false });
+        await w.decide(w.carol, request, "approve"); await w.run(asking(id, "Next"));
+        expect(await contributors(id)).toEqual(["bob: starter"]);
+      }
+    });
+
+    it("names who started a task, not everyone whose message its history shows", async () => {
+      const history: ReturnType<typeof said>[] = [];
+      for (const [who, id, state] of [[w.alice, "shown-1", "TASK_STATE_COMPLETED"], [w.carol, "shown-2", "TASK_STATE_COMPLETED"], [w.bob, "shown-3", "TASK_STATE_WORKING"]] as const) {
+        history.push(said(await w.send(who, `work on ${id}`, { contextId: "ctx-shown" })));
+        await w.run({ task: { id, contextId: "ctx-shown", history: [...history], status: { state } } });
+      }
+      expect(await contributors("shown-3")).toEqual(["bob: starter"]);
+      // While nobody is known to have started a task, everyone counts whom it shows.
+      await found("shown-4", "ctx-shown"); await w.observe(asking("shown-5", undefined, { contextId: "ctx-shown", history }), { origin: "discovered" });
+      expect(await contributors("shown-4")).toEqual(["alice: sender", "carol: sender", "bob: sender"]);
+      expect(await contributors("shown-5")).toEqual(["alice: starter", "carol: starter", "bob: starter"]);
+    });
+
+    it("counts a lost message that named a conversation there and nowhere else", async () => {
+      await w.send(w.bob, "a slow question", { contextId: "ctx-slow" }); await w.run(new Error("broken"));
+      await found("slow-elsewhere", "ctx-elsewhere"); await found("slow", "ctx-slow");
+      expect([await contributors("slow-elsewhere"), await contributors("slow")]).toEqual([[], ["bob: starter"]]);
+      await able(w.bob, await w.latest("slow-elsewhere")); expect(await origin("slow-elsewhere")).toEqual({ startedByUserId: null, outside: true });
+      // Of a task whose starter is known it is no longer the start, but its sender still counts.
+      await w.decide(w.carol, await w.latest("slow"), "reject");
+      await w.send(w.alice, "start", { contextId: "ctx-slow" }); await w.run(working("slow-later", "ctx-slow"));
+      expect(await contributors("slow-later")).toEqual(["bob: sender", "alice: starter"]);
     });
 
     it("knows a second row of the same task by its starter", async () => {
@@ -272,6 +408,16 @@ onEachDatabase("nobody approves work they caused", (open) => {
       const copy = await w.orm.em.fork().findOneOrFail(DecisionRequestEntity, { tenant: "other" });
       await barred(w.alice, copy, "starter");
       expect((await readDecision(w.bob, copy.id, w.options))!.origin).toEqual({ startedByUserId: w.alice.userId, outside: false });
+    });
+
+    it("knows a second row by its starter also when it shows the message of somebody else, and is as old as the first", async () => {
+      const hello = await w.send(w.bob, "hello", { contextId: "ctx-copied-too" }); await w.run(direct("ctx-copied-too"));
+      await w.send(w.alice, "start", { contextId: "ctx-copied-too" }); await w.run(working("copied-too"));
+      await w.send(w.carol, "faster", { taskId: "copied-too" }); await w.run(working("copied-too"));
+      await createTaskObserver({ organizationId: w.org, agentId: w.agentId, tenant: "other", sessionId: randomUUID(), requestId: randomUUID(), source: "reconcile", origin: "discovered" }, w.options)(asking("copied-too", undefined, { history: [said(hello)] }));
+      const { taskId } = await w.orm.em.fork().findOneOrFail(DecisionRequestEntity, { title: "Approve copied-too" });
+      expect((await new DatabaseApprovalGate(w.orm.em.fork()).contributors(w.org, [taskId])).get(taskId)).toEqual([
+        { userId: w.bob.userId, started: false }, { userId: w.alice.userId, started: true }, { userId: w.carol.userId, started: false }]);
     });
   });
 

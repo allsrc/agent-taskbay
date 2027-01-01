@@ -267,6 +267,20 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     expect(await refused(w.alice, { taskId: "unreachable" })).toBe("409 approval_unanswered");
   });
 
+  it("does not take an approval as given when its delivery was lost", async () => {
+    const question = asking("lost-delivery");
+    await w.send(w.alice, "start"); await w.run(question);
+    const request = await w.latest("lost-delivery");
+    const { execution } = await w.decide(w.bob, request, "approve"); await w.run(new Error("The connection broke."));
+    await w.observe(question); // The agent still asks the same.
+    expect([(await w.command(execution!.commandId)).status, (await w.latest("lost-delivery")).id, (await w.task("lost-delivery")).state]).toEqual(["uncertain", request.id, "TASK_STATE_INPUT_REQUIRED"]);
+    for (const [way, to] of [["task", { taskId: "lost-delivery" }], ["conversation", { contextId: "ctx-lost-delivery" }]] as const) expect(await refused(w.alice, to), way).toBe("409 approval_unanswered");
+    expect((await readConversationApprovals(w.alice, request.taskId, w.options))!.block).toMatchObject({ kind: "approval_unanswered", requests: [{ id: request.id }] });
+    // Somebody else may answer, and then it is answered for everyone.
+    expect(await refused(w.carol, { taskId: "lost-delivery" })).toBeUndefined(); await w.run(working("lost-delivery", undefined, "TASK_STATE_INPUT_REQUIRED"));
+    expect(await refused(w.alice, { taskId: "lost-delivery" })).toBeUndefined(); await w.run(working("lost-delivery"));
+  });
+
   it("tries again when the check itself fails, because nothing was sent", async () => {
     const request = await w.start(w.alice, "check-fails");
     const { execution } = await w.decide(w.bob, request, "approve");
