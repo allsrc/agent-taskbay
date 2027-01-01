@@ -26,6 +26,8 @@ export interface DecisionRepository {
   /** Persists status, assignment and current revision; revisions and decisions are never updated. */
   updateRequest(request: DecisionRequestRecord): Promise<DecisionRequestRecord>;
   listRequests(organizationId: string, filter: DecisionRequestFilter, limit: number): Promise<DecisionRequestRecord[]>;
+  /** The last request that the agent of this task opened, whatever became of it. */
+  newestFromAgent(organizationId: string, taskId: string): Promise<DecisionRequestRecord | undefined>;
   /** Open (pending or changes-requested) requests for a task, locked in id order. */
   lockActiveForTask(organizationId: string, taskId: string): Promise<DecisionRequestRecord[]>;
   dueForExpiry(now: Date, limit: number): Promise<DecisionRequestRecord[]>;

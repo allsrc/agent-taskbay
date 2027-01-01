@@ -10,6 +10,7 @@ import { readConversationApprovals, readDecision } from "../../runtime/decisions
 import { createAuditService } from "../../runtime/audit";
 import { createNotificationFanout } from "../../runtime/notification-delivery";
 import { listInbox } from "../../runtime/notifications";
+import { NOTIFICATION_TOPIC } from "../../application/ports/notifications";
 import { eventDigest } from "../../application/services/event-identity";
 import { IGNORED_AT_ENDS_ESCAPED, conversationKey } from "../../domain/conversation";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
@@ -454,6 +455,49 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     expect((await w.request(newer.id)).status).toBe("expired");
     // Nor may a caller take the key of a request that an agent will open.
     await expect(w.propose(w.alice, "replace", "x", { requestKey: `agent:${request.taskId}:m1` })).rejects.toMatchObject({ status: 400 });
+  });
+
+  /** Every request of the agent on a task by now, the newest last. `asking` makes a new message ID each time, as some agents do whenever they are read. */
+  const requestsOn = async (id: string) => (await w.orm.em.fork().find(DecisionRequestEntity, { taskId: (await w.task(id)).id, requesterUserId: null }, { orderBy: { createdAt: "asc" } })).map((request) => request.status);
+
+  it("lets somebody decide the request of an agent that has a new message ID on every read", async () => {
+    const request = await w.start(w.alice, "renewed");
+    const notices = () => w.orm.em.fork().count(OutboxMessageEntity, { topic: NOTIFICATION_TOPIC }), before = await notices();
+    for (let read = 0; read < 3; read++) await w.observe(asking("renewed"));
+    expect([await requestsOn("renewed"), await notices()]).toEqual([["pending"], before]);
+    // What Bob opened a while ago he can still approve, and the text is sent, also when the agent is read once more just before.
+    const { execution } = await w.decide(w.bob, request, "approve");
+    await w.observe(asking("renewed")); await w.run(working("renewed"), () => w.observe(asking("renewed")));
+    expect([(await w.command(execution!.commandId)).status, await requestsOn("renewed")]).toEqual(["succeeded", ["approved"]]);
+  });
+
+  it("lets the agent ask the same again only after somebody wrote to it, whatever became of its request", async () => {
+    await w.decide(w.bob, await w.start(w.alice, "once-more"), "reject"); await w.observe(asking("once-more"));
+    expect(await requestsOn("once-more")).toEqual(["rejected"]);
+    // A message that Taskbay held back says nothing to the agent.
+    const dave = await w.operator("dave"), stopped = await w.send(dave, "No", { taskId: "once-more" });
+    await w.enabled(dave, false); await w.run(working("once-more")); await held(stopped.id, "sender_not_permitted");
+    await w.observe(asking("once-more"));
+    expect(await requestsOn("once-more")).toEqual(["rejected"]);
+    // One that it answers with the same question does, and so does one whose answer was lost, by the name of the task or of its conversation.
+    await w.send(w.bob, "No, keep it", { taskId: "once-more" }); await w.run(asking("once-more"));
+    expect(await requestsOn("once-more")).toEqual(["rejected", "pending"]);
+    for (const [round, to] of [{ taskId: "once-more" }, { contextId: "ctx-once-more" }].entries()) {
+      await w.decide(w.bob, await w.latest("once-more"), "reject");
+      await w.send([w.carol, w.admin][round], "I said no", to); await w.run(new Error("The connection broke.")); await w.observe(asking("once-more"));
+      expect((await requestsOn("once-more")).slice(2), JSON.stringify(to)).toEqual([...Array(round).fill("rejected"), "pending"]);
+    }
+    await w.decide(w.admin, await w.latest("once-more"), "reject");
+  });
+
+  it("takes other words, another title or another risk for a new request", async () => {
+    const ask = (change: { text?: string; title?: string; risk?: string }) => { const event = asking("reworded") as { task: { status: { message: { parts: [{ text: string }, { data: { title: string; risk: string } }] } } } }; const [words, { data }] = event.task.status.message.parts;
+      words.text = change.text ?? words.text; data.title = change.title ?? data.title; data.risk = change.risk ?? data.risk; return event as unknown as JsonValue; };
+    await w.start(w.alice, "reworded");
+    for (const [count, change] of [{ text: "May I delete the original?" }, { title: "Something else" }, { risk: "low" }].entries()) {
+      await w.observe(ask(change)); await w.observe(ask(change));
+      expect(await requestsOn("reworded"), JSON.stringify(change)).toEqual([...Array(count + 1).fill("superseded"), "pending"]);
+    }
   });
 
   it("opens a request for a message with a very long ID, once", async () => {

@@ -2,8 +2,9 @@ import type { EntityManager } from "@mikro-orm/core";
 import { HELD_KINDS } from "../../application/ports/command-dispatch";
 import type { TaskCommandRepository } from "../../application/ports/persistence";
 import type { TaskCommandRecord } from "../../domain/persistence-model";
-import { contextSql } from "./conversation-sql";
+import { LANE_TOPIC, contextSql, laneSql } from "./conversation-sql";
 import { TaskCommandEntity } from "./entities";
+import { sentSql } from "./sent-sql";
 
 export class MikroOrmTaskCommandRepository implements TaskCommandRepository {
   constructor(private readonly entityManager: EntityManager) {}
@@ -55,6 +56,12 @@ export class MikroOrmTaskCommandRepository implements TaskCommandRepository {
         union all select id, projection_version from tasks where organization_id = ? and agent_id = ? and ${contextSql("remote_context_id")} = ${contextSql("?")}
       ) t join message_projections m on m.task_id = t.id and m.projection_version = t.projection_version and m.remote_message_id = ? limit 1`,
     [organizationId, taskId, organizationId, agentId, contextId, messageId])).length > 0;
+  }
+  async sentSince(taskId: string, moment: Date) {
+    const sent = `c.action = 'send' and ${sentSql("c")} and c.status <> 'dispatching' and coalesce(c.dispatched_at, c.created_at) >= ?`;
+    return (await this.query(`select 1 from task_commands c where c.task_id = ? and ${sent}
+      union all select 1 from tasks t join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = ${laneSql("t.agent_id", `coalesce(${contextSql("t.remote_context_id")}, t.remote_task_id)`)}
+        join task_commands c on c.id = q.aggregate_id and c.task_id is null where t.id = ? and ${sent} limit 1`, [taskId, moment, taskId, moment])).length > 0;
   }
   async answeredWith(organizationId: string, tenant: string, taskId: string) {
     return await this.entityManager.findOne(TaskCommandEntity, { taskId, organizationId, tenant, action: "send", status: "succeeded" }, { fields: ["id"] }) !== null;

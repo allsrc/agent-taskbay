@@ -130,6 +130,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - An approval said that a task was "started outside Taskbay" although someone in Taskbay had written in its conversation.
 - An agent could be connected twice by spelling its address differently. Agents that exist twice stay until you remove one.
 - The message about an agent address that is not allowed names the setting to change, `A2A_ALLOWED_AGENT_ORIGINS`.
+- An agent that makes a new message ID whenever it is read replaced its own request every 15 seconds, so nobody could decide it. The same question is now the same request until a message was sent to the task.
 - An approval request could be closed when a reviewer who could not see its task tried to decide it. One from an agent with very long message IDs was never opened.
 - Trying a decision again after a server error no longer makes a second decision. Text typed for one version of an approval is not carried over to a newer one.
 - Quick replies and form answers go to the task that asked, not to the one chosen under **Send to**. **Try again** sends a message to the same task as the first time.

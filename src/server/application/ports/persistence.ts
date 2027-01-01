@@ -167,6 +167,11 @@ export interface TaskCommandRepository {
   lockMessageId(organizationId: string, agentId: string, messageId: string): Promise<Array<{ command: TaskCommandRecord; contextIds: string[] }>>;
   /** Whether a message with this ID is stored in the task or in the conversation, whoever wrote it: a person, the agent, or another client of it. */
   messageStored(organizationId: string, agentId: string, messageId: string, where: { taskId: string | null; contextId: string | null }): Promise<boolean>;
+  /**
+   * Whether a message for this task was sent from this moment on: one that named it or was answered with it, or one that named only its conversation
+   * and got no answer. One that is still on its way does not count yet, and neither does one that never left.
+   */
+  sentSince(taskId: string, moment: Date): Promise<boolean>;
   /** Whether a message that went out under this tenant belongs to this task, because it named the task or was answered with it. */
   answeredWith(organizationId: string, tenant: string, taskId: string): Promise<boolean>;
   update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt" | "errorKind" | "taskId" | "dispatchedAt">): Promise<void>;
