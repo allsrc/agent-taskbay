@@ -175,7 +175,7 @@ function suite(open: (directory: string) => DatabaseConfig) {
       // Covered by their own tests: people and agents under administration.
       "access-administration", "agent-discovery", "agent-registry", "agent-settings", "extended-card",
       // Nobody is known yet, or no person's data is involved.
-      "identity", "sign-in", "rate-limit", "channels/config", "agent-credentials", "approval-policy", "artifact-store", "command-limits", "deployment", "health", "maintenance", "metrics", "push-config", "runtime-config", "schema-wait", "worker-report",
+      "identity", "sign-in", "rate-limit", "channels/config", "channels/list", "agent-credentials", "approval-policy", "artifact-store", "command-limits", "deployment", "health", "maintenance", "metrics", "push-config", "runtime-config", "schema-wait", "worker-report",
       // Parts of the functions in the table.
       "access", "agent-approvals", "reviewers", "shared-ports"];
     it("belongs to a file that the test below looks at, or that is listed here", async () => {
