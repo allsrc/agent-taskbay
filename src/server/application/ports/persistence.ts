@@ -161,10 +161,13 @@ export interface TaskCommandRepository {
   /** `send` commands for the agent and tenant created at or after `since` that did not succeed (their message may never have reached the task). Newest first. */
   listUnsettledSends(organizationId: string, agentId: string, tenant: string, since: Date, limit: number): Promise<TaskCommandRecord[]>;
   /**
-   * The `send` commands that may have brought this message ID to the agent, or still may, whatever their tenant, with the conversations each is
-   * known to belong to. Until the transaction ends nobody else gets an answer for the same ID.
+   * The `send` commands that may have brought this message ID to the place where `request` goes, or still may, whatever their tenant. Until the
+   * transaction ends nobody else gets an answer for the same ID.
+   * - `same`: the one with the same idempotency key.
+   * - `used`: one is known to belong there. Nobody can say that of a task without a conversation, so there any counts.
+   * - `unclear`: only the message itself may say where it went. Those that are known to belong to another conversation are left out.
    */
-  lockMessageId(organizationId: string, agentId: string, messageId: string): Promise<Array<{ command: TaskCommandRecord; contextIds: string[] }>>;
+  lockMessageId(organizationId: string, agentId: string, messageId: string, request: { idempotencyKey: string; taskId: string | null; contextId: string | null }): Promise<{ same?: TaskCommandRecord; used: boolean; unclear: TaskCommandRecord[] }>;
   /** Whether a message with this ID is stored in the task or in the conversation, whoever wrote it: a person, the agent, or another client of it. */
   messageStored(organizationId: string, agentId: string, messageId: string, where: { taskId: string | null; contextId: string | null }): Promise<boolean>;
   /**

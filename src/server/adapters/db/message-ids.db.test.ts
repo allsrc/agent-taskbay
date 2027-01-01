@@ -154,6 +154,35 @@ onEachDatabase("message IDs", (open, postgres) => {
     expect(await row("ctx-newer")).not.toBe(id);
   });
 
+  it("looks only at messages that may be in the same conversation, however many others have the ID", async () => {
+    const commands = [];
+    for (const contextId of ["many-a", "many-b", "many-c"]) { commands.push(await send(w.alice, "1-of-many", { contextId })); await w.run(working(contextId, contextId)); }
+    const waiting = await send(w.bob, "1-of-many", { contextId: "many-d" });
+    const found = (contextId: string | null, taskId: string | null = null, idempotencyKey = "none") => w.orm.em.fork().transactional(async (tx) => {
+      const { same, used, unclear } = await createPersistenceRepositories(tx).commands.lockMessageId(w.org, w.agentId, "1-of-many", { idempotencyKey, taskId, contextId });
+      return { same: same?.id, used, unclear: unclear.map((command) => command.id) };
+    });
+    // Only the one that has no answer yet is read, because nothing else says where it went.
+    const unclear = [waiting.id];
+    expect([await found("many-new"), await found(null), await found(" MANY-b")]).toEqual([{ used: false, unclear }, { used: false, unclear }, { used: true, unclear }]);
+    // The same request is found wherever it went, and for a task without a conversation any counts.
+    expect([await found(null, null, commands[0].idempotencyKey), await found(null, randomUUID())]).toEqual([{ same: commands[0].id, used: false, unclear }, { used: true, unclear: [] }]);
+    await w.run(working("many-d", "many-d"));
+  });
+
+  it("finds the messages of a conversation through its index, also while the database knows nothing about its tables", async () => {
+    const execute = vi.spyOn(w.orm.em.getConnection().constructor.prototype as { execute: (...args: unknown[]) => unknown }, "execute");
+    await createPersistenceRepositories(w.orm.em.fork()).commands.messageStored(w.org, w.agentId, "any", { taskId: null, contextId: "ctx-one" });
+    const [statement, args] = execute.mock.calls[0] as [string, unknown[]]; execute.mockRestore();
+    const em = w.orm.em.fork(), run = (sql: string, values: unknown[] = []) => em.getConnection().execute<Array<Record<string, string>>>(sql, values, "all", em.getTransactionContext());
+    await em.begin();
+    await run(`insert into tasks (id, organization_id, agent_id, tenant, remote_task_id, remote_context_id, kind, state, created_at, updated_at, version, projection_version, content_json)
+      select gen_random_uuid(), ?::uuid, ?::uuid, '', 'many-' || i, 'many-' || i, 'task', 'TASK_STATE_COMPLETED', now(), now(), 1, 2, '{}' from generate_series(1, 1000) i`, [w.org, w.agentId]);
+    const plan = (await run(`explain ${statement}`, args)).map((row: Record<string, string>) => row["QUERY PLAN"]).join("\n");
+    await em.rollback();
+    expect(plan).toContain("idx_tasks_conversation"); expect(plan).not.toContain("idx_tasks_origin");
+  });
+
   it("lets someone correct and resend a message that certainly never reached the agent", async () => {
     await w.observe(working("resend"));
     // Taskbay held it back.
