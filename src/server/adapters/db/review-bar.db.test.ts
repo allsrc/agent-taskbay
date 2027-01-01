@@ -480,6 +480,8 @@ onEachDatabase("nobody approves work they caused", (open) => {
       await found("shown-4", "ctx-shown"); await w.observe(asking("shown-5", undefined, { contextId: "ctx-shown", history }), { origin: "discovered" });
       expect(await contributors("shown-4")).toEqual(["alice: sender", "carol: sender", "bob: sender"]);
       expect(await contributors("shown-5")).toEqual(["alice: starter", "carol: starter", "bob: starter"]);
+      // Their messages belong to other tasks, so that is no more than likely.
+      expect(await origin("shown-5")).toEqual({ startedByUserId: w.alice.userId, likely: true, outside: false });
     });
 
     it("counts a lost message that named a conversation there and nowhere else", async () => {
