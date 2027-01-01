@@ -3,7 +3,7 @@ import { defineEntity, p } from "@mikro-orm/core";
 import type { AssignmentEventKind } from "../../domain/workflow-model";
 import type { TaskDiscoveryMode, TaskOrigin } from "../../domain/discovery-mode";
 import type { NotificationKind } from "../../domain/notification-model";
-import type { Address, ChannelKind, ChannelState, DeliveryKind, DeliveryStatus, Json, MessageRef, NotifyChoice, QuietHours, ShareAction } from "../../domain/channel-model";
+import type { Address, ChannelKind, ChannelState, DeliveryKind, DeliveryStatus, Json, MessageRef, NotifyChoice, ProblemCode, QuietHours, ShareAction } from "../../domain/channel-model";
 import type { DecisionOutcome, DecisionPolicy, DecisionRequestStatus, DecisionRisk, ExecutionStatus, ProposedAction } from "../../domain/decision-model";
 import type {
   JsonValue,
@@ -797,7 +797,7 @@ const ChannelSchema = defineEntity({
     id: p.uuid().primary(),
     organizationId: () => p.manyToOne(OrganizationEntity).mapToPk().joinColumn("organization_id"),
     kind: p.string().length(16).$type<ChannelKind>(), state: p.string().length(16).$type<ChannelState>(),
-    configJson: p.json<Json>(), secretCiphertext: p.text().nullable(), secretKeyId: p.string().length(64).nullable(), problem: p.string().length(64).nullable(),
+    configJson: p.json<Json>(), secretCiphertext: p.text().nullable(), secretKeyId: p.string().length(64).nullable(), problem: p.string().length(64).$type<ProblemCode>().nullable(),
     heardAt: p.datetime().nullable(), checkedAt: p.datetime().nullable(),
     /** When a worker checks the channel next. It is moved ahead when one takes it, so it is also the lease. */
     checkAt: p.datetime().nullable(), failures: p.integer().default(0),
@@ -823,7 +823,7 @@ const ChannelAccountSchema = defineEntity({
     channelId: () => p.manyToOne(ChannelEntity).mapToPk().joinColumn("channel_id"),
     membershipId: () => p.manyToOne(MembershipEntity).mapToPk().joinColumn("membership_id"),
     state: p.string().length(16).$type<"pending" | "linked" | "ended">(), externalId: p.string().length(320).nullable(), label: p.string().length(200).nullable(),
-    addressJson: p.json<Address>().nullable(), notify: p.string().length(16).$type<NotifyChoice>(), problem: p.string().length(64).nullable(),
+    addressJson: p.json<Address>().nullable(), notify: p.string().length(16).$type<NotifyChoice>(), problem: p.string().length(64).$type<ProblemCode>().nullable(),
     pendingJson: p.json<{ typed: string; externalId?: string }>().nullable(), codeSentAt: p.datetime().nullable(), codeAttempts: p.integer().default(0),
     createdAt: p.datetime(), updatedAt: p.datetime(),
   },
@@ -849,7 +849,7 @@ const ChannelDeliverySchema = defineEntity({
     requestId: p.uuid().nullable(), revision: p.integer().nullable(),
     clickKey: p.uuid(), status: p.string().length(16).$type<DeliveryStatus>(), priority: p.integer(), wanted: p.integer().default(1), shown: p.string().length(64).nullable(),
     messagesJson: p.json<MessageRef[]>(), reply: p.string().length(32).nullable(), availableAt: p.datetime(), giveUpAt: p.datetime(), attempts: p.integer().default(0),
-    leaseOwner: p.string().length(255).nullable(), leaseUntil: p.datetime().nullable(), errorCode: p.string().length(64).nullable(), sentAt: p.datetime().nullable(),
+    leaseOwner: p.string().length(255).nullable(), leaseUntil: p.datetime().nullable(), errorCode: p.string().length(64).$type<ProblemCode>().nullable(), sentAt: p.datetime().nullable(),
     createdAt: p.datetime(), updatedAt: p.datetime(),
   },
   checks: [{ name: "ck_channel_deliveries_kind", expression: "(kind = 'card' and request_id is not null and revision is not null and notification_id is null) or (kind = 'notice' and notification_id is not null and request_id is null) or (kind = 'code' and notification_id is null and request_id is null)" }],

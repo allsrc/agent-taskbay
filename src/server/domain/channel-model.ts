@@ -25,6 +25,40 @@ export interface ChannelsAllowed { webhook: boolean; slack: boolean; teams: bool
 export const kindAllowed = (allowed: ChannelsAllowed, kind: ChannelKind): boolean => kind === "email" ? allowed.emailHosts.length > 0 : allowed[kind];
 
 /**
+ * Everything that can be wrong with a channel, a link or a message, in one closed list of our own words: the type of `code`, `problem` and
+ * `errorCode` everywhere. Each stands for one sentence that a person reads (`src/lib/channel-problems.ts`), so a new one is added here and
+ * there, and there is no second one for the same thing. What a platform itself said is never stored or shown. It belongs in the log.
+ */
+export type ProblemCode =
+  // About the whole channel.
+  | "login_refused" // An adapter: the token, the app or the password is not accepted, or not any more.
+  | "permission_missing" // An adapter: the login is fine, and the app lacks a right or a setting that Taskbay needs.
+  | "posting_forbidden" // An adapter: the login is fine, and nobody may be written to, or not from this sender.
+  | "no_secure_connection" // An adapter for mail: no TLS, or a certificate that cannot be trusted.
+  | "other_workspace" // `check`: the login belongs to another workspace than the stored one.
+  | "not_allowed" // `openChannel`: the operator does not allow these settings any more.
+  | "secret_unreadable" // `openChannel`: the vault key is missing, or the secret belongs to another row.
+  | "no_answer" // An adapter: the platform was asked and gave no answer, or only said that it has a fault. For a channel: it has been so for minutes.
+  | "not_connected" // An adapter: the platform was not reached, or the connection broke. Nothing was sent.
+  | "stopped" // An adapter: `listen` ended because it was told to.
+  // About a person.
+  | "nobody_found" // `locate`: nobody there has what was typed.
+  | "not_a_member" // `locate`: a guest, a bot, or somebody from another company.
+  | "wrong_domain" // `locate` for mail: no address, or none in a domain that is allowed.
+  | "person_gone" // An adapter: the account cannot be reached there, or not any more. Also the delivery loop, when a conversation is gone for the third time.
+  | "not_installed" // An adapter for Teams: this person does not have the app, removed it or blocked it.
+  | "address_refused" // An adapter for mail: the server does not take mail for this address.
+  // About one message.
+  | "message_refused" // An adapter: the platform does not take this message.
+  | "message_gone" // An adapter: the message that should change is not there any more, or cannot be changed.
+  | "too_large" // An adapter: the message is larger than the platform takes.
+  | "unclear" // The delivery loop: nobody knows whether it arrived. After the second time it is given up.
+  | "gave_up" // The delivery loop: its time was over before it could be sent.
+  | "internal" // The delivery loop: a fault of our own. The log says which.
+  | "quiet_hours" // The fan-out: it waits for the end of the person's quiet hours.
+  | "many_cards"; // The fan-out: it waits, because the agent sent this person as many cards as it may in an hour.
+
+/**
  * How much of an agent's approvals may be shown outside Taskbay, and with it whether they can be decided there. `never`: only that there is
  * one, and no person's name. `stated`: titles, and the exact action with buttons when the agent says that the risk is low or medium. `unstated`:
  * also when it says nothing.
@@ -41,8 +75,8 @@ export interface MessageRef extends Json { conversation: string; message: string
 export interface ChannelRecord { id: string; organizationId: string; kind: ChannelKind; state: ChannelState;
   /** Shown to administrators, so never a secret. */
   config: Json; secret: Sealed | null;
-  /** Our own short code. Kept until a message succeeds or the settings are saved, so one fault is announced once. */
-  problem: string | null;
+  /** Kept until a message succeeds or the settings are saved, so one fault is announced once. */
+  problem: ProblemCode | null;
   /** The last request that the platform provably sent. Without one, cards have no buttons. */
   heardAt: Date | null; checkedAt: Date | null; checkAt: Date | null;
   /** Rounds in a row without an answer. */
@@ -59,14 +93,14 @@ export interface ChannelRecord { id: string; organizationId: string; kind: Chann
 /** One link for its whole life. Linking another account ends this row and starts a new one, so an old card can never reach a new account. */
 export interface AccountRecord { id: string; organizationId: string; channelId: string; membershipId: string; state: "pending" | "linked" | "ended";
   /** Set only while linked: proven, and unique per channel. */
-  externalId: string | null; label: string | null; address: Address | null; notify: NotifyChoice; problem: string | null;
+  externalId: string | null; label: string | null; address: Address | null; notify: NotifyChoice; problem: ProblemCode | null;
   /** While pending: what was typed and who was found. It proves nothing. */
   pending: { typed: string; externalId?: string } | null; codeSentAt: Date | null; codeAttempts: number; createdAt: Date; updatedAt: Date }
 
 export type DeliveryKind = "card" | "notice" | "code";
 export type DeliveryStatus = "pending" | "sending" | "sent" | "failed" | "skipped";
 /** Why a message waits although nothing is wrong. Stored as its `errorCode` until it is sent. */
-export type WaitReason = "quiet_hours" | "many_cards";
+export type WaitReason = Extract<ProblemCode, "quiet_hours" | "many_cards">;
 /** One message to one person on one channel. The row says what should be shown; a worker closes the gap. */
 export interface DeliveryRecord { id: string; organizationId: string; channelId: string; accountId: string; kind: DeliveryKind; notificationId: string | null; requestId: string | null; revision: number | null;
   /** Exists only on this person's card. Never logged, never returned by an API. */
@@ -77,12 +111,11 @@ export interface DeliveryRecord { id: string; organizationId: string; channelId:
   wanted: number; shown: string | null;
   /** Every known copy on the platform. Empty: nothing was sent yet. */
   messages: MessageRef[]; reply: string | null; availableAt: Date; giveUpAt: Date; attempts: number;
-  errorCode: string | null; sentAt: Date | null; createdAt: Date; updatedAt: Date }
+  errorCode: ProblemCode | null; sentAt: Date | null; createdAt: Date; updatedAt: Date }
 
 export const CLICK_MAX_AGE_MS = 5 * 60_000;
 export const CHAT_SIGN_IN_MAX_AGE_MS = 14 * 24 * 3_600_000;
-export const MAX_OUTSIDE = 25;
-export const MAX_CARDS_PER_HOUR = 20;
+export { MAX_CARDS_PER_HOUR, MAX_OUTSIDE } from "../../shared/channel-types";
 
 const NEEDS_ME: ReadonlySet<NotificationKind> = new Set(["approval.requested", "approval.revised", "approval.assigned", "approval.unanswered", "approval.expiring", "approval.not_sent", "approval.not_received",
   "task.assigned", "task.escalated", "task.needs_input", "channel.linked", "channel.broken", "test"]);

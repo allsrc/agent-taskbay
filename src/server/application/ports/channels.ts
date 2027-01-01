@@ -1,5 +1,5 @@
 import type { CardFacts, CardView, ClickRefusal } from "../../domain/card-view";
-import type { AccountRecord, Address, ChannelKind, ChannelRecord, ChannelState, DeliveryRecord, Json, MessageRef, NotifyChoice, PersonalChannelKind, QuietHours, Sealed, ShareAction, WaitReason } from "../../domain/channel-model";
+import type { AccountRecord, Address, ChannelKind, ChannelRecord, ChannelState, DeliveryRecord, Json, MessageRef, NotifyChoice, PersonalChannelKind, ProblemCode, QuietHours, Sealed, ShareAction, WaitReason } from "../../domain/channel-model";
 import type { DecisionOutcome, DecisionRisk } from "../../domain/decision-model";
 import type { NotificationEvent, NotificationRecord } from "../../domain/notification-model";
 import type { OutboxMessageRecord } from "../../domain/persistence-model";
@@ -12,7 +12,11 @@ export const CHANNEL_INBOUND_TOPIC = "channel.inbound";
 
 // ---- one platform
 
-/** Settings and opened secret for one job. Built for the job and dropped after it. */
+/**
+ * Settings and opened secret for one job. Built for the job and dropped after it. One adapter works for the channels of every organization, so
+ * whatever it keeps for the next job, such as a token it fetched or a connection to a mail server, belongs to this channel and to this secret,
+ * and is never used with another. A secret that an administrator replaced counts from the next job on.
+ */
 export interface OpenChannel {
   readonly id: string;
   /** The settings this job works with. A late answer about older ones changes nothing. */
@@ -25,18 +29,23 @@ export type Failed =
   /** The platform asked us to wait. */
   | { kind: "later"; afterMs: number }
   /** No answer, or a fault that passes. */
-  | { kind: "retry"; code: string; mayHaveArrived: boolean }
+  | { kind: "retry"; code: ProblemCode; mayHaveArrived: boolean }
   /** This person cannot be reached here. */
-  | { kind: "unreachable"; code: string }
+  | { kind: "unreachable"; code: ProblemCode }
   /** Nobody can: the token, the app or the server. `checkShows`: `check` fails as well while it lasts. */
-  | { kind: "broken"; code: string; checkShows: boolean }
+  | { kind: "broken"; code: ProblemCode; checkShows: boolean }
   /** The conversation is gone: forget the address and ask `locate` again. */
   | { kind: "moved" }
   /** This one message, for good. */
-  | { kind: "refused"; code: string };
+  | { kind: "refused"; code: ProblemCode };
 /** `message` is null where a message cannot be changed later, as with email. */
 export type Sent = { kind: "sent"; message: MessageRef | null } | Failed;
 
+/**
+ * Everything of a person or an agent in `title`, `detail` and the values of `facts` has been through `oneLine` already, so each of them may hold
+ * pairs of U+2068 and U+2069. An adapter keeps them, and shortens with the same function, `oneLine(text, max)`. Any other way may lose the second
+ * one of a pair, and then a name that is written from right to left turns our words around.
+ */
 export interface Notice {
   id: string; title: string;
   /** Text from a person or an agent: null unless the agent's switch allows it, and always null for a channel without `chat`. */
@@ -51,7 +60,8 @@ export interface SignedRequest { header(name: string): string | null; body: Uint
 
 /**
  * Translates between Taskbay and one platform. It sees no requests, people or grants, so it cannot decide anything. It never repeats a call by
- * itself. Codes are at most 64 characters and our own words.
+ * itself. Its answers hold codes of ours only. What the platform itself said, such as the name of an error, goes into the log of the process,
+ * because a code says less, and never with a secret, an address of a person or a text of a message.
  */
 export interface ChannelAdapter {
   readonly kind: PersonalChannelKind;
@@ -89,18 +99,28 @@ export interface ChatAdapter {
   acknowledge(inbound: Inbound): { status: number; body: Json | null };
   /**
    * For a channel that receives over an outbound connection. Holds it until `signal` is aborted (then `retry`, code `stopped`) or it cannot be
-   * kept, and by itself replaces a connection that the platform recycles, without a gap. What arrives is acknowledged only after `received`
-   * has saved it. `received` gets everything that `receive` would read, also what is `ignored`, because it proves the way in. `up` is told once the
-   * platform has greeted us, and again whenever that changes: `false` when the connection is lost, also if the adapter makes another by itself.
+   * kept, and by itself replaces a connection that the platform recycles, without a gap. A login that is refused ends it at once, as `broken`.
+   * `received` gets everything that `receive` would read, also what is `ignored`, because it proves the way in. Only what it answers `saved` is
+   * acknowledged, nothing else and nothing before that. `up` is told once the platform has greeted us, not when the connection opens, and again
+   * whenever that changes: `false` when the connection is lost, also if the adapter makes another by itself. Replacing one changes nothing.
    */
-  listen?(channel: OpenChannel, on: { up(connected: boolean): Promise<void>; received(inbound: Inbound): Promise<void> }, signal: AbortSignal): Promise<Failed>;
+  listen?(channel: OpenChannel, on: { up(connected: boolean): Promise<void>; received(inbound: Inbound): Promise<Accepted> }, signal: AbortSignal): Promise<Failed>;
 }
+/**
+ * 401: the proof does not fit. Somebody may have typed a new secret, so the channel is read again before the request is refused for good. 403: the
+ * proof is fine, but it is for another app or workspace, or from a group. 400: it cannot be read.
+ */
 export class InboundRefused extends Error { constructor(readonly status: 400 | 401 | 403) { super("Refused."); } }
 /** What is saved. It never holds a token, a trigger or a reply address. `delivery` is the platform's own name for this request: the same for a repeat, another for a second press. */
 export type Inbound =
   | { kind: "click"; delivery: string; externalId: string; clickKey: string; revision: number; approve: boolean; reason: string; message: MessageRef }
   /** Proven, and nothing to do: the button of a test, or something we do not use. */
   | { kind: "ignored" };
+/**
+ * What became of a proven request. `saved`: it is stored, or there was nothing to store, and the platform may hear that it arrived. `prove_again`:
+ * nothing was written, because somebody saved the channel after it was proven, and its secret may be another one now. It must not be acknowledged.
+ */
+export type Accepted = "saved" | "prove_again";
 /** `undefined`: this release, or this installation, does not have it. */
 export type Adapters = Readonly<Record<PersonalChannelKind, ChannelAdapter | undefined>>;
 
@@ -116,7 +136,7 @@ export interface ChannelNote {
   /** Of the settings that the job opened. When they changed meanwhile, or the state is not one of `from`, only the pauses below are kept. */
   version: number;
   state?: { from: readonly ChannelState[]; to: Exclude<ChannelState, "off"> };
-  problem?: string | null; failures?: number; checkAt?: Date;
+  problem?: ProblemCode | null; failures?: number; checkAt?: Date;
   /** No new message, and no update, before this time. The later of this and what is stored wins. The card of a person who pressed may still go one step (`pace.updateMs`) before `updateAfter`. */
   postAfter?: Date; updateAfter?: Date;
 }
@@ -126,9 +146,9 @@ export interface Settlement {
     /** The message that the attempt was about, whenever it is known: also after an update, and after a call without an answer. A known one is not added twice. */
     message?: MessageRef; availableAt?: Date;
     /** False: this attempt does not count. */
-    countAttempt?: boolean; errorCode?: string | null };
+    countAttempt?: boolean; errorCode?: ProblemCode | null };
   channel?: ChannelNote;
-  account?: { problem?: string | null; address?: Address | null };
+  account?: { problem?: ProblemCode | null; address?: Address | null };
 }
 /** `held`: the job still had the row. `noted`: what it learned about the channel was written, so whoever changed the state tells the administrators. */
 export interface Settled { held: boolean; noted: boolean }
@@ -150,8 +170,8 @@ export interface ToldRow { name: string; kind: PersonalChannelKind;
   /** When it first went out. With a `dueAt` as well it is out and waits for a change; without this it never was sent. */
   sentAt: Date | null;
   /** When it, or its change, is sent next. Null when nothing waits, and while the channel is off. */
-  dueAt: Date | null; errorCode: string | null }
-export interface NotSentRow { id: string; name: string; what: string; errorCode: string | null; at: Date }
+  dueAt: Date | null; errorCode: ProblemCode | null }
+export interface NotSentRow { id: string; name: string; what: string; errorCode: ProblemCode | null; at: Date }
 
 /**
  * Settings, links and messages. Every method runs in the caller's transaction. Whatever changes settings, a link or a message first locks all
@@ -184,7 +204,7 @@ export interface ChannelRepository {
    * What the worker found out. Nothing happens when the settings are not the ones the job opened, or the state is not one of `from`. `found` is
    * what `check` answered as `config`: it is added to the settings, and what an administrator typed stays. To `off` a channel goes with `endClosing`.
    */
-  setState(channel: Pick<ChannelRecord, "id" | "version">, from: readonly ChannelState[], to: Exclude<ChannelState, "off">, changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }, now: Date): Promise<boolean>;
+  setState(channel: Pick<ChannelRecord, "id" | "version">, from: readonly ChannelState[], to: Exclude<ChannelState, "off">, changes: { problem?: ProblemCode | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }, now: Date): Promise<boolean>;
   /** Notes a request that was proven with these settings; nothing when they changed since. After the first one only its age changes, at most once a minute, and no request waits for that. */
   heard(channel: Pick<ChannelRecord, "id" | "version">, now: Date): Promise<void>;
   /** A channel of one of these kinds whose check is due, for one worker until `leaseUntil`. */
@@ -192,7 +212,8 @@ export interface ChannelRepository {
   /** Turning off: wakes every card that is out so it loses its buttons, and gives up what never was sent. Returns how many cards have to change. */
   withdraw(id: string, now: Date): Promise<number>;
   /**
-   * The step from `closing` to `off`. `ChannelHealth` takes it, and there is no other. What never was sent is given up, except what a worker is
+   * The step from `closing` to `off`. `ChannelHealth` takes it, and there is no other. A webhook has no cards and no checks, so it is never
+   * `closing`: `save` turns it `off` in one step, and refuses `closing` for it. What never was sent is given up, except what a worker is
    * sending right now: `settle` gives that up, or keeps the message that arrived. False when the channel is not closing, or its settings changed.
    */
   endClosing(channel: Pick<ChannelRecord, "id" | "version">, now: Date): Promise<boolean>;

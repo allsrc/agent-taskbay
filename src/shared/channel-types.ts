@@ -1,6 +1,6 @@
 /**
- * Browser-facing shapes of the channels: Slack, Teams, email and the webhook. Never a secret, and never the key of a card. `problem` and
- * `errorCode` are our own short codes; the browser has a sentence for each. The small names repeat `server/domain/channel-model.ts`.
+ * Browser-facing shapes of the channels: Slack, Teams, email and the webhook. Never a secret, and never the key of a card. The small names
+ * repeat `server/domain/channel-model.ts`, which also says who uses each `ProblemCode`, and when.
  */
 export type ChannelKind = "webhook" | "slack" | "teams" | "email";
 /** The webhook reaches a program; the others reach one person each. */
@@ -12,6 +12,14 @@ export type NotifyChoice = "needs_me" | "all" | "off";
 export type ShareAction = "never" | "stated" | "unstated";
 /** "22:00", "07:00", "Europe/Berlin" */
 export interface QuietHours { from: string; to: string; timeZone: string }
+/** Why a channel, a link or a message does not work, or why a message waits. `src/lib/channel-problems.ts` has the sentence for each. */
+export type ProblemCode = "login_refused" | "permission_missing" | "posting_forbidden" | "no_secure_connection" | "other_workspace" | "not_allowed" | "secret_unreadable" | "no_answer" | "not_connected" | "stopped"
+  | "nobody_found" | "not_a_member" | "wrong_domain" | "person_gone" | "not_installed" | "address_refused"
+  | "message_refused" | "message_gone" | "too_large" | "unclear" | "gave_up" | "internal" | "quiet_hours" | "many_cards";
+/** An event is sent outside Taskbay to at most so many people. With more, only their team is, or nobody. */
+export const MAX_OUTSIDE = 25;
+/** So many cards of one agent reach one person in an hour. The next ones wait. */
+export const MAX_CARDS_PER_HOUR = 20;
 
 // ---- administrators
 
@@ -30,7 +38,7 @@ export interface ChannelSettingsView {
   receivesAt: string | null;
   /** Every secret that these settings need is stored. */
   hasSecret: boolean;
-  problem: string | null;
+  problem: ProblemCode | null;
   /** When the settings were saved last, and since when `state` holds. Null until they are saved once. */
   savedAt: string | null; stateSince: string | null;
   /** The last request that the platform provably sent. Without one, cards have no buttons. */
@@ -50,7 +58,7 @@ export interface ChannelsPageView {
   /** Agents without a team that more people can review than are messaged. */
   largeAudiences: Array<{ agentId: string; name: string; people: number }>;
 }
-export interface NotSentView { id: string; person: string; what: string; errorCode: string | null; at: string }
+export interface NotSentView { id: string; person: string; what: string; errorCode: ProblemCode | null; at: string }
 
 // ---- one's own
 
@@ -59,8 +67,10 @@ export interface MyChannelView {
   /** The link, and one that waits for its code. Both are there while somebody links another account. */
   accountId: string | null; pendingId: string | null;
   state: "not_linked" | "finding" | "code_sent" | "confirm" | "linked" | "problem" | "locked";
-  label: string | null; pendingLabel: string | null; problem: string | null; notify: NotifyChoice;
+  label: string | null; pendingLabel: string | null; problem: ProblemCode | null; notify: NotifyChoice;
   how: "code_from_us" | "code_to_bot" | "connect";
+  /** What an address has to end in. Empty where no address is typed. */
+  domains: string[];
 }
 export interface MyNotificationSettingsView { channels: MyChannelView[]; quietHours: QuietHours | null }
 
@@ -71,7 +81,7 @@ export interface ToldView {
    * `version` is null for a notice, as by email. `sentAt`: when it first went out, null if it never did. `dueAt`: when it, or a change of what is
    * out, is sent next. `errorCode` also says why a message waits.
    */
-  sent: Array<{ name: string; channel: PersonalChannelKind; version: number | null; state: "waiting" | "sent" | "not_needed" | "not_sent"; sentAt: string | null; dueAt: string | null; errorCode: string | null }>;
+  sent: Array<{ name: string; channel: PersonalChannelKind; version: number | null; state: "waiting" | "sent" | "not_needed" | "not_sent"; sentAt: string | null; dueAt: string | null; errorCode: ProblemCode | null }>;
   /** When everyone else who may review is told (`ChannelPorts.everyoneElseAt`). Null when nobody is left, it happened, or the request is decided or assigned. */
   everyoneElseAt: string | null;
 }

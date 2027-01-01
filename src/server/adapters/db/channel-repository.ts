@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import type { EntityManager } from "@mikro-orm/core";
 import type { ChannelAdapter, ChannelCounts, ChannelNote, ChannelRepository, Destination, NewDelivery, NotSentRow, Settlement, ToldRow } from "../../application/ports/channels";
 import type { ClickRefusal } from "../../domain/card-view";
-import { MAX_CARDS_PER_HOUR, type AccountRecord, type Address, type ChannelKind, type ChannelRecord, type ChannelState, type DeliveryRecord, type Json, type MessageRef, type NotifyChoice, type PersonalChannelKind, type QuietHours, type Sealed } from "../../domain/channel-model";
+import { MAX_CARDS_PER_HOUR, type AccountRecord, type Address, type ChannelKind, type ChannelRecord, type ChannelState, type DeliveryRecord, type Json, type MessageRef, type NotifyChoice, type PersonalChannelKind, type ProblemCode, type QuietHours, type Sealed } from "../../domain/channel-model";
 import { cut, storable } from "../../../shared/storable";
 import { ChannelAccountEntity, ChannelDeliveryEntity, ChannelEntity, MembershipEntity } from "./entities";
 
@@ -101,13 +101,13 @@ export class DatabaseChannelRepository implements ChannelRepository {
   }
 
   async setState(channel: Pick<ChannelRecord, "id" | "version">, from: readonly ChannelState[], to: Exclude<ChannelState, "off">,
-    changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }, now: Date) {
+    changes: { problem?: ProblemCode | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }, now: Date) {
     await this.lockChannels(OF_CHANNEL, [channel.id]);
     return this.note(channel.id, { version: channel.version, state: { from, to } }, changes, now);
   }
 
   /** Writes what a worker learned, if the settings and the state are still the ones it worked with. The version stays. */
-  private async note(id: string, { version, state }: Pick<ChannelNote, "version" | "state">, changes: { problem?: string | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }, now: Date) {
+  private async note(id: string, { version, state }: Pick<ChannelNote, "version" | "state">, changes: { problem?: ProblemCode | null; failures?: number; checkAt?: Date | null; checkedAt?: Date; found?: Json }, now: Date) {
     const sets: string[] = [], args: unknown[] = [];
     const set = (column: string, value: unknown, mark = "?") => { if (value !== undefined) { sets.push(`${column} = ${mark}`); args.push(value); } };
     set("state", state?.to); set("problem", changes.problem); set("failures", changes.failures); set("check_at", changes.checkAt); set("checked_at", changes.checkedAt);

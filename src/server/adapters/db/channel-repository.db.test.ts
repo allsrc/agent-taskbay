@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
-import type { ChannelRepository, Settlement } from "../../application/ports/channels";
+import type { ChannelNote, ChannelRepository, Settlement } from "../../application/ports/channels";
 import type { ChannelRecord, DeliveryRecord, MessageRef, Sealed } from "../../domain/channel-model";
 import { onEachDatabase, pause, type ApprovalWorld } from "./approvals.test.support";
 import { channelStore } from "./channels.test.support";
@@ -56,10 +56,10 @@ onEachDatabase("the channel repository", (open, postgres) => {
   });
 
   it("ignores what a worker learned about older settings, or in another state", async () => {
-    const set = (version: number, from: ChannelRecord["state"][]) => store.run((channels) => channels.setState({ id: slack.id, version }, from, "broken", { problem: "token", failures: 2, checkAt: at(300), found: { team: `T${version}` } }, at(5)));
+    const set = (version: number, from: ChannelRecord["state"][]) => store.run((channels) => channels.setState({ id: slack.id, version }, from, "broken", { problem: "login_refused", failures: 2, checkAt: at(300), found: { team: `T${version}` } }, at(5)));
     await store.run((channels) => channels.save({ ...slack, config: { a: 1 } }));
     expect([await set(1, ["on"]), await set(2, ["waiting"]), await set(2, ["on"])]).toEqual([false, false, true]);
-    expect(await store.run((channels) => channels.findById(slack.id))).toMatchObject({ state: "broken", problem: "token", failures: 2, version: 2, config: { a: 1, team: "T2" } });
+    expect(await store.run((channels) => channels.findById(slack.id))).toMatchObject({ state: "broken", problem: "login_refused", failures: 2, version: 2, config: { a: 1, team: "T2" } });
   });
   it("adds what a check found to what an administrator typed", async () => {
     const found = (names: Record<string, string>) => store.run((channels) => channels.setState(slack, ["on"], "on", { checkedAt: at(1), found: names }, at(1)));
@@ -82,11 +82,11 @@ onEachDatabase("the channel repository", (open, postgres) => {
   it("seals a secret again and changes nothing else, also after a worker noted something, and only the secret that was read", async () => {
     const [old, next, typed] = ["old", "next", "typed"].map((ciphertext) => ({ ciphertext, keyId: ciphertext })) as [Sealed, Sealed, Sealed];
     const read = (await store.run((channels) => channels.save({ ...slack, secret: old })))!;
-    await store.run((channels) => channels.setState(read, ["on"], "broken", { problem: "token_revoked", checkAt: at(300) }, at(2)));
+    await store.run((channels) => channels.setState(read, ["on"], "broken", { problem: "login_refused", checkAt: at(300) }, at(2)));
     const before = (await store.run((channels) => channels.findById(slack.id)))!;
     expect(await store.run((channels) => channels.reseal(slack.id, read.secret!, next))).toBe(true);
     expect(await store.run((channels) => channels.findById(slack.id))).toEqual({ ...before, secret: next });
-    expect(before).toMatchObject({ state: "broken", problem: "token_revoked", heardAt: slack.heardAt, version: 2 });
+    expect(before).toMatchObject({ state: "broken", problem: "login_refused", heardAt: slack.heardAt, version: 2 });
     await store.run(async (channels) => channels.save({ ...(await channels.lockChannel(world.org, "slack"))!, secret: typed }));
     expect(await store.run((channels) => channels.reseal(slack.id, next, old)), "somebody typed another one meanwhile").toBe(false);
     expect((await store.run((channels) => channels.findById(slack.id)))?.secret).toEqual(typed);
@@ -196,9 +196,9 @@ onEachDatabase("the channel repository", (open, postgres) => {
     const first = save({ publicOrigin: "https://hooks.example.com" }), seen = [await orWaits(first)];
     await checked();
     expect(await first).toMatchObject({ state: "on", config: { teamId: "T1", publicOrigin: "https://hooks.example.com" }, heardAt: at(1), version: 2 });
-    const broke = await keep((channels) => channels.setState({ id: slack.id, version: 2 }, ["on"], "broken", { problem: "token_revoked" }, at(2))), second = save({ publicOrigin: "https://other.example.com" });
+    const broke = await keep((channels) => channels.setState({ id: slack.id, version: 2 }, ["on"], "broken", { problem: "login_refused" }, at(2))), second = save({ publicOrigin: "https://other.example.com" });
     seen.push(await orWaits(second)); await broke();
-    expect(await second).toMatchObject({ state: "broken", problem: "token_revoked", config: { teamId: "T1", publicOrigin: "https://other.example.com" } });
+    expect(await second).toMatchObject({ state: "broken", problem: "login_refused", config: { teamId: "T1", publicOrigin: "https://other.example.com" } });
     expect(seen).toEqual(["waits", "waits"]);
   });
   it.runIf(postgres)("waits with a request for the channel only when it is the first one", async () => {
@@ -319,7 +319,7 @@ onEachDatabase("the channel repository", (open, postgres) => {
   });
 
   it.each<[string, (message: MessageRef) => Settlement["row"]]>([
-    ["with the message it changed", (message) => ({ status: "sent", shown: "open", message })], ["without it", () => ({ status: "sent", shown: "open" })], ["without an answer", () => ({ status: "pending", errorCode: "timeout" })],
+    ["with the message it changed", (message) => ({ status: "sent", shown: "open", message })], ["without it", () => ({ status: "sent", shown: "open" })], ["without an answer", () => ({ status: "pending", errorCode: "no_answer" })],
   ])("sends a card once more when a worker that lost it still reached the platform: %s", async (_how, late) => {
     const request = randomUUID(), first = await posted(alice, request, 0), message = { conversation: "D", message: first.id };
     await store.run((channels) => channels.refreshRequest(world.org, request, at(10)));
@@ -343,7 +343,7 @@ onEachDatabase("the channel repository", (open, postgres) => {
     expect(await settle(taken!, { status: "sent", shown: "old", message: { conversation: "D", message: "1" } }, 2)).toEqual({ held: true, noted: false });
     expect(await row(alice, request)).toMatchObject({ status: "pending", shown: "old" });
     const [again] = await claim(3);
-    expect(await settle(again!, { status: "sent", message: { conversation: "D", message: "2" } }, 4, { channel: { version: 1, problem: "x" } }, "somebody else")).toEqual({ held: false, noted: false });
+    expect(await settle(again!, { status: "sent", message: { conversation: "D", message: "2" } }, 4, { channel: { version: 1, problem: "internal" } }, "somebody else")).toEqual({ held: false, noted: false });
     expect(await row(alice, request)).toMatchObject({ status: "sending", wanted: 3, messages_json: [{ conversation: "D", message: "1" }, { conversation: "D", message: "2" }] });
     expect((await store.run((channels) => channels.findById(slack.id)))?.problem).toBeNull();
     expect((await claim(64, "next")).map(({ id }) => id), "a worker that went away").toEqual([taken!.id]);
@@ -352,15 +352,15 @@ onEachDatabase("the channel repository", (open, postgres) => {
   it("writes what an attempt taught about the channel only for the settings it used, but always waits when told to", async () => {
     await plan(alice, randomUUID());
     const [taken] = await claim(0);
-    const broken = { state: { from: ["on", "waiting"] as const, to: "broken" as const }, problem: "token", checkAt: at(300), postAfter: at(30) };
-    expect(await settle(taken!, { status: "pending", availableAt: at(1), countAttempt: false, errorCode: "unclear" }, 0, { channel: { version: 7, ...broken }, account: { problem: "gone", address: null } })).toEqual({ held: true, noted: false });
+    const broken = { state: { from: ["on", "waiting"], to: "broken" }, problem: "login_refused", checkAt: at(300), postAfter: at(30) } satisfies Omit<ChannelNote, "version">;
+    expect(await settle(taken!, { status: "pending", availableAt: at(1), countAttempt: false, errorCode: "unclear" }, 0, { channel: { version: 7, ...broken }, account: { problem: "person_gone", address: null } })).toEqual({ held: true, noted: false });
     expect(await store.run((channels) => channels.findById(slack.id))).toMatchObject({ state: "on", problem: null });
     expect(new Date((await store.sql<{ post_after: string }>("select post_after from channels"))[0]!.post_after)).toEqual(at(30));
-    expect(await store.run((channels) => channels.findAccount(world.org, alice))).toMatchObject({ problem: "gone", address: null, externalId: "UA" });
+    expect(await store.run((channels) => channels.findAccount(world.org, alice))).toMatchObject({ problem: "person_gone", address: null, externalId: "UA" });
     const [again] = await claim(31);
     expect(again).toMatchObject({ attempts: 1, errorCode: "unclear" });
     expect(await settle(again!, { status: "pending" }, 32, { channel: { version: 1, ...broken } })).toEqual({ held: true, noted: true });
-    expect(await store.run((channels) => channels.findById(slack.id))).toMatchObject({ state: "broken", problem: "token" });
+    expect(await store.run((channels) => channels.findById(slack.id))).toMatchObject({ state: "broken", problem: "login_refused" });
   });
 
   it("sends nothing while the channel does not work, and only updates while it closes", async () => {
@@ -551,7 +551,7 @@ onEachDatabase("the channel repository", (open, postgres) => {
   it("keeps on record what was sent when a channel is forgotten, and nothing that could reach it again", async () => {
     const [changed, never, lost] = [randomUUID(), randomUUID(), randomUUID()];
     await posted(alice, changed, 0); await plan(bob, never); await plan(alice, lost, { availableAt: at(5) });
-    await store.sql("update channel_deliveries set status = 'failed', error_code = 'moved' where request_id in (?, ?)", [changed, never]);
+    await store.sql("update channel_deliveries set status = 'failed', error_code = 'person_gone' where request_id in (?, ?)", [changed, never]);
     const [sending] = await claim(5), late = { conversation: "D-OLD", message: "9" };
     await store.sql("update channels set state = 'off'"); await store.run((channels) => channels.forget(slack.id, at(6)));
     const now = async () => [(await row(alice, changed)).status, (await row(bob, never)).status, (await row(alice, lost)).status];
@@ -583,8 +583,8 @@ onEachDatabase("the channel repository", (open, postgres) => {
     const find = (channelId: string, key: string) => store.run(async (channels) => (await channels.byClickKey(channelId, key))?.id);
     expect([await find(slack.id, taken.clickKey), await find(other.id, taken.clickKey), await find(slack.id, "not a key")]).toEqual([taken.id, undefined, undefined]);
     await plan(bob, request!.id);
-    await settle((await claim(5))[0]!, { status: "failed", errorCode: "too_long" }, 6);
-    expect(await store.run((channels) => channels.notSent(slack.id, 10))).toEqual([{ id: expect.any(String), name: "bob", what: request!.title, errorCode: "too_long", at: at(6) }]);
+    await settle((await claim(5))[0]!, { status: "failed", errorCode: "too_large" }, 6);
+    expect(await store.run((channels) => channels.notSent(slack.id, 10))).toEqual([{ id: expect.any(String), name: "bob", what: request!.title, errorCode: "too_large", at: at(6) }]);
     expect([await store.run((channels) => channels.deleteOld(at(-90 * DAY / 1000), 10)), await store.run((channels) => channels.deleteOld(at(100), 10))]).toEqual([0, 2]);
   });
 });
