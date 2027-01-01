@@ -24,6 +24,10 @@ export interface CardFacts {
   /** Why the last press did not count. */
   reply: ClickRefusal | null;
 }
+/**
+ * What a card says. Every text of it stands in a paragraph of its own, whose direction comes from the text or is left to right, never from the
+ * page or the interface: where those run from right to left, even "40 → 9000" alone would be read as "9000 → 40".
+ */
 export interface CardView {
   clickKey: string; revision: number; edition: number; url: string;
   heading: string; agentName: string; title: string; expiresAt: Date | null;
