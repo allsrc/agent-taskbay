@@ -803,6 +803,8 @@ const ChannelSchema = defineEntity({
     checkAt: p.datetime().nullable(), failures: p.integer().default(0),
     /** No new message, and no update, before this time: our own pace, and what the platform asked for. */
     postAfter: p.datetime().nullable(), updateAfter: p.datetime().nullable(),
+    /** The card of a person who pressed may go one step before `updateAfter`, but not before this time. */
+    earlyAfter: p.datetime().nullable(),
     /** The one worker that holds the outbound connection of a channel without an address. */
     listenerOwner: p.string().length(255).nullable(), listenerUntil: p.datetime().nullable(), listeningSince: p.datetime().nullable(),
     stateSince: p.datetime(), createdAt: p.datetime(), updatedAt: p.datetime(), version: p.integer().default(1),

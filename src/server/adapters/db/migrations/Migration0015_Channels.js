@@ -8,7 +8,7 @@ export class Migration0015_Channels extends Migration {
   async up() {
     this.addSql(`create table "channels" ("id" uuid not null, "organization_id" uuid not null, "kind" varchar(16) not null, "state" varchar(16) not null,
       "config_json" jsonb not null, "secret_ciphertext" text null, "secret_key_id" varchar(64) null, "problem" varchar(64) null, "heard_at" timestamptz null,
-      "checked_at" timestamptz null, "check_at" timestamptz null, "failures" int not null default 0, "post_after" timestamptz null, "update_after" timestamptz null,
+      "checked_at" timestamptz null, "check_at" timestamptz null, "failures" int not null default 0, "post_after" timestamptz null, "update_after" timestamptz null, "early_after" timestamptz null,
       "listener_owner" varchar(255) null, "listener_until" timestamptz null, "listening_since" timestamptz null,
       "state_since" timestamptz not null, "created_at" timestamptz not null, "updated_at" timestamptz not null, "version" int not null default 1, primary key ("id"));`);
     this.addSql(`alter table "channels" add constraint "uq_channels_org_kind" unique ("organization_id", "kind");`);

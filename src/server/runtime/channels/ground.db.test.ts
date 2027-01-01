@@ -67,7 +67,7 @@ onEachDatabase("one approval through a channel", (open) => {
       const address = (await work(({ channels }) => channels.findAccount(w.org, taken.accountId)))!.address!;
       for (const result of taken.messages.length ? await Promise.all(taken.messages.map((message) => adapter.chat!.update(opened, message, card, signal))) : [await adapter.chat!.post(opened, address, card, signal)]) {
         if (result.kind !== "sent") throw new Error(result.kind);
-        await work(({ channels }) => channels.settle("worker", taken, { row: { status: "sent", shown: eventDigest(card as unknown as JsonValue), ...(taken.messages.length ? {} : { message: result.message! }) } }, at));
+        await work(({ channels }) => channels.settle("worker", taken, { row: { status: "sent", shown: eventDigest(card as unknown as JsonValue), message: result.message! } }, at));
       }
     }
   };

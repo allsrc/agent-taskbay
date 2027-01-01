@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it } from "vitest";
 import type { ChannelRepository, Settlement } from "../../application/ports/channels";
-import type { ChannelRecord, DeliveryRecord, Sealed } from "../../domain/channel-model";
+import type { ChannelRecord, DeliveryRecord, MessageRef, Sealed } from "../../domain/channel-model";
 import { onEachDatabase, pause, type ApprovalWorld } from "./approvals.test.support";
 import { channelStore } from "./channels.test.support";
 
@@ -302,6 +302,37 @@ onEachDatabase("the channel repository", (open, postgres) => {
     const taken: number[] = [];
     for (const seconds of [20, 20.1, 21.2, 21.3, 21.4, 22.5, 22.6, 22.7, 30]) if ((await claim(seconds)).length) taken.push(seconds);
     expect(taken).toEqual([20, 21.3, 22.6]);
+  });
+
+  it("goes on with the other updates while people press all the time", async () => {
+    for (let card = 0; card < 24; card++) await posted(alice, randomUUID(), card);
+    const cards = (await store.sql<{ id: string }>("select id from channel_deliveries order by available_at")).map(({ id }) => id), pressed = cards.slice(0, 12);
+    await store.sql("update channel_deliveries set status = 'pending', wanted = 2, available_at = ? where id not in (select unnest(?::uuid[]))", [at(100), `{${pressed.join(",")}}`]);
+    // Half a minute has room for 24 updates, and somebody presses every 2.6 seconds.
+    const went = { pressed: 0, others: 0 };
+    for (let step = 0; step < 48; step++) {
+      const seconds = 100 + step * 0.65;
+      if (step % 4 === 0) await store.run((channels) => channels.answered(pressed[step / 4]!, null, null, at(seconds)));
+      for (const taken of await claim(seconds)) { went[taken.priority === 0 ? "pressed" : "others"]++; await settle(taken, { status: "sent", shown: "new" }, seconds); }
+    }
+    expect(went.pressed).toBeGreaterThanOrEqual(11); expect(went.others).toBeGreaterThanOrEqual(8); expect(went.pressed + went.others, "the pace").toBeLessThanOrEqual(24 + 1);
+  });
+
+  it.each<[string, (message: MessageRef) => Settlement["row"]]>([
+    ["with the message it changed", (message) => ({ status: "sent", shown: "open", message })], ["without it", () => ({ status: "sent", shown: "open" })], ["without an answer", () => ({ status: "pending", errorCode: "timeout" })],
+  ])("sends a card once more when a worker that lost it still reached the platform: %s", async (_how, late) => {
+    const request = randomUUID(), { messages: _none, ...first } = await posted(alice, request, 0), message = { conversation: "D", message: first.id };
+    await store.run((channels) => channels.refreshRequest(world.org, request, at(10)));
+    // The first worker reads the approval as open and stalls. Then it is rejected, and another worker shows that.
+    const [slow] = await claim(11, "slow");
+    await store.run((channels) => channels.refreshRequest(world.org, request, at(60)));
+    const [fast] = await claim(72, "fast");
+    await settle(fast!, { status: "sent", shown: "rejected", message }, 73, {}, "fast");
+    expect(await row(alice, request)).toMatchObject({ status: "sent", shown: "rejected" });
+    // The call of the first arrives after all, so the platform shows the open card again.
+    expect(await settle(slow!, late(message), 74, {}, "slow")).toEqual({ held: false, noted: false });
+    expect(await row(alice, request)).toMatchObject({ status: "pending", messages_json: [message] });
+    expect((await claim(76)).map(({ id }) => id)).toEqual([first.id]);
   });
 
   it("shows a card again when it changed while it was being sent, and keeps the copy of a lost lease", async () => {

@@ -117,12 +117,14 @@ export interface ChannelNote {
   version: number;
   state?: { from: readonly ChannelState[]; to: Exclude<ChannelState, "off"> };
   problem?: string | null; failures?: number; checkAt?: Date;
-  /** No new message, and no update, before this time. The later of this and what is stored wins. */
+  /** No new message, and no update, before this time. The later of this and what is stored wins. The card of a person who pressed may still go one step (`pace.updateMs`) before `updateAfter`. */
   postAfter?: Date; updateAfter?: Date;
 }
 /** What one attempt changes. Written in the order channel, account, row. */
 export interface Settlement {
-  row: { status: "sent" | "pending" | "failed" | "skipped"; shown?: string; message?: MessageRef; availableAt?: Date;
+  row: { status: "sent" | "pending" | "failed" | "skipped"; shown?: string;
+    /** The message that the attempt was about, whenever it is known: also after an update, and after a call without an answer. A known one is not added twice. */
+    message?: MessageRef; availableAt?: Date;
     /** False: this attempt does not count. */
     countAttempt?: boolean; errorCode?: string | null };
   channel?: ChannelNote;
@@ -237,10 +239,15 @@ export interface ChannelRepository {
   lookAgain(before: Date, limit: number, now: Date): Promise<DeliveryRecord[]>;
   /**
    * The next message of a kind that is due, for one worker until `leaseUntil`. More than one only for notices to the same person, up to
-   * `notices`. Two updates of a channel are `pace.updateMs` apart. Only the card of a person who pressed may go one step early, and the next such card waits for that step.
+   * `notices`. The updates of a channel are `pace.updateMs` apart. Only the card of a person who pressed may go one
+   * such step early, and the next of these cards not before that step has passed. All updates together keep the pace, and the others go on meanwhile.
    */
   claim(kind: PersonalChannelKind, owner: string, now: Date, leaseUntil: Date, options: { pace: ChannelAdapter["pace"]; notices: number }): Promise<DeliveryRecord[]>;
-  /** Fenced by the lease owner. What never was sent is given up when the channel was turned off meanwhile. After a lost lease only the message reference is kept, and nothing else is written; not even that when the channel was forgotten. `sent` goes back to waiting when the card changed meanwhile. */
+  /**
+   * Fenced by the lease owner. `sent` goes back to waiting when the card changed meanwhile. What never was sent is given up when the channel was
+   * turned off meanwhile. After a lost lease the message reference is kept and the card is sent once more, because nobody knows which of two
+   * calls reached the platform last. Nothing else is written then, and nothing at all when the channel was forgotten.
+   */
   settle(owner: string, delivery: DeliveryRecord, settlement: Settlement, now: Date): Promise<Settled>;
   byClickKey(channelId: string, clickKey: string): Promise<DeliveryRecord | undefined>;
   /** After a press: this card first, with the reason if it did not count, and a copy we did not know. A `refreshRequest` in the same transaction clears the reason, so it comes first. */
