@@ -83,6 +83,7 @@ describe("audit descriptions", () => {
     expect([say("agent.share_action_changed", { from: "never", to: "unstated" }), say("agent.share_action_changed", { from: "stated", to: "never" })]).toEqual([
       "Alice allowed approvals of Deployer to be shown and decided in Slack and Teams, also when the agent does not say how high the risk is", "Alice stopped showing titles and actions of Deployer in Slack and Teams"]);
     expect(describeAs({ surface: "slack", data: { title: "T", externalId: "U1" } }).facts).toEqual([["Via", "Slack"], ["Outside account", "U1"]]);
+    expect(describeAs({ data: { title: "T", risk: "unstated" } }).facts, "never filled in").toEqual([["Risk", "not stated"]]);
   });
   it("tells a typed message, an approved text and a held message apart", () => {
     const sent = { commandId: "c", messageId: "m", delivery: "succeeded" };

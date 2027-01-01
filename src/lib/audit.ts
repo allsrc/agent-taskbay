@@ -155,7 +155,7 @@ function factsOf(entry: AuditEntryView): AuditDescription["facts"] {
   else if (digest) add("Digest", shortDigest(digest));
   add(entry.kind === "decision.requested" ? "Proposed action" : "Exact content", text("text"));
   add("Rationale", text("rationale"));
-  add("Risk", text("risk"));
+  add("Risk", text("risk") === "unstated" ? "not stated" : text("risk"));
   const expires = text("expiresAt");
   add("Expires", expires && formatDateTime(expires));
   if (entry.kind === "task.cancel.related")

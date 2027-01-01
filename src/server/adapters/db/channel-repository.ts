@@ -99,8 +99,11 @@ export class DatabaseChannelRepository implements ChannelRepository {
 
   async withdraw(id: string, now: Date) {
     await this.lockChannel(id);
-    await this.query(`update channel_deliveries set status = 'skipped', error_code = null, updated_at = ? where id in (select id from channel_deliveries where channel_id = ? and status = 'pending' and ${UNSENT} order by id for update)`, [now, id]);
-    return this.touch("channel_id = ? and request_id in (select id from decision_requests where status = 'pending')", [id], now);
+    const unsent = `status = 'pending' and ${UNSENT}`, open = "request_id in (select id from decision_requests where status = 'pending')";
+    // All at once, so that both changes together keep to the order.
+    await this.query(`select id from channel_deliveries where channel_id = ? and (${unsent} or ${open}) order by id for update`, [id]);
+    await this.query(`update channel_deliveries set status = 'skipped', error_code = null, updated_at = ? where channel_id = ? and ${unsent}`, [now, id]);
+    return this.touch(`channel_id = ? and ${open}`, [id], now);
   }
 
   async forget(id: string, now: Date) {
@@ -199,6 +202,11 @@ export class DatabaseChannelRepository implements ChannelRepository {
 
   async plan(deliveries: readonly NewDelivery[], now: Date) {
     const known = new Set<string>();
+    if (!deliveries.length) return known;
+    // A new row takes a share of its account, so the accounts come first. Then every card of the request, because a refresh often follows.
+    await this.query(`select id from channel_accounts where id in (${marks(deliveries)}) order by id for key share`, deliveries.map(({ accountId }) => accountId));
+    const requests = deliveries.flatMap(({ requestId }) => requestId ?? []);
+    if (requests.length) await this.query(`select id from channel_deliveries where request_id in (${marks(requests)}) order by id for update`, requests);
     // By account, so two fan-outs that meet at the unique key wait for each other in one order.
     for (const next of [...deliveries].sort((a, b) => a.accountId < b.accountId ? -1 : a.accountId > b.accountId ? 1 : 0)) {
       const written = await this.query(`insert into channel_deliveries as d (id, organization_id, channel_id, account_id, kind, notification_id, request_id, revision, click_key, status, priority, messages_json, available_at, give_up_at, error_code, created_at, updated_at)

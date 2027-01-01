@@ -87,8 +87,9 @@ onEachDatabase("one approval through a channel", (open) => {
     expect(account.externalId).toBe(press.externalId);
     const answer = await createDecisionService(w.options).decide({ principal: person!, requestId: delivery.requestId!, outcome: press.approve ? "approve" : "reject", rationale: press.reason, expectedRevision: press.revision,
       idempotencyKey: `click:${clickId}`, evidence: { clickId, channelId: slack.id, externalId: press.externalId } }).then((result) => result.kind, refusalOf);
-    await work(async ({ channels, outbox }) => { await channels.answered(delivery.id, null, press.message, new Date()); await channels.refreshRequest(delivery.requestId!, new Date());
+    await work(async ({ channels, outbox }) => { await channels.answered(delivery.id, null, press.message, new Date());
       await outbox.finish(clickId, w.org, "worker", new Date(), { status: "processed", availableAt: at, processedAt: new Date(), lastError: null }); });
+    await work(({ channels }) => channels.refreshRequest(delivery.requestId!, new Date()));
     return answer;
   };
 

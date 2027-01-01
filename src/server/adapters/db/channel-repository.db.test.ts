@@ -98,6 +98,17 @@ onEachDatabase("the channel repository", (open) => {
     expect((await plan(alice, request, { revision: 2 })).size, "a new version is a new card").toBe(0);
   });
 
+  it("does not block itself when a request changes, a link ends and the channel is turned off at the same moment", async () => {
+    // Only PostgreSQL runs these side by side. It ends one of two transactions that wait for each other, and that one fails here.
+    for (let round = 0; round < 20; round++) {
+      const request = randomUUID(), carol = await store.linked(slack.id, world.carol.membershipId, `UC${round}`), cards = (...accounts: string[]) => accounts.map((accountId) => store.card({ channelId: slack.id, accountId }, request));
+      await store.run((channels) => channels.plan(cards(carol, alice, bob), at(0)));
+      await store.sql("update channel_deliveries set status = 'sent', messages_json = '[{\"conversation\":\"D\",\"message\":\"1\"}]' where request_id = ?", [request]);
+      const again = (...accounts: string[]) => store.run(async (channels) => { await channels.plan(cards(...accounts), at(1)); await channels.plan(accounts.map((accountId) => ({ ...store.card({ channelId: slack.id, accountId }, request), revision: 2 })), at(1)); return channels.refreshRequest(request, at(1)); });
+      await Promise.all([again(bob), again(carol, alice), store.run((channels) => channels.refreshRequest(request, at(1))), store.run((channels) => channels.withdraw(slack.id, at(1))), store.run((channels) => channels.endLinks([carol], at(1)))]);
+    }
+  });
+
   it("keeps its distance between messages, and between two to one person", async () => {
     const [first, second] = [randomUUID(), randomUUID()];
     await plan(alice, first); await plan(bob, first);

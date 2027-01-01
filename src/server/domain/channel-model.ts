@@ -4,7 +4,6 @@ import type { JsonValue } from "./persistence-model";
 /** A way to reach people outside Taskbay. `webhook` reaches a program; the others reach one person each. */
 export type ChannelKind = "webhook" | "slack" | "teams" | "email";
 export type PersonalChannelKind = Exclude<ChannelKind, "webhook">;
-export const PERSONAL_CHANNEL_KINDS: readonly PersonalChannelKind[] = ["slack", "teams", "email"];
 /** `waiting`: the platform does not answer; nothing is sent, presses still count. `closing`: turned off, but cards that are out are still being updated. */
 export type ChannelState = "off" | "checking" | "on" | "waiting" | "broken" | "closing";
 /** The states in which a press counts. */

@@ -189,7 +189,7 @@ export interface ChannelRepository {
   /** Fenced by the lease owner. After a lost lease only the message reference is kept, and nothing else is written. `sent` goes back to waiting when the card changed meanwhile. */
   settle(owner: string, delivery: DeliveryRecord, settlement: Settlement, now: Date): Promise<Settled>;
   byClickKey(channelId: string, clickKey: string): Promise<DeliveryRecord | undefined>;
-  /** After a press: this card first, with the reason if it did not count, and a copy we did not know. */
+  /** After a press: this card first, with the reason if it did not count, and a copy we did not know. Not in one transaction with a refresh, which locks the other cards too. */
   answered(deliveryId: string, reply: ClickRefusal | null, copy: MessageRef | null, now: Date): Promise<void>;
   told(organizationId: string, requestId: string): Promise<ToldRow[]>;
   /** What was given up, newest first. */
