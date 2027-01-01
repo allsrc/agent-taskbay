@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { BAR_TEXT, NO_EDIT_TEXT } from "../../../shared/bar-text";
+import { NO_EDIT_TEXT, barText } from "../../../shared/bar-text";
 import { APPROVAL_REQUEST_EXTENSION_URI } from "../../../shared/extensions/uris";
 import type { BarReason } from "../../../shared/decision-types";
 import type { PersonActor } from "../../application/ports/actor";
@@ -30,13 +30,15 @@ onEachDatabase("nobody approves work they caused", (open) => {
     return ((await new DatabaseApprovalGate(w.orm.em.fork()).contributors(w.org, [taskId])).get(taskId) ?? []).map(({ userId, started }) => `${names.get(userId)}: ${started ? "starter" : "sender"}`);
   };
   /** Everything but a rejection is refused, with the reason, and the screens say the same. */
-  const barred = async (who: PersonActor, on: { id: string; currentRevision?: number }, reason: BarReason) => {
-    const refusal = { status: 403, message: BAR_TEXT[reason] };
+  const barred = async (who: PersonActor, on: { id: string; currentRevision?: number }, part: BarReason | "likely starter") => {
+    const likely = part === "likely starter", reason = likely ? "starter" : part;
+    const refusal = { status: 403, message: barText({ barred: reason, likely }) };
     await expect(w.decide(who, on, "approve")).rejects.toMatchObject(refusal);
     await expect(w.decide(who, on, "edit", { edit: { kind: "send_message", text: "Something else" } })).rejects.toMatchObject(refusal);
     await expect(w.decide(who, on, "request_changes")).rejects.toMatchObject(refusal);
     await expect(w.decide(who, on, "delegate", { delegateMembershipId: w.admin.membershipId })).rejects.toMatchObject(refusal);
-    expect(detailView((await readDecision(who, on.id, w.options))!, who).viewer).toMatchObject({ mayDecide: false, mayReject: true, barred: reason });
+    const { viewer } = detailView((await readDecision(who, on.id, w.options))!, who);
+    expect(viewer).toMatchObject({ mayDecide: false, mayReject: true, barred: reason }); expect(viewer.likely ?? false).toBe(likely);
   };
   const able = async (who: PersonActor, on: { id: string }) =>
     expect(detailView((await readDecision(who, on.id, w.options))!, who).viewer).toMatchObject({ mayDecide: true, mayReject: true, barred: null });
@@ -244,11 +246,11 @@ onEachDatabase("nobody approves work they caused", (open) => {
     let during: Promise<void> | undefined;
     await w.run(new Error("broken"), () => during = (async () => {
       await w.observe(asking("renamed", undefined, { contextId: "ctx-of-the-agent" }), { origin: "discovered" });
-      await barred(w.alice, await w.latest("renamed"), "starter"); await able(w.bob, await w.latest("renamed"));
+      await barred(w.alice, await w.latest("renamed"), "likely starter"); await able(w.bob, await w.latest("renamed"));
     })());
     await during;
     const request = await w.latest("renamed");
-    await barred(w.alice, request, "starter");
+    await barred(w.alice, request, "likely starter");
     expect((await readDecision(w.bob, request.id, w.options))!.origin).toEqual({ startedByUserId: w.alice.userId, likely: true, outside: false });
     // Once something belongs to the conversation that she named, it is another one. Another agent's conversation with that ID does not count.
     const other = await new DatabaseAgentRegistry({ orm: w.orm, legacyFilePath: "absent", environmentUrls: () => [] }).as(w.admin).add("https://another.test/card");
@@ -319,7 +321,7 @@ onEachDatabase("nobody approves work they caused", (open) => {
     await w.observe(asking("unconfirmed"), { origin: "discovered" });
     expect(await contributors("unconfirmed")).toEqual(["alice: starter"]);
     const request = await w.latest("unconfirmed");
-    await barred(w.alice, request, "starter");
+    await barred(w.alice, request, "likely starter");
     expect((await readDecision(w.bob, request.id, w.options))!.origin).toEqual({ startedByUserId: w.alice.userId, likely: true, outside: false });
     // Also when a process of the previous release accepted it, which stored no sender.
     await w.orm.em.fork().nativeUpdate(TaskCommandEntity, { status: "uncertain" }, { actorUserId: null });
@@ -344,7 +346,7 @@ onEachDatabase("nobody approves work they caused", (open) => {
     await w.run(asking("early"), () => during = (async () => {
       await w.observe(asking("early"), { origin: "discovered" });
       const request = await w.latest("early");
-      await barred(w.alice, request, "starter"); await able(w.bob, request);
+      await barred(w.alice, request, "likely starter"); await able(w.bob, request);
       expect((await readDecision(w.bob, request.id, w.options))!.origin).toEqual({ startedByUserId: w.alice.userId, likely: true, outside: false });
     })());
     await during;
