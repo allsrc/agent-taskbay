@@ -22,7 +22,9 @@ export interface PressOptions { reason?: string;
 
 /** An adapter and a stand-in for its platform. */
 export interface AdapterHarness {
-  adapter: ChannelAdapter; channel: OpenChannel;
+  adapter: ChannelAdapter;
+  /** With a secret for everything that needs one. The platform refuses any other. */
+  channel: OpenChannel;
   /** What an administrator typed of `channel.config`. The rest is what `check` finds. */
   typed: Json;
   /** A person who exists, and what one types to find them. */
@@ -44,8 +46,8 @@ export interface AdapterHarness {
     /** The next call goes wrong, or the next `times` calls. */
     fail(next: Fault, times?: number): void;
     /**
-     * What a person would see now, in every message, as plain text. `labels`: what is drawn as a label of ours above a fact or a block, apart from
-     * the text under it, in that order. `preview` is what a lock screen may show, `sent` all that the platform was sent for it last.
+     * What a person would see now, in every message, as plain text. `labels`: what the platform draws as a label of ours above a fact or a block, apart
+     * from the text under it, in that order. It comes from what the platform was sent, and not from the card. `preview` is what a lock screen may show, `sent` all that the platform was sent for it last.
      */
     messages(): Array<{ ref: MessageRef; text: string; labels: string[]; preview: string; buttons: Button[]; sent: string }>;
     /** A request exactly as the platform would send it. */
