@@ -124,6 +124,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - An agent's request for an approval was ignored when its title was longer than 300 characters or its summary longer than 4,000, for example because it quoted a long message. They are cut now.
 - Tracking a task, or writing to its conversation, under a tenant that its agent does not know stored it a second time, with approvals of its own. An agent that has several tenants should name them on its card.
 - An approval said that a task was "started outside Taskbay" although someone in Taskbay had written in its conversation.
+- An agent that was removed and connected again is read again. Before, its open tasks were no longer polled, and automatic discovery stayed off for it.
 - An agent could be connected twice by spelling its address differently. Agents that exist twice stay until you remove one.
 - The message about an agent address that is not allowed names the setting to change, `A2A_ALLOWED_AGENT_ORIGINS`.
 - An approval request could be closed when a reviewer who could not see its task tried to decide it. One from an agent with very long message IDs was never opened.

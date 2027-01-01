@@ -7,6 +7,7 @@ import type { JsonValue } from "../../domain/persistence-model";
 import { startAgUiRun } from "../../runtime/ag-ui";
 import { acceptCommand, waitForCommand } from "../../runtime/commands";
 import { readConversationApprovals } from "../../runtime/decisions";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { trackRemoteTask } from "../../runtime/discovery";
 import { readInbox } from "../../runtime/inbox";
 import { createReconciliationWorker } from "../../runtime/reconciliation";
@@ -250,6 +251,28 @@ onEachDatabase("an answer that did not get through", (open) => {
     // And that is what helps.
     await w.send(w.bob, "what is the state?", { contextId: "ctx-helps" }); await w.run(waiting("helps"));
     expect(await refused(w.alice, { contextId: "ctx-helps" })).toBeUndefined(); await w.run(waiting("helps"));
+  });
+
+  it("reads the unfinished tasks of an agent again that was away, and says so", async () => {
+    await w.observe(waiting("away")); await w.observe(working("away-finished", undefined, "TASK_STATE_COMPLETED"));
+    const registry = new DatabaseAgentRegistry({ orm: w.orm, legacyFilePath: "absent", environmentUrls: () => [] }).as(w.admin);
+    const states = async () => Promise.all(["away", "away-finished"].map(async (id) => (await w.orm.em.fork().findOneOrFail(SyncCursorEntity, { taskId: (await w.task(id)).id })).status));
+    const list = async () => (await w.orm.em.fork().findOneOrFail(SyncCursorEntity, { agentId: w.agentId, tenant: "", resourceKey: "" })).status;
+    await registry.remove(w.agentId);
+    await w.orm.em.fork().nativeUpdate(SyncCursorEntity, { status: "pending" }, { availableAt: new Date(0) });
+    const away = createReconciliationWorker({ ...w.options, gateway: { get: async () => { throw new Error("not asked"); }, list: async () => { throw new Error("not asked"); } } });
+    while (await away.runOne("reader", new AbortController().signal)) { /* every cursor that is due */ }
+    expect([...await states(), await list()]).toEqual(["stopped", "stopped", "stopped"]);
+    await registry.add("https://agent.test/card");
+    expect([...await states(), await list()]).toEqual(["pending", "stopped", "pending"]);
+    await lose(w.alice, { taskId: "away" }); expect((await told(w.alice, "away")).readAgain).toBe(true);
+    // The same once the task reports something, for an agent that came back before this was so.
+    for (const id of ["away", "away-finished"]) await cursorOf(id, "stopped");
+    expect((await told(w.alice, "away")).readAgain).toBe(false);
+    await w.orm.em.fork().nativeUpdate(SyncCursorEntity, { resourceKey: "" }, { status: "stopped" });
+    await w.observe(waiting("away")); await w.observe(working("away-finished", undefined, "TASK_STATE_COMPLETED"));
+    expect([...await states(), await list()]).toEqual(["pending", "stopped", "pending"]); expect((await told(w.alice, "away")).readAgain).toBe(true);
+    await read("away", waiting("away")); expect(await refused(w.alice, { taskId: "away" })).toBeUndefined(); await w.run(waiting("away"));
   });
 
   it("says what helps when one of several lost messages named no task", async () => {

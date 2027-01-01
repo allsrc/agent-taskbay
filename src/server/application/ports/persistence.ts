@@ -23,6 +23,7 @@ export interface OrganizationRepository {
 export interface AgentRepository {
   listByOrganization(organizationId: string): Promise<AgentRecord[]>;
   getOrCreate(agent: AgentRecord): Promise<AgentRecord>;
+  /** An agent that is enabled is read again from where it left. */
   updateRegistration(
     organizationId: string,
     id: string,

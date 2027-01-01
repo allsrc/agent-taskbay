@@ -7,7 +7,10 @@ export const FINAL_READ_ATTEMPTS = 6;
 export type CursorFinish = Pick<SyncCursorRecord, "status" | "availableAt" | "lastError" | "pageToken" | "lastSyncedAt">
   & Partial<Pick<SyncCursorRecord, "lastFullSweepAt" | "sweepStartedAt" | "sweepFound" | "sweepAfter">>;
 export interface SyncCursorRepository {
+  /** Makes sure that a stored task is read again until it is finished, also when its agent was gone for a while. */
   sync(task: TaskRecord, now: Date): Promise<void>;
+  /** Reads an agent that is back: its task list, and every task that was unfinished when it left. */
+  resume(organizationId: string, agentId: string, now: Date): Promise<void>;
   claim(owner: string, now: Date, until: Date): Promise<SyncCursorRecord | undefined>;
   renew(cursor: SyncCursorRecord, now: Date, until: Date): Promise<boolean>;
   finish(cursor: SyncCursorRecord, now: Date, changes: CursorFinish): Promise<boolean>;
