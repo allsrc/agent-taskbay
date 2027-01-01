@@ -4,6 +4,7 @@ import { decodeBinary } from "../../domain/binary";
 import { conversationKey, sameConversation } from "../../domain/conversation";
 import type { JsonValue, TaskCommandRecord, TaskRecord } from "../../domain/persistence-model";
 import { terminalTask } from "../../domain/task-state";
+import { DELIVERY_ID_PREFIX } from "../../../shared/approval-block";
 import { unsupportedRequiredExtensionUris } from "../../../shared/extensions/negotiation";
 import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
 import { MAX_ID_LENGTH, notStorable } from "../../../shared/storable";
@@ -23,8 +24,6 @@ import { COMMAND_TOPIC, CommandError } from "./task-command";
 
 /** The marks of a real approval (D16). Only `DecisionService` sets them, on a text that someone approved. */
 const APPROVAL_MARKS = ["approval", "decision"];
-/** How the message ID of an approved text starts. */
-export const DELIVERY_ID_PREFIX = "decision-";
 const configSchema = z.object({ returnImmediately: z.boolean().optional(), historyLength: z.number().int().nonnegative().optional(),
   acceptedOutputModes: z.array(z.string()).optional(), referenceTaskIds: z.array(z.string()).optional(), extensions: z.array(z.string()).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(), requestMetadata: z.record(z.string(), z.unknown()).optional() }).strict();

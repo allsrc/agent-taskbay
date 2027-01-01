@@ -1,5 +1,8 @@
 import type { DecisionStatus } from "./decision-types";
 
+/** How the message ID of an approved text starts. No other message may have such an ID. */
+export const DELIVERY_ID_PREFIX = "decision-";
+
 /**
  * Why this person may not send to a conversation now: an approval is open, the agent asked for one and did not get it, or its answer to
  * their last message was lost, so that nobody knows what it asked.
