@@ -169,23 +169,30 @@ export class DatabaseApprovalGate implements ApprovalGate {
   }
 
   /**
-   * The keys in `scope` where an answer of the agent to this person was lost, and nothing was learned since. A task is known again once it
-   * was read. A message that named only the conversation may have started a task, so that takes a new task there, the message in one, or
-   * somebody else's message that was answered.
+   * The keys in `scope` where an answer of the agent to this person was lost, and nothing was learned since.
+   * - The message named a task: that one is known again once it is finished, or was read, and the read began after the loss.
+   * - It named only the conversation, so it may have started a task. Then it takes a task there that is newer than the message or shows it, or
+   *   somebody else's later message there that was answered.
    */
   private async lost(scope: string, args: unknown[], organizationId: string, userId: string) {
-    return (await this.query<{ key: string }>(`with scope as (${scope}), lost as (
-        select s.key, s.agent_id, s.context, c.task_id, c.message_id, c.created_at, c.updated_at from scope s
-          join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = ${laneSql("s.agent_id", "coalesce(s.context, s.task)")}
+    return (await this.query<{ key: string }>(`with scope as (select s.*, ${laneSql("s.agent_id", "coalesce(s.context, s.task)")} as lane from (${scope}) s), lost as (
+        select s.lane, s.agent_id, s.context, c.task_id, c.message_id, c.created_at, c.updated_at, coalesce(c.dispatched_at, c.updated_at) as sent_at
+        from (select distinct lane, agent_id, context from scope) s join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = s.lane
           join task_commands c on c.id = q.aggregate_id and c.status = 'uncertain'
         where ${TYPED} and ${SENDER} = ?
+      ), unclear as ( -- asked once for each conversation, because a great many tasks can share one
+        select distinct l.lane from lost l where case when l.task_id is not null then not exists (
+            select 1 from tasks t where t.id = l.task_id and (t.terminal_at is not null or t.state in ${TERMINAL_STATES_SQL} or exists (select 1 from sync_cursors y
+              where y.organization_id = t.organization_id and y.agent_id = t.agent_id and y.tenant = t.tenant and y.resource_key = t.id::text and y.last_synced_at > l.updated_at)))
+          else not exists (
+            select 1 from tasks t where t.organization_id = ? and t.agent_id = l.agent_id and ${contextSql("t.remote_context_id")} = l.context and (
+              -- An old task can be found only now. The agent says how old it is, maybe in whole seconds. If it does not, the sender may have picked the task.
+              t.kind = 'task' and t.created_at > l.sent_at and case when t.remote_updated_at is null then t.tracked_by_user_id is distinct from ? else t.remote_updated_at >= date_trunc('second', l.sent_at) end
+              or exists (select 1 from message_projections m where m.task_id = t.id and m.remote_message_id = l.message_id and m.content_json->>'role' = 'user')
+              or exists (select 1 from task_commands o where o.task_id = t.id and o.action = 'send' and o.status = 'succeeded' and o.created_at > l.created_at and o.actor_user_id <> ?))) end
       )
-      select distinct l.key from lost l where not exists (select 1 from tasks t where t.id = l.task_id and (t.updated_at > l.updated_at or exists (select 1 from sync_cursors y
-          where y.organization_id = t.organization_id and y.agent_id = t.agent_id and y.tenant = t.tenant and y.resource_key = t.id::text and y.last_synced_at > l.updated_at)))
-        and (l.task_id is not null or not exists (select 1 from tasks t where t.organization_id = ? and t.agent_id = l.agent_id and ${contextSql("t.remote_context_id")} = l.context
-          and (t.created_at > l.created_at or exists (select 1 from message_projections m where m.task_id = t.id and m.remote_message_id = l.message_id)
-            or exists (select 1 from task_commands o where o.task_id = t.id and o.action = 'send' and o.status = 'succeeded' and o.created_at > l.created_at and o.actor_user_id <> ?))))`,
-    [...args, userId, organizationId, userId])).map(({ key }) => key);
+      select distinct s.key from scope s join unclear u on u.lane = s.lane`,
+    [...args, userId, organizationId, userId, userId])).map(({ key }) => key);
   }
 
   async sender(commandId: string) {
