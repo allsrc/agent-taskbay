@@ -135,9 +135,12 @@ export interface NotSentRow { id: string; name: string; what: string; errorCode:
 /**
  * Settings, links and messages. Every method runs in the caller's transaction. Whatever changes settings, a link or a message first locks all
  * channels of the organization, and holds them until that transaction ends. So these methods may follow each other in one transaction in any
- * order, and no two transactions wait for each other for ever. Keep such a transaction short: nothing is sent in the meantime.
+ * order, as long as they are about one organization, and no two transactions wait for each other for ever. Keep such a transaction short:
+ * nothing is sent in the meantime.
  *
- * `heard`, `claim`, `claimCheck`, `deleteOld` and the three methods of the listener lock less. None of the others may follow them in the same transaction.
+ * `heard`, `claim`, `claimCheck`, `lookAgain`, `deleteOld` and the three methods of the listener lock less. They come first in their
+ * transaction, and none of the others may follow them. `claim`, `claimCheck`, `claimListener`, `lookAgain` and `deleteOld` go over every
+ * organization and wait for nobody: what somebody else holds is left for the next round, so an empty answer does not mean that nothing is there.
  */
 export interface ChannelRepository {
   list(organizationId: string): Promise<ChannelRecord[]>;
@@ -195,9 +198,15 @@ export interface ChannelRepository {
   refreshAccounts(accountIds: readonly string[], now: Date): Promise<number>;
   /** One card that differs from what it should show. */
   refresh(deliveryId: string, now: Date): Promise<void>;
-  /** Cards that are out, of open requests or changed ones, and that nobody has looked at since `before`. Marks them as looked at. Compare them after this transaction: it holds the channels of every organization. */
+  /**
+   * Cards that are out: of open requests, if nobody has looked at them since `before`, and of changed ones, also if they were still being sent
+   * when the request changed. Marks them as looked at. Compare them after this transaction, and refresh each one that differs in one of its own.
+   */
   lookAgain(before: Date, limit: number, now: Date): Promise<DeliveryRecord[]>;
-  /** The next message of a kind that is due, for one worker until `leaseUntil`. More than one only for notices to the same person, up to `notices`. */
+  /**
+   * The next message of a kind that is due, for one worker until `leaseUntil`. More than one only for notices to the same person, up to
+   * `notices`. Two updates of a channel are `pace.updateMs` apart. Only the card of a person who pressed may go one step early, and the next such card waits for that step.
+   */
   claim(kind: PersonalChannelKind, owner: string, now: Date, leaseUntil: Date, options: { pace: ChannelAdapter["pace"]; notices: number }): Promise<DeliveryRecord[]>;
   /** Fenced by the lease owner. After a lost lease only the message reference is kept, and nothing else is written; not even that when the channel was forgotten. `sent` goes back to waiting when the card changed meanwhile. */
   settle(owner: string, delivery: DeliveryRecord, settlement: Settlement, now: Date): Promise<Settled>;

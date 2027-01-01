@@ -117,7 +117,10 @@ onEachDatabase("the channel repository", (open, postgres) => {
     const done = store.run(async (_channels, em) => { await em.getConnection().execute(`select id from ${from} where id in (${ids.map(() => "?").join(", ")}) for update`, ids, "all", em.getTransactionContext()); held(async () => { end(); await done; }); await ended; });
   });
   /** When as many transactions as that wait for a lock. */
-  const waiting = async (count: number) => { while ((await store.sql("select 1 from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()")).length < count) await pause(); return "waits" as const; };
+  const blocked = async () => (await store.sql("select 1 from pg_stat_activity where wait_event_type = 'Lock' and datname = current_database()")).length;
+  const waiting = async (count: number) => { while (await blocked() < count) await pause(); return "waits" as const; };
+  /** What came of it, or that it waits for somebody. */
+  const orWaits = async <T>(work: Promise<T>) => { let done = false; void work.catch(() => undefined).then(() => { done = true; }); while (!done) { if (await blocked()) return "waits" as const; await pause(); } return work; };
   it.runIf(postgres)("waits for every channel of the organization before it locks a link or a message", async () => {
     const request = randomUUID(), other = await store.channel("email"), taken = await posted(alice, request), pending = store.newAccount(slack.id, world.carol.membershipId);
     await store.run((channels) => channels.saveAccount(pending));
@@ -125,7 +128,7 @@ onEachDatabase("the channel repository", (open, postgres) => {
       save: (channels) => channels.save({ ...slack, config: { a: 1 } }), setState: (channels) => channels.setState(slack, ["on"], "broken", {}), withdraw: (channels) => channels.withdraw(slack.id, at(1)), forget: (channels) => channels.forget(slack.id, at(1)),
       lockAccount: (channels) => channels.lockAccount(world.org, alice), saveAccount: (channels) => channels.saveAccount(pending), link: (channels) => channels.link(pending.id, { externalId: "UC", address: null, label: "" }, at(1)), endLinks: (channels) => channels.endLinks([alice], at(1)),
       plan: (channels) => channels.plan([store.card({ channelId: slack.id, accountId: bob }, request)], at(1)), refreshRequest: (channels) => channels.refreshRequest(world.org, request, at(1)), refreshAccounts: (channels) => channels.refreshAccounts([alice], at(1)),
-      refresh: (channels) => channels.refresh(taken.id, at(1)), lookAgain: (channels) => channels.lookAgain(at(1), 200, at(1)), settle: (channels) => channels.settle("worker", taken, { row: { status: "sent" } }, at(1)), answered: (channels) => channels.answered(taken.id, "late", null, at(1)) };
+      refresh: (channels) => channels.refresh(taken.id, at(1)), settle: (channels) => channels.settle("worker", taken, { row: { status: "sent" } }, at(1)), answered: (channels) => channels.answered(taken.id, "late", null, at(1)) };
     const seen: Record<string, unknown> = {};
     for (const [name, call] of Object.entries(calls)) {
       const release = await hold("channels", [other.id]);
@@ -154,6 +157,52 @@ onEachDatabase("the channel repository", (open, postgres) => {
     expect([await off, await refreshed]).toEqual([3, 2]);
   });
 
+  /** An organization beside the one of the test, with one person who is linked on Slack. */
+  const elsewhere = async (state: ChannelRecord["state"]) => {
+    const [org, member] = [randomUUID(), randomUUID()], theirs = channelStore(world.orm, org);
+    await store.sql("insert into organizations (id, slug, name, created_at, updated_at) values (?, ?, 'Other', now(), now())", [org, org]); await store.sql("insert into users (id, display_name, enabled, created_at) values (?, 'Dana', true, now())", [member]);
+    await store.sql("insert into memberships (id, organization_id, user_id, role, enabled) values (?, ?, ?, 'operator', true)", [member, org, member]);
+    const channel = await theirs.channel("slack", { state });
+    return { ...theirs, org, slack: channel, account: await theirs.linked(channel.id, member, "UD") };
+  };
+  const ended = (work: Promise<unknown>) => work.then(() => "done", (error: { code?: string }) => error.code);
+  it.runIf(postgres).each(["refreshRequest", "endLinks", "withdraw"] as const)("takes no message of a channel that is turned on while it chooses, and so is not stopped by %s", async (then) => {
+    const other = await elsewhere("checking"), request = randomUUID();
+    await other.run((channels) => channels.plan([other.card({ channelId: other.slack.id, accountId: other.account }, request, { availableAt: at(0) })], at(0)));
+    await store.sql("update channel_deliveries set messages_json = '[{\"conversation\":\"D\",\"message\":\"1\"}]'");
+    // Somebody has the only channel that is on, a worker chooses, and meanwhile the check of the other channel succeeds.
+    const release = await hold("channels", [slack.id]), chosen = claim(1), claimed = ended(chosen);
+    await orWaits(claimed);
+    await other.run((channels) => channels.setState(other.slack, ["checking"], "on", {}));
+    let locked!: () => void, go!: () => void; const has = new Promise<void>((resolve) => { locked = resolve; }), gate = new Promise<void>((resolve) => { go = resolve; });
+    const changed = ended(other.run(async (channels) => { await channels.lockAccount(other.org, other.account); locked(); await gate;
+      await { refreshRequest: () => channels.refreshRequest(other.org, request, at(1)), endLinks: () => channels.endLinks([other.account], at(1)), withdraw: () => channels.withdraw(other.slack.id, at(1)) }[then](); }));
+    await has; await release(); await orWaits(claimed); go();
+    expect([await claimed, await changed, await chosen]).toEqual(["done", "done", []]);
+  });
+  it.runIf(postgres)("waits for no other organization, and leaves what is busy for the next round", async () => {
+    const other = await elsewhere("on"), request = randomUUID();
+    await plan(alice, request); await other.run((channels) => channels.plan([other.card({ channelId: other.slack.id, accountId: other.account }, request, { availableAt: at(1) })], at(0)));
+    await store.sql("update channels set check_at = ?, config_json = '{\"receive\":\"connection\"}'", [at(0)]);
+    const release = await hold("channels", [slack.id]);
+    expect(await orWaits(claim(2))).toMatchObject([{ accountId: other.account }]);
+    const calls: Partial<Record<keyof ChannelRepository, (channels: ChannelRepository) => Promise<unknown>>> = { claim: (channels) => channels.claim("slack", "worker", at(2), at(62), PACE), claimCheck: async (channels) => (await channels.claimCheck(["slack"], at(2), at(62)))?.id,
+      claimListener: async (channels) => (await channels.claimListener("slack", "a", at(2), at(32)))?.id, lookAgain: (channels) => channels.lookAgain(at(1), 200, at(2)), deleteOld: (channels) => channels.deleteOld(at(-9), 200) };
+    const seen: Record<string, unknown> = {};
+    for (const [name, call] of Object.entries(calls)) seen[name] = await orWaits(store.run(call));
+    expect(seen).toEqual({ claim: [], claimCheck: other.slack.id, claimListener: other.slack.id, lookAgain: [], deleteOld: 0 });
+    await release();
+    expect((await claim(2)).map(({ accountId }) => accountId)).toEqual([alice]);
+  });
+  it.runIf(postgres)("gives a channel its turn that somebody holds most of the time", async () => {
+    await plan(alice, randomUUID());
+    let over = false, rounds = 0;
+    const busy = (async () => { while (!over) { const release = await hold("channels", [slack.id]); await pause(40); await release(); await pause(5); } })();
+    for (let taken = 0; !taken && rounds < 500; rounds++) { taken = (await claim(1)).length; await pause(10); }
+    over = true; await busy;
+    expect(rounds).toBeLessThan(500);
+  });
+
   it("keeps its distance between messages, and between two to one person", async () => {
     const [first, second] = [randomUUID(), randomUUID()];
     await plan(alice, first); await plan(bob, first);
@@ -180,6 +229,16 @@ onEachDatabase("the channel repository", (open, postgres) => {
     await store.sql("update channels set update_after = ?", [at(50)]);
     await store.run((channels) => channels.answered(other, null, null, at(20)));
     expect((await claim(20)).length, "not when the platform asked for 30 seconds").toBe(0);
+  });
+
+  it.each([["when nothing was updated before", false], ["right after another update", true]])("updates the cards of three people who press at the same moment one after the other, the first at once, %s", async (_when, updated) => {
+    const ids: string[] = [], people = [alice, bob, await store.linked(slack.id, world.carol.membershipId, "UC"), await store.linked(slack.id, world.admin.membershipId, "UX")], earlier = randomUUID();
+    for (const [index, person] of people.entries()) ids.push((await posted(person, index ? randomUUID() : earlier, index * 2)).id);
+    if (updated) { await store.run((channels) => channels.refreshRequest(world.org, earlier, at(20))); expect((await claim(20)).length).toBe(1); }
+    for (const id of ids.slice(1)) await store.run((channels) => channels.answered(id, null, null, at(20)));
+    const taken: number[] = [];
+    for (const seconds of [20, 20.1, 21.2, 21.3, 21.4, 22.5, 22.6, 22.7, 30]) if ((await claim(seconds)).length) taken.push(seconds);
+    expect(taken).toEqual([20, 21.3, 22.6]);
   });
 
   it("shows a card again when it changed while it was being sent, and keeps the copy of a lost lease", async () => {
@@ -278,6 +337,19 @@ onEachDatabase("the channel repository", (open, postgres) => {
     await world.decide(world.bob, request!, "reject");
     await store.sql("update decision_requests set updated_at = ? where id = ?", [at(310), request!.id]);
     expect([await look(311), await look(312)]).toEqual([2, 0]);
+  });
+
+  it("looks again at a card that was being sent while its approval was decided, and not for ever", async () => {
+    const request = await world.start(world.alice, `late-${randomUUID()}`);
+    start = Date.now();
+    await plan(bob, request!.id);
+    const [open] = await claim(0);
+    // The card was made with buttons. Nobody hears of the decision, because its event is lost.
+    await world.decide(world.carol, request!, "reject"); await store.sql("update decision_requests set updated_at = ? where id = ?", [at(5), request!.id]);
+    await settle(open!, { status: "sent", shown: "with buttons", message: { conversation: "D", message: "1" } }, 20);
+    const look = (seconds: number) => store.run(async (channels) => (await channels.lookAgain(at(seconds - 300), 200, at(seconds))).length), seen: number[] = [];
+    for (const seconds of [30, 79, 81, 82, 142, 203, 300, 3600, DAY / 1000]) if (await look(seconds)) seen.push(seconds);
+    expect(seen).toEqual([81, 142]);
   });
 
   it("knows when the twentieth card of an agent went to somebody", async () => {

@@ -257,12 +257,14 @@ export class DatabaseChannelRepository implements ChannelRepository {
     await this.touch("id = ?", [deliveryId], now);
   }
 
+  /** Locks no channel, because it waits for nobody: what somebody else holds is left for the next round. */
   async lookAgain(before: Date, limit: number, now: Date) {
-    await this.lockChannels("true");
+    // A card that was read before its request changed may be settled after that. Looking at it moves its time on, so a closed one is taken three times at most.
     const seen = await this.query(`update channel_deliveries set updated_at = ? where id in (select d.id from decision_requests r join channel_deliveries d on d.request_id = r.id
       where d.status in ('sent', 'failed') and d.messages_json <> '[]'::jsonb
-        and ((r.status in ('pending', 'changes_requested') and d.updated_at < ?) or (r.updated_at > ? and d.updated_at < r.updated_at))
-      order by d.updated_at limit ? for update of d skip locked) returning id`, [now, before, after(now, -UPDATE_FOR_MS), limit]);
+        and ((r.status in ('pending', 'changes_requested') and d.updated_at < ?) or (r.updated_at > ? and (d.updated_at < r.updated_at
+          or (r.status not in ('pending', 'changes_requested') and d.updated_at < r.updated_at + interval '2 minutes' and d.updated_at < ?))))
+      order by d.updated_at limit ? for update of d skip locked) returning id`, [now, before, after(now, -UPDATE_FOR_MS), after(now, -MINUTE), limit]);
     return this.deliveries(seen);
   }
 
@@ -271,24 +273,27 @@ export class DatabaseChannelRepository implements ChannelRepository {
   }
 
   async claim(kind: PersonalChannelKind, owner: string, now: Date, leaseUntil: Date, { pace, notices }: { pace: ChannelAdapter["pace"]; notices: number }) {
-    // One worker at a time chooses for a kind.
-    if (!(await this.lockChannels("kind = ? and state in ('on', 'closing')", [kind])).length) return [];
+    // One worker at a time chooses for a channel, and only among those it holds. One that somebody else holds is left for the next round:
+    // whoever waits for it would hold up the channels of every other organization meanwhile.
+    const held = (await this.query("select id from channels where kind = ? and state in ('on', 'closing') for no key update skip locked", [kind])).map(({ id }) => id);
+    if (!held.length) return [];
     // A card of priority 0, of the person who pressed, may go one step early.
-    const [next] = await this.query<{ id: string; account_id: string; channel_id: string; kind: DeliveryRecord["kind"]; is_new: boolean }>(`select d.id, d.account_id, d.channel_id, d.kind, d.messages_json = '[]'::jsonb as is_new
+    const [next] = await this.query<{ id: string; account_id: string; channel_id: string; kind: DeliveryRecord["kind"]; priority: number; is_new: boolean }>(`select d.id, d.account_id, d.channel_id, d.kind, d.priority, d.messages_json = '[]'::jsonb as is_new
       from channel_deliveries d join channels c on c.id = d.channel_id
-      where c.kind = ? and (c.state = 'on' or (c.state = 'closing' and d.messages_json <> '[]'::jsonb))
+      where c.id in (${marks(held)}) and (c.state = 'on' or (c.state = 'closing' and d.messages_json <> '[]'::jsonb))
         and ((d.status = 'pending' and d.available_at <= ?) or (d.status = 'sending' and d.lease_until <= ?))
         and case when d.messages_json = '[]'::jsonb
           then (c.post_after is null or c.post_after <= ?) and not exists (select 1 from channel_deliveries p where p.account_id = d.account_id and p.sent_at > ?)
           else c.update_after is null or c.update_after <= case when d.priority = 0 then ?::timestamptz else ?::timestamptz end end
         and not exists (select 1 from channel_deliveries o where o.account_id = d.account_id and o.status = 'sending' and o.lease_until > ? and o.id <> d.id)
-      order by d.priority, d.available_at, d.id limit 1 for update of d skip locked`, [kind, now, now, now, after(now, -1000), after(now, pace.updateMs), now, now]);
+      order by d.priority, d.available_at, d.id limit 1 for update of d skip locked`, [...held, now, now, now, after(now, -1000), after(now, pace.updateMs), now, now]);
     if (!next) return [];
     // Also what is due within a minute: notices by mail wait that long on purpose, and one mail is better than two. And the rest of a mail whose worker went away.
     const more = next.kind === "notice" && next.is_new && notices > 1 ? await this.query(`select id from channel_deliveries where account_id = ? and id <> ? and kind = 'notice' and ${UNSENT}
       and (status = 'pending' and available_at <= ? or status = 'sending' and lease_until <= ?) order by available_at, id limit ? for update skip locked`, [next.account_id, next.id, after(now, MINUTE), now, notices - 1]) : [];
-    const column = next.is_new ? "post_after" : "update_after";
-    await this.query(`update channels set ${column} = greatest(${column}, ?::timestamptz) where id = ?`, [after(now, next.is_new ? pace.postMs : pace.updateMs), next.channel_id]);
+    if (next.is_new) await this.query("update channels set post_after = ? where id = ?", [after(now, pace.postMs), next.channel_id]);
+    // From what is stored, because a card of priority 0 may be early. It uses that step up even if it did not need it, so that the next one of them waits for its own.
+    else await this.query("update channels set update_after = greatest(update_after, ?::timestamptz) + ? * interval '1 millisecond' where id = ?", [next.priority === 0 ? after(now, pace.updateMs) : now, pace.updateMs, next.channel_id]);
     const ids = [next.id, ...more.map(({ id }) => id)];
     return this.deliveries(await this.query(`update channel_deliveries set status = 'sending', lease_owner = ?, lease_until = ?, attempts = attempts + 1 where id in (${marks(ids)}) returning id`, [owner, leaseUntil, ...ids]));
   }
