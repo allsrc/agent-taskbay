@@ -1,12 +1,13 @@
 "use client";
 
 import { Page } from "@/components/console/page";
-import { NotificationChannelSettings } from "@/components/notification-channel-settings";
+import { ChannelList } from "@/components/admin/channels/channel-list";
+import { ChannelsLoaded } from "@/components/admin/channels/channels-loaded";
 
-export default function ChannelPage() {
+export default function ChannelsPage() {
   return (
-    <Page title="Notification channel" description="Everyone gets notifications in the console. A signed webhook, for example into a team chat, can receive a copy of each one.">
-      <div className="max-w-3xl"><NotificationChannelSettings /></div>
+    <Page title="Channels" description="How people hear outside Taskbay that something needs them. In Taskbay everyone gets their notifications anyway.">
+      <div className="max-w-3xl"><ChannelsLoaded>{({ page }) => <ChannelList page={page} />}</ChannelsLoaded></div>
     </Page>
   );
 }
