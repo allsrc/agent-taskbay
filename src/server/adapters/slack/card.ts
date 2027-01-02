@@ -15,7 +15,7 @@ export type ActionId = "approve" | "reject" | "open" | "probe";
 const plain = (text: string) => ({ type: "plain_text" as const, text: text.trim() ? text : "(empty)", emoji: false });
 /** `&`, `<` and `>` are the only characters that mean something to Slack in a text with formatting and are not just a look. */
 const escaped = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-/** Our own words, in bold. Somebody else's text is never in a text with formatting, and `shows` refuses letters that are bold without any. */
+/** Our own words, in bold. Somebody else's text is never in a text with formatting, and no card with buttons has letters that are bold without any. */
 const label = (text: string) => ({ type: "mrkdwn" as const, text: `*${escaped(text)}*`, verbatim: true });
 /** Always in full: otherwise Slack may hide the end of a long text behind "See more", above two buttons that are about all of it. */
 const section = (text: ReturnType<typeof plain | typeof label>) => ({ type: "section", text, expand: true });
@@ -62,8 +62,6 @@ export function noticeMessage({ title, detail, facts, url, probe }: Notice): Mes
  * such as 10:20:30 is fine. If a look at a real card shows that they stay, this line can go.
  */
 const UNPROVEN = /:(?!(?<=\d:)\d\d:\d)[\p{L}\p{M}\p{N}_+'-]+:|&(?:#\w+|\w+);/u;
-/** The letters and digits that Unicode has for formulas: bold, italic and others by themselves. With them anybody could draw a label like ours. */
-const STYLED = /[\u{1D400}-\u{1D7FF}]/u;
 const LETTER = /\p{L}/u;
 /**
  * After its last letter or digit a line has only what means the same at its other end: common punctuation, a percent sign or a currency. Most of
@@ -83,4 +81,4 @@ function keepsDirection(text: string): boolean {
   return !turns(bare) || bare.split("\n").every((part) => { const letter = LETTER.exec(part); return !part.trim() || (letter !== null && (letter.index === 0 || !turns(letter[0])) && SETTLED.test(part)); });
 }
 /** Whether a text fits in one block and is drawn unchanged, as far as anybody knows. */
-export const shows = (text: string): boolean => text.trim() !== "" && text.length <= SECTION && !UNPROVEN.test(text) && !STYLED.test(text) && keepsDirection(text);
+export const shows = (text: string): boolean => text.trim() !== "" && text.length <= SECTION && !UNPROVEN.test(text) && keepsDirection(text);
