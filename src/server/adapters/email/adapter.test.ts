@@ -136,7 +136,7 @@ describe("the login", () => {
   });
   it("is not made up when the password is missing", async () => {
     const server = await mailServer();
-    for (const secret of [{}, { password: "" }] satisfies Json[]) expect([await notify(server, { channel: channel({}, secret) }), await check(server, channel({}, secret))]).toEqual([LOGIN_REFUSED, LOGIN_REFUSED]);
+    for (const secret of [{}, { password: "" }] as Json[]) expect([await notify(server, { channel: channel({}, secret) }), await check(server, channel({}, secret))]).toEqual([LOGIN_REFUSED, LOGIN_REFUSED]);
     expect(server.mails).toEqual([]);
   });
   it("is not needed where the server knows this network", async () => {
