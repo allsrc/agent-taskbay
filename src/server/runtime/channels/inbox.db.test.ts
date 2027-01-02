@@ -16,10 +16,10 @@ type Case = [name: string, expected: ClickRefusal | "approve" | "reject", betwee
 onEachDatabase("a press on a card", (open) => {
   const s = pressSuite(open);
   /** Bob and Carol have a card about a request of the agent, which Alice started. */
-  const both = async (options?: Parameters<typeof s.asked>[0]) => { await s.link(s.w.bob); await s.link(s.w.carol); const request = await s.asked(options); await s.send(request.id, [s.w.bob, s.w.carol]); return request; };
+  const both = async () => { await s.link(s.w.bob); await s.link(s.w.carol); const request = await s.asked(); await s.send(request.id, [s.w.bob, s.w.carol]); return request; };
   const nothing = { status: "pending", decisions: [], commands: 0, recorded: [], waiting: 0 };
 
-  it("is saved once, decided once, and shown to everybody", async () => {
+  it("is saved once, decided once, and shown to whoever pressed", async () => {
     const { w } = s, request = await both(), on = s.card("U-BOB"), press = s.fake.platform.press(on.ref, "approve"), inbox = s.inbox();
     expect([await inbox.receive(s.slack.id, press), await inbox.receive(s.slack.id, press)], "the platform may ask twice").toEqual([{ status: 200, body: null }, { status: 200, body: null }]);
     const [saved, ...more] = await s.saved();

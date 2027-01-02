@@ -12,7 +12,7 @@ import { channelSecretPlace } from "../../application/ports/secret-box";
 import { ChannelInbox, type InboxWiring } from "../../application/services/channels/inbox";
 import { openChannel } from "../../application/services/channels/wiring";
 import { cardView } from "../../domain/card-view";
-import type { ChannelRecord, ChannelsAllowed, MessageRef, ShareAction } from "../../domain/channel-model";
+import type { ChannelRecord, ChannelsAllowed, ShareAction } from "../../domain/channel-model";
 import { createDecisionService } from "../decisions";
 import { pressRateLimit } from "../rate-limit";
 import { ChannelList } from "./list";
@@ -62,7 +62,7 @@ export function pressSuite(open: () => Promise<{ world: ApprovalWorld; close: ()
   };
 
   /** Alice starts a task, and the agent asks for an approval. */
-  const asked = async ({ risk = "medium", contextId }: { risk?: string; contextId?: string } = {}) => { const id = `press-${randomUUID()}`; await w.send(w.alice, "start", contextId ? { contextId } : {}); await w.run(asking(id, "Refund order 1234", { risk, contextId })); return (await w.latest(id))!; };
+  const asked = async () => { const id = `press-${randomUUID()}`; await w.send(w.alice, "start"); await w.run(asking(id, "Refund order 1234", { risk: "medium" })); return (await w.latest(id))!; };
   /** Sends what waits: new cards and changed ones. Nobody gets two within a second, so its clock runs ahead. */
   const deliver = async () => {
     for (;;) {
@@ -86,11 +86,9 @@ export function pressSuite(open: () => Promise<{ world: ApprovalWorld; close: ()
   const link = (person: PersonActor, externalId = `U-${person.displayName.toUpperCase()}`) => store.linked(slack.id, person.membershipId, externalId);
   const card = (person: string) => fake.platform.messages().findLast(({ ref }) => ref.conversation === `D-${person}`)!;
   const rowOf = (on: Card) => work(({ channels }) => channels.byClickKey(slack.id, on.sent.match(/^([0-9a-f-]{36})\.\d+$/m)![1]!)).then((row) => row!);
-  /** The same card somewhere else, such as one that somebody forwarded. The platform gives the copy the buttons of the first. */
-  const copied = (on: Card, conversation: string): MessageRef => ({ conversation, message: on.ref.message });
 
   /** The platform calls the address of the channel. */
-  const press = async (on: { ref: MessageRef }, button: "approve" | "reject" = "approve", options: { by?: string; reason?: string } = {}) => {
+  const press = async (on: Card, button: "approve" | "reject" = "approve", options: { by?: string; reason?: string } = {}) => {
     const answer = await inbox().receive(slack.id, fake.platform.press(on.ref, button, options));
     expect(answer, "never more than that it arrived").toEqual({ status: 200, body: null });
   };
@@ -123,6 +121,5 @@ export function pressSuite(open: () => Promise<{ world: ApprovalWorld; close: ()
   /** What a worker that went away had taken is free again, and what waits for another try is due. */
   const again = () => store.sql(`update outbox_messages set lease_until = case when status = 'processing' then now() - interval '1 second' end, available_at = now() - interval '1 second' where topic = '${CHANNEL_INBOUND_TOPIC}' and status in ('pending', 'processing')`);
 
-  return { get w() { return w; }, get fake() { return fake; }, get slack() { return slack; }, get store() { return store; }, get refused() { return refused; }, box, work, inbox, dying, channelOf, share, asked, deliver, send, link, card, rowOf, copied, press, act, saved, became, pressed, age, again,
-    useList: (next: ChannelList) => { list = next; } };
+  return { get w() { return w; }, get fake() { return fake; }, get slack() { return slack; }, get store() { return store; }, get refused() { return refused; }, box, work, inbox, dying, channelOf, share, asked, deliver, send, link, card, rowOf, press, act, saved, became, pressed, age, again };
 }

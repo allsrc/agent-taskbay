@@ -9,7 +9,7 @@ onEachDatabase("presses at the same moment", (open, postgres) => {
   const ROUNDS = postgres ? 50 : 10;
   /** Three workers look until nothing waits. Whoever throws fails the test: a fault here would be a deadlock, or a press that two of them noted. */
   const workers = async () => { const acted = await Promise.all([s.act(), s.act(), s.act()]); return acted[0] + acted[1] + acted[2] + await s.act(); };
-  const round = async () => { await s.store.sql("delete from security_rate_buckets"); const request = await s.asked({ risk: "low" }); await s.send(request.id, [s.w.bob, s.w.carol]); return request; };
+  const round = async () => { await s.store.sql("delete from security_rate_buckets"); const request = await s.asked(); await s.send(request.id, [s.w.bob, s.w.carol]); return request; };
 
   it("end as one decision, when two people press and a third decides on the page", async () => {
     const { w } = s, won = { chat: 0, page: 0 };
