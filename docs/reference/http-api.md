@@ -13,11 +13,12 @@ console uses as plain request/response APIs; **Console** routes are UI plumbing 
 **On this page:** [Authentication and roles](#authentication-and-roles) · [Conventions](#conventions) · [Route index](#route-index) ·
 [Sign-in routes](#sign-in-routes) · [Health routes](#health-routes) · [Agents](#agents) · [Sending messages and commands](#sending-messages-and-commands) · [Tasks](#tasks) ·
 [Task workflow](#task-workflow) · [Inbox](#inbox) · [Approvals](#approvals) · [Notifications](#notifications) · [Audit](#audit) ·
-[Access management](#access-management) · [Artifacts](#artifacts) · [Push webhook](#push-webhook-agents-only) · [Limits](#limits)
+[Access management](#access-management) · [Artifacts](#artifacts) · [Push webhook](#push-webhook-agents-only) ·
+[Buttons in Slack and Teams](#buttons-in-slack-and-teams) · [Limits](#limits)
 
 ## Authentication and roles
 
-Every route except the three sign-in routes and the push webhook requires a signed-in person.
+Every route except the three sign-in routes, the health and metrics routes, the push webhook and the address for buttons in Slack and Teams requires a signed-in person.
 
 - **Session cookie only.** There is no API key, bearer token or service-token authentication for these routes. In `oidc` mode the session cookie
   (`__Host-a2a-session`, `HttpOnly`, `Secure`, `SameSite=Lax`) is issued after browser sign-in. In `development` mode every request is the local
@@ -69,6 +70,7 @@ Errors use one of these shapes. Messages are written for people and may be rewor
 | `{"error":{"name":"Error","message":"..."}}` | Errors raised by services and caught by the route helper. |
 | `{"error":{"name","message","kind"}}` and optionally `"details"` | Failed commands and the browse and track routes. `kind` tells a client why (`rejected` kinds, `uncertain`, `task_terminal`, `extension_required`, `whole_agent_required`, `discovery_disabled`, …); match on it rather than on `message`. |
 | `{"error":"..."}` | The push webhook only. |
+| No body | `POST /api/webhooks/channels/{channelId}`: only the status says something. |
 | Plain text `Not found` | `GET /api/artifacts/{digest}`. |
 
 Common statuses:
@@ -98,6 +100,7 @@ Fixed 60-second windows in the database, so they hold across web replicas.
 | Per person, `administer` routes | 60 |
 | `GET /api/auth/login` and `/api/auth/callback`, all callers together | 240 each |
 | `POST /api/webhooks/a2a/{id}`, all callers together | 1200 |
+| `POST /api/webhooks/channels/{channelId}`, for each Slack or Teams account of a channel, counted only after the platform proved the request | 30 |
 | Extended card refreshes, all callers together | 30 |
 
 When a limit is hit the route answers `429`, and `Retry-After` says how many seconds are left until the window ends. Only `/api/auth/login` and `/api/auth/callback` send the browser to the sign-in page instead. The limits are not configurable.
@@ -159,6 +162,7 @@ When a limit is hit the route answers `429`, and `Retry-After` says how many sec
 | `POST /api/admin/security` | administer | Console | Create teams, grant and revoke access, add people, change roles, deactivate and reactivate |
 | `GET /api/artifacts/{digest}` | read | Integration | Download a stored artifact |
 | `POST /api/webhooks/a2a/{registrationId}` | push credential | Agents only | A2A push notification receiver |
+| `POST /api/webhooks/channels/{channelId}` | signature or token of the platform | Slack and Teams only | Receives the buttons that people press on a card |
 
 Route handlers run on the Node.js runtime. Task and event content shown here is what Agent Taskbay has stored, not a live read from the agent.
 
@@ -839,6 +843,45 @@ optional `X-A2A-Delivery-Id` header (printable ASCII, at most 255 characters) de
 | `415` | `Push requires a JSON content type.` |
 | `429` | Rate limited. `Retry-After` says how many seconds to wait: until the window of the whole route ends, or 60 when one registration sent more than 120 callbacks in a minute. |
 | `503` | `Push delivery is not configured.` (observed when `A2A_PUSH_CALLBACK_ORIGIN` is unset) or `Push receipt unavailable; retry later.` |
+
+## Buttons in Slack and Teams
+
+### `POST /api/webhooks/channels/{channelId}`
+
+Not for people or scripts. Slack or Teams calls it when somebody presses a button on a card. It is the address that an administrator enters there, and the only one that has to be reachable from the internet for it. It uses no session and reads no cookie.
+Until the operator allows a chat with [`A2A_CHANNELS`](configuration.md#notifications) it answers `404` and asks the database nothing.
+
+A request counts only if the platform provably sent it: with its signature or token, for the app and the workspace of this channel, and not from a group. Until that is proven nothing is stored or locked. Then the press is saved, and the
+platform hears that it arrived. That says nothing about the approval. A worker decides a moment later whether the press counts, with the same rules as the page, and the card shows what became of it.
+
+| Status | Meaning |
+| --- | --- |
+| `200` | The press was saved, or there was nothing to do. The same press again is saved once. |
+| `400` | The body is larger than 1 MB, broke off or cannot be read. |
+| `401` | The signature or token does not fit. After a new secret was saved in Taskbay this can last up to 10 seconds. |
+| `403` | It is for another app or workspace, it comes from a group, or the channel takes no presses here: it is off, does not work, or receives over an outbound connection. |
+| `404` | There is no such channel. |
+| `429` | This account pressed more than 30 times in a minute. `Retry-After` says how many seconds to wait. |
+| `503` | The press could not be saved, for example without a database. The person sees an error and can press again. |
+
+No answer has a body that says why. The metric [`taskbay_channel_requests_refused_total`](../operations/running-and-workers.md#metrics) counts the refused requests to a channel that exists.
+
+What a press needs to count, in this order: it was not decided already, it is not older than 5 minutes, the channel works, the card belongs to this channel and lies in the conversation it was pressed in, the account that pressed is linked to the
+person of that card, this person is active, the version on the card is the current one, and the card would still show the buttons. After that the decision itself [checks who may decide and what](../concepts/human-in-the-loop.md) once more. Each press that
+does not count is in the audit trail as `channel.click_refused`, with `data.refusal`:
+
+| `refusal` | Meaning |
+| --- | --- |
+| `late` | Older than 5 minutes, because no worker ran or the database could not be reached. |
+| `outdated` | There is a newer version. |
+| `already_decided` | The approval is closed, or was sent back for changes. |
+| `expired` | The approval ran out. |
+| `not_allowed` | This person may not decide it: no access, a part in the work, assigned to somebody else, or no sign-in to Taskbay for 14 days. |
+| `console_only` | It has to be decided in Taskbay. |
+| `not_linked` | The link of the card has ended, or another account pressed. |
+| `unknown_card` | There is no such card on this channel, or it was pressed somewhere else, such as on a copy that somebody forwarded. |
+| `channel_off` | The channel was off or did not work when the worker looked. |
+| `failed` | The approved text could not be accepted for sending. Nothing was decided. |
 
 ## Limits
 

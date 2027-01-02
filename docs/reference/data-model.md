@@ -120,7 +120,7 @@ Slack, Teams, email and a webhook that an administrator set up in the browser. T
 
 `problem` of a channel stays until a message arrives or somebody saves the settings, so the same fault is announced once. Messages are deleted 90 days after the last thing that happened to them.
 
-Presses wait as outbox rows with topic `channel.inbound`. The lasting record of a decision made in a chat is the audit trail: `surface`, and in `data_json` the press (`clickId`), the channel (`channelId`) and the outside account (`externalId`).
+Presses wait as outbox rows with topic `channel.inbound`. Their ID is made of the channel and the platform's own name for the press, so a repeat is stored once; the row holds no token and is deleted like every other one. The lasting record of a decision made in a chat is the audit trail: `surface`, and in `data_json` the press (`clickId`), the channel (`channelId`) and the outside account (`externalId`). A press that did not count is there as `channel.click_refused`, with the [reason](http-api.md#buttons-in-slack-and-teams) in `refusal`.
 
 ## Invariants the database enforces
 

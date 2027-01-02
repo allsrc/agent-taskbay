@@ -399,7 +399,7 @@ onEachDatabase("one approval through a channel", (open) => {
     const inbox = channelInbox({ orm: w.orm, allowed });
     expect(inbox).toBeInstanceOf(ChannelInbox);
     expect(Reflect.get(inbox, "wiring"), "a refused request shows in the metrics").toMatchObject({ refused: reportRefusedRequest });
-    await expect((async () => receiveChannelRequest(slack.id, fake.platform.press({ conversation: "D", message: "1" }, "approve")))()).rejects.toThrow("not written yet");
+    expect(await receiveChannelRequest(slack.id, fake.platform.press({ conversation: "D", message: "1" }, "approve")), "nothing is allowed here").toEqual({ status: 404, body: null });
   });
 
   it("sends three link codes an hour to one outside account, and says how long to wait after that", async () => {
