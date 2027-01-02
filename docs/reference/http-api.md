@@ -671,7 +671,7 @@ With `taskId` or `conversationOf`, each request also has `viewer`: `{ mayDecide,
 | `title` | yes | 1 to 300 characters. |
 | `summary` | no | At most 4000 characters. |
 | `risk` | no | `low`, `medium` (default), `high`. |
-| `action` | yes | `{ "kind": "send_message", "text": "<1-20000 chars>", "data": { } }` or `{ "kind": "send_data", "form": { ... }, "values": { ... } }`. For `send_data` the `form` must be in the [structured-form subset](extensions/structured-form.md) (at most 64 KB) and `values` must validate against it. Message `data` is at most 64 KB. |
+| `action` | yes | `{ "kind": "send_message", "text": "<1-20000 chars>", "data": { } }` or `{ "kind": "send_data", "form": { ... }, "values": { ... } }`. For `send_data` the `form` must be one that the agent sent in this task with a status message, in the [structured-form subset](extensions/structured-form.md) (at most 64 KB; the order of its keys does not matter), and `values` must validate against it. Any other form is `400`: its names could say something else than what is sent. Message `data` is at most 64 KB. |
 | `expiresAt` | yes | ISO datetime in the future and at most 30 days ahead. |
 | `assignedMembershipId` | no | A person who can operate the agent and had no part in the work (`422` otherwise). |
 | `policy` | no | `{ "allowedOutcomes": [...], "separationOfDuties": true }`. Outcomes are `approve`, `reject`, `edit`, `request_changes`, `delegate`; at least `approve` or `edit` must be allowed, and `reject` is always added. `separationOfDuties: true` keeps you from deciding your own request. It is the default, and `false` is `403`, unless the installation allows self-review; then it defaults to `false`. |
@@ -689,7 +689,7 @@ Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer
 ### `POST /api/decisions/{decisionId}/revisions`
 
 `operate`. `{ "action": <action>, "expectedRevision": <int >= 1> }`. Adds a revision (same action kind), resets the request to `pending` and voids earlier reviews. `201 { "decision": <request>, "revision": { id, number, action, digest, authorType, authorUserId, createdAt } }`.
-`409` when closed, expired or `expectedRevision` is stale; `422` for a different kind.
+`409` when closed, expired or `expectedRevision` is stale; `422` for a different kind, or for another form than the version before.
 
 ### `POST /api/decisions/{decisionId}/decisions`
 

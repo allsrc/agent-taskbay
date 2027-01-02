@@ -42,7 +42,8 @@ export function actionDigest(action: ProposedAction) {
 }
 
 const MAX_FORM_BYTES = 64 * 1024;
-const formDigest = (action: Extract<ProposedAction, { kind: "send_data" }>) => eventDigest(action.form);
+/** Whether one form fits both actions. The order of its keys does not matter: a database keeps none. */
+const sameForm = (a: ProposedAction, b: ProposedAction) => a.kind !== "send_data" || b.kind !== "send_data" || eventDigest(a.form) === eventDigest(b.form);
 
 export function validateAction(action: ProposedAction): ProposedAction {
   if (action?.kind === "send_data") {
@@ -141,6 +142,9 @@ export class DecisionService {
       if (task.kind !== "task" || !task.remoteTaskId) throw new DecisionError("Decisions apply only to A2A tasks.", 409);
       ports.requireOperate(task.agentId, task.skillId ?? null);
       if (finishedTask(task)) throw new DecisionError("The task is already finished.", 409);
+      // The form gives the values their names. A reviewer reads those, so nobody may bring names of their own.
+      if (action.kind === "send_data" && !(await ports.decisions.askedForms(task)).some((form) => sameForm(action, { ...action, form })))
+        throw new DecisionError("This form is not one that the agent sent in this task. Use the agent's own form, or propose a text.", 400);
       if (input.assignedMembershipId) {
         const [assignee] = await ports.operators(task.organizationId, { agentId: task.agentId, skillId: task.skillId ?? null }, [input.assignedMembershipId]);
         if (!assignee) throw new DecisionError("The assignee cannot operate this agent.", 422);
@@ -227,6 +231,8 @@ export class DecisionService {
       if (now >= request.expiresAt) throw new DecisionError("This request has expired.", 409);
       if (input.expectedRevision !== request.currentRevision) throw new DecisionError("The request changed; reload it.", 409);
       if (action.kind !== request.kind) throw new DecisionError("A revision cannot change the kind of action.", 422);
+      const before = (await ports.decisions.revisions(request.organizationId, request.id)).find((candidate) => candidate.number === request.currentRevision);
+      if (before && !sameForm(action, before.action)) throw new DecisionError("A revision can change the values but not the form they answer.", 422);
       const revision: DecisionRevisionRecord = { id: randomUUID(), organizationId: request.organizationId, requestId: request.id,
         number: request.currentRevision + 1, action, digest: actionDigest(action), authorType: "user",
         authorUserId: input.principal.userId, createdAt: now };
@@ -299,7 +305,7 @@ export class DecisionService {
         if (barFor(request, involved.part(request, delegate.userId), this.selfReview)) throw new DecisionError(BARRED_REVIEWER, 422);
       }
       if (edit && edit.kind !== revision.action.kind) throw new DecisionError("An edit cannot change the kind of action.", 422);
-      if (edit && edit.kind === "send_data" && revision.action.kind === "send_data" && formDigest(edit) !== formDigest(revision.action))
+      if (edit && !sameForm(edit, revision.action))
         throw new DecisionError("An edit can change the values but not the form they answer.", 422);
       if (edit && actionDigest(edit) === revision.digest) throw new DecisionError("The edit does not change the proposal.", 422);
 

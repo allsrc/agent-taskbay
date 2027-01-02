@@ -5,8 +5,8 @@ import { ActionInOrder } from "./proposed-action";
 
 const note = (action: ProposedAction, { title = "Change the limit", summary = "" } = {}) => renderToStaticMarkup(<ActionInOrder action={action} request={{ title, summary }} />).split('data-testid="reading-order"')[1];
 /** The texts that are shown once more, in the order of their characters, and the words in them that are drawn in a direction of their own. */
-const pieces = (...args: Parameters<typeof note>) => [...(note(...args) ?? "").matchAll(/<p class="text-xs">([^<]*)<\/p><bdo dir="ltr"[^>]*>(.*?)<\/bdo>/gs)]
-  .map(([, label, text]) => ({ label, text: text.replace(/<\/?bdi>/g, ""), words: [...text.matchAll(/<bdi>(.*?)<\/bdi>/gs)].map(([, word]) => word) }));
+const pieces = (...args: Parameters<typeof note>) => [...(note(...args) ?? "").matchAll(/<p class="text-xs">([^<]*)<\/p><bdo dir="ltr"[^>]*>([^]*?)<\/bdo>/g)]
+  .map(([, label, text]) => ({ label, text: text.replace(/<\/?bdi>/g, ""), words: [...text.matchAll(/<bdi>([^<]*)<\/bdi>/g)].map(([, word]) => word) }));
 const inOrder = (...args: Parameters<typeof note>) => pieces(...args).map(({ label, text }) => [label, text]);
 const message = (text: string, data?: Record<string, unknown>): ProposedAction => ({ kind: "send_message", text, ...(data ? { data } : {}) });
 

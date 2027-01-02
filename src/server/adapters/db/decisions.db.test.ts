@@ -17,6 +17,7 @@ import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { DecisionService } from "../../application/services/decisions";
 import { decisionPorts, decisionUnitOfWork, listDecisions, readDecision } from "../../runtime/decisions";
 import type { ProposedAction } from "../../domain/decision-model";
+import { STRUCTURED_FORM_MEDIA_TYPE } from "../../../shared/structured-form";
 
 const HOUR = 3_600_000;
 const action = (text: string): ProposedAction => ({ kind: "send_message", text });
@@ -293,6 +294,8 @@ async function contract(config: DatabaseConfig, directory: string) {
       service.open({ principal, taskId, requestKey: key, title: "Approve deploy", summary: "", risk: "high",
         action: dataAction(values, pinned), expiresAt: new Date(now.getTime() + HOUR) });
     const w6 = await task();
+    await orm.em.getConnection().execute(`insert into message_projections (id, organization_id, task_id, projection_version, remote_message_id, position, content_json)
+      select ?, organization_id, id, projection_version, 'asks', 0, ?::jsonb from tasks where id = ?`, [randomUUID(), JSON.stringify({ id: "asks", role: "agent", fromStatus: true, parts: [{ id: "form", kind: "data", value: form, mediaType: STRUCTURED_FORM_MEDIA_TYPE }] }), w6]);
     await expect(openData(admin, w6, "bad-form", {}, { schema: { type: "object", properties: { n: { type: "object" } } } })).rejects.toMatchObject({ status: 400 });
     await expect(openData(admin, w6, "extra", { environment: "staging", replicas: 2, sneaky: true })).rejects.toMatchObject({ status: 400 });
     await expect(openData(admin, w6, "range", { environment: "staging", replicas: 99 })).rejects.toMatchObject({ status: 400 });

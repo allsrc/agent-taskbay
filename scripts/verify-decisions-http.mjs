@@ -14,6 +14,8 @@ const base = `http://127.0.0.1:${port}`;
 const env = { ...process.env, A2A_ALLOWED_AGENT_ORIGINS: "", A2A_AUTH_MODE: "development", A2A_ALLOW_DEVELOPMENT_AUTH: "true", A2A_COMMAND_WORKER_MODE: "embedded",
   A2A_DATABASE_PROFILE: "pglite", A2A_PGLITE_DATA_DIR: join(directory, "db"), A2A_ARTIFACT_DATA_DIR: join(directory, "artifacts"),
   A2A_DATA_DIR: directory, A2A_REGISTERED_AGENTS: "", A2A_ALLOW_PRIVATE_NETWORKS: "true", A2A_DECISION_SWEEP_MS: "300" };
+const deployForm = { title: "Deploy request", order: ["environment", "replicas"], schema: { type: "object", required: ["environment", "replicas"], properties: {
+  environment: { type: "string", title: "Environment", enum: ["staging", "production"] }, replicas: { type: "integer", minimum: 1, maximum: 10 } } } };
 const received = [];
 let fixturePort, app, log = "";
 
@@ -33,9 +35,10 @@ const fixture = createServer(async (request, response) => {
   }
   const message = rpc.params.message;
   received.push(message);
-  const approving = Boolean(message.taskId);
-  response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { task: { id: message.taskId ?? (message.parts?.[0]?.text?.includes("Third") ? "approval-task-3" : message.parts?.[0]?.text?.includes("Another") ? "approval-task-2" : "approval-task"), contextId: "approval-context",
-    status: { state: approving ? "TASK_STATE_COMPLETED" : "TASK_STATE_INPUT_REQUIRED", timestamp: approving ? "2026-10-05T00:00:02Z" : "2026-10-05T00:00:01Z" },
+  const approving = Boolean(message.taskId), third = !approving && message.parts?.[0]?.text?.includes("Third");
+  response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { task: { id: message.taskId ?? (third ? "approval-task-3" : message.parts?.[0]?.text?.includes("Another") ? "approval-task-2" : "approval-task"), contextId: "approval-context",
+    status: { state: approving ? "TASK_STATE_COMPLETED" : "TASK_STATE_INPUT_REQUIRED", timestamp: approving ? "2026-10-05T00:00:02Z" : "2026-10-05T00:00:01Z",
+      ...(third ? { message: { messageId: "which-deploy", role: "ROLE_AGENT", parts: [{ text: "What shall I deploy?" }, { data: deployForm, mediaType: "application/vnd.agent-taskbay.form+json" }] } } : {}) },
     history: [message] } } }));
 });
 
@@ -216,12 +219,12 @@ try {
   const third = await call(`/api/agents/${agent.id}/commands`, { method: "POST", headers: { "Idempotency-Key": "third-task" }, body: JSON.stringify({ text: "Third job" }) });
   assert.equal(third.status, 202);
   const thirdTask = await until(async () => (await call("/api/tasks")).body.tasks.find((candidate) => candidate.taskId === "approval-task-3" && candidate.state === "TASK_STATE_INPUT_REQUIRED"), "third task");
-  const deployForm = { title: "Deploy request", order: ["environment", "replicas"], schema: { type: "object", required: ["environment", "replicas"], properties: {
-    environment: { type: "string", title: "Environment", enum: ["staging", "production"] }, replicas: { type: "integer", minimum: 1, maximum: 10 } } } };
   const structuredOpen = { taskId: thirdTask.localId, requestKey: "structured", title: "Approve deploy", summary: "Agent asked for deployment parameters", risk: "high",
     action: { kind: "send_data", form: deployForm, values: { environment: "staging", replicas: 2 } }, expiresAt: new Date(Date.now() + 3_600_000).toISOString(), policy: { separationOfDuties: false } };
   assert.equal((await call("/api/decisions", { method: "POST", body: JSON.stringify({ ...structuredOpen, requestKey: "bad", action: { ...structuredOpen.action, values: { environment: "staging", replicas: 99 } } }) })).status, 400);
   assert.equal((await call("/api/decisions", { method: "POST", body: JSON.stringify({ ...structuredOpen, requestKey: "extra", action: { ...structuredOpen.action, values: { environment: "staging", replicas: 2, sneaky: 1 } } }) })).status, 400);
+  const turned = { ...deployForm, schema: { ...deployForm.schema, properties: { ...deployForm.schema.properties, environment: { ...deployForm.schema.properties.environment, enumNames: ["production", "staging"] } } } };
+  assert.equal((await call("/api/decisions", { method: "POST", body: JSON.stringify({ ...structuredOpen, requestKey: "own-names", action: { ...structuredOpen.action, form: turned } }) })).status, 400, "Nobody brings a form of their own");
   const structuredCreated = await call("/api/decisions", { method: "POST", body: JSON.stringify(structuredOpen) });
   assert.equal(structuredCreated.status, 201, structuredCreated.text);
   assert.equal(structuredCreated.body.decision.kind, "send_data");

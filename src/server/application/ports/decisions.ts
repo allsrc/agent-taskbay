@@ -1,7 +1,7 @@
 import type {
   DecisionExecutionRecord, DecisionRecord, DecisionRequestRecord, DecisionRequestStatus, DecisionRevisionRecord,
 } from "../../domain/decision-model";
-import type { TaskCommandRecord, TaskRecord } from "../../domain/persistence-model";
+import type { JsonValue, TaskCommandRecord, TaskRecord } from "../../domain/persistence-model";
 import type { Actor } from "./actor";
 import type { ApprovalGate } from "./approval-gate";
 import type { AuditLog } from "./audit-log";
@@ -43,6 +43,8 @@ export interface DecisionRepository {
   /** The person who wrote the current version of each request, by request ID. A version the agent wrote is left out. */
   currentAuthors(organizationId: string, requestIds: readonly string[]): Promise<Map<string, string>>;
   revisions(organizationId: string, requestId: string): Promise<DecisionRevisionRecord[]>;
+  /** The forms that the agent asked to fill in on this task, where the console finds them too: in the messages that came with a status. */
+  askedForms(task: Pick<TaskRecord, "id" | "organizationId" | "projectionVersion">): Promise<Array<Record<string, JsonValue>>>;
   appendRevision(revision: DecisionRevisionRecord): Promise<DecisionRevisionRecord>;
   decisions(organizationId: string, requestId: string): Promise<DecisionRecord[]>;
   findDecisionByKey(organizationId: string, idempotencyKey: string): Promise<DecisionRecord | undefined>;
