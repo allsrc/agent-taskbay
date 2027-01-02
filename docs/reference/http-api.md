@@ -687,7 +687,7 @@ Observed (development sign-in): a minimal body (`taskId`, `title`, `expiresAt`, 
 Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer and delegate IDs, and `selfReview`: whether the reviewer had a part in the work (`false` on decisions made before this was recorded). Executions correlate each approval with the command it produced
 (`status`, `observedTaskState`). Reading refreshes execution status from the task. A non-UUID or invisible ID is `404 Decision request not found.`
 
-`question` is there while a request that a person opened can still be decided: `{ mark, waiting, text, other }`. `waiting` says whether the agent waits for an answer now, `text` is its question (`null` without one), and `other: true` means that the current revision was not written for this question, so it would not be sent if you approve it as it is. `mark` stays the same as long as the agent asks the same. Send it back with an edit.
+`question` is there while a request that a person opened can still be decided: `{ mark, waiting, text, other }`. `waiting` says whether the agent waits for an answer now, `text` is what it asks, from its newest status message (`null` if that has no words), and `other: true` means that the current revision was not written for this question, so it would not be sent if you approve it as it is. `mark` stays the same as long as the agent asks the same. Send it back with an edit.
 
 ### `POST /api/decisions/{decisionId}/revisions`
 

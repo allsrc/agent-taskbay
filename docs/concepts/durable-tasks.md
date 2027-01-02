@@ -119,7 +119,7 @@ Known gaps: identical append chunks pushed without `X-A2A-Delivery-ID` are still
 
 If every stream and webhook fails, reconciliation still converges the state. A reconciliation read that arrives after a concurrent update loses to it, and a terminal task is never reopened by a late response.
 
-Otherwise the agent's own time decides which report is newer. Some agents give none, or whole seconds. Without a time, another question counts at once, and any other state only once until somebody writes, because events can arrive twice or late. What a `GetTask` shows counts in any case if nothing was stored since it began. So the stored state is right again after the next read, about 15 seconds later.
+Otherwise the agent's own time decides which report is newer. Some agents give none, or whole seconds. Without a time, another question counts at once, and any other state only once until somebody writes, because events can arrive twice or late. Where the time cannot tell, what a `GetTask` shows counts, if nothing was stored since it began. So the stored state is right again after the next read, about 15 seconds later.
 
 ## Projections and freshness
 
