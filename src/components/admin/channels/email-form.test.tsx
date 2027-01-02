@@ -42,8 +42,10 @@ describe("the email form", () => {
     await show(nothing); await submit();
     await fill("Sender address", "taskbay@example.com"); await fill("User name (optional)", "taskbay"); await submit();
     expect(saved, "no password").toEqual([]);
-    await show(stored, true); await submit();
-    expect(saved).toEqual([]);
+    await act(async () => root.unmount()); root = createRoot(container); await show(stored, true); await submit();
+    expect(saved, "while it is being saved").toEqual([]);
+    await show(stored); await submit();
+    expect(saved.length).toBe(1);
   });
 
   it("starts with the stored settings, and keeps the password that nobody can read", async () => {

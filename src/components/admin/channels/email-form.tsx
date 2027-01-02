@@ -49,7 +49,7 @@ export function EmailForm({ settings: { config, emailHosts, hasSecret, state }, 
   };
 
   return (
-    <form className="flex flex-col gap-5" onSubmit={(event) => { event.preventDefault(); if (!saving) submit(); }}>
+    <form className="flex flex-col gap-5" onSubmit={(event) => { event.preventDefault(); submit(); }}>
       <div className="grid gap-5 sm:grid-cols-2">
         <Setting id="email-host" label="Mail server" help="The operator names the servers that may be used here, in A2A_CHANNELS."
           field={(ids) => emailHosts.length === 1 ? <Input {...ids} value={host} readOnly className="text-muted-foreground" />
