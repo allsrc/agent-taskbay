@@ -105,7 +105,7 @@ Sending to a receiver on the same computer is covered by `npm run test:http` (`v
 | Stopped. … | Only a repair helps, for example a new token. Messages wait | The sentence says what. Then save the settings, or choose **Check now** |
 | No worker has picked this up. | No worker looked at the channel for a minute after it was due | Start a worker, and set the same `A2A_CHANNELS` for it ([Running and workers](../operations/running-and-workers.md)) |
 | Turning off, updating … cards. | Cards that are out lose their buttons first. This takes ten minutes at most | Wait |
-| No longer allowed on this installation. | The operator took the channel, or its mail server, out of `A2A_CHANNELS` | Ask the operator, or turn it off and forget it |
+| No longer allowed on this installation. | The operator took the channel, or its mail server, out of `A2A_CHANNELS`, or the address of the webhook out of `A2A_ALLOWED_AGENT_ORIGINS` | Ask the operator, or turn it off and forget it |
 
 - **Check now** asks a worker to look at once. A channel that works goes on working meanwhile.
 - **Turn off** sends nothing new. **Turn on** uses the stored settings again, and so does saving them.
