@@ -74,7 +74,7 @@ describe("what a card in a chat says", () => {
 
   it.each(["\u0378", "\uFDD0", "\u{10FFFF}", "\uE000", "\uF8FF", "\u{F0000}", "\uFFFC", "\u{13440}", "\u{13441}", "\u{13442}", "\u{16FE4}", "\u{1BC9D}", "\u{1D159}", "\u{1D173}", "\uFFA0", "\u1680", "\u200B", "\u202E", "\u3164", "\u115F", "\u2800", "\u2003", "\u034F", "\uFE0F", "\u17B4", "\u{E0100}", "\u{E0041}", "\u2028", "\uD800", "\r"]
     .map((character) => [character.codePointAt(0)!.toString(16), character]))("refuses the hidden character U+%s", (_code, character) => { expect(exactAction(message(`a${character}b`))).toBeNull(); });
-  it.each(["Größe über 40 €", "承認してください", "الموافقة على الطلب", "ok \u2705", "אשר את הבקשה", "अनुरोध स्वीकृत करें", "அனுமதி", "อนุมัติคำขอ", "សូមអនុម័ត", "အတည်ပြုပါ", "승인해 주세요", "请批准", "Việt Nam", "cafe\u0301", "👍🏽 🇩🇪 🎉", "a\n\nb\n c", "1 + 1 ≠ 3 \u{1D538}", "a\nb\n\nc", "at 10:20:30", "https://x.test/a?b=1",
+  it.each(["Größe über 40 €", "承認してください", "الموافقة على الطلب", "ok \u2705", "אשר את הבקשה", "अनुरोध स्वीकृत करें", "அனுமதி", "อนุมัติคำขอ", "សូមអនុម័ត", "အတည်ပြုပါ", "승인해 주세요", "请批准", "Việt Nam", "cafe\u0301", "👍🏽 🇩🇪 🎉", "a\n\nb\n c", "1 + 1 ≠ 3 \u{20BB7}", "a\nb\n\nc", "at 10:20:30", "https://x.test/a?b=1",
     // As many marks in a row as ordinary words have, also where an accent is a mark of its own.
     "Vi\u00EA\u0323t Nam ngữ".normalize("NFD"), "בְּרֵאשִׁ֖ית בָּרָ֣א", "ٱلرَّحْمَـٰنِ", "ที่นี่ น้ำ", "ເຈົ້າ ທີ່ນີ້", "ស្ត្រីម្នាក់ខ្ញុំ", "ကျွန်ုပ်တို့ မြန်မာ ကြွေး", "བསྒྲུབས་ རྫོགས་ ཧཱུྃ", "நான் கௌ", "സ്ത്രീ", "ශ්රී ක්ෂේ", "राष्ट्र्यो", "ꦏꦿꦺꦴ", "5\u20E3"])("shows %j", (text) => { expect(view({ action: message(text), request: { title: "1", summary: "" } }).decide).not.toBeNull(); });
   it.each([
@@ -116,6 +116,16 @@ describe("what a card in a chat says", () => {
   ])("has no buttons when numbers may be read in another order: %s", (_where, over) => {
     expect(view(over)).toMatchObject({ decide: null, note: "This cannot be shown in full here. Decide it in Agent Taskbay." });
     expect(chatRefusal(facts(over))).not.toBeNull();
+  });
+  it("has no buttons where letters that are bold by themselves could be taken for a label of ours", () => {
+    const bold = (text: string) => text.replace(/[a-z]/gi, (letter) => String.fromCodePoint(letter.codePointAt(0)! + (letter < "a" ? 0x1D5D4 - 65 : 0x1D5EE - 97)));
+    const forged = `The parcel was lost.\n\n${bold("Sent to the agent, exactly")}\nRefund 1 EUR`;
+    for (const text of [forged, bold("x"), "pay \u{1D7CF} EUR", "\u{1D400}", "\u{1D7FF}"]) {
+      for (const over of [{ request: { summary: text } }, { action: message(text) }, { action: message("a", { note: text }) }, { question: asks(text) }]) expect([view(over, teams).decide, chatRefusal(facts(over)) !== null], JSON.stringify(over)).toEqual([null, true]);
+      const name = text.split("\n").at(-2) ?? text;
+      for (const over of [{ request: { title: name } }, { agent: agent(name) }, { requestedBy: name }, { revision: 2, request: { currentRevision: 2 }, writtenBy: name }]) expect(view(over, teams).decide, JSON.stringify(over)).toBeNull();
+    }
+    expect(view({ request: { title: "\u{1D378}", summary: "\u{1D800}" } }, teams).decide, "what stands before and after them in Unicode").not.toBeNull();
   });
   it("has buttons for a text that is written from right to left throughout, from an agent with a Latin name", () => {
     expect(view({ request: { title: "\u05D0\u05D9\u05E9\u05D5\u05E8", summary: "" }, action: message("\u05E9\u05DC\u05DD 40 \u05E9\u05E7\u05DC\u05D9\u05DD") }).decide).not.toBeNull();

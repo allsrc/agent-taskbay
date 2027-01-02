@@ -75,7 +75,9 @@ const NORMAL = new RegExp([
 const SPACE = /[\u00A0\u2009\u202F\u3000]/g;
 /** Chat apps may fold these. A line that holds only spaces looks empty. */
 const LAYOUT = / {2}|\n *\n *\n/;
-const clear = (text: string) => { const seen = text.replace(EMOJI, "x").replace(NORMAL, "").replace(SPACE, " "); return !HIDDEN.test(seen) && !LAYOUT.test(seen); };
+/** The letters and digits that Unicode has for formulas: bold, italic and others by themselves. With them anybody could draw a label that looks like ours. */
+const STYLED = /[\u{1D400}-\u{1D7FF}]/u;
+const clear = (text: string) => { const seen = text.replace(EMOJI, "x").replace(NORMAL, "").replace(SPACE, " "); return !HIDDEN.test(seen) && !LAYOUT.test(seen) && !STYLED.test(seen); };
 const NAMED = new RegExp(`(${EMOJI.source}|${NORMAL.source}|${SPACE.source})|${HIDDEN.source}`, "gv");
 function named(text: string): string {
   const next = text.replace(/\r?\n/g, " ").replace(NAMED, (found, normal?: string) => normal ?? `[U+${found.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);
@@ -170,6 +172,6 @@ export function cardView(facts: CardFacts, options: { shows(text: string): boole
       ...(shares && facts.askedBefore ? [["Asked before", oneLine(facts.askedBefore)] as const] : [])] };
   const all = toRead(facts);
   const why = (person.why === null ? null : oneLine(person.why)) ?? (!facts.channel.takesPresses || !facts.channel.heard ? ELSEWHERE : null) ?? chatRefusal(facts)
-    ?? (all && [agent.name, request.title, ...[...open.facts, ...all].map(([, text]) => text)].every((text) => options.shows(text)) ? null : NOT_SHOWN);
+    ?? (all && [agent.name, request.title, ...[...open.facts, ...all].map(([, text]) => text)].every((text) => !STYLED.test(text) && options.shows(text)) ? null : NOT_SHOWN);
   return { ...open, note: (facts.reply && REPLY[facts.reply]) ?? why, decide: why === null ? all : null };
 }
