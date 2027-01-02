@@ -20,7 +20,7 @@ export default function OneChannelPage({ params }: { params: Promise<{ kind: str
   if (!isKind(kind)) return <EmptyState icon={BellOff} heading="h1" title="There is no such channel" action={<Link href={ALL} className={buttonVariants({ variant: "outline" })}>All channels</Link>} />;
   return (
     <Page title={CHANNEL_NAME[kind]} eyebrow={<Link href={ALL} className="flex w-fit items-center gap-1 rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50"><ArrowLeft className="size-4" /> Channels</Link>}>
-      <ChannelsLoaded>{({ page, change }) => <ChannelPage key={kind} channel={page.channels.find((channel) => channel.kind === kind)!} page={page} change={change} />}</ChannelsLoaded>
+      <ChannelsLoaded>{({ page, ...rest }) => <ChannelPage key={kind} channel={page.channels.find((channel) => channel.kind === kind)!} page={page} {...rest} />}</ChannelsLoaded>
     </Page>
   );
 }

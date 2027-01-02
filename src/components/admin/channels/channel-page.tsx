@@ -6,7 +6,7 @@ import { Callout } from "@/components/patterns/data-display";
 import { DefinitionList, Panel } from "@/components/patterns/layout";
 import { StatusDot } from "@/components/patterns/status";
 import { Button } from "@/components/ui/button";
-import type { ApiRequest } from "@/lib/api-fetch";
+import { apiFetch, type ApiRequest } from "@/lib/api-fetch";
 import { CHANNEL_NAME, channelErrorText, channelState } from "@/lib/channel-view";
 import { failureFromError } from "@/lib/command-failure";
 import { ago } from "@/lib/format-time";
@@ -23,7 +23,7 @@ const TURN_OFF: Readonly<Record<ChannelKind, string>> = {
 };
 
 /** One channel: what state it is in, what can be done with it, and around the form of its kind everything that all of them share. */
-export function ChannelPage({ channel: live, page, change }: { channel: ChannelSettingsView; page: ChannelsPageView; change(path: string, request: ApiRequest): Promise<ChannelsPageView> }) {
+export function ChannelPage({ channel: live, page, load, change }: { channel: ChannelSettingsView; page: ChannelsPageView; load(): Promise<void>; change(path: string, request: ApiRequest): Promise<ChannelsPageView> }) {
   const { kind, state, allowed, hasSecret } = live, name = CHANNEL_NAME[kind];
   const { confirm, dialog } = useConfirm();
   const [busy, setBusy] = useState(false);
@@ -37,29 +37,29 @@ export function ChannelPage({ channel: live, page, change }: { channel: ChannelS
   const settings = outdated ? { ...live, config: opened.config, version: opened.version } : live;
   const open = (next: ChannelSettingsView) => setOpened(({ form }) => ({ config: next.config, version: next.version, form: form + 1 }));
 
-  /** Runs one action. What was refused stays on the screen until the next one. */
-  const act = async (path: string, request: ApiRequest, what: string): Promise<ChannelSettingsView> => {
+  /** Runs one action and says so. What was refused stays on the screen until the next one. */
+  const act = async <T,>(work: Promise<T>, what: string): Promise<T> => {
     setBusy(true); setRefused(""); setDone("");
-    try {
-      const next = (await change(path, request)).channels.find((channel) => channel.kind === kind)!;
-      setDone(what);
-      return next;
-    } catch (cause) { setRefused(channelErrorText(failureFromError(cause, "Could not make the change.").message, kind)); throw cause; }
+    try { const result = await work; setDone(what); return result; }
+    catch (cause) { setRefused(channelErrorText(failureFromError(cause, "Could not do that.").message, kind)); throw cause; }
     finally { setBusy(false); }
   };
+  /** One change of this channel, and what is stored after it. */
+  const send = async (path: string, request: ApiRequest) => (await change(path, request)).channels.find((channel) => channel.kind === kind)!;
   const save: ChannelFormProps["save"] = async ({ config, secret }) => {
-    const next = await act(kind, { method: "PUT", json: { config, ...(secret ? { secret } : {}), version: opened.version } }, "Saved.");
+    const next = await act(send(kind, { method: "PUT", json: { config, ...(secret ? { secret } : {}), version: opened.version } }), "Saved.");
     setOpened(({ form }) => ({ config: next.config, version: next.version, form }));
   };
   /** Turning on or off leaves the settings, so a form that is open stays as it is, unless somebody else saved in the same moment. */
-  const turn = (path: string, what: string, raises: number) => act(`${kind}/${path}`, { method: "POST" }, what)
+  const turn = (path: string, what: string, raises: number) => act(send(`${kind}/${path}`, { method: "POST" }), what)
     .then((next) => { if (next.version === (opened.version ?? 0) + raises) setOpened(({ form }) => ({ config: next.config, version: next.version, form })); }, () => undefined);
   const turnOff = async () => { if (await confirm({ title: `Turn off ${name}?`, description: TURN_OFF[kind], confirmLabel: "Turn off" })) void turn("off", "Turned off.", 1); };
   const forget = async () => {
     const people = live.linked === 1 ? "1 person" : `${live.linked} people`;
     if (await confirm({ title: `Forget ${FORGET[kind][0]}?`, confirmLabel: "Forget", destructive: true,
-      description: kind === "webhook" ? `Removes ${FORGET[kind][1]}.` : `Removes ${FORGET[kind][1]}, the settings${live.linked ? ` and the links of ${people}. People have to link again.` : "."}` })) void act(kind, { method: "DELETE" }, "Forgotten.").then(open, () => undefined);
+      description: kind === "webhook" ? `Removes ${FORGET[kind][1]}.` : `Removes ${FORGET[kind][1]}, the settings${live.linked ? ` and the links of ${people}. People have to link again.` : "."}` })) void act(send(kind, { method: "DELETE" }), "Forgotten.").then(open, () => undefined);
   };
+  const test = () => void act(apiFetch("/api/notifications/test", { method: "POST" }), "On its way. It also appears in your notifications.").then(load, () => undefined);
 
   const { text, tone, next } = channelState(live, { unattended: page.unattended.includes(kind) });
   const Form = CHANNEL_FORMS[kind], fixed = live.source === "environment", setUp = state !== "not_set_up", finished = !next;
@@ -69,11 +69,11 @@ export function ChannelPage({ channel: live, page, change }: { channel: ChannelS
       {dialog}
       {refused && <p ref={alert} role="alert" className="border-danger/30 bg-danger/10 text-danger rounded-lg border px-3 py-2 text-sm break-words">{refused}</p>}
       {/* Without how long ago something was, which changes by itself. */}
-      <p role="status" className="sr-only">{done} {finished && (state === "on" && tone === "success" ? "On." : text)}</p>
+      <p role="status" className="sr-only">{finished ? state === "on" && tone === "success" ? "On." : text : done}</p>
       {finished && (
         <Panel>
           <p data-testid="channel-state" className="flex items-baseline gap-2.5 text-sm font-medium"><StatusDot tone={tone} live={state === "checking" || state === "closing"} /><span className="min-w-0 break-words">{text}</span></p>
-          {kind === "webhook" ? <WebhookNumbers /> : (
+          {kind === "webhook" ? <WebhookNumbers readAt={page} /> : (
             <DefinitionList className="mt-4 border-t pt-4" items={[
               { label: "Last check", value: live.checkedAt ? ago(live.checkedAt) : "Not yet" },
               ...(chat ? [{ label: `Last heard from ${name}`, value: live.heardAt ? ago(live.heardAt) : "Not yet" }] : []),
@@ -82,12 +82,14 @@ export function ChannelPage({ channel: live, page, change }: { channel: ChannelS
             ]} />
           )}
           {live.receivesAt && <p className="mt-4 border-t pt-4 text-sm text-muted-foreground">Address that {name} calls: <code className="font-mono text-xs break-all text-foreground">{live.receivesAt}</code></p>}
-          {!fixed && (
+          {(!fixed || on) && (
             <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-4">
+              {kind === "webhook" && state === "on" && allowed && <Button variant="outline" disabled={busy} onClick={test}>Send test</Button>}
               {on && allowed && state !== "closing" && kind !== "webhook" && <Button variant="outline" disabled={busy || state === "checking"} onClick={() => void turn("check", "A worker was asked to check.", 0)}>Check now</Button>}
-              {on && (state !== "closing" || !allowed) && <Button variant="outline" disabled={busy} onClick={() => void turnOff()}>Turn off</Button>}
+              {on && !fixed && (state !== "closing" || !allowed) && <Button variant="outline" disabled={busy} onClick={() => void turnOff()}>Turn off</Button>}
               {!on && allowed && hasSecret && <Button variant="outline" disabled={busy} onClick={() => void turn("check", "Turned on.", 1)}>Turn on</Button>}
               {!on && <Button variant="destructive" disabled={busy} onClick={() => void forget()}>Forget {FORGET[kind][0]}</Button>}
+              <span role="status" className="text-sm text-muted-foreground">{done}</span>
             </div>
           )}
         </Panel>
