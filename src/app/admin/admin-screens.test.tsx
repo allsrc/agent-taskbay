@@ -23,7 +23,7 @@ const base: SecurityView = {
   teamMembers: [{ id: "l1", teamId: "ops", membershipId: "cy" }],
   grants: [{ id: "g1", subjectType: "team", subjectId: "ops", agentId: "a1", skillId: null, permission: "read", enabled: true },
     { id: "g2", subjectType: "team", subjectId: "old", agentId: "a1", skillId: null, permission: "operate", enabled: true }],
-  credentials: [],
+  credentials: [], links: [],
 };
 let container: HTMLDivElement, root: Root, view: SecurityView;
 let sent: unknown[];

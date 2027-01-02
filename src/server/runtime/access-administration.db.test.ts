@@ -139,7 +139,7 @@ describe("who may administer", () => {
   it("reads people, teams, grants and credential facts, and never a secret", async () => {
     await orm.em.fork().insert(AgentCredentialEntity, { id: randomUUID(), organizationId: org, agentId, kind: "bearer", ciphertext: "sealed-text", keyId: "key-name", enabled: true, updatedAt: new Date() });
     const view = await readAccessAdministration(admin, { orm });
-    expect(Object.keys(view).sort()).toEqual(["credentials", "grants", "identity", "inactiveMemberships", "memberships", "organizationId", "teamMembers", "teams"]);
+    expect(Object.keys(view).sort()).toEqual(["credentials", "grants", "identity", "inactiveMemberships", "links", "memberships", "organizationId", "teamMembers", "teams"]);
     expect(view.identity).toEqual({ mode: "development", issuer: null, selfMembershipId: admin.membershipId });
     expect(view.teams).toContainEqual(expect.objectContaining({ name: "Gone", enabled: false }));
     expect(view.credentials).toEqual([{ agentId, kind: "bearer", enabled: true, updatedAt: expect.any(Date) }]);
