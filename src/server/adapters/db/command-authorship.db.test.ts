@@ -74,6 +74,8 @@ async function verifyCommandAuthorship(config: DatabaseConfig) {
     expect(Date.now() - started).toBeLessThan(8_000);
     expect(await sql("select count(*)::int as count from task_commands c join tasks t on t.id = c.task_id where c.message_id = t.remote_task_id")).toEqual([{ count: 8000 }]);
     await filled();
+    // Nobody knows when they were handed over.
+    expect(await sql("select distinct dispatched_at from task_commands")).toEqual([{ dispatched_at: null }]);
     expect(await orm.migrator.checkSchema()).toBe(false);
     // Audit rows are never backfilled, and stay append-only in their new columns too.
     expect(await sql("select distinct agent_id, task_id, surface, data_json from security_audit_events")).toEqual([{ agent_id: null, task_id: null, surface: null, data_json: null }]);
@@ -89,7 +91,7 @@ async function verifyCommandAuthorship(config: DatabaseConfig) {
 
     await orm.migrator.down({ to: BEFORE });
     expect(await auditRows()).toEqual(before);
-    expect(await sql("select column_name from information_schema.columns where table_schema = current_schema() and table_name = 'task_commands' and column_name in ('actor_user_id', 'task_id')")).toEqual([]);
+    expect(await sql("select column_name from information_schema.columns where table_schema = current_schema() and table_name = 'task_commands' and column_name in ('actor_user_id', 'task_id', 'dispatched_at')")).toEqual([]);
     await orm.migrator.up();
     await filled();
     expect(await orm.migrator.getPending()).toEqual([]);

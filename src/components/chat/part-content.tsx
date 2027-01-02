@@ -4,16 +4,16 @@ import type { ReactNode } from "react";
 import { ContentViewer } from "@/components/content-viewer";
 import { PartRenderer } from "@/components/PartRenderer";
 import { APPROVAL_REQUEST_MEDIA_TYPE } from "@/lib/chat-activity";
-import { valueInWords } from "@/lib/form-values";
+import { ValueList } from "@/components/chat/value-list";
+import { valueRows, type Values } from "@/lib/form-values";
 import { A2UI_MEDIA_TYPES, isA2uiPart } from "@/shared/a2ui";
+import { isolate } from "@/shared/isolate";
 import type { NormalizedPart } from "@/shared/parts";
 import { FORM_LIMITS, STRUCTURED_FORM_MEDIA_TYPE, parseFormDefinition, type FormDefinition } from "@/shared/structured-form";
 import type { ThreadMessage } from "@/shared/task-types";
 
-type Value = string | number | boolean;
-type Values = Record<string, Value | Value[]>;
 const isObject = (value: unknown): value is Record<string, unknown> => Boolean(value) && typeof value === "object" && !Array.isArray(value);
-const isPlain = (value: unknown): value is Value => ["string", "number", "boolean"].includes(typeof value);
+const isPlain = (value: unknown) => ["string", "number", "boolean"].includes(typeof value);
 const text = (value: unknown) => (typeof value === "string" && value.trim() ? value : undefined);
 
 /** An object of plain values or lists of them, such as the answer to a form. Anything deeper keeps the full JSON view. */
@@ -32,23 +32,7 @@ export function answeredForm(messages: readonly ThreadMessage[], index: number, 
   return form && values && Object.keys(values).every((key) => form.fields.some((field) => field.key === key)) ? form : undefined;
 }
 
-function ValueList({ values, form }: { values: Values; form?: FormDefinition }) {
-  // The form's order, because stored JSON does not keep one.
-  const keys = form ? form.fields.map((field) => field.key).filter((key) => Object.hasOwn(values, key)) : Object.keys(values);
-  return (
-    <dl className="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5">
-      {keys.map((key) => {
-        const field = form?.fields.find((candidate) => candidate.key === key);
-        return (
-          <div key={key} className="contents">
-            <dt className="text-muted-foreground">{field?.label ?? key}</dt>
-            <dd className="font-medium break-words whitespace-pre-wrap">{valueInWords(values[key], field)}</dd>
-          </div>
-        );
-      })}
-    </dl>
-  );
-}
+const Answers = ({ values, form }: { values: Values; form?: FormDefinition }) => <ValueList rows={valueRows(values, form)} className="mt-1 grid-cols-[auto_minmax(0,1fr)] gap-y-0.5" />;
 
 /** What an agent asks for with a structured part, or null when Taskbay does not know the kind. */
 function askedInWords(part: NormalizedPart): ReactNode {
@@ -57,8 +41,8 @@ function askedInWords(part: NormalizedPart): ReactNode {
     const { title, risk } = isObject(part.value) ? part.value : {};
     return (
       <p data-testid="approval-request-part">
-        Asked for approval: <span className="font-medium">{text(title) ?? "an action"}</span>
-        {text(risk) && <span className="text-muted-foreground"> · {text(risk)} risk</span>}
+        Asked for approval: <bdi className="font-medium">{text(title) ?? "an action"}</bdi>
+        {text(risk) && <span className="text-muted-foreground"> · <bdi>{text(risk)}</bdi> risk</span>}
       </p>
     );
   }
@@ -66,8 +50,8 @@ function askedInWords(part: NormalizedPart): ReactNode {
     const form = parseFormDefinition(part.value);
     return form && (
       <>
-        <p>Asked to fill in: <span className="font-medium">{form.title}</span></p>
-        <p className="text-muted-foreground text-xs">{form.fields.map((field) => field.label).join(", ")}</p>
+        <p>Asked to fill in: <bdi className="font-medium">{form.title}</bdi></p>
+        <p className="text-muted-foreground text-xs">{form.fields.map((field) => isolate(field.label)).join(", ")}</p>
       </>
     );
   }
@@ -82,13 +66,13 @@ function answeredInWords(part: NormalizedPart, form?: FormDefinition): ReactNode
     const context = flatValues(action?.context);
     return (
       <>
-        <p>Used the agent&apos;s controls: <span className="font-medium">{text(action?.name)}</span></p>
-        {context && <ValueList values={context} />}
+        <p>Used the agent&apos;s controls: <bdi className="font-medium">{text(action?.name)}</bdi></p>
+        {context && <Answers values={context} />}
       </>
     );
   }
   const values = flatValues(part.value);
-  return values ? <><p>{form ? <>Filled in: <span className="font-medium">{form.title}</span></> : "Sent these values:"}</p><ValueList values={values} form={form} /></> : null;
+  return values ? <><p>{form ? <>Filled in: <bdi className="font-medium">{form.title}</bdi></> : "Sent these values:"}</p><Answers values={values} form={form} /></> : null;
 }
 
 /**

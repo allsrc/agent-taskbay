@@ -27,6 +27,8 @@ export interface InboxItem {
   needsYou: boolean;
   /** It waits for a person who can't be the signed-in one. */
   blocked?: InboxBlock;
+  /** With `approval_unknown`, as in `ApprovalBlock`. */
+  readAgain?: boolean;
   title: string;
   risk: DecisionRisk | null;
   /** For approvals: why the signed-in person may not decide it. */

@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { TheirText } from "@/components/patterns/their-text";
 import { NativeSelect } from "@/components/ui/native-select";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -25,11 +26,11 @@ export function StructuredForm({ form, disabled, onSubmit }: { form: FormDefinit
   return (
     <form onSubmit={submit} noValidate aria-label={form.title} className="flex w-full min-w-[260px] flex-col gap-3" data-testid="structured-form">
       <div>
-        <p className="text-[14px] font-medium">{form.title}</p>
-        {form.description && <p className="text-muted-foreground mt-0.5 text-xs whitespace-pre-wrap">{form.description}</p>}
+        <TheirText className="text-[14px] font-medium">{form.title}</TheirText>
+        {form.description && <TheirText className="text-muted-foreground mt-0.5 text-xs">{form.description}</TheirText>}
       </div>
       <FormFields form={form} values={values} errors={errors} disabled={disabled} onChange={(key, value) => setValues((current) => ({ ...current, [key]: value }))} />
-      <div><Button type="submit" variant="default" size="sm" disabled={disabled}>{form.submitLabel}</Button></div>
+      <div><Button type="submit" variant="default" size="sm" disabled={disabled}><bdi>{form.submitLabel}</bdi></Button></div>
     </form>
   );
 }
@@ -47,16 +48,16 @@ export function FormFields({ form, values, errors, disabled, onChange }: {
         return (
           <div key={field.key} className="flex flex-col gap-1">
             {field.type === "boolean" ? (
-              <label htmlFor={id} className="flex items-center gap-2 text-sm">
+              <label htmlFor={id} className="own-box flex items-center gap-2 text-sm">
                 <input id={id} type="checkbox" className="size-4 accent-brand" checked={values[field.key] === true} disabled={disabled}
                   onChange={(event) => onChange(field.key, event.target.checked)} />
-                {field.label}
+                <bdi>{field.label}</bdi>
               </label>
             ) : (
-              <label htmlFor={id} className="text-sm font-medium">{field.label}{field.required && <span aria-hidden className="text-brand-text"> *</span>}</label>
+              <label htmlFor={id} className="own-box text-sm font-medium"><bdi>{field.label}</bdi>{field.required && <span aria-hidden className="text-brand-text"> *</span>}</label>
             )}
             {field.type !== "boolean" && <FieldInput id={id} field={field} value={values[field.key]} disabled={disabled} invalid={!!error} onChange={(value) => onChange(field.key, value)} />}
-            {field.description && <p id={`${id}-hint`} className="text-muted-foreground text-xs">{field.description}</p>}
+            {field.description && <TheirText id={`${id}-hint`} className="text-muted-foreground text-xs">{field.description}</TheirText>}
             {error && <p id={`${id}-error`} role="alert" className="text-danger text-xs">{error}</p>}
           </div>
         );
@@ -72,8 +73,8 @@ function FieldInput({ id, field, value, disabled, invalid, onChange }: {
   switch (field.type) {
     case "string":
       return field.multiline
-        ? <Textarea id={id} rows={4} value={String(value ?? "")} disabled={disabled} maxLength={field.maxLength} onChange={(event) => onChange(event.target.value)} {...aria} />
-        : <Input id={id} value={String(value ?? "")} disabled={disabled} maxLength={field.maxLength} onChange={(event) => onChange(event.target.value)} {...aria} />;
+        ? <Textarea id={id} dir="auto" rows={4} value={String(value ?? "")} disabled={disabled} maxLength={field.maxLength} onChange={(event) => onChange(event.target.value)} {...aria} />
+        : <Input id={id} dir="auto" value={String(value ?? "")} disabled={disabled} maxLength={field.maxLength} onChange={(event) => onChange(event.target.value)} {...aria} />;
     case "number":
     case "integer":
       return <Input id={id} type="number" inputMode={field.type === "integer" ? "numeric" : "decimal"} step={field.type === "integer" ? 1 : "any"} min={field.minimum} max={field.maximum}
@@ -82,7 +83,7 @@ function FieldInput({ id, field, value, disabled, invalid, onChange }: {
       return (
         <NativeSelect id={id} value={String(value ?? "")} disabled={disabled} onChange={(event) => onChange(event.target.value || undefined)} {...aria}>
           <option value="">Select…</option>
-          {field.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+          {field.options.map((option) => <option key={option.value} dir="auto" value={option.value}>{option.label}</option>)}
         </NativeSelect>
       );
   }

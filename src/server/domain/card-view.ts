@@ -1,3 +1,6 @@
+import type { AgentQuestion } from "../../shared/decision-types";
+import { isolate } from "../../shared/isolate";
+import { MARK_PILE } from "../../shared/mark-pile";
 import { orderMayMislead } from "../../shared/reading-order";
 import { sharesText, type ShareAction } from "./channel-model";
 import type { DecisionOutcome, DecisionRequestRecord, DecisionRisk, ExecutionStatus, ProposedAction } from "./decision-model";
@@ -7,13 +10,16 @@ import type { JsonValue } from "./persistence-model";
 export type ClickRefusal = "late" | "outdated" | "already_decided" | "expired" | "not_allowed" | "console_only" | "not_linked" | "unknown_card" | "channel_off" | "failed";
 /** A label in our words and a text. The adapter draws them apart, so a text can never look like a label. */
 export type Block = readonly [label: string, text: string];
+type Blocks = readonly [Block, ...Block[]];
 export interface CardFacts {
   /** The key and version of this card, for its whole life; `edition` is `wanted` of its row. */
   clickKey: string; revision: number; edition: number;
   /** The action of that revision. */
   request: DecisionRequestRecord; action: ProposedAction;
   agent: { name: string; shareAction: ShareAction };
-  /** Why they may not decide, null if they may. No person: the link ended, or they may not read the agent. */
+  /** What the text of a person would answer now, as the approval page shows it. Null for a request of the agent, which is its question itself. */
+  question: AgentQuestion | null;
+  /** Why they may not decide, null if they may. It can name somebody. No person: the link ended, or they may not read the agent. */
   person: { why: string | null } | null;
   decided: { outcome: DecisionOutcome; by: string } | null; delivery: ExecutionStatus | null;
   /** What happened to the same question before. Stage 3. */
@@ -31,9 +37,11 @@ export interface CardFacts {
 export interface CardView {
   clickKey: string; revision: number; edition: number; url: string;
   heading: string; agentName: string; title: string; expiresAt: Date | null;
-  facts: readonly Block[]; note: string | null;
-  /** The whole exact action, and with it the two buttons. There is no other way to draw a button. */
-  decide: readonly [Block, ...Block[]] | null;
+  facts: readonly Block[];
+  /** Why there are no buttons, or what became of it. It can name somebody, so an adapter draws and shortens it like a name. */
+  note: string | null;
+  /** All that is read before a decision, the whole exact action at the end, and with it the two buttons. There is no other way to draw a button. */
+  decide: Blocks | null;
 }
 
 /**
@@ -41,11 +49,11 @@ export interface CardView {
  * "other" (controls, format characters, private use, what this release of Unicode does not know), every space but the plain one, what may be
  * ignored, and the rest that draws a blank by definition: a Braille pattern without dots, the place of an object, the blanks and the mirror
  * of hieroglyphs, a Khitan filler, a shorthand selector and a note without a head. Marks that join letters, as in Khmer, are normal text. Not
- * so a mark with nothing or a space before it, which is drawn outside its line or leaves it looking empty. A pile of marks is not either, because
- * it paints over the lines around it: a seventh mark in a row, or a fifth of those without a width of their own, whatever stands between them.
- * Nor is a mark without a width on a digit, where it can look like a comma. Only the frame of a key belongs there.
+ * so a mark with nothing or a space before it, which is drawn outside its line or leaves it looking empty. A pile of marks is not either, nor is a
+ * mark without a width on a digit, where it can look like a comma. Only the frame of a key belongs there.
  */
-const HIDDEN = /[^\P{C}\n]|\p{Zl}|\p{Zp}|(?! )\p{Zs}|\p{Default_Ignorable_Code_Point}|[\u2800\uFFFC\u{13440}-\u{13442}\u{16FE4}\u{1BC9D}\u{1D159}]|(?<![^\n\p{Zs}])\p{M}|(?<=\p{M}{6})\p{M}|(?<=(?:[\p{Mn}\p{Me}]\p{Mc}*){4})[\p{Mn}\p{Me}]|(?<=\p{N})(?!\u20E3)[\p{Mn}\p{Me}\u{1D165}-\u{1D172}]/u;
+const HIDDEN = new RegExp(["[^\\P{C}\\n]|\\p{Zl}|\\p{Zp}|(?! )\\p{Zs}|\\p{Default_Ignorable_Code_Point}|[\\u2800\\uFFFC\\u{13440}-\\u{13442}\\u{16FE4}\\u{1BC9D}\\u{1D159}]",
+  "(?<![^\\n\\p{Zs}])\\p{M}", MARK_PILE, "(?<=\\p{N})(?!\\u20E3)[\\p{Mn}\\p{Me}\\u{1D165}-\\u{1D172}]"].join("|"), "u");
 /**
  * Every picture that Unicode recommends, with the selectors, joiners and tags inside it: a fixed list. One that is in color by itself may have the
  * selector for color all the same, as many people type it; a joined one that lacks a selector stays refused. Not a literal, because the compiler
@@ -69,7 +77,9 @@ const NORMAL = new RegExp([
 const SPACE = /[\u00A0\u2009\u202F\u3000]/g;
 /** Chat apps may fold these. A line that holds only spaces looks empty. */
 const LAYOUT = / {2}|\n *\n *\n/;
-const clear = (text: string) => { const seen = text.replace(EMOJI, "x").replace(NORMAL, "").replace(SPACE, " "); return !HIDDEN.test(seen) && !LAYOUT.test(seen); };
+/** The letters and digits that Unicode has for formulas: bold, italic and others by themselves. With them anybody could draw a label that looks like ours. */
+const STYLED = /[\u{1D400}-\u{1D7FF}]/u;
+const clear = (text: string) => { const seen = text.replace(EMOJI, "x").replace(NORMAL, "").replace(SPACE, " "); return !HIDDEN.test(seen) && !LAYOUT.test(seen) && !STYLED.test(seen); };
 const NAMED = new RegExp(`(${EMOJI.source}|${NORMAL.source}|${SPACE.source})|${HIDDEN.source}`, "gv");
 function named(text: string): string {
   const next = text.replace(/\r?\n/g, " ").replace(NAMED, (found, normal?: string) => normal ?? `[U+${found.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);
@@ -77,8 +87,7 @@ function named(text: string): string {
   return next === text ? text : named(next);
 }
 /** Whether it would turn our words and numbers around if it stood among them. */
-const turns = (line: string) => orderMayMislead("our words", line);
-const apart = (line: string) => turns(line) ? `\u2068${line}\u2069` : line;
+const turns = (line: string) => isolate(line) !== line;
 const CHARACTERS = new Intl.Segmenter("en", { granularity: "grapheme" });
 /** As many whole characters as there is room for, counted the way a person sees them. A joiner at the end joins nothing. */
 const start = (line: string, room: number) => line.slice(0, CHARACTERS.segment(line).containing(Math.max(0, room))?.index).replace(/\u200C$/, "");
@@ -91,13 +100,13 @@ const start = (line: string, room: number) => line.slice(0, CHARACTERS.segment(l
 export function oneLine(text: string, max = Infinity): string {
   // Every second part looks like one that it kept apart before.
   let parts = text.split(/(\u2068[^\u2068\u2069]*\u2069)/).map((part, index) => index % 2 ? part : named(part));
-  if (!parts.every((part, index) => index % 2 ? apart(named(part.slice(1, -1))) === part : !turns(part))) { const line = named(text); parts = turns(line) ? ["", apart(line)] : [line]; }
+  if (!parts.every((part, index) => index % 2 ? isolate(named(part.slice(1, -1))) === part : !turns(part))) { const line = named(text); parts = turns(line) ? ["", isolate(line)] : [line]; }
   const whole = parts.join("");
   if (whole.length <= max) return whole;
   let short = "";
   for (const [index, part] of parts.entries()) {
     const room = max - 1 - short.length;
-    if (part.length > room) return short + apart(`${index % 2 ? start(part.slice(1, -1), room - 2) : start(part, room)}…`);
+    if (part.length > room) return short + isolate(`${index % 2 ? start(part.slice(1, -1), room - 2) : start(part, room)}…`);
     short += part;
   }
   return short;
@@ -107,27 +116,40 @@ const unsafe = (value: JsonValue): boolean => typeof value === "number" ? Number
   : Array.isArray(value) ? value.some(unsafe) : value !== null && typeof value === "object" && Object.values(value).some(unsafe);
 
 /** The whole action as text a person can check, or null when only Taskbay can show it. A new kind of action has no text until somebody writes it here. */
-export function exactAction(action: ProposedAction): readonly [Block, ...Block[]] | null {
+export function exactAction(action: ProposedAction): Blocks | null {
   if (action.kind !== "send_message") return null;
-  const blocks: readonly [Block, ...Block[]] | null = !action.data ? [["Sent to the agent, exactly", action.text]] : unsafe(action.data) ? null
+  const blocks: Blocks | null = !action.data ? [["Sent to the agent, exactly", action.text]] : unsafe(action.data) ? null
     : [["Sent to the agent, exactly", action.text], ["Data sent with it", JSON.stringify(action.data)]];
   return blocks?.every(([, text]) => clear(text)) ? blocks : null;
+}
+
+/** Everything that is read before a decision, or null when only Taskbay can show it. */
+function toRead({ request, action, question }: Pick<CardFacts, "request" | "action" | "question">): Blocks | null {
+  const exact = exactAction(action), asks = question?.waiting ? question.text : undefined;
+  // The agent waits, and nobody can tell from its words for what.
+  if (!exact || asks === null) return null;
+  const answer: Blocks = asks === undefined ? exact : [["The agent asks now", asks], ...exact];
+  const all: Blocks = request.summary ? [[request.requesterUserId ? "Written by the person who asks" : "Written by the agent", request.summary], ...answer] : answer;
+  return all.every(([, text]) => clear(text)) ? all : null;
 }
 
 const RISK_TEXT: Record<DecisionRisk, string> = { low: "low", medium: "medium", high: "high", unstated: "not stated" };
 const ELSEWHERE = "Decide this in Agent Taskbay.";
 const NOT_SHOWN = "This cannot be shown in full here. Decide it in Agent Taskbay.";
+const OTHER_QUESTION = "The agent asks something else now than what this text was written for. Open Agent Taskbay to read its question.";
 /** What nobody may decide in a chat. Asked when a card is drawn, and again by `decide` under the request lock. */
-export function chatRefusal({ request, action, agent }: Pick<CardFacts, "request" | "action" | "agent">): string | null {
+export function chatRefusal({ request, action, agent, question }: Pick<CardFacts, "request" | "action" | "agent" | "question">): string | null {
   if (!sharesText(agent.shareAction)) return "Open Agent Taskbay to read the action and decide.";
   if (request.risk !== "low" && request.risk !== "medium" && !(request.risk === "unstated" && agent.shareAction === "unstated"))
     return request.risk === "high" ? "High risk: decide this in Agent Taskbay." : "Risk not stated: decide this in Agent Taskbay.";
   // Rejecting is always possible, whatever the stored policy says.
   if (!request.policy.allowedOutcomes.includes("approve")) return ELSEWHERE;
-  const exact = exactAction(action);
-  return exact && [request.title, agent.name].every((text) => clear(text) && !text.includes("\n")) && clear(request.summary)
+  // Approved as it is, such a text is not sent. Answering the question of now takes an edit, or another version.
+  if (question?.other) return OTHER_QUESTION;
+  const all = toRead({ request, action, question });
+  return all && [request.title, agent.name].every((text) => clear(text) && !text.includes("\n"))
     // A mark in one text turns the numbers in the next around, so what is read together is asked together.
-    && !orderMayMislead(request.title, request.summary, ...exact.map(([, text]) => text)) && !orderMayMislead(agent.name) ? null : NOT_SHOWN;
+    && !orderMayMislead(request.title, ...all.map(([, text]) => text)) && !orderMayMislead(agent.name) ? null : NOT_SHOWN;
 }
 
 const HEADING: Record<DecisionRequestRecord["status"], string> = { pending: "Approval needed", approved: "Approved", rejected: "Rejected", expired: "Expired", superseded: "No longer needed", changes_requested: "Sent back for changes" };
@@ -150,9 +172,8 @@ export function cardView(facts: CardFacts, options: { shows(text: string): boole
   const open = { ...named, heading: facts.revision > 1 ? "Approval needed (revised)" : HEADING.pending, expiresAt: request.expiresAt,
     facts: [["Risk", RISK_TEXT[request.risk]] as const, ...(shares ? [["Requested by", oneLine(facts.requestedBy ?? "the agent")] as const] : []), version(facts.revision, facts.revision > 1 ? facts.writtenBy : null),
       ...(shares && facts.askedBefore ? [["Asked before", oneLine(facts.askedBefore)] as const] : [])] };
-  const action = exactAction(facts.action);
-  const exact: readonly [Block, ...Block[]] | null = action && request.summary ? [[request.requesterUserId ? "Written by the person who asks" : "Written by the agent", request.summary], ...action] : action;
-  const why = person.why ?? (!facts.channel.takesPresses || !facts.channel.heard ? ELSEWHERE : null) ?? chatRefusal(facts)
-    ?? (exact && [agent.name, request.title, ...[...open.facts, ...exact].map(([, text]) => text)].every((text) => options.shows(text)) ? null : NOT_SHOWN);
-  return { ...open, note: (facts.reply && REPLY[facts.reply]) ?? why, decide: why === null ? exact : null };
+  const all = toRead(facts);
+  const why = (person.why === null ? null : oneLine(person.why)) ?? (!facts.channel.takesPresses || !facts.channel.heard ? ELSEWHERE : null) ?? chatRefusal(facts)
+    ?? (all && [agent.name, request.title, ...[...open.facts, ...all].map(([, text]) => text)].every((text) => !STYLED.test(text) && options.shows(text)) ? null : NOT_SHOWN);
+  return { ...open, note: (facts.reply && REPLY[facts.reply]) ?? why, decide: why === null ? all : null };
 }

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { asking, onEachDatabase, pause, working, type ApprovalWorld } from "../../adapters/db/approvals.test.support";
+import { whyNotYou } from "../../../lib/approvals";
+import { asking, onEachDatabase, pause, saying, working, type ApprovalWorld } from "../../adapters/db/approvals.test.support";
 import { channelStore } from "../../adapters/db/channels.test.support";
 import { MembershipEntity } from "../../adapters/db/entities";
 import { createPersistenceRepositories } from "../../adapters/db/repositories";
@@ -16,9 +17,10 @@ import { channelAllowed } from "../../application/services/channels/channel-conf
 import { ChannelInbox } from "../../application/services/channels/inbox";
 import { openChannel } from "../../application/services/channels/wiring";
 import { cardView } from "../../domain/card-view";
-import { kindAllowed, type ChannelKind, type ChannelRecord, type Json, type MessageRef, type ShareAction } from "../../domain/channel-model";
+import { kindAllowed, type ChannelKind, type ChannelRecord, type DeliveryRecord, type Json, type MessageRef, type ShareAction } from "../../domain/channel-model";
 import type { JsonValue } from "../../domain/persistence-model";
-import { createDecisionService } from "../decisions";
+import { STRUCTURED_FORM_MEDIA_TYPE } from "../../../shared/structured-form";
+import { createDecisionService, detailView, readDecision } from "../decisions";
 import { reportRefusedRequest } from "../worker-report";
 import { channelInbox, receiveChannelRequest } from "./inbox";
 import { channelUnitOfWork } from "./ports";
@@ -57,6 +59,20 @@ onEachDatabase("one approval through a channel", (open) => {
     const links = await channels.destinations(w.org, people.map((person) => person.membershipId));
     return channels.plan(links.map(({ channelId, accountId }) => store.card({ channelId, accountId }, requestId, { revision })), new Date());
   });
+  /** What a card that is out should show now, and the mark of that. */
+  const drawn = async (row: DeliveryRecord) => {
+    const facts = (await work((ports) => ports.cardFacts(row, new Date())))!, view = cardView(facts, { shows: fake.adapter.chat!.shows, origin: "https://taskbay.test", now: new Date() });
+    return { view, mark: eventDigest(view as unknown as JsonValue) };
+  };
+  /** What a worker does once a minute: whatever is out and should look different now is sent again, as another edition. Answers how many cards that were. */
+  const look = async () => {
+    const at = now(), differ: DeliveryRecord[] = [];
+    for (const row of await work(({ channels }) => channels.lookAgain(at, 200, at))) if ((await drawn(row)).mark !== row.shown) differ.push(row);
+    for (const row of differ) await work(({ channels }) => channels.refresh(row.id, now()));
+    const sent = await deliver();
+    for (const row of differ) expect((await work(({ channels }) => channels.byClickKey(slack.id, row.clickKey)))!.wanted, "another edition").toBe(row.wanted + 1);
+    return sent;
+  };
   /** What the delivery loop does: take one, read everything again, call for every copy, settle once. `settles` false: the worker goes away after its first call. */
   const deliver = async (settles = true) => {
     for (let at = now(), sent = 0; ; at = now(), sent++) {
@@ -208,6 +224,108 @@ onEachDatabase("one approval through a channel", (open) => {
     expect(await why(await w.person(`stranger-${randomUUID()}`), request.id)).toBeNull();
     await w.orm.em.fork().nativeUpdate(MembershipEntity, { id: w.admin.membershipId }, { signedInAt: new Date() });
     expect(await why(w.admin, request.id), "an administrator may").toEqual({ why: null });
+  });
+
+  // ---- The rules of the approval page hold here too.
+  const STAGING = "Delete the staging copy?", PRODUCTION = "Delete the PRODUCTION database?";
+  /** The agent asks something that needs no approval, under a new message ID each time if none is given. */
+  const question = (id: string, text: string, messageId: string = randomUUID()): JsonValue => ({ task: { id, contextId: `ctx-${id}`, status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId, role: "ROLE_AGENT", parts: [{ text }] } } } });
+  /** What the approval page shows this person. */
+  const page = async (who: PersonActor, on: { id: string }) => detailView((await readDecision(who, on.id, w.options))!, who);
+  const pressed = async (on: ReturnType<typeof card>, button: "approve" | "reject" = "approve") => { await receive(fake.platform.press(on.ref, button)); return act(); };
+
+  it("shows what the agent asks beside a text of a person, and decides a press against the same question as the page", async () => {
+    await w.tidy(); await store.linked(slack.id, w.bob.membershipId, "U-BOB"); await store.linked(slack.id, w.carol.membershipId, "U-CAROL");
+    const id = `asks-${randomUUID()}`, asks = async (on: { id: string }) => (await page(w.bob, on)).question!;
+    await w.observe(question(id, STAGING));
+    const request = await w.propose(w.alice, id, "Yes, delete it");
+    await plan(request.id, [w.bob, w.carol]); await deliver();
+    const first = card("U-BOB");
+    expect(first).toMatchObject({ buttons: ["approve", "reject", "open"], text: expect.stringContaining(`The agent asks now\n${STAGING}\nSent to the agent, exactly\nYes, delete it`) });
+    expect(await asks(request)).toMatchObject({ text: STAGING, other: false });
+    await w.observe(question(id, STAGING));
+    expect(await look(), "the same words under another ID").toBe(0);
+
+    // Pressed before anybody looked at the card again.
+    await w.observe(question(id, PRODUCTION));
+    expect([await pressed(first), await pressed(first, "reject"), (await asks(request)).other]).toEqual(["console_only", "console_only", true]);
+    expect((await w.request(request.id)).status).toBe("pending");
+    await deliver();
+    for (const person of ["U-BOB", "U-CAROL"]) expect(card(person), person).toMatchObject({ buttons: ["open"], text: expect.stringMatching(/The agent asks something else now than what this text was written for\./) });
+    expect(card("U-BOB").text, "without buttons nothing that somebody wrote").not.toMatch(/PRODUCTION|Yes, delete it/);
+    await w.observe(question(id, STAGING));
+    expect([await look(), card("U-BOB").buttons.length]).toEqual([2, 3]);
+    expect(await pressed(card("U-BOB"))).toBe("decided");
+    await w.run(working(id));
+    expect(w.delivered.at(-1)).toMatchObject({ text: "Yes, delete it" });
+  });
+
+  it("shows the question of the agent where it took the place of a person's message, and no buttons for one that came after the text", async () => {
+    await w.tidy(); await store.linked(slack.id, w.bob.membershipId, "U-BOB");
+    const id = `gave-way-${randomUUID()}`, messageId = randomUUID();
+    await w.send(w.alice, "Delete the whole archive", { messageId }); await w.run(question(id, STAGING, messageId));
+    const first = await w.propose(w.alice, id, "Yes, delete it"); await plan(first.id, [w.bob]); await deliver();
+    expect(card("U-BOB")).toMatchObject({ buttons: ["approve", "reject", "open"], text: expect.stringContaining(`The agent asks now\n${STAGING}\n`) });
+    expect(card("U-BOB").text).not.toContain("the whole archive"); expect((await page(w.bob, first)).question).toMatchObject({ text: STAGING, other: false });
+    await w.decide(w.bob, first, "reject");
+    // The agent asked nothing when this one was written.
+    await w.observe(working(id));
+    const second = await w.propose(w.alice, id, "Yes, delete it"); await plan(second.id, [w.bob]); await deliver();
+    expect(card("U-BOB")).toMatchObject({ buttons: ["approve", "reject", "open"], text: expect.not.stringContaining("The agent asks now") }); expect((await page(w.bob, second)).question).toMatchObject({ waiting: false, other: false });
+    await w.observe(question(id, PRODUCTION));
+    expect([await look(), card("U-BOB").buttons, card("U-BOB").text]).toEqual([1, ["open"], expect.stringContaining("The agent asks something else now")]);
+    expect((await page(w.bob, second)).question).toMatchObject({ text: PRODUCTION, other: true });
+  });
+
+  it("says in the words of the page that nobody is left, and who cannot decide what is assigned to them", async () => {
+    await w.tidy(); await store.linked(slack.id, w.bob.membershipId, "U-BOB"); await store.linked(slack.id, w.carol.membershipId, "U-CAROL"); await store.linked(slack.id, w.alice.membershipId, "U-ALICE");
+    const says = async (who: PersonActor, on: { id: string }) => { const { request, viewer } = await page(who, on); return whyNotYou({ ...request, viewer })!; };
+    // Everybody had a part in it. The people of other tests are gone.
+    await store.sql("update memberships set enabled = false where id not in (?, ?, ?, ?)", [w.admin, w.alice, w.bob, w.carol].map((who) => who.membershipId));
+    const id = `stuck-${randomUUID()}`, contextId = `ctx-${id}`;
+    for (const who of [w.admin, w.bob, w.carol]) { await w.send(who, "hello", { contextId }); await w.run(saying("Hello")); }
+    await w.send(w.alice, "start", { contextId }); await w.run(asking(id, undefined, { risk: "low" }));
+    const stuck = await w.latest(id); await plan(stuck.id, [w.alice, w.bob]); await deliver();
+    for (const [who, account] of [[w.alice, "U-ALICE"], [w.bob, "U-BOB"]] as const) { const text = await says(who, stuck); expect(text).toContain("nobody is left who may approve it"); expect(card(account), account).toMatchObject({ buttons: ["open"], text: expect.stringContaining(text) }); }
+    const dora = await w.operator(`dora-${randomUUID()}`);
+    expect([await look(), card("U-BOB").text.includes("nobody is left")], "somebody got access").toEqual([2, false]);
+    await w.enabled(dora, false);
+
+    const away = `away-${randomUUID()}`;
+    await w.send(w.admin, "start"); await w.run(working(away));
+    const request = await w.propose(w.alice, away, "Yes", { assignedMembershipId: w.bob.membershipId }); await plan(request.id, [w.alice, w.carol]); await deliver();
+    expect(card("U-CAROL").text).toContain("This is assigned to someone else.");
+    await w.enabled(w.bob, false);
+    expect(await look(), "both cards, not the ones before: nobody is left there again, as it was").toBeGreaterThanOrEqual(2);
+    for (const [who, account] of [[w.alice, "U-ALICE"], [w.carol, "U-CAROL"]] as const) { const text = await says(who, request); expect(text).toContain("assigned to bob, who can no longer decide it"); expect(card(account).text, account).toContain(text); }
+    expect(await pressed(card("U-CAROL")), "by somebody with an older card").toBe("assigned_elsewhere");
+    await share("never"); await look();
+    expect(card("U-CAROL").text).toContain("This request is assigned to someone, who can no longer decide it."); expect(card("U-CAROL").text, "no name where nothing is shared").not.toContain("bob");
+    await w.enabled(w.bob, true);
+  });
+
+  it("says that somebody may have started the work when nobody knows for certain", async () => {
+    await w.tidy(); await store.linked(slack.id, w.alice.membershipId, "U-ALICE");
+    await w.send(w.alice, "purge"); await w.run(new Error("connection broke"));
+    const id = `perhaps-${randomUUID()}`; await w.observe(asking(id, undefined, { risk: "low" }), { origin: "discovered" });
+    const request = await w.latest(id); await plan(request.id, [w.alice]); await deliver();
+    expect(card("U-ALICE")).toMatchObject({ buttons: ["open"], text: expect.stringContaining("You may have started this work, so someone else must decide it.") });
+    await w.aged();
+  });
+
+  it("offers no buttons for a form that somebody filled in, and says so after an edit in Taskbay", async () => {
+    await store.linked(slack.id, w.bob.membershipId, "U-BOB");
+    const id = `form-${randomUUID()}`, form = { title: "Clean up", schema: { type: "object", properties: { scope: { type: "string", enum: ["nothing", "everything"], enumNames: ["Keep it all", "Delete it all"] } } } };
+    await w.observe({ task: { id, contextId: `ctx-${id}`, status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text: STAGING }, { data: form, mediaType: STRUCTURED_FORM_MEDIA_TYPE }] } } } });
+    const request = await w.propose(w.alice, id, "", { action: { kind: "send_data", form, values: { scope: "everything" } } });
+    await plan(request.id, [w.bob]); await deliver();
+    expect(card("U-BOB")).toMatchObject({ buttons: ["open"], text: expect.stringContaining("This cannot be shown in full here. Decide it in Agent Taskbay.") });
+    expect(card("U-BOB").text).not.toMatch(/everything|Delete it all|staging/);
+    expect(await pressed(card("U-BOB"))).toBe("console_only");
+    const { question: read } = await page(w.bob, request), edit = { kind: "send_data" as const, form, values: { scope: "nothing" } };
+    await expect(w.decide(w.bob, request, "edit", { edit, question: "another mark" })).rejects.toMatchObject({ status: 409, code: "outdated" });
+    await w.decide(w.bob, request, "edit", { edit, question: read!.mark });
+    expect([await look(), card("U-BOB").text]).toEqual([1, expect.stringMatching(/^Edited and approved\n[^]*By\nbob/)]);
   });
 
   it("knows whether a notice is still worth sending", async () => {

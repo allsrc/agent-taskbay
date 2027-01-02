@@ -19,7 +19,9 @@ import { accessFor } from "./access";
 import { taskDiscoveryCap } from "./runtime-config";
 import { artifactStore, createTaskObserver } from "./task-persistence";
 import type { ArtifactStore } from "../application/ports/artifact-store";
-import { advertisedTenants, cardDefaultTenant, cardInterfaces } from "../../shared/connection-interface";
+import { cardDefaultTenant } from "../../shared/connection-interface";
+import { storedId } from "../application/services/storable-event";
+import { findStoredTask } from "../application/services/stored-task";
 import { object } from "../application/services/task-projection";
 
 export const BROWSE_PAGE_SIZE = 25;
@@ -30,9 +32,6 @@ const TRACK_LIMIT_PER_MINUTE = 20;
 export interface BrowseQuery { tenant?: string; contextId?: string; status?: string; pageToken?: string; pageSize?: number }
 export interface BrowseRow extends RemoteTaskRow { tracked: boolean; localId: string | null }
 export interface DiscoveryOptions { orm?: MikroORM; gateway?: RemoteTaskGateway; store?: ArtifactStore }
-
-/** The tenants that this agent tells apart. */
-const tenantsOf = (card: unknown) => advertisedTenants(cardInterfaces(card));
 
 type Em = Parameters<Parameters<typeof withRequestEntityManager>[0]>[0];
 
@@ -92,6 +91,9 @@ export async function browseRemoteTasks(actor: PersonActor, agentId: string, que
   return { rows: result, nextPageToken: page.nextPageToken.length <= 4096 ? page.nextPageToken : "", dropped, tenant };
 }
 
+/** The task was stored while the agent was asked for it. */
+class StoredMeanwhile extends Error { constructor(readonly localId: string) { super("The task is stored already."); } }
+
 /** Stores one task from the agent and starts following it. Idempotent: a task already stored is returned as it is. */
 export async function trackRemoteTask(actor: PersonActor, agentId: string, input: { taskId: string; tenant?: string }, options: DiscoveryOptions = {}) {
   let tenant = input.tenant ?? "";
@@ -99,15 +101,10 @@ export async function trackRemoteTask(actor: PersonActor, agentId: string, input
   const { organizationId } = actor;
   const { agent, stored } = await withRequestEntityManager(async (em) => {
     const { agent, ports } = await admit(em, actor, agentId, "track");
-    const card = (await ports.agents.findLatestCardSnapshot(agent.id))?.normalizedCardJson;
-    const defaultTenant = cardDefaultTenant(card);
-    const identity = { organizationId, agentId: agent.id, tenant, remoteTaskId: input.taskId };
-    const stored = await ports.tasks.findByRemoteIdentity(identity) ?? (tenant && tenant === defaultTenant
-      ? await ports.tasks.findByRemoteIdentity({ ...identity, tenant: "" }) : undefined);
-    // A second row for one task would have approvals of its own, and nobody would seem to have a part in them.
-    return { agent, stored: stored?.id ?? (card ? await ports.tasks.findUnderOtherTenant(identity, tenantsOf(card)) : undefined) };
+    return { agent, stored: await findStoredTask(ports, { organizationId, agentId: agent.id, tenant, remoteTaskId: input.taskId }) };
   }, options.orm);
-  if (stored) return { localId: stored, created: false };
+  // Under another tenant it can be another task with the same ID. Only its conversation tells, so then the agent is asked first.
+  if (stored?.certain) return { localId: stored.id, created: false };
 
   const gateway = options.gateway ?? new SdkRemoteTaskGateway(agentCredentials(options.orm), cardKeeper(options.orm));
   let event;
@@ -116,6 +113,7 @@ export async function trackRemoteTask(actor: PersonActor, agentId: string, input
   } catch (error) {
     if (error instanceof RemoteRejection && error.kind === "task_not_found") throw new DiscoveryError("The agent does not have a task with that ID.", 404, "task_not_found_on_agent");
     if (error instanceof RemoteRejection) throw new DiscoveryError(`The agent refused the request: ${error.kind}.`, 502, error.kind);
+    if (stored) return { localId: stored.id, created: false };
     throw new DiscoveryError("The agent could not be reached.", 502, "agent_unavailable");
   }
   tenant = typeof object(event).tenant === "string" ? String(object(event).tenant) : tenant;
@@ -123,12 +121,14 @@ export async function trackRemoteTask(actor: PersonActor, agentId: string, input
   if (invalid) throw new DiscoveryError(invalid, 502, "agent_response_invalid");
   // Resolve the default from the fresh gateway read, not a possibly stale stored card. Re-tracking keeps the canonical row.
   // Access is checked again, because the agent may have taken a while to answer.
-  const existing = await withRequestEntityManager(async (em) => {
+  const contextId = storedId(String(object(object(event).task).contextId ?? ""));
+  const find = async (em: Em, storing = false) => {
     const { ports } = await discoverable(em, actor, agentId);
-    const identity = { organizationId, agentId: agent.id, tenant, remoteTaskId: input.taskId };
-    return (await ports.tasks.findByRemoteIdentity(identity))?.id
-      ?? await ports.tasks.findUnderOtherTenant(identity, tenantsOf((await ports.agents.findLatestCardSnapshot(agent.id))?.normalizedCardJson));
-  }, options.orm);
+    if (storing) await ports.tasks.lockRemoteTask(agent.id, input.taskId);
+    // A second row for one task would have approvals of its own, and nobody would seem to have a part in them.
+    return (await findStoredTask(ports, { organizationId, agentId: agent.id, tenant, remoteTaskId: input.taskId }, contextId))?.id;
+  };
+  const existing = await withRequestEntityManager((em) => find(em), options.orm);
   if (existing) return { localId: existing, created: false };
 
   // The browser contributed only an ID. What is stored is what the agent returned, observed like any other task update.
@@ -136,8 +136,8 @@ export async function trackRemoteTask(actor: PersonActor, agentId: string, input
     source: "reconcile", origin: "discovered", trackedByUserId: actor.userId },
   { orm: options.orm, store: options.store ?? artifactStore,
     // And once more in the transaction that stores it: saving its files can take a while too.
-    beforeObserve: async (transaction) => { await discoverable(transaction, actor, agentId); },
+    beforeObserve: async (transaction) => { const meanwhile = await find(transaction, true); if (meanwhile) throw new StoredMeanwhile(meanwhile); },
     onObserved: (task, _event, transaction) => new DatabaseAuditLog(transaction).append(organizationId, actor,
-    { action: "task.discovery.tracked", targetId: task.localId, eventKey: `track:${task.localId}`, agentId: agent.id, taskId: task.localId }) })(event);
-  return { localId: view.localId, created: true };
+    { action: "task.discovery.tracked", targetId: task.localId, eventKey: `track:${task.localId}`, agentId: agent.id, taskId: task.localId }) })(event).catch((error: unknown) => { if (error instanceof StoredMeanwhile) return error; throw error; });
+  return { localId: view.localId, created: !(view instanceof StoredMeanwhile) };
 }

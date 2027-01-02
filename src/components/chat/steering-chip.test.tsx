@@ -22,6 +22,7 @@ describe("steering outcome chip", () => {
 
   it("says that Taskbay held a message back, which the agent never saw", () => {
     expect(steeringChip(entry("refused", "approval_open"), at)).toEqual({ tone: "warning", text: "Not sent: an approval opened first" });
+    expect(steeringChip({ ...entry("refused", "approval_open"), messageId: "decision-d" }, at).text, "an approved text").toBe("Not sent: something else was asked first");
     expect(steeringChip(entry("refused", "sender_not_permitted"), at).text).toBe("Not sent: the sender lost access to this agent");
   });
 

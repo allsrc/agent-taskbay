@@ -24,6 +24,7 @@ export interface OrganizationRepository {
 export interface AgentRepository {
   listByOrganization(organizationId: string): Promise<AgentRecord[]>;
   getOrCreate(agent: AgentRecord): Promise<AgentRecord>;
+  /** An agent that is enabled is read again from where it left. */
   updateRegistration(
     organizationId: string,
     id: string,
@@ -111,11 +112,10 @@ export interface TaskRepository {
   }): Promise<TaskRecord | undefined>;
   /** The stored tasks among these remote IDs for one agent and tenant, restricted to what the caller may see. */
   findManyByRemoteIds(identity: { organizationId: string; agentId: string; tenant: string; remoteTaskIds: string[] }): Promise<Array<Pick<TaskRecord, "id" | "remoteTaskId" | "state">>>;
-  /**
-   * The same task of the agent under another tenant. Tenants in `named` are the ones on the agent's card, and each has tasks of its own;
-   * to an agent any other tenant means nothing, so it answers with the same task.
-   */
-  findUnderOtherTenant(identity: { organizationId: string; agentId: string; tenant: string; remoteTaskId: string }, named: readonly string[]): Promise<string | undefined>;
+  /** The rows with this remote ID of the agent under any other tenant, the oldest first, restricted to what the caller may see. Whether they are the same task, `findStoredTask` says. */
+  findUnderOtherTenants(identity: { organizationId: string; agentId: string; tenant: string; remoteTaskId: string }): Promise<Array<Pick<TaskRecord, "id" | "tenant" | "remoteContextId">>>;
+  /** Until the transaction ends nobody else stores this task of the agent, under whatever tenant. For whoever is about to store it, before it looks for the task. */
+  lockRemoteTask(agentId: string, remoteTaskId: string): Promise<void>;
   /** Tasks stored because someone tracked them or automatic discovery found them, of those the caller may see. */
   countDiscovered(organizationId: string, agentId: string): Promise<number>;
   insert(task: TaskRecord): Promise<TaskRecord>;
@@ -128,6 +128,10 @@ export interface TaskEventRepository {
     organizationId: string,
     taskId: string,
   ): Promise<TaskEventRecord[]>;
+  /** Whether anything about the task was stored after this moment. Events that carry only an artifact do not count, here and below. */
+  reportedAfter(organizationId: string, taskId: string, moment: Date): Promise<boolean>;
+  /** What was stored about the task up to this moment: enough to tell its state and its messages then. */
+  findReportedUntil(organizationId: string, taskId: string, moment: Date): Promise<TaskEventRecord[]>;
 }
 
 export interface SubscriptionRepository {
@@ -161,9 +165,21 @@ export interface TaskCommandRepository {
   /** `send` commands for the agent and tenant created at or after `since` that did not succeed (their message may never have reached the task). Newest first. */
   listUnsettledSends(organizationId: string, agentId: string, tenant: string, since: Date, limit: number): Promise<TaskCommandRecord[]>;
   /**
-   * The `send` commands that may have brought this message ID to the agent, or still may, whatever their tenant, with the conversations each is
-   * known to belong to. Until the transaction ends nobody else gets an answer for the same ID.
+   * The `send` commands that may have brought this message ID to the place where `request` goes, or still may, whatever their tenant. Until the
+   * transaction ends nobody else gets an answer for the same ID.
+   * - `same`: the one with the same idempotency key.
+   * - `used`: one is known to belong there. Nobody can say that of a task without a conversation, so there any counts.
+   * - `unclear`: only the message itself may say where it went. Those that are known to belong to another conversation are left out.
    */
-  lockMessageId(organizationId: string, agentId: string, messageId: string): Promise<Array<{ command: TaskCommandRecord; contextIds: string[] }>>;
-  update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt" | "errorKind" | "taskId">): Promise<void>;
+  lockMessageId(organizationId: string, agentId: string, messageId: string, request: { idempotencyKey: string; taskId: string | null; contextId: string | null }): Promise<{ same?: TaskCommandRecord; used: boolean; unclear: TaskCommandRecord[] }>;
+  /** Whether a message with this ID is stored in the task or in the conversation, whoever wrote it: a person, the agent, or another client of it. */
+  messageStored(organizationId: string, agentId: string, messageId: string, where: { taskId: string | null; contextId: string | null }): Promise<boolean>;
+  /**
+   * Whether a message for this task was sent from this moment on: one that named it or was answered with it, or one that named only its conversation
+   * and was answered directly or not at all. One that is still on its way counts only with `orLeaving`, and one that never left does not count.
+   */
+  sentSince(taskId: string, moment: Date, options?: { orLeaving?: boolean }): Promise<boolean>;
+  /** Whether a message that went out under this tenant belongs to this task, because it named the task or was answered with it. */
+  answeredWith(organizationId: string, tenant: string, taskId: string): Promise<boolean>;
+  update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt" | "errorKind" | "taskId" | "dispatchedAt">): Promise<void>;
 }

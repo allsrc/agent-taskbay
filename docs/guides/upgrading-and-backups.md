@@ -61,6 +61,16 @@ Check these before you start the new version.
 
 - **One person and real sign-in: set `A2A_APPROVAL_SELF_REVIEW=allow` first**, for the web process and the worker. Outside development sign-in, nobody can approve work they caused any more. Without the setting, a person who works alone can only reject approvals and cancel tasks. Local mode (`npx agent-taskbay`) needs nothing. See [If you work alone](approvals-and-ownership.md#if-you-work-alone).
 - **Two or more people: check that somebody else can decide.** For each agent that asks for approvals, at least two people need the `operator` or `admin` role and access to it. Administrators cannot approve work they caused either.
+- **Let the queue run empty before you stop 1.0.0, and look at messages whose outcome is `uncertain`.** What those led to is not known after the upgrade: 1.0.0 did not store which task a message was for. So its sender is not held back, and could approve work that the message caused. Ask people to stop sending, and wait until this query shows no `pending` and no `dispatching`:
+
+  ```sql
+  select c.created_at, c.status, u.display_name from task_commands c
+    left join security_audit_events a on a.event_key = 'command:' || c.id left join users u on u.id = a.actor_user_id
+    where c.status in ('pending', 'dispatching', 'uncertain') order by c.created_at;
+  ```
+
+  Ask the senders of recent `uncertain` messages which task they wrote to. If it still runs and the agent asks for an approval there, let somebody else decide it.
+
 - **Microsoft Entra ID: check `A2A_OIDC_ISSUER`.** Only `https://login.microsoftonline.com/<tenant ID>/v2.0` and its US Government and China hosts are accepted. With any other form nobody can sign in. People you added by `sub` keep working; add new ones by Object ID. See [Your provider](sign-in-and-roles.md#your-provider).
 - **Scripts that read the audit trail or call the API:** some audit entries have a new name, the CSV export has more columns, and API clients can get answers they did not get before. The [changelog](../../CHANGELOG.md#unreleased) lists them.
 
@@ -110,10 +120,11 @@ migrations table is rewritten to the single baseline. It is shown as schema v0 i
 - `signed_in_at` is filled from the sessions that are still stored. Everybody else has to sign in once before they can decide in a chat.
 - To go back, turn the channels off in the browser first, so that cards which are out lose their buttons. Reverting the migration deletes the settings, the links and the presses that were saved and not handled yet.
 
-**Command authors (schema version 14).** The migration adds nullable columns to `task_commands` (`actor_user_id`, `task_id`) and `security_audit_events` (`agent_id`, `task_id`, `surface`, `data_json`), and fills the two on `task_commands` from what is already stored. Audit rows are never changed.
+**Command authors (schema version 14).** The migration adds nullable columns to `task_commands` (`actor_user_id`, `task_id`, `dispatched_at`) and `security_audit_events` (`agent_id`, `task_id`, `surface`, `data_json`), and fills the first two on `task_commands` from what is already stored. Audit rows are never changed.
 
 - The supported order stays: stop the workers and the web process, migrate, start both.
 - If your installation rolls instead (Helm), replace the workers first. After the migration, web pods of the previous release report not ready (`schema: ahead`).
+- PostgreSQL must store the database in `UTF8`, which is the default almost everywhere (`show server_encoding`). In any other encoding the migration stops with an error and changes nothing.
 - Agents keep the address they were registered with. If one agent is registered twice in two spellings of its address, both stay, each with approvals of its own: remove one of them.
 - Until the last process of the previous release is gone, people can still decide their own work there, and its workers send messages without checking for an open approval.
 - The updates and the three index builds run in one transaction and block writes to `task_commands` and `tasks` until they finish. The third index, on `tasks`, finds a conversation however its ID is spelled. Plan for that on a large installation: 100,000 commands took about 5 seconds on embedded PGlite; PostgreSQL was not timed.

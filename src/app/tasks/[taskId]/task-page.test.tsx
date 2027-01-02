@@ -50,7 +50,7 @@ it("names who wrote each message and words forms and answers", async () => {
   const [first, asked, answered, unknown] = history();
   expect(first).toMatch(/^You/); expect(first).toContain("Deploy it");
   expect(asked).toMatch(/^Deployer/); expect(asked).toContain("Asked to fill in: Where to");
-  expect(answered).toMatch(/^Bob · by approval/); expect(answered).toContain("Filled in: Where to"); expect(answered).toContain("Environmentstaging");
+  expect(answered).toMatch(/^Bob · by approval/); expect(answered).toContain("Filled in: Where to"); expect(answered).toContain("Environment sent as envstaging");
   expect(unknown).toMatch(/^Unknown sender/);
   expect(container.textContent).not.toContain("[data ·");
   expect(container.textContent).toContain("Waiting for your input");

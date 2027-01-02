@@ -1,6 +1,7 @@
 import type { JsonValue, TaskCommandRecord } from "../../domain/persistence-model";
 import type { PersonAccess } from "../ports/access";
 import type { TaskCommandRepository } from "../ports/persistence";
+import { heldBehindLost } from "./approval-gate";
 import { CommandError } from "./task-command";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -14,7 +15,11 @@ export async function findCommand(access: PersonAccess, commands: Pick<TaskComma
 /** The command once it succeeded, undefined while it is still under way. Any other end is thrown. */
 export function commandOutcome(command: TaskCommandRecord) {
   if (command.status === "succeeded") return command;
-  if (command.status === "rejected") throw new CommandError(command.lastError ?? "Command failed.", 409, command.errorKind ?? undefined);
+  if (command.status === "rejected") {
+    // What helps the sender of a message that was held depends on the message before it. Only the stored words say which it was.
+    const details = command.errorKind === "approval_unknown" ? { readAgain: command.lastError === heldBehindLost({ readAgain: true }) } : undefined;
+    throw new CommandError(command.lastError ?? "Command failed.", 409, command.errorKind ?? undefined, details);
+  }
   if (command.status === "uncertain" || command.status === "failed")
     throw new CommandError(command.lastError ?? "Command failed.", 409, command.status === "uncertain" ? "uncertain" : "dispatch_failed");
   return undefined;

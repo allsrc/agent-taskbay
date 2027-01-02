@@ -4,6 +4,7 @@ import type { CursorFinish, SyncCursorRepository } from "../../application/ports
 import { terminalTask } from "../../domain/task-state";
 import type { SyncCursorRecord, TaskRecord } from "../../domain/persistence-model";
 import { AgentEntity, SyncCursorEntity, TaskEntity } from "./entities";
+import { TERMINAL_STATES_SQL } from "./task-state-sql";
 
 export class MikroOrmSyncCursorRepository implements SyncCursorRepository {
   constructor(private readonly em: EntityManager) {}
@@ -18,7 +19,12 @@ export class MikroOrmSyncCursorRepository implements SyncCursorRepository {
         lastSyncedAt: null, createdAt: now, updatedAt: now,
       }, { onConflictFields: ["organizationId", "agentId", "tenant", "resourceKey"], onConflictAction: "ignore", disableIdentityMap: true });
     }
-    if (!stopped) return;
+    if (!stopped) {
+      // An agent that was gone stopped these. Here it reports about a task that it still works on.
+      await this.em.nativeUpdate(SyncCursorEntity, { organizationId: task.organizationId, agentId: task.agentId, tenant: task.tenant, resourceKey: { $in: ["", task.id] }, status: "stopped" },
+        { status: "pending", availableAt: now, attempts: 0, lastError: null, updatedAt: now });
+      return;
+    }
     // A final read is scheduled at most once. Once it is, later observations of the finished task leave the cursor alone.
     const unscheduled = { organizationId: task.organizationId, taskId: task.id, finalReadRequestedAt: null };
     if (!await this.em.count(SyncCursorEntity, unscheduled)) return;
@@ -26,6 +32,11 @@ export class MikroOrmSyncCursorRepository implements SyncCursorRepository {
     await this.em.nativeUpdate(SyncCursorEntity, unscheduled, await this.hasAppendedArtifacts(task)
       ? { ...released, status: "pending", attempts: 0, availableAt: now, finalReadRequestedAt: now }
       : { ...released, status: "stopped" });
+  }
+  async resume(organizationId: string, agentId: string, now: Date) {
+    await this.em.getConnection().execute(`update sync_cursors y set status = 'pending', available_at = ?, attempts = 0, last_error = null, updated_at = ?
+      where y.organization_id = ? and y.agent_id = ? and y.status = 'stopped' and (y.resource_key = '' or exists (select 1 from tasks t where t.id = y.task_id and t.state not in ${TERMINAL_STATES_SQL}))`,
+    [now, now, organizationId, agentId], "run", this.em.getTransactionContext());
   }
   /** Only chunked artifacts can be missing or repeating content; anything else arrived whole. */
   private async hasAppendedArtifacts(task: TaskRecord) {

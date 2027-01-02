@@ -1,10 +1,12 @@
 import type { AgentStatus } from "@/shared/agent-status";
 import { isA2uiPart } from "@/shared/a2ui";
-import { BAR_TEXT } from "@/shared/bar-text";
-import type { ApprovalBlock } from "@/shared/approval-block";
+import { NOTHING_TO_READ, type ApprovalBlock } from "@/shared/approval-block";
+import { startOver } from "@/shared/bar-text";
 import type { DecisionRequestView, DecisionStatus } from "@/shared/decision-types";
 import { isOnItsWay, type LastApproval } from "@/components/approvals/use-last-approval";
+import { whyNotYou } from "@/lib/approvals";
 import { APPROVAL_REQUEST_MEDIA_TYPE, quickReplies } from "@/lib/chat-activity";
+import { isolate } from "@/shared/isolate";
 import { formFromPart } from "@/shared/structured-form";
 import { needsYou, stateName } from "@/shared/task-view";
 import type { ThreadMessage, TrackedTask } from "@/shared/task-types";
@@ -66,22 +68,22 @@ export interface ComposerFacts {
 
 const NOT_GIVEN: Record<DecisionStatus, string> = {
   pending: "", rejected: "The approval was rejected.", expired: "The approval expired.", superseded: "The approval was replaced.",
-  changes_requested: "The approval was sent back for changes.", approved: "The approved answer has not reached the agent yet.",
+  changes_requested: "The approval was sent back for changes.", approved: "The approved answer is not known to have reached the agent.",
 };
 
-function approvalLock({ decisions, block }: ConversationApprovals): ComposerLock | null {
+function approvalLock({ decisions, block }: ConversationApprovals, last: LastApproval | null | undefined): ComposerLock | null {
   if (!block) return null;
   if (block.kind === "approval_unknown") return { kind: block.kind, title: "The agent's answer to your last message was lost",
-    text: "It may have asked for an approval. You can go on here once Taskbay has read the task again, or after someone else has written." };
+    text: `It may have asked for an approval. ${block.readAgain ? "You can go on here once Taskbay has read the task again, usually within a minute." : NOTHING_TO_READ}` };
   const [first] = block.requests;
   if (block.kind === "approval_unanswered") {
     // One task at a time: the text, the link and the actions are all about the first. The next one follows once it is settled.
     const others = block.requests.length + block.hidden - 1;
     return {
-      kind: block.kind, title: "Someone else must answer the agent",
-      text: `You had a part in this work.${first ? ` “${first.title}”: ${NOT_GIVEN[first.status]}` : ""}${first && others > 0 ? ` ${others} more ${others === 1 ? "task waits" : "tasks wait"} here in the same way.` : ""}`,
+      kind: block.kind, title: first?.nobodyLeft ? "Nobody is left who may answer the agent" : "Someone else must answer the agent",
+      text: `You had a part in this work.${first ? ` ${whatBecameOf(first.id === last?.id ? last : first)}` : ""}${first?.nobodyLeft ? ` ${startOver("Cancel the task")}` : ""}${first && others > 0 ? ` ${others} more ${others === 1 ? "task waits" : "tasks wait"} here in the same way.` : ""}`,
       // A request that was sent back is still the agent's own: a new version of it is the only proposal the server takes.
-      ...(first ? { approval: { label: "Open approval", approvalId: first.id, primary: false }, taskId: first.taskId, canPropose: first.status !== "changes_requested" } : {}),
+      ...(first ? { approval: { label: "Open approval", approvalId: first.id, primary: false }, taskId: first.taskId, canPropose: first.status !== "changes_requested" && !first.nobodyLeft } : {}),
     };
   }
   const title = "This conversation is waiting for an approval";
@@ -91,15 +93,15 @@ function approvalLock({ decisions, block }: ConversationApprovals): ComposerLock
   const shown = block.requests.find((request) => standing(request.id)?.mayDecide) ?? first;
   const viewer = standing(shown.id);
   const others = block.requests.length + block.hidden - 1;
-  const why = viewer?.mayDecide ? "Nothing else is sent until it is decided." : viewer?.barred ? BAR_TEXT[viewer.barred] : "Someone else must decide it.";
+  const why = whyNotYou({ status: shown.status, viewer }) ?? "Nothing else is sent until it is decided.";
   return {
-    kind: block.kind, title, text: `“${shown.title}”. ${why}${others > 0 ? ` ${others} more ${others === 1 ? "approval is" : "approvals are"} open here.` : ""}`,
+    kind: block.kind, title, text: `“${isolate(shown.title)}”. ${why}${others > 0 ? ` ${others} more ${others === 1 ? "approval is" : "approvals are"} open here.` : ""}`,
     approval: { label: viewer?.mayDecide ? "Review approval" : "Open approval", approvalId: shown.id, primary: Boolean(viewer?.mayDecide) },
   };
 }
 
 /** What became of an approval that the agent has no use of, in one sentence. */
-export const whatBecameOf = ({ title, status, delivery }: LastApproval) => `“${title}”: ${delivery === "failed" ? "The approved answer could not be delivered."
+export const whatBecameOf = ({ title, status, delivery }: Omit<LastApproval, "id">) => `“${isolate(title)}”: ${delivery === "failed" ? "The approved answer could not be delivered."
   : delivery === "uncertain" ? "Taskbay can't tell whether the approved answer arrived." : NOT_GIVEN[status]}`;
 
 /** A person who may answer can do so also after an approval, so they read what became of it first. */
@@ -116,7 +118,7 @@ export function composerState({ agent, canOperate, approvals, last, target, exte
   if (agent === "gone") return { mode: "locked", lock: { kind: "agent_gone", title: "This agent is no longer available", text: "It was removed, or you lost access to it. You can still read the conversation." } };
   if (canOperate === false) return { mode: "locked", lock: { kind: "read_only", title: "You can read here, but not send", text: "Sending here needs operate access to the agent. An administrator can grant it." } };
   if (agent === "no_supported_interface") return { mode: "locked", lock: { kind: "agent_unsupported", title: "Taskbay cannot talk to this agent", text: "" } };
-  const lock = approvals && approvalLock(approvals);
+  const lock = approvals && approvalLock(approvals, last);
   if (lock) return { mode: "locked", lock };
   if (agent === "checking") return { mode: "wait", hint: "Waiting for the agent's card…" };
   const asked = target && askedFor(target, extensions, a2ui);

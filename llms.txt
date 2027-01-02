@@ -104,7 +104,7 @@ Approving sends that action once, on the same task. The message's `metadata.appr
 
 Rejecting or asking for changes sends nothing. The digest covers the canonical JSON of the action, with object keys sorted at every level. It is not a signature.
 
-While an approval is open, Taskbay refuses every other message to its conversation, from everyone (`409`, `approval_open`). When the agent's request ran out, was rejected or was sent back, the people who caused the work still cannot answer the agent themselves (`409`, `approval_unanswered`); someone else can.
+While an approval is open, Taskbay refuses every other message to its conversation, from everyone (`409`, `approval_open`). When the agent's request ran out, was rejected or was sent back, or its approval was not delivered for certain, the people who caused the work still cannot answer the agent themselves (`409`, `approval_unanswered`); someone else can.
 
 With OIDC sign-in, nobody can approve work they caused: they opened the request, wrote its current version, started the task, or sent messages that led to it. They can reject it. An installation with one person sets `A2A_APPROVAL_SELF_REVIEW=allow` for the web process and the worker. Local mode allows it by default.
 

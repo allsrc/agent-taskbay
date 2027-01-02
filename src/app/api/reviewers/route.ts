@@ -7,7 +7,8 @@ export const dynamic = "force-dynamic";
 
 async function handleGET(request: Request, _context: unknown, actor: PersonActor) {
   try {
-    const reviewers = await listEligibleReviewers(actor, new URL(request.url).searchParams.get("taskId") ?? "");
+    const params = new URL(request.url).searchParams;
+    const reviewers = await listEligibleReviewers(actor, params.get("taskId") ?? "", { forProposal: params.get("for") === "proposal" });
     return reviewers ? Response.json({ reviewers }, { headers: { "Cache-Control": "no-store" } }) :
       Response.json({ error: { message: "Task not found." } }, { status: 404, headers: { "Cache-Control": "no-store" } });
   } catch (error) { return apiError(error, 400); }

@@ -12,6 +12,7 @@ import { provisionIdentity } from "./identity-repository";
 import { OutboxMessageEntity, SecurityAuditEntity, SubscriptionEntity, SyncCursorEntity, TaskEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { createReconciliationWorker } from "../../runtime/reconciliation";
+import { createTaskObserver } from "../../runtime/task-persistence";
 import { changeAgentSettings } from "../../runtime/agent-settings";
 import { ensureAutomaticDiscoveryCursors } from "../../runtime/discovery-cursors";
 import { ListTasksUnsupported, type A2AReconciliationGateway, type ListOptions } from "../../application/ports/reconciliation";
@@ -136,6 +137,16 @@ async function contract(config: DatabaseConfig, directory: string) {
     const before = await orm.em.fork().count(TaskEntity, {});
     await sweep();
     expect(await orm.em.fork().count(TaskEntity, {})).toBe(before);
+
+    // A card may not name every tenant. The same number in another conversation is then another task, and in the same one it is stored already.
+    const under = (tenant: string, id: string, contextId: string) => createTaskObserver({ organizationId: org.id, agentId: agent.id, tenant, sessionId: "send", requestId: id, source: "command_response" }, { orm, store })({ task: { id, contextId, status: { state: "TASK_STATE_WORKING" } } });
+    await under("blue", "7", "ctx-of-blue"); await under("blue", "8", "ctx-8");
+    await orm.em.fork().nativeUpdate(SyncCursorEntity, { resourceKey: { $ne: "" } }, { availableAt: new Date(Date.now() + 600_000) });
+    remote.tasks.clear(); remote.tasks.set("7", entry("7", "INPUT_REQUIRED", 0, { contextId: "ctx-of-none", tenant: "" })); remote.tasks.set("8", entry("8", "INPUT_REQUIRED", 0, { tenant: "" }));
+    await sweep();
+    const rows = async (remoteTaskId: string) => (await orm.em.fork().find(TaskEntity, { remoteTaskId }, { orderBy: { tenant: "asc" } })).map((row) => [row.tenant, row.remoteContextId, row.state]);
+    expect(await rows("7")).toEqual([["", "ctx-of-none", "TASK_STATE_INPUT_REQUIRED"], ["blue", "ctx-of-blue", "TASK_STATE_WORKING"]]);
+    expect((await rows("8")).map(([tenant]) => tenant)).toEqual(["blue"]);
 
     // An agent that cannot list tasks is marked, and the worker carries on.
     remote.setUnsupported(true);
