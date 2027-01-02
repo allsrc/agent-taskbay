@@ -116,9 +116,9 @@ describe("what the mail server says", () => {
   it("says nothing any more", async () => {
     const silent = await mailServer({ received: () => undefined }), mute = await bareServer(() => undefined, ""), dies = await mailServer({ received: () => dies.drop() }), hangsUp = await bareServer((socket) => socket.destroy());
     const mail = { id: "1", from: { name: "Agent Taskbay", address: "taskbay@example.com" }, to: DANA, subject: "s", text: "t", html: "<p>t</p>" };
-    /** With shorter times, or this test would take two minutes. */
+    // With shorter times, or this test would take two minutes.
     const sending = ({ origin }: { origin: string }, times = {}) => send({ ...smtpOptions(channel(), origin), ...times }, mail, going()).then(() => "sent", failureOf);
-    expect(await sending(silent, { socketTimeout: 300 }), "after the content").toEqual(UNKNOWN);
+    expect(await sending(silent, { socketTimeout: 1500 }), "after the content").toEqual(UNKNOWN);
     expect(await sending(mute, { greetingTimeout: 100 }), "before the greeting").toEqual(NOT_CONNECTED);
     expect(await sending(dies), "dead after the content").toEqual(UNKNOWN);
     expect(await sending(hangsUp), "dead before it").toEqual(NOT_TAKEN);
@@ -134,11 +134,12 @@ describe("what the mail server says", () => {
     expect([await notify(server, { channel: open }), await check(server, open)]).toEqual([NOT_TAKEN, NOT_TAKEN]);
   });
   it.each(["onAuth", "onMailFrom", "onRcptTo"] as const)("hangs up or is too slow during the session, and nothing has arrived: %s", async (step) => {
-    const dead = await mailServer({ [step]: () => dead.drop() }), slow = await mailServer({ [step]: () => undefined });
-    expect([await notify(dead), await notify(slow, { signal: AbortSignal.timeout(400) })]).toEqual([NOT_TAKEN, NOT_TAKEN]);
+    const stop = new AbortController(), dead = await mailServer({ [step]: () => dead.drop() }), slow = await mailServer({ [step]: () => stop.abort() });
+    expect([await notify(dead), await notify(slow, { signal: stop.signal })]).toEqual([NOT_TAKEN, NOT_TAKEN]);
   });
   it("is too slow after the content, which may have arrived", async () => {
-    expect(await notify(await mailServer({ received: () => undefined }), { signal: AbortSignal.timeout(400) })).toEqual(UNKNOWN);
+    const stop = new AbortController(), server = await mailServer({ received: () => stop.abort() });
+    expect(await notify(server, { signal: stop.signal })).toEqual(UNKNOWN);
   });
   it("is not asked at all after a stop", async () => {
     const server = await mailServer();

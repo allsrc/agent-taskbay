@@ -37,11 +37,11 @@ async function start(part: "page" | "plain"): Promise<AdapterHarness> {
   const next = (posts: boolean) => { sends = posts; now = fault?.left && (posts || fault.kind !== "posting-forbidden") ? fault.kind : undefined; if (fault && now) fault.left--; return now === "not-connected" ? far : near; };
   return {
     adapter: { ...near, check: (...call) => next(false).check(...call), notify: (open, address, notices, signal) => {
-      const adapter = next(true), stop = new AbortController(), silent = now === "silent";
+      const adapter = next(true), stop = new AbortController();
       // "Silent" is a server that has the mail. Before that nothing can have arrived, so a stop waits for it.
       const has = new Promise<void>((resolve) => { taken = resolve; });
       signal.addEventListener("abort", () => { void has.then(() => stop.abort()); });
-      return adapter.notify(open, address, notices, silent ? stop.signal : signal);
+      return adapter.notify(open, address, notices, now === "silent" ? stop.signal : signal);
     } },
     channel, typed, who, address: { conversation: who }, altered: [], workspace: null, asksPlatform: false, namesWait: false,
     // The stand-in has a certificate for one name only, as another server would.
