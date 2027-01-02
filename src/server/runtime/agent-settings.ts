@@ -3,6 +3,7 @@ import { z } from "zod";
 import { withRequestEntityManager } from "../adapters/db/orm";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
+import { DatabaseTeamRepository } from "../adapters/db/people-repository";
 import type { PersonActor } from "../application/ports/actor";
 import { authorize } from "../application/services/authorization";
 import type { AuditAction } from "../../shared/audit-actions";
@@ -10,6 +11,7 @@ import type { JsonValue } from "../domain/persistence-model";
 import { DEFAULT_TASK_DISCOVERY_HISTORY_DAYS, DEFAULT_TASK_DISCOVERY_MODE, MAX_TASK_DISCOVERY_HISTORY_DAYS, TASK_DISCOVERY_MODES, effectiveTaskDiscovery,
   type TaskDiscoveryMode } from "../domain/discovery-mode";
 import { assertNicknameFree, NicknameTakenError, normalizeNickname } from "../domain/agent-label";
+import { SHARE_ACTIONS } from "../domain/channel-model";
 import { accessFor } from "./access";
 import { taskDiscoveryCap } from "./runtime-config";
 import { startAutomaticDiscovery } from "./discovery-cursors";
@@ -22,6 +24,10 @@ export const agentSettingsSchema = z.object({
   nickname: z.string().max(100).nullable().optional(),
   taskDiscovery: z.enum(TASK_DISCOVERY_MODES as [TaskDiscoveryMode, ...TaskDiscoveryMode[]]).optional(),
   taskDiscoveryHistoryDays: z.number().int().min(0).max(MAX_TASK_DISCOVERY_HISTORY_DAYS).optional(),
+  /** The team that hears of approvals first. Null: everyone who may review. */
+  approvalTeamId: z.string().uuid().nullable().optional(),
+  /** How much of its approvals is shown in Slack and Teams, and with it whether they can be decided there. */
+  shareAction: z.enum(SHARE_ACTIONS).optional(),
 }).strict().refine((value) => Object.keys(value).length > 0, "At least one setting is required.");
 export type AgentSettingsChange = z.infer<typeof agentSettingsSchema>;
 
@@ -78,6 +84,21 @@ export async function changeAgentSettings(actor: PersonActor, agentId: string, c
         await record("task.discovery.mode_changed", { mode: change.taskDiscovery });
       const days = change.taskDiscoveryHistoryDays;
       if (days !== undefined && days !== (agent.taskDiscoveryHistoryDays ?? DEFAULT_TASK_DISCOVERY_HISTORY_DAYS)) await record("task.discovery.history_changed", { days });
+    }
+    const { approvalTeamId, shareAction } = change, before = { team: agent.approvalTeamId ?? null, share: agent.shareAction ?? "never" };
+    if (approvalTeamId !== undefined && approvalTeamId !== before.team) {
+      const teams = new DatabaseTeamRepository(transaction), find = async (id: string | null) => id ? teams.find(actor.organizationId, id) : undefined;
+      const team = await find(approvalTeamId);
+      if (approvalTeamId && !team) throw new AgentSettingsError("Unknown team.", 404, "unknown_team");
+      // It would tell nobody first. One that is disabled later stays, and counts as none until it is enabled again.
+      if (team && !team.enabled) throw new AgentSettingsError("This team is disabled. Enable it first.", 409, "team_disabled");
+      await ports.agents.setApprovals(actor.organizationId, agentId, { approvalTeamId }, now);
+      const previous = await find(before.team);
+      await record("agent.approval_team_changed", { ...(team ? { teamId: team.id, teamName: team.name } : {}), ...(previous ? { previousTeamId: previous.id, previousName: previous.name } : {}) });
+    }
+    if (shareAction !== undefined && shareAction !== before.share) {
+      await ports.agents.setApprovals(actor.organizationId, agentId, { shareAction }, now);
+      await record("agent.share_action_changed", { from: before.share, to: shareAction });
     }
   }), orm);
 }
