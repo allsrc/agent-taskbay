@@ -40,13 +40,16 @@ export async function readInbox(actor: PersonActor, request: InboxRequest, optio
         const mine = tasks.filter((row) => access.allows(row.agentId, "operate", row.skillId));
         const requests = approvals.length ? await decisions.listRequests(organizationId, { ids: approvals.map((row) => row.id) }, approvals.length) : [];
         const held = await gate.holding(organizationId, mine.map((row) => row.id), now());
-        const unknown = selfReview ? new Set<string>() : await gate.unconfirmedTasks(organizationId, mine.map((row) => row.id), userId);
+        const lost = selfReview ? undefined : await gate.unconfirmedTasks(organizationId, mine.map((row) => row.id), userId);
         // One question about who caused the work, for the approvals and the tasks together.
-        const involved = await loadInvolvement({ gate, requests: decisions }, organizationId, requests, selfReview ? [] : [...held.values()].flatMap((task) => task.unanswered));
+        const involved = await loadInvolvement({ gate, requests: decisions }, organizationId, requests, selfReview ? [] : [...held.values()].flatMap((task) => task.asked));
         const contributes = (taskId: string) => involved.contributors(taskId).some((contributor) => contributor.userId === userId);
         return new Map<string, InboxStanding>([
           ...tasks.map((row): [string, InboxStanding] => [row.id, { blocked: "read_only" }]),
-          ...mine.map((row): [string, InboxStanding] => [row.id, { blocked: answerBlock(held.get(row.id), contributes, unknown.has(row.id), selfReview) }]),
+          ...mine.map((row): [string, InboxStanding] => {
+            const answer = lost?.get(row.id), blocked = answerBlock(held.get(row.id), contributes, Boolean(answer), selfReview);
+            return [row.id, { blocked, ...(blocked === "approval_unknown" ? { readAgain: answer?.readAgain } : {}) }];
+          }),
           ...requests.map((request): [string, InboxStanding] => {
             const barred = barFor(request, involved.part(request, userId), selfReview);
             return [request.id, { barred, blocked: requestBlock(request, { access, barred }) }];

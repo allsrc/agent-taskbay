@@ -115,14 +115,14 @@ function HomeShell({ children }: { children: React.ReactNode }) {
             <ListRow key={`${item.kind}:${item.id}`} href={inboxHref(item)} active={activeId === item.id}>
               <div className="flex items-start gap-2">
                 {/* What waits for someone else steps back behind what waits for this person. */}
-                <span className={cn("min-w-0 flex-1 truncate text-sm", blockNote(item) ? "text-muted-foreground" : "font-medium")}>{item.title}</span>
+                <span dir="auto" className={cn("min-w-0 flex-1 truncate text-left text-sm", blockNote(item) ? "text-muted-foreground" : "font-medium")}>{item.title}</span>
                 {item.kind === "approval" ? <DecisionStatusChip status={item.status as DecisionStatus} /> : <StateChip state={item.status} />}
               </div>
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
                 <Tag>{item.kind === "approval" ? "Approval" : "Task"}</Tag>
                 {item.risk && <RiskChip risk={item.risk} />}
-                <span className="truncate">{item.agentName} · {relativeTime(item.updatedAt)}</span>
-                {item.assigneeName && <span>Assigned to {item.assigneeName}</span>}
+                <span className="truncate"><bdi>{item.agentName}</bdi> · {relativeTime(item.updatedAt)}</span>
+                {item.assigneeName && <span>Assigned to <bdi>{item.assigneeName}</bdi></span>}
                 {item.kind === "approval" && item.open && item.expiresAt && (
                   <span className={isOverdue(item.expiresAt) ? "text-danger" : undefined}>{expiryLabel(item.expiresAt)}</span>)}
                 {item.kind === "task" && item.dueAt && isActiveState(item.status) && (

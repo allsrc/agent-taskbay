@@ -4,6 +4,7 @@ import { decodeBinary } from "../../domain/binary";
 import { conversationKey, sameConversation } from "../../domain/conversation";
 import type { JsonValue, TaskCommandRecord, TaskRecord } from "../../domain/persistence-model";
 import { terminalTask } from "../../domain/task-state";
+import { DELIVERY_ID_PREFIX } from "../../../shared/approval-block";
 import { unsupportedRequiredExtensionUris } from "../../../shared/extensions/negotiation";
 import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
 import { MAX_ID_LENGTH, notStorable } from "../../../shared/storable";
@@ -12,18 +13,18 @@ import type { ApprovalGate } from "../ports/approval-gate";
 import type { ArtifactStore } from "../ports/artifact-store";
 import type { AuditLog } from "../ports/audit-log";
 import type { Clock } from "../ports/clock";
+import type { DecisionPorts } from "../ports/decisions";
 import type { ObjectCatalog } from "../ports/object-catalog";
 import type { AgentRepository, OutboxRepository, TaskCommandRepository, TaskRepository } from "../ports/persistence";
-import { BLOCK_TEXT, sendBlock, sendTarget } from "./approval-gate";
+import { blockText, sendBlock, sendTarget } from "./approval-gate";
 import { authorize } from "./authorization";
 import { eventDigest } from "./event-identity";
 import { inlineBinary } from "./protocol-archive";
+import { findNamedTask } from "./stored-task";
 import { COMMAND_TOPIC, CommandError } from "./task-command";
 
-/** The marks of a real approval (D16). Only `DecisionService` sets them, on a text that someone approved. */
+/** The marks of a real approval. Only `DecisionService` sets them, on a text that someone approved. */
 const APPROVAL_MARKS = ["approval", "decision"];
-/** How the message ID of an approved text starts. */
-export const DELIVERY_ID_PREFIX = "decision-";
 const configSchema = z.object({ returnImmediately: z.boolean().optional(), historyLength: z.number().int().nonnegative().optional(),
   acceptedOutputModes: z.array(z.string()).optional(), referenceTaskIds: z.array(z.string()).optional(), extensions: z.array(z.string()).optional(),
   metadata: z.record(z.string(), z.unknown()).optional(), requestMetadata: z.record(z.string(), z.unknown()).optional() }).strict();
@@ -52,12 +53,13 @@ export function parseCommandRequest(agentId: string, body: unknown): CommandRequ
 export interface AcceptCommandPorts {
   access: PersonAccess;
   agents: AgentRepository;
-  tasks: Pick<TaskRepository, "findByRemoteIdentity">;
+  tasks: Pick<TaskRepository, "findById" | "findByRemoteIdentity" | "findManyByRemoteIds" | "findUnderOtherTenants">;
   commands: TaskCommandRepository;
   outbox: OutboxRepository;
   objects: ObjectCatalog;
   audit: AuditLog;
   gate: ApprovalGate;
+  operators: DecisionPorts["operators"];
 }
 
 /** The parameters stored for the agent. The same request and skill always give the same ones, so a repeated key can be compared. */
@@ -115,7 +117,8 @@ export class AcceptCommandService {
 
     const agent = await ports.agents.findById(organizationId, agentId);
     if (!agent?.enabled) throw new CommandError("Unknown agent.", 404);
-    const task = request.taskId ? await ports.tasks.findByRemoteIdentity({ organizationId, agentId, tenant, remoteTaskId: request.taskId }) : undefined;
+    const named = (remoteTaskId: string) => findNamedTask(ports, { organizationId, agentId, tenant, remoteTaskId });
+    const task = request.taskId ? await named(request.taskId) : undefined;
     if (request.taskId && !task) throw new CommandError("Task not found.", 404);
     const skillId = (task ? task.skillId : request.skillId) ?? null;
     access.require(agentId, "operate", skillId);
@@ -126,7 +129,7 @@ export class AcceptCommandService {
       if (terminalTask(task.state)) throw new CommandError("This task is finished. Start a new task in the same conversation.", 409, "task_terminal");
     } else if (request.contextId && !access.allows(agentId, "operate")) throw new CommandError("A skill-scoped send must start a new context.", 403);
     for (const remoteTaskId of request.config?.referenceTaskIds ?? []) {
-      if (!await ports.tasks.findByRemoteIdentity({ organizationId, agentId, tenant, remoteTaskId })) throw new CommandError("Referenced task not found.", 404);
+      if (!await named(remoteTaskId)) throw new CommandError("Referenced task not found.", 404);
     }
     const card = (await ports.agents.findLatestCardSnapshot(agentId))?.normalizedCardJson as
       { skills?: Array<{ id?: string }>; capabilities?: { extensions?: Array<{ uri?: string }> } } | undefined;
@@ -143,9 +146,17 @@ export class AcceptCommandService {
     const params = commandParams(request, skillId);
     if (action === "send" && !delivery) {
       const block = await sendBlock(ports, this.options.selfReview ?? false, agentId, sendTarget(params), now);
-      if (block) throw new CommandError(BLOCK_TEXT[block.kind], 409, block.kind, { ...block });
-      if (request.messageId && await this.taken(ports, request, idempotencyKey, task))
-        throw new CommandError("Another message with this ID was already sent to the agent, or is on its way. Send this one with a new message ID.", 409, "message_id_used");
+      if (block) throw new CommandError(blockText(block), 409, block.kind, { ...block });
+      // A message is recognized by its ID, so a second one in a conversation would take the place of the first in the record, or hide who sent it.
+      // Agents and clients may number their messages, so the ID may be used again in a conversation that is known to be another one.
+      if (request.messageId) {
+        const target = { taskId: task?.id ?? null, contextId: (task ? task.remoteContextId : request.contextId) || null };
+        const sent = await ports.commands.lockMessageId(organizationId, agentId, request.messageId, { idempotencyKey, ...target });
+        // The same request, accepted a moment ago. Its message may be stored by now, and that one is not another message.
+        if (sent.same) return this.repeated(access, request, sent.same);
+        if (sent.used || await ports.commands.messageStored(organizationId, agentId, request.messageId, target) || await this.mayBelong(sent.unclear, target))
+          throw new CommandError("This conversation already has a message with this ID, or one is on its way to the agent. Send this one with a new message ID.", 409, "message_id_used");
+      }
     }
     const messageId = request.messageId ?? randomUUID();
     const bytes = Buffer.from(JSON.stringify({ ...params, tenant, messageId }));
@@ -156,37 +167,25 @@ export class AcceptCommandService {
     // The same key was accepted at the same moment by another request.
     if (!created) return this.repeated(access, request, command);
     await ports.objects.claim(organizationId, [{ use: "command_payload", ownerId: command.id, digest: stored.digest, bytes }], this.options.store);
+    // Until the message is answered, nothing else in the database says which conversation it named.
+    const conversation = task ? "" : conversationKey(request.contextId);
     await ports.outbox.enqueue({ id: randomUUID(), organizationId, topic: COMMAND_TOPIC, aggregateType: "TaskCommand", aggregateId: command.id,
-      orderingKey: orderingKey(request, task), payloadJson: { commandId: command.id, ...(!delivery && !this.options.selfReview ? { separateDuties: true } : {}) }, availableAt: now, attempts: 0, status: "pending", leaseOwner: null,
+      orderingKey: orderingKey(request, task), payloadJson: { commandId: command.id, ...(conversation ? { conversation } : {}), ...(!this.options.selfReview ? { separateDuties: true } : {}) }, availableAt: now, attempts: 0, status: "pending", leaseOwner: null,
       leaseUntil: null, lastError: null, createdAt: now, processedAt: null });
     await ports.audit.append(organizationId, access.actor, { action: action === "send" ? "task.send.accepted" : "task.cancel.accepted", targetId: command.id,
       eventKey: `command:${command.id}`, agentId, taskId: command.taskId, ...(delivery ? { data: { approvalRequestId: delivery.requestId } } : {}) });
     return command;
   }
 
-  /**
-   * Whether another command already brought this message ID to the agent in the same conversation. A message is recognized by its ID, so a
-   * second one would hide the sender of the first. Many clients number their messages, so the ID may be used again in a conversation that is
-   * known to be another one. A message without a conversation starts one.
-   */
-  private async taken(ports: AcceptCommandPorts, { agentId, messageId, contextId }: CommandRequest, idempotencyKey: string, task: TaskRecord | undefined) {
-    const { organizationId } = ports.access.actor;
-    const target = (task ? task.remoteContextId : contextId) || null;
-    for (const { command, contextIds } of await ports.commands.lockMessageId(organizationId, agentId, messageId!)) {
-      if (command.idempotencyKey === idempotencyKey) continue; // The same request, accepted a moment ago.
-      const known = contextIds.length ? contextIds : await this.namedContext(command);
-      const elsewhere = known.length > 0 && (target ? !known.some((contextId) => sameConversation(contextId, target)) : !task);
-      if (!elsewhere) return true;
+  /** Whether one of these messages may be in the conversation. Until it is answered, only the message itself says which one it named. One that named none can be anywhere. */
+  private async mayBelong(commands: TaskCommandRecord[], { contextId }: { contextId: string | null }): Promise<boolean> {
+    for (const { payloadObjectKey } of commands) {
+      const [organizationId, digest] = payloadObjectKey.split("/");
+      const bytes = await this.options.store.get(organizationId, digest);
+      const named = sendTarget(bytes ? JSON.parse(Buffer.from(bytes).toString()) as Record<string, JsonValue> : {}).contextId;
+      if (!named || contextId && sameConversation(named, contextId)) return true;
     }
     return false;
-  }
-
-  /** The conversation a message named, from the message itself: until it is answered nothing else says so. */
-  private async namedContext(command: TaskCommandRecord): Promise<string[]> {
-    const [organizationId, digest] = command.payloadObjectKey.split("/");
-    const bytes = await this.options.store.get(organizationId, digest);
-    const { contextId } = sendTarget(bytes ? JSON.parse(Buffer.from(bytes).toString()) as Record<string, JsonValue> : {});
-    return contextId ? [contextId] : [];
   }
 
   /** A repeated key answers with the first command, for someone who may still operate what it addressed and asks for the same thing. */

@@ -1,10 +1,10 @@
 import { ArtifactAccessEntity } from "../adapters/db/entities";
-import { openAgentApprovalIfRequested } from "./agent-approvals";
+import { openApprovalAskedFor } from "./agent-approvals";
 import { externalizeBinary } from "../application/services/protocol-archive";
 import { loadPushCredentials } from "./push-config";
 import { randomUUID } from "node:crypto";
 import type { MikroORM, EntityManager } from "@mikro-orm/core";
-import type { TaskHead } from "../application/ports/projection";
+import type { ReadVerdict, TaskHead } from "../application/ports/projection";
 import type { ArtifactStore } from "../application/ports/artifact-store";
 import { ObserveTaskService, eventDigest } from "../application/services/observe-task";
 import { TaskQueryService } from "../application/services/task-query";
@@ -66,7 +66,10 @@ export function createTaskObserver(session: ObservationSession, options: {
    * a task snapshot rather than replaying, so a chunk on a new connection is new even if its bytes were seen before.
    */
   connectionId?: string;
-  beforeObserve?: (transaction: EntityManager) => Promise<void>;
+  /** Runs before the event is stored, as it would be stored. For a read it can answer what that is worth. */
+  beforeObserve?: (transaction: EntityManager, event: JsonValue) => Promise<ReadVerdict | undefined | void>;
+  /** The tenant under which the task of this event is stored, asked in the transaction that stores the event. Left out, it is the one of the session. */
+  tenantOf?: (event: JsonValue, transaction: EntityManager) => Promise<string>;
   onObserved?: (view: TaskHead, event: JsonValue, transaction: EntityManager) => Promise<void>;
 } = {}) {
   const occurrences = new Map<string, number>();
@@ -86,16 +89,16 @@ export function createTaskObserver(session: ObservationSession, options: {
     occurrences.set(digest, ordinal + 1);
     const connection = subject.append === true && options.connectionId ? `:connection:${options.connectionId}` : "";
     return em.transactional(async (transaction) => {
-      await options.beforeObserve?.(transaction);
+      const read = await options.beforeObserve?.(transaction, archived.event) ?? undefined;
       const ports = createPersistenceRepositories(transaction, access);
       const service = new ObserveTaskService(ports.agents, ports.tasks, ports.taskEvents, ports.outbox, undefined, ports.taskLinks);
       const view = await service.observe({
-        ...session, organizationId: organization.id, tenant: session.tenant ?? "",
+        ...session, organizationId: organization.id, tenant: await options.tenantOf?.(event, transaction) ?? session.tenant ?? "",
         event: archived.event, originalEventObjectKey: archived.originalEventObjectKey,
         payloadDigest: digest, source: session.source ?? "stream", stableSourceIdentity: options.stableSourceIdentity,
         // A new send/reply is a new observation even if the peer repeats an
         // identical untimestamped snapshot. Retries of that command stay stable.
-        sourceKey: options.sourceKey ?? `${kind}:${digest}:${ordinal}${connection}${session.source === "command_response" && session.userMessage ? `:command:${session.requestId}` : ""}`,
+        read, sourceKey: options.sourceKey ?? `${kind}:${digest}:${ordinal}${connection}${session.source === "command_response" && session.userMessage ? `:command:${session.requestId}` : ""}`,
         directThreadId, userMessage: user?.event,
         userMessagePayloadDigest: userMessage ? eventDigest(userMessage) : undefined,
         userMessageOriginalObjectKey: user?.originalEventObjectKey,
@@ -112,10 +115,8 @@ export function createTaskObserver(session: ObservationSession, options: {
       }
       await options.onObserved?.(view, archived.event, transaction);
       if (view.state.replace("TASK_STATE_", "") === "INPUT_REQUIRED") {
-        // Only the newest prompt can ask for an approval, so the rest of the content stays unread.
         const waiting = await ports.tasks.findById(organization.id, view.localId, false);
-        const prompt = waiting && await ports.tasks.latestPrompt(waiting);
-        await openAgentApprovalIfRequested(transaction, access, organization.id, { ...view, messages: prompt ? [prompt] : [], artifacts: [] }, store);
+        if (waiting) await openApprovalAskedFor(transaction, access, waiting, store);
       }
       if (options.manageSubscription !== false) {
         const task = await ports.tasks.findById(organization.id, view.localId, false);

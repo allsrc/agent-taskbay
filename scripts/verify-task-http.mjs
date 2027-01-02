@@ -34,7 +34,8 @@ const fixture = createServer(async (request, response) => {
   if (request.method === "GET") {
     response.setHeader("Content-Type", "application/json");
     response.end(JSON.stringify({ name: `Fixture ${agent}`, description: "Durable task fixture", version: "1.0.0",
-      supportedInterfaces: [{ url: `http://127.0.0.1:${fixturePort}/${agent}/a2a`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }],
+      // Agent one has a task of its own for each tenant, under one and the same ID. Its card says so: tenants it does not name are taken for the same.
+      supportedInterfaces: ["", ...(agent === "one" ? ["tenant-b", "tenant-command"] : [])].map((tenant) => ({ url: `http://127.0.0.1:${fixturePort}/${agent}/a2a`, protocolBinding: "JSONRPC", protocolVersion: "1.0", ...(tenant ? { tenant } : {}) })),
       capabilities: { streaming: !["push", "poll"].includes(agent), pushNotifications: agent === "push",
         extensions: agent === "extreq" ? [{ uri: "https://example.test/extensions/needed/v1", required: true }] : [] }, defaultInputModes: ["text/plain"], defaultOutputModes: ["text/plain"], skills: [] }));
     return;

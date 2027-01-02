@@ -110,7 +110,7 @@ async function handlePOST(request: Request, context: { params: Promise<{ agentId
       } catch (error) {
         // A command the agent refused, or one with an uncertain outcome, reports its own fixed text and kind; anything else is a stream failure.
         const kind = error instanceof CommandError ? error.kind : undefined;
-        emit("error", { sessionId, requestId, commandId, ...(kind && error instanceof CommandError ? { kind, message: error.message } :
+        emit("error", { sessionId, requestId, commandId, ...(kind && error instanceof CommandError ? { kind, message: error.message, ...(error.details ? { details: error.details } : {}) } :
           { message: "Durable task stream unavailable; query task or command status before retrying." }) });
       } finally {
         if (!disconnected) controller.close();

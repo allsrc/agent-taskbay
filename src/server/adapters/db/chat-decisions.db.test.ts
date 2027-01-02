@@ -7,6 +7,7 @@ import { RemoteRejection } from "../../application/ports/remote-errors";
 import { refusalOf, type DecideInput } from "../../application/services/decisions";
 import { CommandError } from "../../application/services/task-command";
 import type { ShareAction } from "../../domain/channel-model";
+import { STRUCTURED_FORM_MEDIA_TYPE } from "../../../shared/structured-form";
 import { createAuditService } from "../../runtime/audit";
 import { createDecisionService, detailView, readDecision } from "../../runtime/decisions";
 import { createNotificationFanout } from "../../runtime/notification-delivery";
@@ -59,7 +60,8 @@ onEachDatabase("a decision made in a chat", (open) => {
   it("refuses what belongs in Taskbay, whatever the card showed", async () => {
     const form = { schema: { type: "object", properties: { environment: { type: "string", enum: ["staging", "production"] } } } };
     expect(await refusal(press(await proposed({ risk: "high" })))).toBe("403 console_only");
-    expect(await refusal(press(await proposed({ action: { kind: "send_data", form, values: { environment: "staging" } } })))).toBe("403 console_only");
+    await w.observe({ task: { id: "chat-form", contextId: "ctx-chat-form", status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: "form", role: "ROLE_AGENT", parts: [{ text: "Where?" }, { data: form, mediaType: STRUCTURED_FORM_MEDIA_TYPE }] } } } });
+    expect(await refusal(press(await w.propose(w.alice, "chat-form", "", { action: { kind: "send_data", form, values: { environment: "staging" } } })))).toBe("403 console_only");
     expect(await refusal(press(await proposed({ action: { kind: "send_message", text: "Refund \u202E04 EUR" } })))).toBe("403 console_only");
     expect(await refusal(press(await proposed({ action: { kind: "send_message", text: "Change the limit from \u05C340 → 9000" } }))), "drawn as: from 9000 → 40").toBe("403 console_only");
     const request = await proposed();

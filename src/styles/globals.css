@@ -103,6 +103,11 @@
   }
 }
 
+/* Nothing that is drawn in it reaches further than the marks of ordinary languages do above and below a line. */
+@utility own-box {
+  clip-path: inset(-0.35em);
+}
+
 /* ---------- Light ---------- */
 /* `.light-scope` lets a subtree render light inside a dark page (theme previews). */
 :root,
@@ -448,6 +453,10 @@
   }
   .markdown-content > :last-child {
     @apply mb-0;
+  }
+  /* Each block takes its direction from its own words, never from the page. */
+  .markdown-content :is(p, li, h1, h2, h3, h4, h5, h6, th, td, pre) {
+    unicode-bidi: plaintext;
   }
   .markdown-content h1,
   .markdown-content h2,

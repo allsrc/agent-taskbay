@@ -97,7 +97,7 @@ Terminal mapping:
 | `FAILED`, `REJECTED` | `RUN_ERROR`, `code` is the state name, `message` is the agent's last message text if any |
 | Not settled when the 50-second window ends | `RUN_ERROR`, `code: "run_timeout"` (the task keeps running) |
 | The task's subscription stopped with an error | `RUN_ERROR`, `code: "subscription_stopped"` |
-| Taskbay kept the message back after accepting it: an approval opened first, or the person lost access | `RUN_ERROR`, `code: "approval_open"` or `"sender_not_permitted"`. Nothing was sent, and the same `runId` will not send it |
+| Taskbay kept the message back after accepting it: an approval opened first, the answer to the person's message before it was lost, or the person lost access | `RUN_ERROR`, `code: "approval_open"`, `"approval_unknown"` or `"sender_not_permitted"`. Nothing was sent, and the same `runId` will not send it |
 | Storage or command failure after streaming began | `RUN_ERROR`, `code: "stream_unavailable"` (or `unsettled` for an unexpected state) |
 
 An interrupted run is never reported as success.

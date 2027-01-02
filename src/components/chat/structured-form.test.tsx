@@ -16,7 +16,7 @@ describe("structured form in an input-required message", () => {
   it("renders an accessible form with escaped text when the agent advertised the extension", () => {
     const html = render({ extensions: [STRUCTURED_FORM_EXTENSION_URI] });
     expect(html).toContain('data-testid="structured-form"');
-    expect(html).toMatch(/<label[^>]*>Environment/);
+    expect(html).toMatch(/<label[^>]*><bdi>Environment/);
     expect(html).toContain("<select");
     expect(html).toContain("Deploy &lt;b&gt;now&lt;/b&gt;");
     expect(html).not.toContain("<b>now</b>");

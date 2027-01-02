@@ -20,7 +20,7 @@ const RENAMED = new Map<string, AuditAction>([
   ["team.addTeamMember", "team.member_added"], ["team.removeTeamMember", "team.member_removed"], ["team.disableTeam", "team.disabled"],
 ]);
 
-/** Names stored before stage 1. Rows are append-only, so they are translated when read. */
+/** Names that release 1.0.0 stored. Rows are append-only, so they are translated when read. */
 export function currentAuditAction(stored: string): { action: AuditAction | undefined; data?: Record<string, string> } {
   const mode = /^task\.discovery\.mode_changed\.(off|browse|auto)$/.exec(stored);
   if (mode) return { action: "task.discovery.mode_changed", data: { mode: mode[1] } };

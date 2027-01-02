@@ -1,13 +1,7 @@
 import type { EntityManager } from "@mikro-orm/core";
 import { contextSql } from "./conversation-sql";
-import { HELD_KINDS } from "../../application/ports/command-dispatch";
 import type { MessageAuthor, TaskPeople } from "../../application/ports/task-people";
-
-/**
- * A message that may have reached the agent. One that the agent refused counts: it may have kept the text all the same. One that Taskbay
- * held back never left.
- */
-const SENT = `(c.status in ('dispatching', 'succeeded', 'uncertain') or c.status = 'rejected' and coalesce(c.error_kind, '') not in (${HELD_KINDS.map((kind) => `'${kind}'`).join(", ")}))`;
+import { sentSql } from "./sent-sql";
 
 export class DatabaseTaskPeople implements TaskPeople {
   constructor(private readonly em: EntityManager) {}
@@ -30,7 +24,7 @@ export class DatabaseTaskPeople implements TaskPeople {
           coalesce(d.reviewer_user_id, c.actor_user_id, a.actor_user_id)::text as user_id -- the audit fact covers rows the previous release wrote
         from jsonb_to_recordset(?::jsonb) as m(task_id uuid, message_id text)
           join tasks t on t.id = m.task_id and t.organization_id = ?
-          join task_commands c on c.agent_id = t.agent_id and c.message_id = m.message_id and c.organization_id = t.organization_id and c.action = 'send' and ${SENT}
+          join task_commands c on c.agent_id = t.agent_id and c.message_id = m.message_id and c.organization_id = t.organization_id and c.action = 'send' and ${sentSql("c")}
           left join tasks o on o.id = coalesce((c.result_json->>'localId')::uuid, c.task_id)
           left join decision_executions x on x.command_id = c.id
           left join decisions d on d.id = x.decision_id

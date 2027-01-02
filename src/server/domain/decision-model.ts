@@ -37,6 +37,8 @@ export interface DecisionPolicy {
   separationOfDuties: boolean;
   /** Only on a decision: whether the reviewer had a part in the work. Missing on decisions made before this was recorded. */
   selfReview?: boolean;
+  /** Only on an edit: the mark of the question that the reviewer saw when they changed the text. Missing when the decision did not say. */
+  question?: string;
 }
 
 export interface DecisionRequestRecord {

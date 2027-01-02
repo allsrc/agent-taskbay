@@ -303,6 +303,7 @@ const TaskCommandSchema = defineEntity({
     actorUserId: () => p.manyToOne(UserEntity).mapToPk().joinColumn("actor_user_id").nullable().deleteRule("no action"),
     // No foreign key: PostgreSQL would lock the task row on every insert, and approving a request while its task is updated could then deadlock.
     taskId: p.uuid().nullable(),
+    dispatchedAt: p.datetime().nullable(),
   },
   uniques: [{ name: "uq_task_commands_org_key", properties: ["organizationId", "idempotencyKey"] }],
   indexes: [{ name: "idx_task_commands_org_created", properties: ["organizationId", "createdAt"] },

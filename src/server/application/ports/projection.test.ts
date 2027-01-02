@@ -47,7 +47,7 @@ function randomLedger(seed: number, length: number): TaskEventRecord[] {
       source: r.pick<TaskEventSource>(["stream", "webhook", "reconcile", "command_response"]), sourceKey: String(index), eventKind: "event",
       receivedAt: new Date(Date.UTC(2026, 0, 1, 0, 0, index)), remoteTimestamp: subject.status?.timestamp ? new Date(subject.status.timestamp) : null,
       payloadDigest: eventDigest(value), projectionVersion: 2, sessionId: null, requestId: null, traceId: null,
-      payloadJson: { event: value, projectionContext: { ...(r.chance(0.8) ? { turnId: r.pick(["no-user", "m1", "m2"]) } : {}), ...(r.chance(0.1) ? { historyRefresh: true } : {}), ...(r.chance(0.1) ? { finalRead: true } : {}) } },
+      payloadJson: { event: value, projectionContext: { ...(r.chance(0.8) ? { turnId: r.pick(["no-user", "m1", "m2"]) } : {}), ...(r.chance(0.1) ? { historyRefresh: true } : {}), ...(r.chance(0.1) ? { finalRead: true } : {}), ...(r.chance(0.1) ? { read: r.pick(["news", "repeat"]) } : {}) } },
     };
   });
 }

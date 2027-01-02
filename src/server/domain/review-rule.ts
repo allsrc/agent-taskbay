@@ -1,6 +1,8 @@
 /** The part a person had in the work under review. */
 export type BarReason = "requester" | "author" | "starter" | "sender";
-export interface Contributor { userId: string; started: boolean }
+export interface Contributor { userId: string; started: boolean;
+  /** Only with `started`: nobody is known for certain to have started the work, and this person may have. */
+  likely?: true }
 
 /** `authorUserId` is the person who wrote the version under review; null when the agent did. */
 export function involvement(userId: string, request: { requesterUserId: string | null; authorUserId: string | null }, contributors: readonly Contributor[]): BarReason | null {

@@ -12,8 +12,11 @@ import { AcceptCommandService, parseCommandRequest } from "../application/servic
 import { commandOutcome, findCommand } from "../application/services/command-query";
 import { CommandDispatcher } from "../application/services/dispatch-command";
 import { eventDigest } from "../application/services/event-identity";
+import { tenantToStoreUnder } from "../application/services/stored-task";
 import { CommandError } from "../application/services/task-command";
+import { eventSubject } from "../application/services/task-projection";
 import { accessFor } from "./access";
+import { lookAgain } from "./agent-approvals";
 import { agentCredentials } from "./agent-credentials";
 import { cardKeeper } from "./agent-discovery";
 import { selfReviewAllowed } from "./approval-policy";
@@ -34,7 +37,8 @@ export async function acceptCommand(actor: PersonActor, agentId: string, body: u
   const service = new AcceptCommandService({ store: options.store ?? artifactStore, understoodExtensions: understoodExtensions(), selfReview: selfReviewAllowed() });
   return withRequestEntityManager((em) => em.transactional(async (transaction) => {
     const access = await accessFor(transaction, actor);
-    return service.acceptWithin({ ...createPersistenceRepositories(transaction, access), access, audit: new DatabaseAuditLog(transaction), gate: new DatabaseApprovalGate(transaction) }, request, idempotencyKey);
+    return service.acceptWithin({ ...createPersistenceRepositories(transaction, access), access, audit: new DatabaseAuditLog(transaction), gate: new DatabaseApprovalGate(transaction),
+      operators: (organizationId, target) => eligibleMembers(transaction, organizationId, target, "operate") }, request, idempotencyKey);
   }), options.orm);
 }
 
@@ -65,7 +69,8 @@ export function createCommandDispatcher(options: { orm?: MikroORM; store?: Artif
         mayOperate: async (organizationId, userId, target) => {
           const membershipId = await membershipOfUser(organizationId, userId);
           return membershipId !== undefined && (await eligibleMembers(transaction, organizationId, target, "operate", [membershipId])).length > 0;
-        } });
+        },
+        lookAgain: (organizationId, taskId) => lookAgain(transaction, access, organizationId, taskId, options.store) });
     }), options.orm) };
   return new CommandDispatcher(work, options.gateway ?? new SdkCommandGateway(agentCredentials(options.orm), cardKeeper(options.orm)), options.store ?? artifactStore, {
     commit: async (message, command, event, userMessage) => {
@@ -74,19 +79,26 @@ export function createCommandDispatcher(options: { orm?: MikroORM; store?: Artif
         typeof (event as { tenant?: unknown }).tenant === "string" ? (event as { tenant: string }).tenant : command.tenant;
       await createTaskObserver({ organizationId: command.organizationId, agentId: command.agentId, tenant: effectiveTenant, sessionId: command.id,
         requestId: command.id, source: "command_response", userMessage, skillId: command.skillId }, { orm: options.orm, store: options.store,
-        onObserved: async (view, safeEvent, transaction) => {
+        // Callers choose the tenant, and one that means nothing to the agent must not give its task a second row, with approvals of its own.
+        tenantOf: async (answer, transaction) => {
+          const { subject, remoteTaskId } = eventSubject(answer);
+          if (!remoteTaskId) return effectiveTenant;
           const ports = createPersistenceRepositories(transaction, await accessFor(transaction, systemActor("command-dispatch")));
-          // A message stays with the task it named, even when a direct message or another task answered it. One that the previous
-          // release accepted carries no link yet, so its task is looked up by the name it was sent with.
+          return tenantToStoreUnder(ports, { organizationId: command.organizationId, agentId: command.agentId, tenant: effectiveTenant, remoteTaskId }, String(subject.contextId ?? ""));
+        },
+        onObserved: async (view, safeEvent, transaction) => {
+          const access = await accessFor(transaction, systemActor("command-dispatch"));
+          const ports = createPersistenceRepositories(transaction, access);
+          // A message stays with the task it named, even when a direct message or another task answered it.
           const named = (userMessage as { taskId?: string } | undefined)?.taskId;
-          const taskId = command.taskId ?? (named ? (await ports.tasks.findByRemoteIdentity({ organizationId: command.organizationId,
-            agentId: command.agentId, tenant: command.tenant, remoteTaskId: named }))?.id : view.localId);
+          const taskId = command.taskId ?? (named ? undefined : view.localId);
           const now = new Date();
           if (!await ports.outbox.finish(message.id, command.organizationId, owner, now,
             { status: "processed", processedAt: now, availableAt: now, lastError: null })) throw new Error("Dispatch lease lost before completion.");
           await ports.commands.update(command.organizationId, command.id, { status: "succeeded", lastError: null, updatedAt: now,
             resultJson: { event: safeEvent, localId: view.localId, taskId: view.taskId, tenant: view.tenant },
             ...(taskId ? { taskId } : {}) });
+          if (taskId && taskId !== view.localId) await lookAgain(transaction, access, command.organizationId, taskId, options.store);
         },
       })(event);
     },

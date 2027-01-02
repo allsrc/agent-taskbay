@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button"
 import { ResponsiveDialog } from "@/components/patterns/responsive-dialog"
 
 export type ConfirmOptions = {
-  title: string
+  title: React.ReactNode
   description?: React.ReactNode
   /** What the confirmation will act on, shown in the body (for example the exact content being sent). */
   body?: React.ReactNode

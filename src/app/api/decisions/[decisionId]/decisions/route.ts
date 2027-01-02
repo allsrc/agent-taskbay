@@ -11,7 +11,7 @@ async function handlePOST(request: Request, context: { params: Promise<{ decisio
     const body = parseBody(decideSchema, await readJsonRequest(request));
     const result = await createDecisionService().decide({ principal: actor, requestId: (await context.params).decisionId,
       idempotencyKey: request.headers.get("Idempotency-Key") ?? "", outcome: body.outcome, rationale: body.rationale,
-      expectedRevision: body.expectedRevision, delegateMembershipId: body.delegateMembershipId,
+      expectedRevision: body.expectedRevision, question: body.question, delegateMembershipId: body.delegateMembershipId,
       edit: body.edit ? toAction(body.edit) : undefined });
     // A refusal such as expiry is durable (the request is now closed), but it authorizes nothing.
     if (result.kind === "refused") return Response.json({ error: { message: `This request is ${result.reason} and can no longer authorize an action.` },

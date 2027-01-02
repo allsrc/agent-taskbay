@@ -31,7 +31,7 @@ export function TaskApprovals({ taskId, requests, error, canRequest, onChanged }
     <InfoCard label="Approvals">
       {requests?.map((request) => (
         <Link key={request.id} href={`/approvals/${request.id}` as Route} className="hover:bg-accent/50 focus-visible:ring-ring/50 -mx-1 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md px-1 py-1.5 outline-none focus-visible:ring-3">
-          <span className="min-w-0 flex-1 basis-40 truncate text-[13px] font-medium">{request.title}</span>
+          <span dir="auto" className="min-w-0 flex-1 basis-40 truncate text-left text-[13px] font-medium">{request.title}</span>
           <span className="text-muted-foreground font-mono text-[11px]">{isOpen(request.status) ? expiryLabel(request.expiresAt) : ago(request.updatedAt)}</span>
           <DecisionStatusChip status={request.status} />
         </Link>
