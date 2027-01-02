@@ -40,7 +40,7 @@ Open **Notifications**, at the bottom of the sidebar (or under **You** on a phon
 
 ### The team is told first
 
-An agent can have one approval team. Its members hear of an approval at once. If nobody has decided after one hour, or after half of the time until it expires if that is shorter, everyone else who may decide it is told. A new version starts that time again. Being told never changes who may decide: everyone who may review finds the approval in Taskbay from the start. When nobody of the team may decide it, or the team is turned off, everyone is told at once.
+An agent can have one approval team, which an administrator chooses [on the page of the agent](connect-an-agent.md#who-hears-of-its-approvals). Its members hear of an approval at once. If nobody has decided after one hour, or after half of the time until it expires if that is shorter, everyone else who may decide it is told. A new version starts that time again. Being told never changes who may decide: everyone who may review finds the approval in Taskbay from the start. When nobody of the team may decide it, or the team is turned off, everyone is told at once.
 
 ### Tasks that were started outside Taskbay
 

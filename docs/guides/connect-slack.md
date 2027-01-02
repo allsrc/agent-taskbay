@@ -2,7 +2,7 @@
 
 > Who this is for: administrators who want people to get approvals and notices in Slack, and to decide there. You will have a Slack app of your own, your account linked to it, and a test message that proves that presses arrive.
 
-Taskbay writes to each person in a direct message from your app. A card shows the approval. If you allow it for an agent, the card also shows the exact action with the buttons **Approve** and **Reject**. Pressing one is the same decision as in Taskbay, with the same rules about who may decide.
+Taskbay writes to each person in a direct message from your app. A card shows the approval. If you [allow it for an agent](connect-an-agent.md#who-hears-of-its-approvals), the card also shows the exact action with the buttons **Approve** and **Reject**. Pressing one is the same decision as in Taskbay, with the same rules about who may decide.
 
 You create the Slack app yourself, in your workspace. Nothing goes through a server of the Taskbay project.
 
