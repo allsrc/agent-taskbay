@@ -40,9 +40,9 @@ Choose one outcome under **Your decision**:
 | **Edit…** | Required | Change the text, or the form values (but never the form itself), then **Approve edited version**. This records a new revision and approves it in one step. The edit must differ from the current content. Not always offered, see below. |
 | **Request changes** | Required | Returns it to the proposer. Nothing is sent. The page shows your rationale to whoever writes the new version, and a revised proposal puts it back in the queue. |
 | **Delegate…** | Required | Hands it to another eligible reviewer. You do not decide it. |
-| **Reject** | Required | Closes it. Nothing is sent. |
+| **Reject** | Optional | Closes it. Nothing is sent. |
 
-Without a rationale nothing is sent: the page asks for it first. Outcomes that the request does not allow are not shown.
+Where a rationale is required, the page asks for it before it sends anything. Outcomes that the request does not allow are not shown.
 
 Rules the server enforces. If one keeps you from deciding, the page says so under **Waiting for someone else** and offers only what is left to you:
 
@@ -61,7 +61,24 @@ Rules the server enforces. If one keeps you from deciding, the page says so unde
 
 After you approve, the **Result** card shows the delivery state: "Queued to send to the agent", "Sending to the agent", "Delivered to the agent", "Not delivered to the agent", or "Delivery outcome unknown — not resent automatically". The last one means the console could not tell whether the agent received the message. It does not retry, because a retry might repeat the action. Check the task before sending anything again.
 
-Once someone has decided or the request is closed, the page shows the **Decision record** (who, which revision, when, and the rationale). A request with more than one version lists them under **Revisions**. The record says when someone who had a part in the work decided, and that this installation allows it. The **Audit** card links to the task's audit trail. Records are append-only.
+Once someone has decided or the request is closed, the page shows the **Decision record** (who, which revision, when, and the rationale). It also says if somebody decided in a chat, for example "by Ben Kaya in Slack", and "No reason given." for a rejection without one. A request with more than one version lists them under **Revisions**. The record says when someone who had a part in the work decided, and that this installation allows it. The **Audit** card links to the task's audit trail. Records are append-only.
+
+### See who was told
+
+If your installation can write to people in Slack or by email, the page has a card **Who was told**. It lists everyone whom Taskbay wrote to about this approval, on which channel and when. You see it if you may operate the agent. Nothing in it changes who may decide: everyone who can review finds the approval in Taskbay.
+
+| It says | Meaning |
+| --- | --- |
+| "Ben Kaya, Slack, 2:01 PM" | The message went out then. For mail it reads "accepted by the mail server", because nobody knows more than that. |
+| "waiting until 7:00 AM (quiet hours)" | This person wants no messages before then. |
+| "waiting until 3:10 PM (this agent sent 20 in an hour)" | One agent can send one person 20 cards an hour. The next ones wait. |
+| "waiting" | It is sent as soon as possible. If that takes long, an administrator can look at the channel. |
+| "not needed any more" | The approval was settled, a newer message took its place, or the person lost access before it went out. |
+| "not sent: …" | The channel refused it, for the reason that follows. |
+| "Everyone else after 3:01 PM" | Only the agent's approval team was told so far. The others are told then, unless somebody decides first. |
+| "Told in Taskbay only." | Nobody got a message outside Taskbay, for example because nobody has linked an account. |
+
+Messages about older revisions are under **Earlier revisions**. An administrator chooses who hears of an agent's approvals first, and whether they can be decided in a chat, [on the page of the agent](connect-an-agent.md#who-hears-of-its-approvals).
 
 ### If you work alone
 
@@ -129,7 +146,7 @@ The embedded worker does these sweeps in the same process as the console. With a
 | "This person had a part in the work, so someone else must review it." | You assigned or delegated to someone who is not allowed to decide | Pick someone else |
 | "This request is assigned to someone else." | Assigned to another member | Ask the assignee or an administrator, or have them delegate |
 | "A newer revision exists; review it before deciding." | The proposal changed while you looked | Reload and review the new revision |
-| "A rationale is required for this decision." | Reject, edit, request changes and delegate need a reason | Fill in the rationale |
+| "A rationale is required for this decision." | Edit, request changes and delegate need a reason | Fill in the rationale |
 | "This request has expired." / status Expired | The deadline passed | Open a new request from the task |
 | "Policy does not allow this outcome." | The request's policy omitted that outcome | Choose another outcome; policy is set when the request is opened |
 | "An edit can change the values but not the form they answer." | You altered the form definition through the API | Edit values only |

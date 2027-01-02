@@ -145,6 +145,35 @@ It runs with the embedded worker on PGlite locally, or with embedded or separate
 
 If the agent does not support listing tasks, browsing says so; you can still track a task by its ID.
 
+## Who hears of its approvals
+
+The **Approvals** card on the agent's page says who is told when this agent asks for an approval, and whether people can decide it in a chat. The card is there if the operator allows Slack or email with [`A2A_CHANNELS`](../reference/configuration.md#notifications), or if the agent has an approval team. Everyone who may operate the whole agent can read it. Only administrators can change it.
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| **Tell first** | The [team](teams-and-grants.md) that hears of an approval at once. If nobody has decided after one hour, or after half of the time until it expires if that is shorter, everyone who can review is told. | Everyone who can review |
+| **Show the action and buttons in Slack and Teams** | **Never**: a message says only that this agent asks for an approval, how high the risk is and when it expires, with a link to Taskbay. **When the agent says the risk is low or medium**: it shows the title and the exact action, and people can approve or reject right there. **Also when the agent does not say**: the same for approvals whose risk the agent does not state. | Never |
+
+Being told first does not change who may decide. Everyone who can review finds the approval in Taskbay from the start.
+
+Under **Tell first** the card names the people who would be told now, and says how many of them are reached in a chat or by mail. This uses the rule that sends the messages. The approval itself can narrow it down: people who [had a part in the work](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused) cannot decide it, so they are not asked.
+
+| The card says | What to do |
+| --- | --- |
+| "… and no team is set, so nobody gets a message outside Taskbay." | At most 25 people get a message about one approval. More than that can review this agent, so choose a team. |
+| "… people of this team can review this agent, so nobody gets a message outside Taskbay." | The team itself has more than 25 reviewers. Choose a smaller one. |
+| "Nobody in … can review this agent now." | [Give the team access](teams-and-grants.md) to operate the agent, or choose another team. Until then everyone is told at once. |
+| "The team … is disabled." | Enable it under **Administration → Teams**, or choose another team. Until then everyone is told at once. |
+| "None of them is reached outside Taskbay yet." | Nobody who would be told has linked an account. |
+
+Before you show actions in a chat, know that:
+
+- what was shown stays in the history of your chat, also after you turn this off or somebody loses access;
+- high-risk approvals, forms and edits always open Taskbay, and so does an action that a chat cannot show in full;
+- cards that are out follow a change within five minutes.
+
+Both settings are in the audit trail, as `agent.approval_team_changed` and `agent.share_action_changed`, with what was set before. The same is possible over [HTTP](../reference/http-api.md#patch-apiagentsagentidsettings).
+
 ## Required extensions
 
 An Agent Card can mark an extension `required: true`. If Taskbay does not understand that extension, the agent cannot be expected to behave correctly, so Taskbay blocks

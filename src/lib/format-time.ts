@@ -11,6 +11,10 @@ const format = (formatter: Intl.DateTimeFormat, iso: string) => {
 /** The date and the time to the minute, in the reader's own time zone. */
 export const formatDateTime = (iso: string) => format(dateTime, iso);
 
+const clock = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
+/** The time to the minute, with the date only if that is not today, in the reader's own time zone. */
+export const formatClock = (iso: string, now = Date.now()) => (formatDate(iso) === formatDate(new Date(now).toISOString()) ? format(clock, iso) : formatDateTime(iso));
+
 /** The date alone, in the reader's own time zone. Never cut it out of the ISO text: that is the date in UTC. */
 export const formatDate = (iso: string) => format(date, iso);
 

@@ -6,6 +6,7 @@ import AgentsLayout from "@/app/agents/layout";
 import DiscoverPage from "@/app/discover/page";
 import { SessionProvider } from "@/components/session-context";
 import type { DiscoveryStatusView } from "@/lib/browse-tasks";
+import type { AgentApprovalsView } from "@/shared/agent-approvals";
 import type { CatalogEntry } from "@/shared/agent-types";
 import type { ConnectionView } from "@/shared/connection-interface";
 import { useAgentStore } from "@/store/agent-store";
@@ -28,15 +29,16 @@ const grpcOnly = entry("remote", { card: card("remote", "GRPC"), connection: con
 const discovery: DiscoveryStatusView = { mode: "browse", effectiveMode: "browse", cap: "browse", historyDays: 7, pausedReason: null, listing: "unknown", auto: null, canBrowse: true };
 
 let container: HTMLDivElement, root: Root;
-let agents: CatalogEntry[], failure: string | null, requests: string[];
+let agents: CatalogEntry[], approvals: AgentApprovalsView | null, failure: string | null, requests: string[];
 beforeEach(() => {
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
-  agents = []; failure = null; requests = []; query = "";
+  agents = []; approvals = null; failure = null; requests = []; query = "";
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     requests.push(`${init?.method ?? "GET"} ${url}`);
     if (failure) return Response.json({ error: { message: failure } }, { status: 500 });
     if (url === "/api/agents") return Response.json({ agents });
     if (url.endsWith("/discovery")) return Response.json(discovery);
+    if (url.endsWith("/approval-audience")) return Response.json(approvals);
     if (url.includes("/remote-tasks")) return Response.json({ rows: [], nextPageToken: "next", dropped: 0 });
     return Response.json({});
   }));
@@ -116,6 +118,19 @@ describe("the agent page", () => {
     await page("viewer", entry("fine", { canOperate: false }));
     expect(actions()).not.toContain("Start chat");
     expect(text()).toContain("You cannot send to this agent"); expect(text()).toContain("needs operate access to the whole agent");
+  });
+
+  it("says who hears of its approvals to people who may operate it, and only if the server has something to say", async () => {
+    const cards = () => [...container.querySelectorAll("h2")].map((heading) => heading.textContent), asked = () => requests.some((request) => request.endsWith("/approval-audience"));
+    await page("admin", entry("fine"));
+    expect([asked(), cards().includes("Approvals")]).toEqual([true, false]);
+    approvals = { kinds: ["slack"], shareAction: "never", skillOnly: false, why: "everyone", people: [{ name: "Ada", channels: [] }], total: 1, outside: 0, others: 0 };
+    await act(async () => root.unmount()); root = createRoot(container);
+    await page("operator", entry("fine"));
+    expect(cards()).toContain("Approvals");
+    await act(async () => root.unmount()); root = createRoot(container); requests = [];
+    await page("viewer", entry("fine", { canOperate: false }));
+    expect([asked(), cards().includes("Approvals")]).toEqual([false, false]);
   });
 
   it("offers no chat with an agent it cannot use, and says why", async () => {

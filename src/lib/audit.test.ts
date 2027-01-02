@@ -90,6 +90,12 @@ describe("audit descriptions", () => {
     expect(describeAs({ surface: "slack", data: { title: "T", externalId: "U1" } }).facts).toEqual([["Via", "Slack"], ["Outside account", "U1"]]);
     expect(describeAs({ data: { title: "T", risk: "unstated" } }).facts, "never filled in").toEqual([["Risk", "not stated"]]);
   });
+  it("says in which chat somebody decided, and that a rejection had no reason", () => {
+    const press = { title: "Refund", externalId: "U1", revision: 2 };
+    expect([say("decision.approve", press, { surface: "slack" }), say("decision.reject", press, { surface: "teams" }), say("decision.approve", press)]).toEqual(["Alice approved “Refund” in Slack", "Alice rejected “Refund” in Teams", "Alice approved “Refund”"]);
+    expect(describeAs({ kind: "decision.reject", surface: "slack", data: { ...press, rationale: "" } }).facts).toEqual([["Revision", "2"], ["Rationale", "No reason given"], ["Via", "Slack"], ["Outside account", "U1"]]);
+    for (const [kind, data] of [["decision.approve", { rationale: "" }], ["decision.reject", {}]] as const) expect(describeAs({ kind, data }).facts, "nothing that the entry does not say").toEqual([]);
+  });
   it("tells a typed message, an approved text and a held message apart", () => {
     const sent = { commandId: "c", messageId: "m", delivery: "succeeded" };
     const typed = describeAs({ kind: "task.send.accepted", data: sent, surface: "ag-ui" });

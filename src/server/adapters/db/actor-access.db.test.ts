@@ -15,6 +15,7 @@ import * as agentExtensions from "../../runtime/agent-extensions";
 import * as agUi from "../../runtime/ag-ui";
 import * as artifacts from "../../runtime/artifacts";
 import * as audit from "../../runtime/audit";
+import * as channelsApprovals from "../../runtime/channels/approvals";
 import * as channelsDelivery from "../../runtime/channels/delivery";
 import * as channelsHealth from "../../runtime/channels/health";
 import * as channelsInbox from "../../runtime/channels/inbox";
@@ -161,6 +162,8 @@ function suite(open: (directory: string) => DatabaseConfig) {
       ["createWorkflowService: release", (who) => work().release(who, task.localId), [404, 403, "answered", 404]],
       ["createWorkflowService: setPolicy", (who) => work().setPolicy(who, { agentId: null, targetMembershipId: who.membershipId, enabled: false }), [403, 403, 403, "answered"]], // Their own organization's.
       ["listPolicies", (who) => workflow.listPolicies(who, { orm }), [403, 403, 403, "answered"]],
+      ["readApprovalAudience", (who) => channelsApprovals.readApprovalAudience(who, agentId, { orm, allowed }), ["nothing", 403, "answered", "nothing"]],
+      ["readTold", async (who) => channelsApprovals.readTold(who, (await request(admin, task.localId)).id, { orm, allowed }), ["nothing", 403, "answered", "nothing"]],
       // Channels belong to an organization, so a foreign administrator finds their own, and there are none yet.
       ["readChannels", (who) => channelsSettings.readChannels(who, { orm, allowed }).then(() => true), [403, 403, 403, "answered"]],
       ["readNotSent", (who) => channelsSettings.readNotSent(who, "slack", { orm }), [403, 403, 403, "nothing"]],
@@ -182,7 +185,7 @@ function suite(open: (directory: string) => DatabaseConfig) {
       await membership(former, { enabled: true });
     });
 
-    const COVERED = { "ag-ui": agUi, "agent-extensions": agentExtensions, artifacts, audit, "channels/delivery": channelsDelivery, "channels/health": channelsHealth, "channels/inbox": channelsInbox, "channels/ports": channelsPorts, "channels/settings": channelsSettings, "channels/webhook": channelsWebhook, "channels/wiring": channelsWiring, commands, decisions, discovery, "discovery-cursors": discoveryCursors, freshness, inbox, "notification-delivery": notificationDelivery,
+    const COVERED = { "ag-ui": agUi, "agent-extensions": agentExtensions, artifacts, audit, "channels/approvals": channelsApprovals, "channels/delivery": channelsDelivery, "channels/health": channelsHealth, "channels/inbox": channelsInbox, "channels/ports": channelsPorts, "channels/settings": channelsSettings, "channels/webhook": channelsWebhook, "channels/wiring": channelsWiring, commands, decisions, discovery, "discovery-cursors": discoveryCursors, freshness, inbox, "notification-delivery": notificationDelivery,
       notifications, "projection-rebuild": projectionRebuild, push, reconciliation, subscriptions, "task-history": taskHistory, "task-persistence": taskPersistence, workflow };
     const ELSEWHERE = [
       // Covered by their own tests: people and agents under administration.
