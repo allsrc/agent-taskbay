@@ -156,7 +156,7 @@ function factsOf(entry: AuditEntryView): AuditDescription["facts"] {
   if (typeof revision === "number") add("Revision", `${revision}${digest ? ` · ${shortDigest(digest)}` : ""}`);
   else if (digest) add("Digest", shortDigest(digest));
   add(entry.kind === "decision.requested" ? "Proposed action" : "Exact content", text("text"));
-  add("Rationale", text("rationale"));
+  add("Rationale", text("rationale") ?? (entry.kind === "decision.reject" && entry.data.rationale === "" ? "No reason given" : undefined));
   add("Risk", text("risk") === "unstated" ? "not stated" : text("risk"));
   const expires = text("expiresAt");
   add("Expires", expires && formatDateTime(expires));
@@ -198,7 +198,8 @@ export function describeEntry(entry: AuditEntryView, { people, agents, viewer }:
     team: team ? `the team “${team}”` : "a team",
     number: (field) => Number(data[field]) || 0,
   };
-  return { summary: action ? SENTENCE[action](words) : `${actor}: ${humanized(entry.kind)}`, facts: factsOf(entry) };
+  const chat = action?.startsWith("decision.") && (entry.surface === "slack" || entry.surface === "teams") ? ` in ${VIA[entry.surface]}` : "";
+  return { summary: action ? `${SENTENCE[action](words)}${chat}` : `${actor}: ${humanized(entry.kind)}`, facts: factsOf(entry) };
 }
 
 /** Filters that reach the API; empty values are omitted so the URL stays minimal. */
