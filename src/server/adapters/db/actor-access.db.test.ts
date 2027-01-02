@@ -15,6 +15,8 @@ import * as agentExtensions from "../../runtime/agent-extensions";
 import * as agUi from "../../runtime/ag-ui";
 import * as artifacts from "../../runtime/artifacts";
 import * as audit from "../../runtime/audit";
+import * as channelsDelivery from "../../runtime/channels/delivery";
+import * as channelsHealth from "../../runtime/channels/health";
 import * as channelsInbox from "../../runtime/channels/inbox";
 import * as channelsPorts from "../../runtime/channels/ports";
 import * as channelsWiring from "../../runtime/channels/wiring";
@@ -170,7 +172,7 @@ function suite(open: (directory: string) => DatabaseConfig) {
       await membership(former, { enabled: true });
     });
 
-    const COVERED = { "ag-ui": agUi, "agent-extensions": agentExtensions, artifacts, audit, "channels/inbox": channelsInbox, "channels/ports": channelsPorts, "channels/wiring": channelsWiring, commands, decisions, discovery, "discovery-cursors": discoveryCursors, freshness, inbox, "notification-delivery": notificationDelivery,
+    const COVERED = { "ag-ui": agUi, "agent-extensions": agentExtensions, artifacts, audit, "channels/delivery": channelsDelivery, "channels/health": channelsHealth, "channels/inbox": channelsInbox, "channels/ports": channelsPorts, "channels/wiring": channelsWiring, commands, decisions, discovery, "discovery-cursors": discoveryCursors, freshness, inbox, "notification-delivery": notificationDelivery,
       notifications, "projection-rebuild": projectionRebuild, push, reconciliation, subscriptions, "task-history": taskHistory, "task-persistence": taskPersistence, workflow };
     const ELSEWHERE = [
       // Covered by their own tests: people and agents under administration.
@@ -186,7 +188,7 @@ function suite(open: (directory: string) => DatabaseConfig) {
 
     it("is in the table above, or acts for Taskbay itself, or touches no data", () => {
       const ITSELF = ["createCommandDispatcher", "createSubscriptionWorker", "createTaskObserver", "createPushWorker", "receivePush", "createReconciliationWorker", "createProjectionRebuilder", "createFreshnessDispatcher",
-        "startAutomaticDiscovery", "ensureDiscoveryCursorsFor", "ensureAutomaticDiscoveryCursors", "createNotificationFanout", "createNotificationDelivery", "channelWiring", "channelInbox", "receiveChannelRequest"];
+        "startAutomaticDiscovery", "ensureDiscoveryCursorsFor", "ensureAutomaticDiscoveryCursors", "createNotificationFanout", "createNotificationDelivery", "channelWiring", "channelInbox", "receiveChannelRequest", "createChannelDelivery", "createChannelHealth", "deleteOldMessages"];
       // Act for the person a link belongs to; see the test below.
       const BY_LINK = ["channelPorts", "channelUnitOfWork"];
       // Units of work and ports are covered through the services built on them; the rest are pure.

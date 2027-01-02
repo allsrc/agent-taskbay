@@ -137,11 +137,47 @@ onEachDatabase("the channel repository", (open, postgres) => {
 
   it("adds one card per link, request and version, and wakes one that was held back", async () => {
     const request = randomUUID();
-    expect([(await plan(alice, request)).size, [...await plan(alice, request)], (await plan(bob, request, { waits: "quiet_hours" })).size]).toEqual([0, [alice], 0]);
+    expect([(await plan(alice, request)).size, (await plan(alice, request)).size, (await plan(bob, request, { waits: "quiet_hours" })).size], "it has not been sent, and it will say what is true then").toEqual([0, 0, 0]);
     expect((await row(bob, request)).error_code).toBe("quiet_hours");
+    // Due before the others, which are due at the same moment.
+    const sent = randomUUID(); await plan(alice, sent, { availableAt: at(-1) });
+    const [taken] = await claim(0);
+    expect([...await plan(alice, sent)], "it is being sent").toEqual([alice]);
+    await settle(taken!, { status: "sent", message: { conversation: "D", message: "1" } }, 0);
+    expect([...await plan(alice, sent)], "it is there").toEqual([alice]);
     await store.sql("update channel_deliveries set status = 'skipped' where account_id = ?", [alice]);
     expect([(await plan(alice, request)).size, (await row(alice, request)).status]).toEqual([0, "pending"]);
     expect((await plan(alice, request, { revision: 2 })).size, "a new version is a new card").toBe(0);
+    // One that was refused gets another chance. One that may have arrived twice does not.
+    for (const [code, known, status] of [["message_refused", [], "pending"], ["unclear", [alice], "failed"]] as const) {
+      await store.sql("update channel_deliveries set status = 'failed', error_code = ? where account_id = ? and request_id = ? and revision = 1", [code, alice, request]);
+      expect([[...await plan(alice, request)], (await row(alice, request)).status], code).toEqual([known, status]);
+    }
+  });
+
+  it("counts a new message whose worker went away as one that may have arrived, and never offers it a third time", async () => {
+    const [request, out] = [randomUUID(), randomUUID()];
+    await posted(bob, out); await plan(alice, request);
+    const codes = [];
+    for (const seconds of [2, 62, 122]) codes.push((await claim(seconds, `worker at ${seconds}`)).map(({ errorCode, attempts }) => [errorCode, attempts]));
+    expect(codes).toEqual([[[null, 1]], [["unclear", 2]], [["gave_up", 3]]]);
+    await store.run((channels) => channels.refreshRequest(world.org, out, at(123)));
+    for (const seconds of [124, 184, 244]) expect((await claim(seconds)).find(({ accountId }) => accountId === bob)?.errorCode ?? null, "a change can be shown as often as one likes").toBeNull();
+  });
+
+  it("knows how many people in a row a platform refused a message to, and about how many things", async () => {
+    const counted = () => store.run((channels) => channels.refusedInARow(slack.id)), carol = await store.linked(slack.id, world.carol.membershipId, "UC"), one = randomUUID();
+    let seconds = 0;
+    const refuse = async (accountId: string, requestId: string, code: "message_refused" | "too_large" = "message_refused") => { await plan(accountId, requestId); const [taken] = await claim(seconds += 2); await settle(taken!, { status: "failed", errorCode: code }, seconds); };
+    await refuse(alice, one); await refuse(bob, one); await refuse(alice, randomUUID(), "too_large");
+    expect(await counted()).toEqual({ people: 2, things: 1 });
+    await refuse(carol, randomUUID());
+    expect(await counted()).toEqual({ people: 3, things: 2 });
+    await posted(alice, randomUUID(), seconds += 2);
+    expect(await counted(), "one was taken").toEqual({ people: 0, things: 0 });
+    await refuse(bob, randomUUID());
+    await store.run(async (channels) => channels.save({ ...(await channels.lockChannel(world.org, "slack"))!, updatedAt: at(seconds + 1) }));
+    expect(await counted(), "somebody saved the settings").toEqual({ people: 0, things: 0 });
   });
 
   // Only PostgreSQL runs transactions side by side. It ends one of two that wait for each other.

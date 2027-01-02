@@ -2,6 +2,7 @@ import type { InboxItem, NotificationEvent, NotificationRecord } from "../../dom
 import type { OutboxMessageRecord, TaskRecord } from "../../domain/persistence-model";
 import type { TaskAssignmentRecord } from "../../domain/workflow-model";
 import type { ApprovalGate } from "./approval-gate";
+import type { ChannelPorts } from "./channels";
 import type { DecisionRepository } from "./decisions";
 import type { OutboxRepository } from "./persistence";
 
@@ -11,8 +12,8 @@ export const WEBHOOK_TOPIC = "notification.webhook";
 export interface InboxQuery { unreadOnly: boolean; limit: number; before?: { createdAt: Date; id: string } }
 
 export interface NotificationRepository {
-  /** Idempotent on the notification ID: returns false, writing nothing, when it already exists. */
-  insert(notification: NotificationRecord, membershipIds: string[], now: Date): Promise<boolean>;
+  /** Idempotent on the notification ID: returns false, writing nothing, when it already exists. `read`: it only keeps a record, so it arrives as read. */
+  insert(notification: NotificationRecord, membershipIds: readonly string[], now: Date, read?: boolean): Promise<boolean>;
   find(organizationId: string, id: string): Promise<NotificationRecord | undefined>;
   recipientNames(organizationId: string, id: string): Promise<string[]>;
   inbox(organizationId: string, membershipId: string, query: InboxQuery): Promise<InboxItem[]>;
@@ -23,7 +24,9 @@ export interface NotificationRepository {
 
 export interface FanoutPorts {
   notifications: NotificationRepository;
-  outbox: OutboxRepository;
+  outbox: ChannelPorts["outbox"];
+  /** Slack, Teams and email. Undefined where the operator allows none of them: then nothing about them is read or written. */
+  channels?: ChannelPorts["channels"];
   requests: Pick<DecisionRepository, "findRequest" | "listRequests" | "currentAuthors">;
   gate: Pick<ApprovalGate, "contributors">;
   tasks: { findById(organizationId: string, id: string): Promise<TaskRecord | undefined> };
@@ -32,6 +35,10 @@ export interface FanoutPorts {
   membershipOfUser(organizationId: string, userId: string): Promise<string | undefined>;
   /** The enabled members who hold the permission now, ordered by ID; with `only`, just those of them. */
   eligibleMembers(organizationId: string, target: { agentId: string; skillId: string | null }, permission: "read" | "operate", only?: readonly string[]): Promise<Array<{ membershipId: string; userId: string; role: string }>>;
+  /** The members of the team that hears of an agent's approvals first. Null when it has none. */
+  approvalTeam(organizationId: string, agentId: string): Promise<readonly string[] | null>;
+  /** The administrators who can sign in, ordered by ID. */
+  administrators(organizationId: string): Promise<string[]>;
   displayName(organizationId: string, membershipId: string): Promise<string>;
   organizationSlug(organizationId: string): Promise<string | undefined>;
   freshen(organizationId: string, notificationId: string): Promise<void>;

@@ -102,6 +102,11 @@ describe("collection", () => {
     expect(text).toContain("taskbay_commands{status=\"pending\"} 0");
     expect(text).toContain("taskbay_database_scrape_ok 1");
   });
+  it("asks about channels only where the operator allows one that reaches people", async () => {
+    const asked = async (channels?: string[]) => { const queries: string[] = []; await collectMetrics({ readiness: ready, channels, query: async () => async (sql) => { queries.push(sql); return []; } }); return queries.filter((sql) => sql.includes("channel")).length; };
+    vi.stubEnv("A2A_CHANNELS", "");
+    try { expect([await asked(), await asked(["slack"])]).toEqual([0, 3]); } finally { vi.unstubAllEnvs(); }
+  });
   it("skips database gauges, without error text, when the database fails or is not ready", async () => {
     const logs: string[] = [];
     const failing = await collectMetrics({ readiness: ready, log: (message) => logs.push(message),

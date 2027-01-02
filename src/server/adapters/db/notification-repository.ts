@@ -10,7 +10,7 @@ const record = (entity: NotificationEntity): NotificationRecord => ({ id: entity
 export class MikroOrmNotificationRepository implements NotificationRepository {
   constructor(private readonly em: EntityManager) {}
 
-  async insert(notification: NotificationRecord, membershipIds: string[], now: Date) {
+  async insert(notification: NotificationRecord, membershipIds: readonly string[], now: Date, read = false) {
     // The ID is the event's outbox ID, so a reprocessed event hits the primary key and writes nothing.
     const inserted = await this.em.getConnection().execute(
       `insert into notifications (id, organization_id, kind, task_id, subject_id, actor_user_id, title, body, link, created_at)
@@ -19,7 +19,7 @@ export class MikroOrmNotificationRepository implements NotificationRepository {
         notification.body, notification.link, notification.createdAt], "all", this.em.getTransactionContext());
     if (!inserted.length) return false;
     for (const membershipId of new Set(membershipIds))
-      this.em.create(NotificationRecipientEntity, { id: randomUUID(), notificationId: notification.id, organizationId: notification.organizationId, membershipId, readAt: null, createdAt: now });
+      this.em.create(NotificationRecipientEntity, { id: randomUUID(), notificationId: notification.id, organizationId: notification.organizationId, membershipId, readAt: read ? now : null, createdAt: now });
     await this.em.flush();
     return true;
   }

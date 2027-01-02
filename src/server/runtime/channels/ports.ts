@@ -15,7 +15,7 @@ import { shownQuestion } from "../../application/services/shown-question";
 import { unansweredId } from "../../application/services/event-identity";
 import { enqueueNotificationEvent } from "../../application/services/notification-fanout";
 import type { CardFacts } from "../../domain/card-view";
-import { PRESSES_COUNT, SIGN_IN_TEXT, sharesText, signInTooOld, type DeliveryRecord, type PersonalChannelKind } from "../../domain/channel-model";
+import { ASSIGNED_TEXT, PRESSES_COUNT, SIGN_IN_TEXT, sharesText, signInTooOld, type DeliveryRecord, type PersonalChannelKind } from "../../domain/channel-model";
 import { executionStatus, type DecisionRequestRecord } from "../../domain/decision-model";
 import { asksToAct, notificationResolved } from "../../domain/notification-model";
 import { barText, stuckText } from "../../../shared/bar-text";
@@ -53,7 +53,7 @@ export function channelPorts(em: EntityManager): ChannelPorts {
     if (barred) return barText({ ...stuck, barred });
     if (standing.nobodyLeft) return stuckText(stuck);
     if (standing.mayDecide) return signInTooOld(signedInAt, now) ? SIGN_IN_TEXT : null;
-    return request.assignedMembershipId && request.assignedMembershipId !== actor.membershipId && actor.role !== "admin" ? "This is assigned to someone else." : "You can read this, but not decide it.";
+    return request.assignedMembershipId && request.assignedMembershipId !== actor.membershipId && actor.role !== "admin" ? ASSIGNED_TEXT : "You can read this, but not decide it.";
   };
 
   return {
@@ -90,18 +90,22 @@ export function channelPorts(em: EntityManager): ChannelPorts {
       const notification = delivery.notificationId ? await notifications.find(delivery.organizationId, delivery.notificationId) : undefined;
       const reader = notification && (await open(delivery))?.reader;
       if (!notification) return undefined;
-      if (!reader) return { ...notification, stillUseful: false, agent: null, approval: null };
-      if (!notification.taskId) return { ...notification, stillUseful: true, agent: null, approval: null };
+      const nothing = { agent: null, approval: null, about: null };
+      if (!reader) return { ...notification, ...nothing, stillUseful: false };
+      if (!notification.taskId) return { ...notification, ...nothing, stillUseful: true };
       const { organizationId, taskId, subjectId, kind } = notification, { membershipId } = reader.actor;
       const task = await reader.shared.tasks.findById(organizationId, taskId, false);
-      if (!task) return { ...notification, stillUseful: false, agent: null, approval: null };
+      if (!task) return { ...notification, ...nothing, stillUseful: false };
       // Whoever may read the task may read its approval.
       const request = subjectId && kind.startsWith("approval.") ? await reader.ports.decisions.findRequest(organizationId, subjectId) : undefined;
-      const done = asksToAct(kind) && notificationResolved(kind, { taskState: task.state, requestOpen: subjectId !== null && (await notifications.openRequests(organizationId, [subjectId], new Date())).has(subjectId),
+      const requestOpen = subjectId !== null && (await notifications.openRequests(organizationId, [subjectId], new Date())).has(subjectId);
+      // Handed to somebody else since. An administrator may still decide it, but it was not given to them either.
+      const handed = requestOpen && request !== undefined && request.assignedMembershipId !== null && request.assignedMembershipId !== membershipId && (kind === "approval.assigned" || reader.actor.role !== "admin");
+      const done = asksToAct(kind) && notificationResolved(kind, { taskState: task.state, requestOpen,
         // Whoever had the task before is told that it moved, although it is not theirs any more.
         owned: kind === "task.escalated" || (await new MikroOrmWorkflowRepository(em).findAssignment(organizationId, taskId))?.assigneeMembershipId === membershipId });
-      return { ...notification, stillUseful: !done, agent: (await reader.ports.chat(organizationId, task.agentId, membershipId)).agent,
-        approval: request ? { risk: request.risk, expiresAt: request.expiresAt } : null };
+      return { ...notification, stillUseful: !done && !handed, agent: (await reader.ports.chat(organizationId, task.agentId, membershipId)).agent,
+        approval: request ? { risk: request.risk, expiresAt: request.expiresAt } : null, about: request ? request.title : task.title?.trim() || null };
     },
 
     async everyoneElseAt(organizationId, requestId, revision) {

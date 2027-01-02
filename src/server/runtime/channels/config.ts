@@ -1,6 +1,6 @@
 import { keyRing } from "../../adapters/db/secret-box";
 import { isLoopback } from "../../adapters/outbound-http/url-safety";
-import { receivesBy, type ChannelRecord, type ChannelsAllowed } from "../../domain/channel-model";
+import { kindAllowed, receivesBy, type ChannelRecord, type ChannelsAllowed, type PersonalChannelKind } from "../../domain/channel-model";
 import { developmentSignIn } from "../approval-policy";
 
 type Environment = Readonly<Record<string, string | undefined>>;
@@ -34,6 +34,10 @@ export function channelsAllowed(environment: Environment = process.env): Channel
   try { keyRing(environment); } catch { throw new Error("A2A_CHANNELS needs A2A_VAULT_KEYS and A2A_VAULT_ACTIVE_KEY, because the secrets of a channel are sealed with them."); }
   return allowed;
 }
+
+const PERSONAL: readonly PersonalChannelKind[] = ["slack", "teams", "email"];
+/** The kinds that reach people and that the operator opened. Without any, no process reads or writes anything about channels. */
+export const personalKinds = (allowed: ChannelsAllowed): PersonalChannelKind[] => PERSONAL.filter((kind) => kindAllowed(allowed, kind));
 
 /** For tests only: one address on this computer that stands in for every platform. */
 function testOriginOf(environment: Environment): string | null {
