@@ -131,6 +131,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - An agent's request for an approval was ignored when its title was longer than 300 characters or its summary longer than 4,000, for example because it quoted a long message. They are cut now.
 - Tracking a task, or writing to its conversation, under a tenant that its agent does not know stored it a second time, with approvals of its own. An agent that has several tenants should name them on its card.
 - Direct answers of an agent that numbers its messages in each conversation were taken for one another. The message ended as `uncertain` although it was answered, or its answer was stored in another conversation.
+- In a low window, such as on a laptop, a confirmation with a long text reached beyond it, and its buttons could not be reached. Now the title and the buttons of every dialog stay in the window, and the rest scrolls.
 - An approval said that a task was "started outside Taskbay" although someone in Taskbay had written in its conversation.
 - After an agent was removed and connected again, its open tasks were no longer polled, and automatic discovery found nothing. If you have such an agent, remove it and connect it once more.
 - An agent could be connected twice by spelling its address differently. Agents that exist twice stay until you remove one.

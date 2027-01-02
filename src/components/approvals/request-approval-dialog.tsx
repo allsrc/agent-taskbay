@@ -100,7 +100,7 @@ export function RequestApprovalDialog({ taskId, open, onOpenChange, onCreated }:
         </>
       }
     >
-      <form id={formId} onSubmit={submit} className="flex flex-col gap-3 md:max-h-[60dvh] md:overflow-y-auto md:p-1 md:-m-1">
+      <form id={formId} onSubmit={submit} className="flex flex-col gap-3">
         {nobodyLeft && <Callout tone="warning" title="Nobody is left who may approve it">{startOver("Cancel the task")}</Callout>}
         <div className="flex flex-col gap-1.5"><Label htmlFor="ra-title">What needs approval</Label>
           <Input ref={titleField} id="ra-title" dir="auto" value={title} maxLength={300} onChange={(event) => setTitle(event.target.value)} placeholder="Delete the staging cluster" /></div>

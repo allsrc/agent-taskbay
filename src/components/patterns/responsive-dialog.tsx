@@ -22,7 +22,7 @@ import { useIsDesktop } from "@/hooks/use-media-query"
 
 /**
  * One overlay API, two native presentations:
- * a centred dialog on desktop and a swipeable bottom sheet on phones.
+ * a centred dialog on desktop and a swipeable bottom sheet on phones. In both the title and the buttons stay in the window and the rest scrolls.
  * Use it for every modal flow so mobile always feels native. Controlled:
  * open it from any button via `open` / `onOpenChange`.
  */
@@ -51,13 +51,14 @@ export function ResponsiveDialog({
   if (desktop) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className={cn("sm:max-w-md", className)} initialFocus={initialFocus}>
-          <DialogHeader>
-            <DialogTitle>{title}</DialogTitle>
+        <DialogContent className={cn("flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-md", className)} initialFocus={initialFocus}>
+          <DialogHeader className="shrink-0">
+            <DialogTitle className="pr-6 leading-snug break-words">{title}</DialogTitle>
             {description && <DialogDescription>{description}</DialogDescription>}
           </DialogHeader>
-          {children}
-          {footer && <DialogFooter>{footer}</DialogFooter>}
+          {/* It scrolls on its own, so that the title and the buttons stay in a low window. The padding leaves room for a focus ring. */}
+          {children && <div data-slot="dialog-body" className="-mx-4 -my-1 grid min-h-0 grid-cols-[minmax(0,1fr)] gap-4 overflow-y-auto px-4 py-1">{children}</div>}
+          {footer && <DialogFooter className="shrink-0">{footer}</DialogFooter>}
         </DialogContent>
       </Dialog>
     )

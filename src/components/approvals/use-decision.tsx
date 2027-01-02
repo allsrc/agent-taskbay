@@ -62,9 +62,9 @@ export function useDecision(requestId: string, onChanged: () => void) {
         body: (
           <>
             {shown.question?.other && <AgentQuestion question={shown.question} />}
-            <div className="max-h-64 overflow-y-auto rounded-lg border bg-sunken p-3"><ProposedActionView action={revision.action} /></div>
-            {/* On its own, so that a long action does not push it out of sight. */}
-            <ActionInOrder action={revision.action} request={shown.request} question={shown.question} className="max-h-64 overflow-y-auto" />
+            <div className="max-h-[min(16rem,35dvh)] overflow-y-auto rounded-lg border bg-sunken p-3"><ProposedActionView action={revision.action} /></div>
+            {/* On its own, and both no higher than a part of the window, so that a long action does not push it out of sight. */}
+            <ActionInOrder action={revision.action} request={shown.request} question={shown.question} className="max-h-[min(16rem,35dvh)] overflow-y-auto" />
           </>
         ),
         confirmLabel: "Approve and send", irreversible: true,
