@@ -5,8 +5,15 @@ const HTML: Readonly<Record<string, string>> = { "&": "&amp;", "<": "&lt;", ">":
 const escape = (text: string) => text.replace(/[&<>"']/g, (sign) => HTML[sign]!);
 
 const TITLE = 300, SUBJECT = 100, VALUE = 60;
-/** What a mail program may turn into a link: an address, or a name with a dot in it. */
-const LINK = /:\/\/|www\.|[\p{L}\p{N}]\.\p{L}{2}/iu;
+/**
+ * What a mail program may turn into a link: an address, a number to call, four numbers with dots, or a name with a dot in it. The sign before that
+ * dot may be anything but punctuation, which leaves "(.NET)" alone.
+ */
+const LINK = /:\/\/|www\.|(?<!\p{L})(?:tel|sms|mailto):\S|(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?!\.?\d)|[^\s\p{P}]\.\p{L}[\p{L}\p{M}]/iu;
+/** As a mail program reads it. "。" counts as a dot there. */
+const read = (text: string) => text.normalize("NFKC").replaceAll("\u3002", ".");
+/** Still says the same to a person, and is no link any more: "dana[.]lee". */
+const apart = (word: string) => read(word).replace(/[.:](?=\S)/g, "[$&]");
 const WORD = /[^\s\u2068\u2069]+/gu;
 
 const FOOTER = ["You get this mail because this address was entered for notifications from Agent Taskbay.", "To change what you get, open Settings in Agent Taskbay.", "Nobody reads replies to this mail, and a reply decides nothing."];
@@ -19,8 +26,14 @@ const OPEN = "Open in Agent Taskbay:";
 export function compose(notices: readonly Notice[], { origin, to }: { origin: string; to: string }): { subject: string; text: string; html: string } {
   const { host } = new URL(origin), ours = new Set([origin, host, to]);
   /** A name that looks like a link would be one in most mail programs. Our own address and the reader's may stand there. */
-  const safe = (text: string) => LINK.test(text.normalize("NFKC")) && !ours.has(text.replace(/[.,;:!?)]+$/, "")) ? "an agent" : text;
-  const items = notices.map(({ title, facts, url }) => ({ title: oneLine(title, TITLE).replace(WORD, safe), facts: facts.map(([label, value]) => [label, safe(oneLine(value, VALUE))] as const), url }));
+  const links = (text: string) => LINK.test(read(text)) && !ours.has(text.replace(/[.,;:!?)]+$/, ""));
+  const safe = (line: string) => line.replace(WORD, (word) => links(word) ? apart(word) : word);
+  const items = notices.map(({ title, facts, url }) => {
+    const shown = facts.map(([label, value]) => { const line = oneLine(value, VALUE); return [label, label === "Agent" && links(line) ? "an agent" : safe(line)] as const; });
+    // A name that stands in a fact reads the same in the title. In full it could say there whatever it likes, as if we had said it.
+    const ourTitle = facts.reduce((text, [, value], index) => text.replaceAll(value, () => shown[index]![1]), title);
+    return { title: safe(oneLine(ourTitle, TITLE)), facts: shown, url };
+  });
   const subject = items.length === 1 ? oneLine(items[0]!.title, SUBJECT) : `${items.length} notifications from Agent Taskbay`;
   const text = [...items.map(({ title, facts, url }) => [title, "", ...facts.map(([label, value]) => `${label}: ${value}`), ...(facts.length ? [""] : []), OPEN, url].join("\n")), FOOTER.join("\n")].join("\n\n\n");
   // Every text stands in an element of its own, which takes its direction from it, and stays beside its label. Styles are inline, because mail programs drop the others.
