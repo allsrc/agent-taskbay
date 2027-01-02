@@ -35,7 +35,7 @@ describe("Pill", () => {
 describe("a word that is longer than its line", () => {
   it("goes on in the next line in the heading of a page, and is not cut off at the side of its box anywhere", () => {
     expect(renderToStaticMarkup(<PageHeader title="Delete /srv/backups/customers/production/eu-central-1" />)).toMatch(/<h1 class="[^"]*\bown-box\b[^"]*\bbreak-words\b/);
-    expect(readFileSync("src/styles/globals.css", "utf8")).toMatch(/@utility own-box \{\s*clip-path: inset\(-0\.35em -100vw\);/);
+    expect(readFileSync("src/styles/globals.css", "utf8")).toMatch(/@utility own-box \{\s*clip-path: inset\(-0\.35em -100vw\);\s*overflow-wrap: break-word;/);
   });
 });
 

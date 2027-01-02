@@ -106,6 +106,7 @@
 /* Nothing that is drawn in it reaches further than the marks of ordinary languages do above and below a line. At the sides nothing is cut: words that do not fit there must not vanish. */
 @utility own-box {
   clip-path: inset(-0.35em -100vw);
+  overflow-wrap: break-word;
 }
 
 /* ---------- Light ---------- */
