@@ -7,6 +7,7 @@ import { APPROVAL_REQUEST_MEDIA_TYPE } from "@/lib/chat-activity";
 import { ValueList } from "@/components/chat/value-list";
 import { valueRows, type Values } from "@/lib/form-values";
 import { A2UI_MEDIA_TYPES, isA2uiPart } from "@/shared/a2ui";
+import { isolate } from "@/shared/isolate";
 import type { NormalizedPart } from "@/shared/parts";
 import { FORM_LIMITS, STRUCTURED_FORM_MEDIA_TYPE, parseFormDefinition, type FormDefinition } from "@/shared/structured-form";
 import type { ThreadMessage } from "@/shared/task-types";
@@ -40,8 +41,8 @@ function askedInWords(part: NormalizedPart): ReactNode {
     const { title, risk } = isObject(part.value) ? part.value : {};
     return (
       <p data-testid="approval-request-part">
-        Asked for approval: <span className="font-medium">{text(title) ?? "an action"}</span>
-        {text(risk) && <span className="text-muted-foreground"> · {text(risk)} risk</span>}
+        Asked for approval: <bdi className="font-medium">{text(title) ?? "an action"}</bdi>
+        {text(risk) && <span className="text-muted-foreground"> · <bdi>{text(risk)}</bdi> risk</span>}
       </p>
     );
   }
@@ -49,8 +50,8 @@ function askedInWords(part: NormalizedPart): ReactNode {
     const form = parseFormDefinition(part.value);
     return form && (
       <>
-        <p>Asked to fill in: <span className="font-medium">{form.title}</span></p>
-        <p className="text-muted-foreground text-xs">{form.fields.map((field) => field.label).join(", ")}</p>
+        <p>Asked to fill in: <bdi className="font-medium">{form.title}</bdi></p>
+        <p className="text-muted-foreground text-xs">{form.fields.map((field) => isolate(field.label)).join(", ")}</p>
       </>
     );
   }
@@ -65,13 +66,13 @@ function answeredInWords(part: NormalizedPart, form?: FormDefinition): ReactNode
     const context = flatValues(action?.context);
     return (
       <>
-        <p>Used the agent&apos;s controls: <span className="font-medium">{text(action?.name)}</span></p>
+        <p>Used the agent&apos;s controls: <bdi className="font-medium">{text(action?.name)}</bdi></p>
         {context && <Answers values={context} />}
       </>
     );
   }
   const values = flatValues(part.value);
-  return values ? <><p>{form ? <>Filled in: <span className="font-medium">{form.title}</span></> : "Sent these values:"}</p><Answers values={values} form={form} /></> : null;
+  return values ? <><p>{form ? <>Filled in: <bdi className="font-medium">{form.title}</bdi></> : "Sent these values:"}</p><Answers values={values} form={form} /></> : null;
 }
 
 /**

@@ -1,5 +1,6 @@
 import { barText, startOver } from "@/shared/bar-text";
 import type { DecisionDetail, DecisionExecutionView, DecisionOutcome, DecisionRequestView, DecisionRisk, DecisionStatus, DecisionView, ExecutionStatus, ReviewerOption, ReviewerStanding } from "@/shared/decision-types";
+import { isolate } from "../shared/isolate";
 import type { Tone } from "../shared/tone";
 import { stateLabel } from "../shared/task-view";
 
@@ -34,12 +35,12 @@ export function whyNotYou({ status, viewer }: { status: DecisionStatus; viewer?:
     : "A reviewer asked for changes. It can be decided once there is a new version.";
   if (viewer?.barred) return barText({ ...viewer, barred: viewer.barred });
   if (viewer?.nobodyLeft) return `Nobody is left who may approve it. ${viewer.mayReject ? startOver("Reject it") : "An administrator can give somebody else access to the agent."}`;
-  if (assignee) return `This approval is assigned to ${assignee}.`;
+  if (assignee) return `This approval is assigned to ${isolate(assignee)}.`;
   return viewer?.mayReject ? "Someone else must decide it." : "Someone else must decide it. You can read it.";
 }
 
 /** A person in a list of reviewers. Someone who had a part in the work is listed, so nobody wonders where they are, but cannot be chosen. */
-export const reviewerLabel = ({ displayName, role, self, barred }: ReviewerOption) => `${displayName}${self ? " (you)" : ""} · ${barred ? "had a part in this work" : role}`;
+export const reviewerLabel = ({ displayName, role, self, barred }: ReviewerOption) => `${isolate(displayName)}${self ? " (you)" : ""} · ${barred ? "had a part in this work" : role}`;
 
 /** What a decision was. Whoever rejects a request they opened withdraws it. */
 export const outcomeLabel = (decision: Pick<DecisionView, "outcome" | "reviewerUserId">, request: Pick<DecisionRequestView, "requesterUserId">) =>

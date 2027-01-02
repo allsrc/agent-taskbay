@@ -57,7 +57,7 @@ export function useDecision(requestId: string, onChanged: () => void) {
       const revision = currentRevision(shown);
       if (!revision) throw new Error("The approval has no proposed action.");
       const confirmed = await confirm({
-        title: `Approve “${shown.request.title}”?`,
+        title: <>Approve “<bdi>{shown.request.title}</bdi>”?</>,
         description: "This exact content is sent to the agent once. It cannot be undone.",
         body: (
           <>

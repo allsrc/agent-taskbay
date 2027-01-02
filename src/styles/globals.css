@@ -454,6 +454,10 @@
   .markdown-content > :last-child {
     @apply mb-0;
   }
+  /* Each block takes its direction from its own words, never from the page. */
+  .markdown-content :is(p, li, h1, h2, h3, h4, h5, h6, th, td, pre) {
+    unicode-bidi: plaintext;
+  }
   .markdown-content h1,
   .markdown-content h2,
   .markdown-content h3 {

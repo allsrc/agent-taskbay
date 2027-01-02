@@ -77,6 +77,7 @@ function CenterTitle() {
   return (
     <span
       aria-hidden="true"
+      dir="auto"
       className={cn(
         "pointer-events-none absolute inset-x-24 truncate text-center text-sm font-semibold transition-[opacity,transform] duration-200",
         scrolled && title ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0"

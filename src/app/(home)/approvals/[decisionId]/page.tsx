@@ -6,6 +6,7 @@ import { Loader2, ShieldCheck } from "lucide-react";
 import { Chip, EmptyState, InfoCard } from "@/components/a2a/primitives";
 import { Page, PageMessage, ScreenFailed } from "@/components/console/page";
 import { Callout } from "@/components/patterns/data-display";
+import { TheirText } from "@/components/patterns/their-text";
 import { DecisionStatusChip, RiskChip } from "@/components/approvals/badges";
 import { AgentQuestion } from "@/components/approvals/agent-question";
 import { DecisionButton } from "@/components/approvals/decision-button";
@@ -19,6 +20,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { currentRevision, executionSummary, expiryLabel, isExpired, isOpen, outcomeLabel, reviewerLabel, selfReviewNote, shortDigest, whyNotYou } from "@/lib/approvals";
 import { formatDateTime } from "@/lib/format-time";
 import { NO_EDIT_TEXT } from "@/shared/bar-text";
+import { isolate } from "@/shared/isolate";
 import { stateLabel } from "@/shared/task-view";
 import { useServerResource } from "@/lib/use-server-resource";
 import { useAgentStore } from "@/store/agent-store";
@@ -105,7 +107,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
   const reason = (hint: string) => (
     <>
       <Label htmlFor="rationale" className="mb-1.5">Rationale <span className="text-muted-foreground font-normal">({hint})</span></Label>
-      <Textarea ref={reasonField} id="rationale" value={rationale} rows={2} maxLength={4000} disabled={busy !== null} aria-invalid={reasonMissing || undefined} aria-describedby={reasonMissing ? "rationale-missing" : undefined}
+      <Textarea ref={reasonField} id="rationale" dir="auto" value={rationale} rows={2} maxLength={4000} disabled={busy !== null} aria-invalid={reasonMissing || undefined} aria-describedby={reasonMissing ? "rationale-missing" : undefined}
         onChange={(event) => { setRationale(event.target.value); setReasonMissing(false); }} />
       {reasonMissing && <p id="rationale-missing" role="alert" className="text-danger mt-1 text-[13px]">Say why first. It is kept in the record.</p>}
     </>
@@ -119,8 +121,8 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
       eyebrow={<span ref={status} tabIndex={-1} className="focus-visible:ring-ring/50 flex w-fit flex-wrap items-center gap-2 rounded-full outline-none focus-visible:ring-3"><DecisionStatusChip status={request.status} /><RiskChip risk={request.risk} /></span>}
       description={
         <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-          <span>{request.agentName ?? "Agent"}</span>
-          <span>Requested by {request.requesterUserId ? person(request.requesterUserId) : "the agent"}, {formatDateTime(request.createdAt)}</span>
+          <span><bdi>{request.agentName ?? "Agent"}</bdi></span>
+          <span>Requested by {request.requesterUserId ? <bdi>{person(request.requesterUserId)}</bdi> : "the agent"}, {formatDateTime(request.createdAt)}</span>
           {(live || expired) && <span className={cn(expired && "text-danger")}>{expiryLabel(request.expiresAt)}</span>}
           <Link href={`/tasks/${request.taskId}`} className="text-brand-text underline underline-offset-2">View task{request.taskState ? ` (${stateLabel(request.taskState).toLowerCase()})` : ""}</Link>
           <Identifier kind="approval" value={request.id} head={8} />
@@ -129,7 +131,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
     >
       {dialog}
       {(error || problem) && <Callout tone="danger" className="mb-4">{problem ?? error}</Callout>}
-      {request.summary && <p className="mb-4 max-w-3xl text-sm break-words whitespace-pre-wrap">{request.summary}</p>}
+      {request.summary && <TheirText className="mb-4 max-w-3xl text-sm">{request.summary}</TheirText>}
 
       <div className="grid gap-4 2xl:grid-cols-3 2xl:items-start">
         <div className="space-y-4 2xl:col-span-2">
@@ -141,7 +143,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
           <div className="text-muted-foreground mt-4 space-y-1 border-t pt-3 text-xs">
             {mayDecide && <p>Approving sends exactly this content, once.</p>}
             <p data-testid="origin">
-              {origin.startedByUserId ? `${origin.startedByUserId === viewer.userId ? "You" : person(origin.startedByUserId)} ${origin.likely ? "may have started" : "started"} this task.`
+              {origin.startedByUserId ? `${origin.startedByUserId === viewer.userId ? "You" : isolate(person(origin.startedByUserId))} ${origin.likely ? "may have started" : "started"} this task.`
                 : origin.outside ? "Started outside Taskbay; who started it is not known." : "Who started this task is not known."}
               {!request.requesterUserId && " The agent asked for this approval and cannot decide it."}
             </p>
@@ -159,7 +161,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
 
         {mayDecide && (
           <InfoCard label="Your decision">
-            {assignee && <p className="text-muted-foreground mb-3 text-sm" data-testid="assigned-to">This approval is assigned to {assignee}. As an administrator you can decide it too.</p>}
+            {assignee && <p className="text-muted-foreground mb-3 text-sm" data-testid="assigned-to">This approval is assigned to <bdi>{assignee}</bdi>. As an administrator you can decide it too.</p>}
             {reason("required for everything but Approve")}
             {mode === "edit" && (
               <div className="mt-3">
@@ -212,15 +214,15 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
             <p className="text-sm" data-testid="blocked-reason">{why}</p>
             {wanted?.rationale && (
               <blockquote className="mt-3 border-l-2 pl-3 text-sm" data-testid="wanted-changes">
-                <p className="break-words whitespace-pre-wrap">{wanted.rationale}</p>
-                <footer className="text-muted-foreground mt-0.5 text-xs">{person(wanted.reviewerUserId)}</footer>
+                <TheirText>{wanted.rationale}</TheirText>
+                <footer className="text-muted-foreground mt-0.5 text-xs"><bdi>{person(wanted.reviewerUserId)}</bdi></footer>
               </blockquote>
             )}
             {mayReject && (
               <div className="mt-4 border-t pt-4">
                 {reason(`required to ${rejectLabel.toLowerCase()}`)}
                 <DecisionButton className="mt-3" variant="destructive" disabled={busy !== null} onClick={() => void submit("reject")}>{working("reject")} {rejectLabel}</DecisionButton>
-                <p className="text-muted-foreground mt-2 text-[12px]">This closes the request. Nothing is sent to {agent}.</p>
+                <p className="text-muted-foreground mt-2 text-[12px]">This closes the request. Nothing is sent to <bdi>{agent}</bdi>.</p>
               </div>
             )}
           </InfoCard>
@@ -272,9 +274,9 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
               <div key={decision.id} className="border-border border-t py-2 first:border-t-0 first:pt-0 last:pb-0">
                 <div className="flex items-baseline gap-2"><span className="text-sm font-medium">{outcomeLabel(decision, request)}</span>
                   <span className="text-muted-foreground ml-auto font-mono text-[11px]">{formatDateTime(decision.createdAt)}</span></div>
-                <p className="text-[12px]">by {person(decision.reviewerUserId)}{decision.delegateMembershipId ? ` → ${person(decision.delegateMembershipId)}` : ""} · revision {revision?.number ?? "?"} ({shortDigest(decision.revisionDigest)})</p>
+                <p className="text-[12px]">by <bdi>{person(decision.reviewerUserId)}</bdi>{decision.delegateMembershipId && <> → <bdi>{person(decision.delegateMembershipId)}</bdi></>} · revision {revision?.number ?? "?"} ({shortDigest(decision.revisionDigest)})</p>
                 {selfReviewNote(decision) && <p className={cn("mt-0.5 text-[12px]", decision.outcome === "reject" ? "text-muted-foreground" : "text-warning")} data-testid="self-review">{selfReviewNote(decision)}</p>}
-                {decision.rationale && <p className="mt-0.5 text-[13px] break-words whitespace-pre-wrap">{decision.rationale}</p>}
+                {decision.rationale && <TheirText className="mt-0.5 text-[13px]">{decision.rationale}</TheirText>}
               </div>
             );
           })}
@@ -291,7 +293,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
             <div key={revision.id} className="border-border border-t py-2 first:border-t-0 first:pt-0 last:pb-0">
               <div className="flex items-center gap-2"><Chip>#{revision.number}</Chip>
                 {revision.id === current.id && <span className="text-brand-text font-mono text-[11px]">current</span>}
-                <span className="text-muted-foreground ml-auto font-mono text-[11px]">{revision.authorType === "agent" ? "the agent" : person(revision.authorUserId)} · {formatDateTime(revision.createdAt)}</span></div>
+                <span className="text-muted-foreground ml-auto font-mono text-[11px]">{revision.authorType === "agent" ? "the agent" : <bdi>{person(revision.authorUserId)}</bdi>} · {formatDateTime(revision.createdAt)}</span></div>
               <div className="mt-1.5 max-h-40 overflow-y-auto"><ProposedActionView action={revision.action} /></div>
             </div>
           ))}

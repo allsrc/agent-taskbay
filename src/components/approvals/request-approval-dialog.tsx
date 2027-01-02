@@ -15,6 +15,7 @@ import { apiFetch } from "@/lib/api-fetch";
 import { reviewerLabel } from "@/lib/approvals";
 import { useServerResource } from "@/lib/use-server-resource";
 import { startOver } from "@/shared/bar-text";
+import { isolate } from "@/shared/isolate";
 import { FormFields } from "@/components/chat/structured-form";
 import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE, formFromPart, initialValues, validateForm, type FormValues } from "@/shared/structured-form";
 import type { DecisionRequestView, DecisionRisk, ProposedAction, ReviewerOption } from "@/shared/decision-types";
@@ -102,13 +103,13 @@ export function RequestApprovalDialog({ taskId, open, onOpenChange, onCreated }:
       <form id={formId} onSubmit={submit} className="flex flex-col gap-3 md:max-h-[60dvh] md:overflow-y-auto md:p-1 md:-m-1">
         {nobodyLeft && <Callout tone="warning" title="Nobody is left who may approve it">{startOver("Cancel the task")}</Callout>}
         <div className="flex flex-col gap-1.5"><Label htmlFor="ra-title">What needs approval</Label>
-          <Input ref={titleField} id="ra-title" value={title} maxLength={300} onChange={(event) => setTitle(event.target.value)} placeholder="Delete the staging cluster" /></div>
+          <Input ref={titleField} id="ra-title" dir="auto" value={title} maxLength={300} onChange={(event) => setTitle(event.target.value)} placeholder="Delete the staging cluster" /></div>
         <div className="flex flex-col gap-1.5"><Label htmlFor="ra-summary">Context for the reviewer <span className="text-muted-foreground font-normal">(optional)</span></Label>
-          <Textarea id="ra-summary" value={summary} maxLength={4000} rows={2} onChange={(event) => setSummary(event.target.value)} /></div>
+          <Textarea id="ra-summary" dir="auto" value={summary} maxLength={4000} rows={2} onChange={(event) => setSummary(event.target.value)} /></div>
         {offered && (
           <div className="flex flex-col gap-1.5"><Label htmlFor="ra-kind">Reply type</Label>
             <NativeSelect id="ra-kind" value={mode} onChange={(event) => setMode(event.target.value as "message" | "form")}>
-              <option value="message">Text message</option><option value="form">Fill in the agent&apos;s form: {offered.form.title}</option></NativeSelect></div>
+              <option value="message">Text message</option><option value="form">Fill in the agent&apos;s form: {isolate(offered.form.title)}</option></NativeSelect></div>
         )}
         {mode === "form" && offered ? (
           <div className="border-border flex flex-col gap-3 rounded-lg border p-3" data-testid="request-form-values">
@@ -117,7 +118,7 @@ export function RequestApprovalDialog({ taskId, open, onOpenChange, onCreated }:
           </div>
         ) : (
           <div className="flex flex-col gap-1.5"><Label htmlFor="ra-text">Message to send if approved</Label>
-            <Textarea id="ra-text" value={text} maxLength={20000} rows={4} onChange={(event) => setText(event.target.value)} /></div>
+            <Textarea id="ra-text" dir="auto" value={text} maxLength={20000} rows={4} onChange={(event) => setText(event.target.value)} /></div>
         )}
         <div className="grid grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5"><Label htmlFor="ra-risk">Risk</Label>

@@ -17,7 +17,7 @@ describe("chat bubble parts", () => {
     expect(html).toContain('data-testid="approval-request-part"');
     expect(html).toContain("Asked for approval:");
     expect(html).toContain("Delete the staging cluster");
-    expect(html).toContain("high risk");
+    expect(html).toContain("<bdi>high</bdi> risk");
     expect(html).toContain("<details");
     expect(html).toContain("Show the request as sent");
   });

@@ -5,6 +5,7 @@ import { QUESTION_LABEL } from "@/components/approvals/agent-question";
 import { ReadingOrder, type NamedText } from "@/components/approvals/reading-order";
 import { FormFields } from "@/components/chat/structured-form";
 import { ValueList } from "@/components/chat/value-list";
+import { TheirText } from "@/components/patterns/their-text";
 import { Textarea } from "@/components/ui/textarea";
 import { rowText, valueRows } from "@/lib/form-values";
 import { parseFormDefinition, validateForm, type FormValues } from "@/shared/structured-form";
@@ -29,13 +30,13 @@ const sendMessage: ActionRenderer<"send_message"> = {
   label: "Reply to the agent",
   view: (action) => (
     <>
-      <p className="whitespace-pre-wrap break-words text-[14px]" data-testid="proposed-text">{action.text}</p>
-      {dataText(action) && <pre className="bg-secondary mt-2 max-h-48 overflow-auto rounded-md p-2 font-mono text-[11px]">{dataText(action)}</pre>}
+      <TheirText className="text-[14px]" data-testid="proposed-text">{action.text}</TheirText>
+      {dataText(action) && <TheirText as="pre" className="bg-secondary mt-2 max-h-48 overflow-auto rounded-md p-2 font-mono text-[11px]">{dataText(action)}</TheirText>}
     </>
   ),
   texts: (action) => [["Reply", action.text], ["Data", dataText(action) ?? ""]],
   editor: ({ action, onChange, disabled, id }) => (
-    <Textarea id={id} aria-label="Edited reply" value={action.text} disabled={disabled} rows={5}
+    <Textarea id={id} dir="auto" aria-label="Edited reply" value={action.text} disabled={disabled} rows={5}
       onChange={(event) => onChange({ ...action, text: event.target.value })} />
   ),
   isValid: (action) => action.text.trim().length > 0 && action.text.length <= 20_000,
@@ -49,7 +50,7 @@ const sendData: ActionRenderer<"send_data"> = {
     const form = parseFormDefinition(action.form);
     return (
       <div data-testid="proposed-data">
-        {form && <p className="mb-1.5 text-[13px] font-medium">{form.title}</p>}
+        {form && <TheirText className="mb-1.5 text-[13px] font-medium">{form.title}</TheirText>}
         <ValueList rows={formRows(action)} className="grid-cols-[minmax(0,40%)_minmax(0,1fr)] gap-y-1 text-[13px]" />
       </div>
     );
