@@ -176,6 +176,23 @@ describe("what the agent asks now", () => {
     expect(now(asks("one", { id: "ask", second: 1 }), asks("where", { id: "where", second: 2 }), asks("one", { id: "ask", second: 3 }))).toEqual(["INPUT_REQUIRED", "one"]);
   });
 
+  it("is not an earlier question that arrives once more without a time after somebody wrote, unless a read or the answer to a message says so", () => {
+    const last = (source: TaskEventRecord["source"], { read, second, event }: { read?: string; second?: number; event?: JsonValue } = {}) => {
+      const at = (number: number) => second === undefined ? {} : { second: number }, turn = "u1", late = event ?? asks("one", at(second!));
+      const work = replayTaskLedger(task, "Agent", [row(1, asks("one", at(1))), row(2, { message: { messageId: turn, role: "ROLE_USER", parts: [{ text: "Go on" }], taskId: "remote" } }, "command_response"), row(3, asks("two", at(3)), "command_response", turn),
+        { ...row(4, late, source, turn), payloadJson: { event: late, projectionContext: { turnId: turn, ...(read ? { read } : {}) } } }]);
+      return [work.message(work.state.prompt!)?.parts[0].value, work.view().messages.length];
+    };
+    for (const source of ["webhook", "stream"] as const) {
+      expect(last(source), source).toEqual(["two", 3]);
+      expect(last(source, { event: asks("three") }), source).toEqual(["three", 4]);
+      // With a time, that decides.
+      expect([last(source, { second: 1 }), last(source, { second: 4 })], source).toEqual([["two", 3], ["one", 3]]);
+    }
+    expect(last("command_response", { read: "overtaken" })).toEqual(["two", 3]);
+    expect([last("command_response"), last("reconcile", { read: "news" })]).toEqual([["one", 3], ["one", 3]]);
+  });
+
   it("is what a read shows, if that is news, unless the task is finished", () => {
     expect(now(asks("one"), status("WORKING"), asks("one"))).toEqual(["WORKING", "one"]);
     expect(now(asks("one"), status("WORKING"), news(asks("one")))).toEqual(["INPUT_REQUIRED", "one"]);

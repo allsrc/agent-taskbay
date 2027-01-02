@@ -9,7 +9,7 @@ import type { OrganizationRole } from "../../application/ports/identity";
 import { APPROVAL_REQUEST_MEDIA_TYPE } from "../../application/services/agent-approval";
 import type { DecideInput, OpenDecisionInput } from "../../application/services/decisions";
 import { eventDigest } from "../../application/services/event-identity";
-import type { JsonValue } from "../../domain/persistence-model";
+import type { JsonValue, TaskEventSource } from "../../domain/persistence-model";
 import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
 import { createDecisionService } from "../../runtime/decisions";
 import { createReconciliationWorker } from "../../runtime/reconciliation";
@@ -75,7 +75,7 @@ export async function approvalWorld(config: DatabaseConfig, directory: string) {
       await pause(); // Later facts have a later time.
       return command;
     },
-    observe: async (event: JsonValue, extra: { origin?: "discovered"; skillId?: string; tenant?: string } = {}) => {
+    observe: async (event: JsonValue, extra: { origin?: "discovered"; skillId?: string; tenant?: string; source?: TaskEventSource } = {}) => {
       const view = await createTaskObserver({ organizationId: org, agentId, sessionId: randomUUID(), requestId: randomUUID(), source: "reconcile", ...extra }, { ...options, sourceKey: randomUUID() })(event);
       await pause();
       return view;
@@ -89,12 +89,16 @@ export async function approvalWorld(config: DatabaseConfig, directory: string) {
     for (const who of [alice, bob, carol]) await grant(who, null, "operate", id);
     return { agentId: id, ...at(id) };
   };
-  /** Dispatches the next message. The agent answers with `answer`; an error stands for a connection that broke after sending. */
-  const run = async (answer: JsonValue | Error, justBefore?: () => Promise<unknown>) => {
+  /**
+   * Dispatches the next message. The agent answers with `answer`; an error stands for a connection that broke after sending. `justBefore` runs before
+   * the last look at what holds the message, `meanwhile` once it left.
+   */
+  const run = async (answer: JsonValue | Error, justBefore?: () => Promise<unknown>, meanwhile?: () => Promise<unknown>) => {
     const ran = await createCommandDispatcher({ ...options, gateway: { dispatch: async (_agent, _command, params, beforeSend) => {
       await justBefore?.();
       await beforeSend?.();
       delivered.push(params);
+      await meanwhile?.();
       if (answer instanceof Error) throw answer;
       return answer;
     } } }).runOne();

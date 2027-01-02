@@ -139,7 +139,9 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - A status of the agent that arrived after a newer one could replace the approval request that was open.
 - An agent that makes a new message ID whenever it is read replaced its own request every 15 seconds, so nobody could decide it. The same question is now the same request until the agent was sent a message, and the thread shows it once.
 - **Approvals of agents that give no times, or whole seconds, could stay closed.** If such an agent asked for a second approval, or for one after an answer got lost or within the same second, nothing opened, and whoever started the work could answer it. Taskbay now goes by what a read of the task shows.
-- An agent that uses its own message IDs again, for example one for every approval, could ask for an approval that nobody saw.
+- An agent that uses its own message IDs again, for example one for every approval, could ask for another action without anybody seeing it. Asking for the same action under the same ID still opens nothing new.
+- An earlier question of an agent that gives no times, delivered a second time or loaded with its history, could take the place of the present one until the next read. Loading the history now answers `409` with `task_changed` if the task changed meanwhile.
+- A message to a running task could stay **Delivered** for good though the agent had answered it, if the answer arrived by stream first.
 - An approval request could be closed when a reviewer who could not see its task tried to decide it. One from an agent with very long message IDs was never opened.
 - Trying a decision again after a server error no longer makes a second decision. Text typed for one version of an approval is not carried over to a newer one.
 - Quick replies and form answers go to the task that asked, not to the one chosen under **Send to**. **Try again** sends a message to the same task as the first time.

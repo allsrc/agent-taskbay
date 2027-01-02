@@ -11,6 +11,7 @@ import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { withJobEntityManager } from "../adapters/db/orm";
 import { systemActor } from "../application/ports/actor";
 import { accessFor } from "./access";
+import { lookAgain } from "./agent-approvals";
 import { createTaskObserver } from "./task-persistence";
 import { eventDigest } from "../application/services/event-identity";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
@@ -71,7 +72,13 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
           },
         })(event);
         return "stored";
-      } catch (error) { if (error instanceof ThrownAway) return error.known ? "known" : "outdated"; throw error; }
+      } catch (error) {
+        if (!(error instanceof ThrownAway)) throw error;
+        if (!error.known) return "outdated";
+        // Nothing is stored, so nothing looked at the question. By now it can be a new request: a message that named only the conversation was settled.
+        await withJobEntityManager((em) => em.transactional(async (transaction) => lookAgain(transaction, await accessFor(transaction, ACTOR), task.organizationId, task.id, options.store)), options.orm);
+        return "known";
+      }
     },
     // Automatic discovery: a task found on the agent is stored by no one in particular, under the same lease fence as any read.
     discover: async (cursor, event) => {
