@@ -80,7 +80,7 @@ export function loopFamilies(now = Date.now()): MetricFamily[] {
 
 /** Only the kinds of channel that a platform calls. */
 export function channelFamilies(): MetricFamily[] {
-  return [{ name: "taskbay_channel_requests_refused_total", help: "Requests to the address of a channel that did not prove that the platform sent them, by kind.", type: "counter",
+  return [{ name: "taskbay_channel_requests_refused_total", help: "Requests to the address of a channel that did not prove that the platform sent them, or came while the channel takes no presses, by kind.", type: "counter",
     samples: ["slack", "teams"].map((kind) => ({ labels: { kind }, value: refusedRequests(kind) })) }];
 }
 

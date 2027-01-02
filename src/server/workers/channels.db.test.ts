@@ -6,7 +6,7 @@ import type { ChannelRecord } from "../domain/channel-model";
 import { ALLOWED, channelEnvironment, channelWorld, type ChannelWorld } from "../runtime/channels/channels.test.support";
 import { ChannelList } from "../runtime/channels/list";
 import { createNotificationDelivery, createNotificationFanout } from "../runtime/notification-delivery";
-import { loopHeartbeats } from "../runtime/worker-report";
+import { loopHeartbeats, retryTotals } from "../runtime/worker-report";
 import { startChannelLoops } from "./channel-loops";
 import { startDeliveryLoop } from "./delivery-loop";
 import { startNotificationLoop } from "./notification-loop";
@@ -52,6 +52,13 @@ onEachDatabase("the loops of the channels", (open) => {
     await c.store.sql("update channels set state = 'closing', check_at = now()");
     await soon(async () => expect((await c.channelNow(slack.id)).state).toBe("off"));
   }, 40_000);
+
+  it("goes on with the next press when one could not be acted on, and counts that", async () => {
+    await c.open("slack"); const presses = [() => { throw new Error("no database"); }, () => true, () => { throw new Error("no database"); }, () => true]; let acted = 0;
+    const retries = () => new Map(retryTotals()).get("Presses in chats") ?? 0, before = retries();
+    start({ inbox: { runOne: async () => { const press = presses.shift(); if (!press) return false; const found = press(); acted++; return found; } } });
+    await soon(() => expect([presses.length, acted, retries() - before]).toEqual([0, 2, 2]));
+  });
 
   it("keeps a Slack that never answers away from mail, the webhook, the inbox and the presses", async () => {
     const received: string[] = [], receiver = createServer((request, response) => { received.push(String(request.headers["x-agent-taskbay-delivery"])); request.resume(); response.end("ok"); });
