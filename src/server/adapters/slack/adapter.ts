@@ -18,8 +18,8 @@ const PERSON = z.object({ user: z.object({ id: text, team_id: named, deleted: fl
 const CONVERSATION = z.object({ channel: z.object({ id: text }) });
 const POSTED = z.object({ channel: text, ts: text });
 
-/** Nobody was written to, so whatever Slack does not accept here is about the token or the app. */
-const aboutTheApp = (failed: Failed): Failed => ["later", "retry", "broken"].includes(failed.kind) ? failed : LOGIN_REFUSED;
+/** For a check. Nobody was written to, so whatever Slack does not accept here is about the token or the app, and the next check shows it as well. */
+const aboutTheApp = (failed: Failed): Failed => failed.kind === "broken" ? { ...failed, checkShows: true } : failed.kind === "later" || failed.kind === "retry" ? failed : LOGIN_REFUSED;
 
 async function check(call: Call, channel: OpenChannel, signal: AbortSignal): ReturnType<ChannelAdapter["check"]> {
   const login = await call(channel, "auth.test", {}, signal);

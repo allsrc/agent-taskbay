@@ -15,21 +15,23 @@ export const LOGIN_REFUSED: Failed = { kind: "broken", code: "login_refused", ch
 
 const WAIT: ReadonlySet<unknown> = new Set(["ratelimited", "rate_limited"]);
 /**
- * What the names of Slack's errors mean for us. Every other one, also one that Slack invents tomorrow, is a refusal of this one message: trying
- * again would be refused again, and the log has the name.
+ * What the names of Slack's errors mean for us. What Slack says about the app, the workspace or the network stops the channel, and its messages
+ * wait. Every other name, also one that Slack invents tomorrow, is a refusal of this one message: trying again would be refused again, and the
+ * log has the name. `access_denied` is one of those, because Slack explains it with the resource that the call named, and one person must not
+ * stop the channel for everybody. `check` names no person, so there it is about the app.
  */
 const MEANS: ReadonlyArray<readonly [Failed, readonly string[]]> = [
-  [NO_ANSWER, ["service_unavailable", "request_timeout", "internal_error", "fatal_error", "team_added_to_org", "org_login_required", "update_failed"]],
-  [LOGIN_REFUSED, ["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired", "not_allowed_token_type", "access_denied", "team_access_not_granted"]],
+  [NO_ANSWER, ["service_unavailable", "request_timeout", "internal_error", "fatal_error", "team_added_to_org", "org_login_required", "update_failed", "external_channel_migrating"]],
+  [LOGIN_REFUSED, ["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired", "not_allowed_token_type", "team_access_not_granted", "accesslimited", "two_factor_setup_required", "enterprise_is_restricted"]],
   [{ kind: "broken", code: "permission_missing", checkShows: true }, ["missing_scope"]],
-  // About the app or the workspace, and not about the person. A check writes no message, so it does not notice.
-  [{ kind: "broken", code: "permission_missing", checkShows: false }, ["messages_tab_disabled"]],
-  [{ kind: "broken", code: "posting_forbidden", checkShows: false }, ["restricted_action"]],
+  // About the app or the workspace, and not about the person. A check writes no message, so it may not notice.
+  [{ kind: "broken", code: "permission_missing", checkShows: false }, ["messages_tab_disabled", "no_permission"]],
+  [{ kind: "broken", code: "posting_forbidden", checkShows: false }, ["restricted_action", "ekm_access_denied", "message_limit_exceeded"]],
   // There may be another conversation with the same person by now, for example after the app was installed again.
   [{ kind: "moved" }, ["channel_not_found"]],
   [{ kind: "unreachable", code: "nobody_found" }, ["users_not_found", "user_not_found"]],
   [{ kind: "unreachable", code: "not_a_member" }, ["user_not_visible", "invalid_user_combination"]],
-  [{ kind: "unreachable", code: "person_gone" }, ["user_disabled", "is_archived"]],
+  [{ kind: "unreachable", code: "person_gone" }, ["user_disabled", "is_archived", "app_access_restricted"]],
   [{ kind: "refused", code: "message_gone" }, ["message_not_found", "cant_update_message", "edit_window_closed", "is_inactive"]],
   [{ kind: "refused", code: "too_large" }, ["msg_too_long", "msg_blocks_too_long"]],
 ];

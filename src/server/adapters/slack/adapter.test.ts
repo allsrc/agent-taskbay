@@ -32,13 +32,13 @@ describe("Slack", () => {
 
   const LOGIN: Failed = { kind: "broken", code: "login_refused", checkShows: true }, FAULT: Failed = { kind: "retry", code: "no_answer", mayHaveArrived: true };
   const ERRORS: Array<[Failed, string[]]> = [
-    [{ kind: "later", afterMs: 30_000 }, ["ratelimited", "rate_limited"]], [FAULT, ["service_unavailable", "request_timeout", "internal_error", "fatal_error", "team_added_to_org", "org_login_required", "update_failed"]],
-    [LOGIN, ["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired", "not_allowed_token_type", "access_denied", "team_access_not_granted"]], [{ kind: "broken", code: "permission_missing", checkShows: true }, ["missing_scope"]],
-    [{ kind: "broken", code: "permission_missing", checkShows: false }, ["messages_tab_disabled"]], [{ kind: "broken", code: "posting_forbidden", checkShows: false }, ["restricted_action"]], [{ kind: "moved" }, ["channel_not_found"]],
-    [{ kind: "unreachable", code: "person_gone" }, ["user_disabled", "is_archived"]], [{ kind: "unreachable", code: "not_a_member" }, ["user_not_visible", "invalid_user_combination"]], [{ kind: "unreachable", code: "nobody_found" }, ["user_not_found", "users_not_found"]],
+    [{ kind: "later", afterMs: 30_000 }, ["ratelimited", "rate_limited"]], [FAULT, ["service_unavailable", "request_timeout", "internal_error", "fatal_error", "team_added_to_org", "org_login_required", "update_failed", "external_channel_migrating"]],
+    [LOGIN, ["invalid_auth", "not_authed", "account_inactive", "token_revoked", "token_expired", "not_allowed_token_type", "team_access_not_granted", "accesslimited", "two_factor_setup_required", "enterprise_is_restricted"]], [{ kind: "broken", code: "permission_missing", checkShows: true }, ["missing_scope"]],
+    [{ kind: "broken", code: "permission_missing", checkShows: false }, ["messages_tab_disabled", "no_permission"]], [{ kind: "broken", code: "posting_forbidden", checkShows: false }, ["restricted_action", "ekm_access_denied", "message_limit_exceeded"]], [{ kind: "moved" }, ["channel_not_found"]],
+    [{ kind: "unreachable", code: "person_gone" }, ["user_disabled", "is_archived", "app_access_restricted"]], [{ kind: "unreachable", code: "not_a_member" }, ["user_not_visible", "invalid_user_combination"]], [{ kind: "unreachable", code: "nobody_found" }, ["user_not_found", "users_not_found"]],
     [{ kind: "refused", code: "message_gone" }, ["message_not_found", "cant_update_message", "edit_window_closed", "is_inactive"]], [{ kind: "refused", code: "too_large" }, ["msg_too_long", "msg_blocks_too_long"]],
-    // Our fault, or something that Slack invented since. The last ones are names that every object has.
-    [{ kind: "refused", code: "message_refused" }, ["invalid_blocks", "invalid_arguments", "ekm_access_denied", "something_new", "constructor", "__proto__"]],
+    // About one person or conversation, our fault, or something that Slack invented since. The last ones are names that every object has.
+    [{ kind: "refused", code: "message_refused" }, ["access_denied", "invalid_blocks", "invalid_arguments", "something_new", "constructor", "__proto__"]],
   ];
   it.each(ERRORS.flatMap(([expected, names]) => names.map((name) => [name, expected] as const)))("knows what %s means, and leaves the name in the log", async (name, expected) => {
     h.slack.next(200, JSON.stringify({ ok: false, error: name }));
@@ -81,7 +81,8 @@ describe("Slack", () => {
     expect(logged).toEqual(["[agent-taskbay] The app in Slack lacks the scopes im:write, users:read.email."]);
   });
   it("does not blame a person or a message when a check is refused", async () => {
-    for (const name of ["accesslimited", "user_not_found", "channel_not_found"]) { h.slack.next(200, JSON.stringify({ ok: false, error: name })); expect(await check(), name).toEqual(LOGIN); }
+    for (const name of ["access_denied", "something_new", "user_not_found", "channel_not_found"]) { h.slack.next(200, JSON.stringify({ ok: false, error: name })); expect(await check(), name).toEqual(LOGIN); }
+    for (const [name, code] of [["no_permission", "permission_missing"], ["ekm_access_denied", "posting_forbidden"]]) { h.slack.next(200, JSON.stringify({ ok: false, error: name })); expect(await check(), "a check has shown it").toEqual({ kind: "broken", code, checkShows: true }); }
     h.slack.bot = { id: "B0OTHER" };
     expect(await check(), "the app cannot be found").toEqual(LOGIN);
   });
