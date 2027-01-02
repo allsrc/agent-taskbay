@@ -4,6 +4,8 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
+import { taskTitle } from "@/shared/task-view";
+import type { TrackedTask } from "@/shared/task-types";
 
 const OUTPUT_CHOICES = ["text/plain", "text/markdown", "application/json", "application/pdf"];
 
@@ -15,34 +17,37 @@ export interface OptionsPanelProps {
   outputModes: string[];
   declaredOutputModes: string[];
   onOutputModes: (modes: string[]) => void;
-  tasks: Array<{ taskId: string }>;
+  tasks: Array<Pick<TrackedTask, "taskId" | "title" | "messages">>;
   refIds: string[];
   onRefIds: (ids: string[]) => void;
   /** Present when the agent's card declares more than one tenant. A conversation keeps the tenant it started with. */
   tenant?: { options: string[]; value: string; onChange: (tenant: string) => void; locked: boolean };
 }
 
+/** What a setting does, and its name in the protocol for people who match it to the wire panel. */
+const Name = ({ label, field }: { label: string; field: string }) => <span className="block text-xs font-semibold">{label} <span className="text-muted-foreground font-mono font-normal">{field}</span></span>;
+
 /** Per-request `SendMessageConfiguration`, applied to the next message only. */
 export function OptionsPanel(props: OptionsPanelProps) {
   const chip = (on: boolean) =>
-    cn("rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium transition-colors", on ? "border-brand bg-brand-soft text-foreground" : "border-border text-muted-foreground");
+    cn("rounded-md border px-2 py-0.5 font-mono text-[11px] font-medium transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50", on ? "border-brand bg-brand-soft text-foreground" : "border-border text-muted-foreground");
   return (
     <div className="flex flex-col gap-5">
       <label className="flex items-start gap-3">
-        <Switch checked={props.returnImmediately} onCheckedChange={props.onReturnImmediately} aria-label="returnImmediately" className="mt-0.5" />
+        <Switch checked={props.returnImmediately} onCheckedChange={props.onReturnImmediately} aria-label="Return immediately" className="mt-0.5" />
         <span>
-          <span className="block font-mono text-xs font-semibold">returnImmediately</span>
-          <span className="text-muted-foreground block text-xs">Get the Task as soon as it&apos;s created. For streaming agents, Taskbay then follows live task updates.</span>
+          <Name label="Return immediately" field="returnImmediately" />
+          <span className="text-muted-foreground block text-xs">Get the task back as soon as it is created, not when it is done. Taskbay then follows it.</span>
         </span>
       </label>
 
       <label className="flex flex-col gap-1.5">
-        <span className="font-mono text-xs font-semibold">historyLength</span>
-        <Input value={props.historyLength} onChange={(event) => props.onHistoryLength(event.target.value)} placeholder="unset (no limit)" inputMode="numeric" className="h-8 w-40 font-mono text-xs" />
+        <Name label="History length" field="historyLength" />
+        <Input value={props.historyLength} onChange={(event) => props.onHistoryLength(event.target.value)} placeholder="No limit" inputMode="numeric" className="h-8 w-40 font-mono text-xs" />
       </label>
 
       <div className="flex flex-col gap-1.5">
-        <span className="font-mono text-xs font-semibold">acceptedOutputModes</span>
+        <Name label="Accepted answers" field="acceptedOutputModes" />
         <div className="flex flex-wrap gap-1.5">
           {OUTPUT_CHOICES.map((mime) => {
             const on = props.outputModes.includes(mime);
@@ -60,12 +65,12 @@ export function OptionsPanel(props: OptionsPanelProps) {
             );
           })}
         </div>
-        <span className="text-muted-foreground text-xs">★ = declared by the Agent Card. Tap to override for this request.</span>
+        <span className="text-muted-foreground text-xs">★ is declared by the agent&apos;s card.</span>
       </div>
 
       {props.tenant && (
         <label className="flex flex-col gap-1.5">
-          <span className="font-mono text-xs font-semibold">tenant</span>
+          <Name label="Tenant" field="tenant" />
           <NativeSelect value={props.tenant.value} disabled={props.tenant.locked} onChange={(event) => props.tenant?.onChange(event.target.value)} aria-label="Tenant" className="w-56 font-mono text-xs">
             {[...new Set([props.tenant.value, ...props.tenant.options])].map((name) => <option key={name} value={name}>{name || "(default)"}</option>)}
           </NativeSelect>
@@ -77,7 +82,7 @@ export function OptionsPanel(props: OptionsPanelProps) {
 
       {props.tasks.length > 0 && (
         <div className="flex flex-col gap-1.5">
-          <span className="text-xs font-semibold">Build on earlier tasks <span className="text-muted-foreground font-mono font-normal">referenceTaskIds</span></span>
+          <Name label="Build on earlier tasks" field="referenceTaskIds" />
           <div className="flex flex-wrap gap-1.5">
             {props.tasks.map((task) => {
               const on = props.refIds.includes(task.taskId);
@@ -87,10 +92,10 @@ export function OptionsPanel(props: OptionsPanelProps) {
                   type="button"
                   aria-pressed={on}
                   onClick={() => props.onRefIds(on ? props.refIds.filter((id) => id !== task.taskId) : [...props.refIds, task.taskId])}
-                  className={chip(on)}
-                  title={`Task ${task.taskId}`}
+                  className={cn(chip(on), "max-w-full truncate font-sans")}
+                  title={`Task ID ${task.taskId}`}
                 >
-                  Task {task.taskId.slice(0, 8)}
+                  {taskTitle(task, 40)}
                 </button>
               );
             })}

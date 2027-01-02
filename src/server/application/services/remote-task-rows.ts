@@ -1,4 +1,5 @@
 import type { JsonValue } from "../../domain/persistence-model";
+import { TASK_STATES } from "../../domain/task-state";
 import { object } from "./task-projection";
 
 /** What a person sees when browsing an agent's tasks. Display data only: tracking re-reads the task from the agent. */
@@ -11,7 +12,7 @@ export interface RemoteTaskRow {
   snippet: string | null;
 }
 
-const STATES = ["TASK_STATE_SUBMITTED", "TASK_STATE_WORKING", "TASK_STATE_INPUT_REQUIRED", "TASK_STATE_AUTH_REQUIRED", "TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED", "TASK_STATE_UNSPECIFIED"];
+const STATES = [...TASK_STATES, "TASK_STATE_UNSPECIFIED"];
 export const SNIPPET_LIMIT = 120;
 const TITLE_LIMIT = 200;
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f‪-‮⁦-⁩]/g;

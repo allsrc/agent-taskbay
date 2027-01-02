@@ -4,11 +4,13 @@ import type { AgentRepository, TaskRepository } from "./persistence";
 export const SYNC_LEASE_MS = 15_000;
 /** Tries for the one-time read of a finished task before giving up and keeping what was received. */
 export const FINAL_READ_ATTEMPTS = 6;
-export const terminalTask = (state: string) => ["TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"].includes(state);
 export type CursorFinish = Pick<SyncCursorRecord, "status" | "availableAt" | "lastError" | "pageToken" | "lastSyncedAt">
   & Partial<Pick<SyncCursorRecord, "lastFullSweepAt" | "sweepStartedAt" | "sweepFound" | "sweepAfter">>;
 export interface SyncCursorRepository {
+  /** Makes sure that a stored task is read again until it is finished, also when its agent was gone for a while. */
   sync(task: TaskRecord, now: Date): Promise<void>;
+  /** Reads an agent that is back: its task list, and every task that was unfinished when it left. */
+  resume(organizationId: string, agentId: string, now: Date): Promise<void>;
   claim(owner: string, now: Date, until: Date): Promise<SyncCursorRecord | undefined>;
   renew(cursor: SyncCursorRecord, now: Date, until: Date): Promise<boolean>;
   finish(cursor: SyncCursorRecord, now: Date, changes: CursorFinish): Promise<boolean>;
@@ -31,9 +33,14 @@ export interface A2AReconciliationGateway {
   get(agent: AgentRecord, task: TaskRecord, signal: AbortSignal, historyLength?: number): Promise<JsonValue>;
   list(agent: AgentRecord, cursor: SyncCursorRecord, signal: AbortSignal, options?: ListOptions): Promise<{ tasks: JsonValue[]; nextPageToken: string; tenant?: string }>;
 }
+/**
+ * What became of a read. Only `stored` is stored. Of the others a concurrent update won, or what is stored is newer by the agent's own time:
+ * `known` agrees with what is stored, so what the agent wants is known all the same, and `outdated` teaches nothing.
+ */
+export type ReadOutcome = "stored" | "known" | "outdated";
 export interface ReconciliationSink {
-  /** Ingest under a task-version check and unexpired lease fence. False means a concurrent update won. */
-  ingest(cursor: SyncCursorRecord, task: TaskRecord, event: JsonValue): Promise<boolean>;
+  /** Ingest under a task-version check and unexpired lease fence, what a read that began at `readAt` brought. */
+  ingest(cursor: SyncCursorRecord, task: TaskRecord, event: JsonValue, readAt: Date): Promise<ReadOutcome>;
   /** Automatic discovery: store a task found on the agent. Fenced by the same lease. */
   discover?(cursor: SyncCursorRecord, event: JsonValue): Promise<boolean>;
   /** After a page: tell the audit trail what was found. */

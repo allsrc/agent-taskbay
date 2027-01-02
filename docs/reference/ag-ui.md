@@ -43,7 +43,7 @@ A JSON body (up to 16 MiB), a subset of AG-UI's `RunAgentInput`:
 | --- | --- | --- |
 | `threadId` | yes | 1 to 255 characters from letters, digits, `.`, `_`, `:`, `-`. Used as the A2A `contextId`. |
 | `runId` | yes | Same character rules. Part of the idempotency key. |
-| `messages` | yes | 1 to 1,000 messages. Only the **last** one is used and it must have `role: "user"`. Its `content` is a string or an array of parts; only `{ "type": "text" }` parts are accepted (other types are `400 AG-UI content part "<type>" is not supported; send text only.`). Its `id` becomes the A2A `messageId`. |
+| `messages` | yes | 1 to 1,000 messages. Only the **last** one is used and it must have `role: "user"`. Its `content` is a string or an array of parts; only `{ "type": "text" }` parts are accepted (other types are `400 AG-UI content part "<type>" is not supported; send text only.`). Its `id` becomes the A2A `messageId`, unless that ID [is already taken](http-api.md#message-ids) in the thread or starts with `decision-`: then the run sends the message under an ID of its own (`ag-ui-<runId>`). |
 | `resume` | no | Answers an open interrupt; see [Interrupts and resume](#interrupts-and-resume). At most 20 entries, exactly 1 accepted. |
 
 All other `RunAgentInput` fields (`tools`, `context`, `state`, `forwardedProps`, `parentRunId`, `protocolVersion`) are accepted and ignored ([#10](https://github.com/allsrc/agent-taskbay/issues/10)).
@@ -97,6 +97,7 @@ Terminal mapping:
 | `FAILED`, `REJECTED` | `RUN_ERROR`, `code` is the state name, `message` is the agent's last message text if any |
 | Not settled when the 50-second window ends | `RUN_ERROR`, `code: "run_timeout"` (the task keeps running) |
 | The task's subscription stopped with an error | `RUN_ERROR`, `code: "subscription_stopped"` |
+| Taskbay kept the message back after accepting it: an approval opened first, the answer to the person's message before it was lost, or the person lost access | `RUN_ERROR`, `code: "approval_open"`, `"approval_unknown"` or `"sender_not_permitted"`. Nothing was sent, and the same `runId` will not send it |
 | Storage or command failure after streaming began | `RUN_ERROR`, `code: "stream_unavailable"` (or `unsettled` for an unexpected state) |
 
 An interrupted run is never reported as success.
@@ -105,7 +106,7 @@ An interrupted run is never reported as success.
 
 An interrupt is `{ id: "task:<local task id>", reason, message, responseSchema?, metadata: { taskId, formExtension? } }`. `message` is the agent's question. When the agent advertises the
 [structured-form extension](extensions/structured-form.md) **and** the form validates, `responseSchema` is the form's JSON Schema and `metadata.formExtension` names the extension. Observed: with the card
-loaded through the catalog, the interrupt for the fixture's deploy form included `responseSchema` (an object schema with `environment` and `replicas`); before the card had been discovered it did not.
+stored, the interrupt for the fixture's deploy form included `responseSchema` (an object schema with `environment` and `replicas`); before a card was stored it did not.
 
 To answer, start the next run with a `resume` list holding **exactly one** entry:
 
@@ -125,11 +126,12 @@ To answer, start the next run with a `resume` list holding **exactly one** entry
 Refused before streaming: `404 Unknown interrupt.` (wrong agent, wrong thread, or an ID that is not `task:<uuid>`), `409 That interrupt is no longer open.` (the task is not waiting any more), `400` for more than one
 resume entry. Observed: answering the deploy interrupt moved the task to `COMPLETED` and the second run ended with `RUN_FINISHED` `success` after a `TEXT_MESSAGE_*` sequence ("Deploying 2 replica(s) to staging.").
 
-A resume is **not** an approval. It answers an agent's own question like the composer does. Approval requests are separate and are not yet exposed as interrupts ([#20](https://github.com/allsrc/agent-taskbay/issues/20)).
+A resume is **not** an approval. It answers an agent's own question like the composer does. Approval requests are separate and are not yet exposed as interrupts ([#20](https://github.com/allsrc/agent-taskbay/issues/20)). While one is open in the thread, new runs and `answered` are refused before streaming with `409`; `abandoned` still cancels the task.
 
 ## Idempotency, durability and timing
 
 - The idempotency key is a hash of agent, `threadId` and `runId`. Reusing a `runId` does not send a second message. Reusing it with different content is rejected by the same rule as the command API (`409`).
+- A new `runId` is a new message to the agent, also when it repeats the last user message with the same `id`.
 - A dropped client leaves the command and task running. The server stops streaming; query the task by ID (`GET /api/tasks/{id}`) or start a new run.
 - The stream watches committed state every 250 ms for up to 50 seconds, then ends with `run_timeout`. Long-running tasks therefore need follow-up reads ([#12](https://github.com/allsrc/agent-taskbay/issues/12)). There is no stream resumption; every reconnect is a new `POST` with a new `runId`.
 
@@ -140,7 +142,8 @@ A resume is **not** an approval. It answers an agent's own question like the com
 | `400` | Validation text, such as `threadId: Must be 1-255 letters, digits or . _ : -; messages: Too small: expected array to have >=1 items` |
 | `401`, `403`, `429` | Sign-in, role, grant, origin and rate-limit failures |
 | `404` | `The AG-UI adapter is not enabled.` / `Unknown agent.` / `Unknown interrupt.` |
-| `409` | `That interrupt is no longer open.` / idempotency conflict |
+| `409` | `That interrupt is no longer open.` / idempotency conflict / `error.kind` `approval_open` or `approval_unanswered`, with the approvals in `error.details` ([HTTP API](http-api.md#messages-that-wait-for-an-approval)) |
+| `503` | `The run could not be started. Try again with the same runId.` Taskbay itself failed, for example because the database was unavailable. The same `runId` never sends a second message |
 
 ## Limits
 

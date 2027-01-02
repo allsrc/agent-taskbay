@@ -14,6 +14,8 @@ const base = `http://127.0.0.1:${port}`;
 const env = { ...process.env, A2A_ALLOWED_AGENT_ORIGINS: "", A2A_AUTH_MODE: "development", A2A_ALLOW_DEVELOPMENT_AUTH: "true", A2A_COMMAND_WORKER_MODE: "embedded",
   A2A_DATABASE_PROFILE: "pglite", A2A_PGLITE_DATA_DIR: join(directory, "db"), A2A_ARTIFACT_DATA_DIR: join(directory, "artifacts"),
   A2A_DATA_DIR: directory, A2A_REGISTERED_AGENTS: "", A2A_ALLOW_PRIVATE_NETWORKS: "true", A2A_DECISION_SWEEP_MS: "300" };
+const deployForm = { title: "Deploy request", order: ["environment", "replicas"], schema: { type: "object", required: ["environment", "replicas"], properties: {
+  environment: { type: "string", title: "Environment", enum: ["staging", "production"] }, replicas: { type: "integer", minimum: 1, maximum: 10 } } } };
 const received = [];
 let fixturePort, app, log = "";
 
@@ -33,9 +35,10 @@ const fixture = createServer(async (request, response) => {
   }
   const message = rpc.params.message;
   received.push(message);
-  const approving = Boolean(message.taskId);
-  response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { task: { id: message.taskId ?? (message.parts?.[0]?.text?.includes("Third") ? "approval-task-3" : message.parts?.[0]?.text?.includes("Another") ? "approval-task-2" : "approval-task"), contextId: "approval-context",
-    status: { state: approving ? "TASK_STATE_COMPLETED" : "TASK_STATE_INPUT_REQUIRED", timestamp: approving ? "2026-10-05T00:00:02Z" : "2026-10-05T00:00:01Z" },
+  const approving = Boolean(message.taskId), third = !approving && message.parts?.[0]?.text?.includes("Third");
+  response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { task: { id: message.taskId ?? (third ? "approval-task-3" : message.parts?.[0]?.text?.includes("Another") ? "approval-task-2" : "approval-task"), contextId: "approval-context",
+    status: { state: approving ? "TASK_STATE_COMPLETED" : "TASK_STATE_INPUT_REQUIRED", timestamp: approving ? "2026-10-05T00:00:02Z" : "2026-10-05T00:00:01Z",
+      ...(third ? { message: { messageId: "which-deploy", role: "ROLE_AGENT", parts: [{ text: "What shall I deploy?" }, { data: deployForm, mediaType: "application/vnd.agent-taskbay.form+json" }] } } : {}) },
     history: [message] } } }));
 });
 
@@ -76,6 +79,11 @@ try {
   }, "task observed");
   const taskId = task.localId ?? task.id;
   assert.ok(taskId, JSON.stringify(task));
+  // Addresses that only point at another screen answer with a real redirect, so an old or shared link never shows an empty page.
+  for (const [from, to] of [["/", "/inbox"], ["/approvals", "/inbox?kind=approval&view=needs-input"], [`/inbox/approvals/${taskId}`, `/approvals/${taskId}`]]) {
+    const moved = await fetch(base + from, { redirect: "manual" });
+    assert.deepEqual([moved.status, moved.headers.get("location")], [307, to], from);
+  }
   const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
   const open = { taskId, requestKey: "http-open", title: "Approve cleanup", summary: "Agent wants to delete staging", risk: "high",
     action: { kind: "send_message", text: "Yes, delete staging" }, expiresAt, policy: { separationOfDuties: false } };
@@ -179,6 +187,14 @@ try {
   assert.equal(approvalEntry.data.revision, 2);
   assert.equal(approvalEntry.data.messageId, `decision-${decisionId}`);
   assert.equal(approvalEntry.taskId, taskId);
+  // Every entry says which agent, and the approval's delivery is told apart from what someone typed.
+  assert.deepEqual([approvalEntry.agentId, trail.agents[agent.id]], [agent.id, { name: "Approval fixture" }]);
+  const sent = (await call(`/api/audit?taskId=${taskId}&group=commands`)).body.entries;
+  assert.deepEqual(sent.map((entry) => [entry.kind, entry.data.decisionId, entry.data.delivery, entry.agentId, entry.surface]),
+    [["task.send.accepted", decisionId, "succeeded", agent.id, "web"], ["task.send.accepted", undefined, "succeeded", agent.id, "web"]]);
+  const spoken = (await call(`/api/tasks/${taskId}`)).body.task.messages.filter((message) => message.role === "user").map((message) => message.sender);
+  const operator = { userId: approvalEntry.actorUserId, name: "Local operator" };
+  assert.deepEqual(spoken, [operator, { ...operator, approvalId: id }]);
   const expiredEntry = trail.entries.find((entry) => entry.kind === "decision.expired" && entry.subjectId === brief.body.decision.id);
   assert.ok(expiredEntry && expiredEntry.actorUserId === null, "The worker's expiry is recorded as the system.");
   assert.ok(trail.entries.some((entry) => entry.kind === "decision.requested" && entry.subjectId === id));
@@ -195,7 +211,7 @@ try {
   assert.equal(csv.status, 200);
   assert.match(csv.headers.get("content-disposition"), /attachment/);
   assert.equal(csv.headers.get("x-content-type-options"), "nosniff");
-  assert.ok((await csv.text()).startsWith("time,kind,actor,task,subject,detail\r\n"));
+  assert.ok((await csv.text()).startsWith("time,kind,actor,task,subject,detail,agent,agent_id,task_title,surface\r\n"));
   for (const method of ["POST", "PUT", "DELETE", "PATCH"]) assert.ok([404, 405].includes((await call("/api/audit", { method, body: "{}" })).status), `${method} must not exist on the trail`);
 
   // Structured reply (ADR 0015 addendum): values for a pinned form are validated, edited by a reviewer, and sent as one JSON part
@@ -203,12 +219,12 @@ try {
   const third = await call(`/api/agents/${agent.id}/commands`, { method: "POST", headers: { "Idempotency-Key": "third-task" }, body: JSON.stringify({ text: "Third job" }) });
   assert.equal(third.status, 202);
   const thirdTask = await until(async () => (await call("/api/tasks")).body.tasks.find((candidate) => candidate.taskId === "approval-task-3" && candidate.state === "TASK_STATE_INPUT_REQUIRED"), "third task");
-  const deployForm = { title: "Deploy request", order: ["environment", "replicas"], schema: { type: "object", required: ["environment", "replicas"], properties: {
-    environment: { type: "string", title: "Environment", enum: ["staging", "production"] }, replicas: { type: "integer", minimum: 1, maximum: 10 } } } };
   const structuredOpen = { taskId: thirdTask.localId, requestKey: "structured", title: "Approve deploy", summary: "Agent asked for deployment parameters", risk: "high",
     action: { kind: "send_data", form: deployForm, values: { environment: "staging", replicas: 2 } }, expiresAt: new Date(Date.now() + 3_600_000).toISOString(), policy: { separationOfDuties: false } };
   assert.equal((await call("/api/decisions", { method: "POST", body: JSON.stringify({ ...structuredOpen, requestKey: "bad", action: { ...structuredOpen.action, values: { environment: "staging", replicas: 99 } } }) })).status, 400);
   assert.equal((await call("/api/decisions", { method: "POST", body: JSON.stringify({ ...structuredOpen, requestKey: "extra", action: { ...structuredOpen.action, values: { environment: "staging", replicas: 2, sneaky: 1 } } }) })).status, 400);
+  const turned = { ...deployForm, schema: { ...deployForm.schema, properties: { ...deployForm.schema.properties, environment: { ...deployForm.schema.properties.environment, enumNames: ["production", "staging"] } } } };
+  assert.equal((await call("/api/decisions", { method: "POST", body: JSON.stringify({ ...structuredOpen, requestKey: "own-names", action: { ...structuredOpen.action, form: turned } }) })).status, 400, "Nobody brings a form of their own");
   const structuredCreated = await call("/api/decisions", { method: "POST", body: JSON.stringify(structuredOpen) });
   assert.equal(structuredCreated.status, 201, structuredCreated.text);
   assert.equal(structuredCreated.body.decision.kind, "send_data");
@@ -218,8 +234,16 @@ try {
   assert.equal((await call(sDecide, { method: "POST", headers: { "Idempotency-Key": "form-edit" }, body: JSON.stringify({ outcome: "edit", expectedRevision: 1, rationale: "x",
     edit: { kind: "send_data", form: { ...deployForm, title: "Changed" }, values: { environment: "staging", replicas: 3 } } }) })).status, 422, "A reviewer cannot change the form");
   assert.equal(received.length, sBefore, "Refused edits send nothing");
-  const sApproved = await call(sDecide, { method: "POST", headers: { "Idempotency-Key": "structured-edit" }, body: JSON.stringify({ outcome: "edit", expectedRevision: 1, rationale: "Production with fewer replicas",
-    edit: { kind: "send_data", form: deployForm, values: { environment: "production", replicas: 3 } } }) });
+  // The edit names the question that the reviewer read, and is refused when the agent asks another one.
+  const { question } = (await call(`/api/decisions/${sid}`)).body;
+  assert.deepEqual({ ...question, mark: typeof question.mark }, { mark: "string", waiting: true, text: "What shall I deploy?", form: "Deploy request", other: false });
+  assert.equal((await call(`/api/tasks/${thirdTask.localId}`)).body.task.promptId, "which-deploy", "The task names the question whose form is taken");
+  const sEdit = { outcome: "edit", expectedRevision: 1, rationale: "Production with fewer replicas", edit: { kind: "send_data", form: deployForm, values: { environment: "production", replicas: 3 } } };
+  const stale = await call(sDecide, { method: "POST", headers: { "Idempotency-Key": "stale-question" }, body: JSON.stringify({ ...sEdit, question: "of-an-earlier-question" }) });
+  assert.equal(stale.status, 409, stale.text);
+  assert.match(stale.body.error.message, /asks something else now/);
+  assert.equal(received.length, sBefore, "Nothing is sent for it");
+  const sApproved = await call(sDecide, { method: "POST", headers: { "Idempotency-Key": "structured-edit" }, body: JSON.stringify({ ...sEdit, question: question.mark }) });
   assert.equal(sApproved.status, 201, sApproved.text);
   const sDetail = await until(async () => { const current = (await call(`/api/decisions/${sid}`)).body; return current?.executions?.[0]?.status === "succeeded" ? current : undefined; }, "structured execution");
   const sMessage = received.slice(sBefore).find((message) => message.taskId === "approval-task-3");

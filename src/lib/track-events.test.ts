@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyEvents } from "./track-events";
-import { MESSAGE_ONLY_STATE, type TrackedTask } from "../store/task-store";
+import { MESSAGE_ONLY_STATE, type TrackedTask } from "../shared/task-types";
 
 const shell = (): TrackedTask => ({
   taskId: "",

@@ -18,8 +18,8 @@ if (!process.env.A2A_SERVICE_FIXTURE_DIR) {
   } finally { await rm(directory, {recursive: true, force: true}); }
 } else {
   const {connectionForBinding} = await import("../src/server/adapters/a2a/agent-connection.ts");
-  const {executeOperation, discoverAgent} = await import("../src/lib/gateway.ts");
-  const {createSafeFetch, MAX_AGENT_RESPONSE_BYTES} = await import("../src/lib/safe-fetch.ts");
+  const {executeOperation, discoverAgent} = await import("../src/server/adapters/a2a/gateway.ts");
+  const {createSafeFetch, MAX_AGENT_RESPONSE_BYTES} = await import("../src/server/adapters/outbound-http/safe-fetch.ts");
   const {AgentCard, generateAgentCardSignature} = await import("@a2a-js/sdk");
   const {generateKeyPair, exportJWK} = await import("jose");
   const key = await readFile(join(process.env.A2A_SERVICE_FIXTURE_DIR, "key.pem"), "utf8");

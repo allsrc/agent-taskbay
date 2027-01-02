@@ -1,13 +1,15 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
-import { agentRegistry } from "@/lib/agent-registry";
-import { readJsonRequest } from "@/lib/request-guard";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
+import { agentRegistry } from "@/server/runtime/agent-registry";
+import type { PersonActor } from "@/server/application/ports/actor";
+import { readJsonRequest } from "@/server/http/request-guard";
 import { acceptCommand, waitForCommand, compatibilityCommandKey } from "@/server/runtime/commands";
-import { apiError } from "@/lib/api-response";
+import { apiError } from "@/server/http/api-response";
 import { CommandError } from "@/server/application/services/task-command";
 import { ensureTaskSubscription, readTaskFeed } from "@/server/runtime/subscriptions";
-import { observationPaused } from "@/server/application/services/subscription-state";
+import { observationPaused } from "@/server/domain/task-state";
 import { object } from "@/server/application/services/task-projection";
-import { extractSidebandEvents } from "@/server/sideband/decoder";
+import { sidebandExtensionUris } from "@/server/runtime/agent-extensions";
+import { extractSidebandEvents } from "@/shared/extensions/sideband-events";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -38,14 +40,14 @@ const encoder = new TextEncoder();
 const frame = (event: string, data: unknown) => encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
 
 /** Compatibility event view over committed state; workers own all remote streams. */
-async function handlePOST(request: Request, context: { params: Promise<{ agentId: string }> }) {
+async function handlePOST(request: Request, context: { params: Promise<{ agentId: string }> }, actor: PersonActor) {
   const { agentId } = await context.params;
-  const agent = await agentRegistry().get(agentId);
+  const agent = await agentRegistry().as(actor).get(agentId);
   if (!agent) return Response.json({ error: { message: "Unknown agent." } }, { status: 404 });
 
   let body: SendBody;
   try { body = await readJsonRequest<SendBody>(request); }
-  catch (error) { return Response.json({ error: { message: error instanceof Error ? error.message : "Invalid request JSON." } }, { status: 400 }); }
+  catch (error) { return apiError(error, 400); }
   if (!body || typeof body !== "object" || Array.isArray(body) || (body.resubscribe !== undefined && typeof body.resubscribe !== "boolean")) {
     return Response.json({ error: { message: "A valid send or subscription object is required." } }, { status: 400 });
   }
@@ -58,13 +60,13 @@ async function handlePOST(request: Request, context: { params: Promise<{ agentId
   let commandId: string | undefined;
   let localId: string | undefined;
   if (body.resubscribe) {
-    try { localId = await ensureTaskSubscription(agent.id, body.tenant ?? "", body.taskId!); }
+    try { localId = await ensureTaskSubscription(actor, agent.id, body.tenant ?? "", body.taskId!); }
     catch (error) { return apiError(error, 400); }
   } else {
     try {
       const input = { ...body };
       delete input.resubscribe;
-      const command = await acceptCommand(agent.id, input, request.headers.get("Idempotency-Key") ?? compatibilityCommandKey(agent.id, body.tenant, body.messageId));
+      const command = await acceptCommand(actor, agent.id, input, request.headers.get("Idempotency-Key") ?? compatibilityCommandKey(agent.id, body.tenant, body.messageId));
       commandId = command.id;
     } catch (error) { return apiError(error, 400); }
   }
@@ -76,14 +78,14 @@ async function handlePOST(request: Request, context: { params: Promise<{ agentId
       try {
         if (commandId) {
           emit("accepted", { commandId });
-          const command = await waitForCommand(commandId, request.signal);
+          const command = await waitForCommand(actor, commandId, request.signal);
           localId = (command.resultJson as { localId: string }).localId;
         }
         let cursor = 0;
         let version = -1;
         const deadline = Date.now() + 50_000;
         while (!disconnected && !request.signal.aborted && Date.now() < deadline) {
-          const { task, view, events, subscription } = await readTaskFeed(localId!, cursor);
+          const { task, view, events, subscription } = await readTaskFeed(actor, localId!, cursor);
           emit("persisted", { localId: task.id, taskId: task.remoteTaskId ?? task.id, tenant: task.tenant });
           if (version !== task.version) { emit("snapshot", view); version = task.version; }
           for (const event of events) {
@@ -94,7 +96,7 @@ async function handlePOST(request: Request, context: { params: Promise<{ agentId
             if (envelope.streamMetadata) emit("meta", { ...metadata, sessionId: event.sessionId, requestId: event.requestId });
             emit("a2a", value);
             for (const sideband of extractSidebandEvents(value, { sessionId, requestId,
-              negotiatedExtensions: Array.isArray(metadata.negotiatedExtensions) ? metadata.negotiatedExtensions as string[] : [] })) emit("sideband", sideband);
+              negotiatedExtensions: Array.isArray(metadata.negotiatedExtensions) ? metadata.negotiatedExtensions as string[] : [] }, sidebandExtensionUris())) emit("sideband", sideband);
           }
           // Drain every committed event before ending a paused/terminal view.
           if (events.length === 100) continue;
@@ -108,7 +110,7 @@ async function handlePOST(request: Request, context: { params: Promise<{ agentId
       } catch (error) {
         // A command the agent refused, or one with an uncertain outcome, reports its own fixed text and kind; anything else is a stream failure.
         const kind = error instanceof CommandError ? error.kind : undefined;
-        emit("error", { sessionId, requestId, commandId, ...(kind && error instanceof CommandError ? { kind, message: error.message } :
+        emit("error", { sessionId, requestId, commandId, ...(kind && error instanceof CommandError ? { kind, message: error.message, ...(error.details ? { details: error.details } : {}) } :
           { message: "Durable task stream unavailable; query task or command status before retrying." }) });
       } finally {
         if (!disconnected) controller.close();
@@ -127,4 +129,4 @@ async function handlePOST(request: Request, context: { params: Promise<{ agentId
   });
 }
 
-export const POST = authenticatedRoute("operate", handlePOST);
+export const POST = authenticatedRoute("operate", handlePOST, "web");

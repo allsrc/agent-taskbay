@@ -6,7 +6,7 @@ import path from "node:path";
 import { UniqueConstraintViolationException } from "@mikro-orm/core";
 import { describe, expect, it } from "vitest";
 
-import { bootstrapDefaultLocalOrganization } from "../../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import type {
   AgentRecord,
   OutboxMessageRecord,
@@ -16,6 +16,11 @@ import type {
 import type { DatabaseConfig } from "./config";
 import { bootstrapRuntimeDatabase, createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
+import { systemActor } from "../../application/ports/actor";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const fixedNow = new Date("2026-10-01T00:00:00.000Z");
 
@@ -103,7 +108,7 @@ async function verifyRepositoryContract(config: DatabaseConfig) {
     await orm.migrator.up();
 
     const entityManager = orm.em.fork({ clear: true, useContext: false });
-    const repositories = createPersistenceRepositories(entityManager);
+    const repositories = createPersistenceRepositories(entityManager, everything);
 
     const organizationId = randomUUID();
     const organization = await bootstrapDefaultLocalOrganization(
@@ -146,7 +151,7 @@ async function verifyRepositoryContract(config: DatabaseConfig) {
       useContext: false,
     });
     await expect(
-      createPersistenceRepositories(duplicateEntityManager).agents.insert(
+      createPersistenceRepositories(duplicateEntityManager, everything).agents.insert(
         agent(organization.id, { cardUrl: firstAgent.cardUrl }),
       ),
     ).rejects.toBeInstanceOf(UniqueConstraintViolationException);
@@ -207,7 +212,7 @@ async function verifyRepositoryContract(config: DatabaseConfig) {
       useContext: false,
     });
     await expect(
-      createPersistenceRepositories(duplicateTaskEntityManager).tasks.insert(
+      createPersistenceRepositories(duplicateTaskEntityManager, everything).tasks.insert(
         task(organization.id, firstAgent.id, { remoteTaskId }),
       ),
     ).rejects.toBeInstanceOf(UniqueConstraintViolationException);

@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { CommandFailureError } from "@/lib/command-failure";
 import { cancelOverHttp, initialRestart, outgoingFromParts, restartMessageId, restoreRestartAttachments, runRestart, type RestartProgress, type RestartSteps } from "@/lib/restart-task";
 import { externalizeBinary } from "@/server/application/services/protocol-archive";
-import { normalizeParts } from "@/lib/content";
+import { normalizeParts } from "@/shared/content";
 import type { ArtifactStore } from "@/server/application/ports/artifact-store";
 
 const refuse = (kind: string) => new CommandFailureError("agent said no", { kind });
@@ -60,6 +60,8 @@ describe("stop and restart with this instruction", () => {
     expect(restartMessageId("m1", first, { message: "connection lost" })).toBe(first);
     expect(restartMessageId("m1", first, { kind: "content_type_not_supported", message: "refused" })).not.toBe(first);
     expect(restartMessageId("m1", first, { kind: "dispatch_failed", message: "never sent" })).not.toBe(first);
+    // A command that Taskbay held back stays rejected, so sending it again needs a new one.
+    expect(restartMessageId("m1", first, { kind: "approval_open", message: "held" })).not.toBe(first);
   });
 
   it("cancels, checks the task is canceled, then starts the new task", async () => {

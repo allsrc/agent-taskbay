@@ -1,11 +1,15 @@
+import { CloudOff, RotateCw } from "lucide-react";
+import { EmptyState } from "@/components/a2a/primitives";
 import { Container, PageHeader } from "@/components/patterns/layout";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /**
  * Scrolling region of a screen. On a phone the document scrolls (so the top bar can collapse its title and the
- * tab bar stays put); from `md` up the screen fills the viewport and this region scrolls on its own.
+ * tab bar stays put); from `md` up the screen fills the viewport and this region scrolls on its own. It is positioned, so
+ * visually hidden labels inside it scroll with it instead of stretching the document into a second scrollbar.
  */
-export const scrollRegion = "md:min-h-0 md:flex-1 md:overflow-auto";
+export const scrollRegion = "relative md:min-h-0 md:flex-1 md:overflow-auto";
 
 /** A full page: scroll region, width-limited container and the design system's page header. */
 export function Page({
@@ -46,6 +50,15 @@ export function Page({
         {children}
       </Container>
     </div>
+  );
+}
+
+/** A screen whose data could not be read. That says nothing about whether the thing exists, so it never says "not found". */
+export function ScreenFailed({ title, error, onRetry }: { title: string; error?: string; onRetry: () => void }) {
+  return (
+    <EmptyState icon={CloudOff} heading="h1" title={title} action={<Button variant="outline" onClick={onRetry}><RotateCw /> Try again</Button>}>
+      <span role="alert">{error}</span>
+    </EmptyState>
   );
 }
 

@@ -1,7 +1,9 @@
+import { terminalTask, waitingTask } from "./task-state";
+
 /** Actionable events people are told about. Each is raised in the transaction that causes it. */
 export type NotificationKind =
   | "approval.requested" | "approval.revised" | "approval.assigned" | "approval.decided"
-  | "approval.expiring" | "approval.expired" | "approval.superseded"
+  | "approval.expiring" | "approval.expired" | "approval.superseded" | "approval.not_sent"
   | "task.assigned" | "task.escalated" | "task.needs_input" | "task.finished" | "task.failed"
   | "test";
 
@@ -15,7 +17,7 @@ export interface NotificationEvent {
   actorUserId?: string | null;
   fromMembershipId?: string | null;
   toMembershipId?: string | null;
-  /** approve | reject | edit | request_changes for decisions; auth | input for needs_input. */
+  /** approve | reject | edit | request_changes for decisions; auth | input for needs_input; for not_sent, why it was held back. */
   detail?: string;
 }
 
@@ -46,3 +48,16 @@ export interface NotificationRecipientRecord {
 
 /** One inbox row: a notification as seen by one recipient. */
 export interface InboxItem extends NotificationRecord { recipientId: string; readAt: Date | null }
+
+/**
+ * Whether what a notification asked its reader for is done: the approval request is closed, or the agent no longer waits for a person, also
+ * after an approved text that was not sent. A task
+ * that was assigned or escalated asks its owner for more than one answer, so that is done when the task is finished or no longer the reader's.
+ * A test asks for nothing.
+ */
+export function notificationResolved(kind: NotificationKind, now: { requestOpen: boolean; taskState: string | null; owned: boolean }): boolean {
+  if (kind.startsWith("approval.") && kind !== "approval.not_sent") return !now.requestOpen;
+  if (kind === "test" || now.taskState === null) return false;
+  if (kind === "task.needs_input" || kind === "approval.not_sent") return !waitingTask(now.taskState);
+  return terminalTask(now.taskState) || ((kind === "task.assigned" || kind === "task.escalated") && !now.owned);
+}

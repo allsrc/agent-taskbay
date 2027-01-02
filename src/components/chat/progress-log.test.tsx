@@ -1,7 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { ActivityLog, ArtifactCard, ProgressLog, UserBubble } from "@/components/chat/timeline";
-import type { ThreadMessage } from "@/store/task-store";
+import type { ThreadMessage } from "@/shared/task-types";
 
 const update = (id: string, text: string) => ({ id, role: "agent", fromStatus: true, parts: [{ id: `${id}-p`, kind: "text", value: text, mediaType: "text/plain" }] }) as unknown as ThreadMessage;
 const statusData = (id: string, value: Record<string, unknown>) => ({

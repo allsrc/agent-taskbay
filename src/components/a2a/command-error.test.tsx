@@ -14,10 +14,26 @@ describe("CommandError", () => {
     expect(html).not.toContain("Remote said");
   });
 
+  it("says to try again after a lost answer only when the server reads the task again, and otherwise what helps", () => {
+    const lost = (details?: Record<string, unknown>) => render({ failure: { kind: "approval_unknown", message: hostile, details } });
+    expect(lost({ readAgain: true })).toContain("Try again in a minute");
+    for (const html of [lost({ readAgain: false }), lost()]) {
+      expect(html).toContain("Start a new conversation, or ask someone else who can work with the agent to write here.");
+      expect(html).not.toContain("minute");
+    }
+  });
+
+  it("says when nobody is left who may answer, instead of sending the person to someone else", () => {
+    const html = (request: Record<string, unknown>) => render({ failure: { kind: "approval_unanswered", message: hostile, details: { requests: [{ id: "a" }, { id: "b", ...request }] } } });
+    expect(html({ nobodyLeft: true })).toContain("and nobody was left who may answer. Cancel the task and start a new conversation, or have an administrator give somebody else access to the agent.");
+    expect(html({})).toContain("so someone else had to answer.");
+    for (const details of [undefined, { requests: "none" }, { requests: [null] }]) expect(render({ failure: { kind: "approval_unanswered", message: "m", details } })).toContain("so someone else had to answer.");
+  });
+
   it("covers every kind the API can return", () => {
     for (const kind of ["task_not_found", "task_not_cancelable", "push_not_supported", "unsupported_operation", "content_type_not_supported", "extended_card_not_configured",
       "extension_required", "version_not_supported", "invalid_request", "task_terminal", "uncertain", "whole_agent_required", "discovery_disabled", "listing_unsupported",
-      "agent_unavailable", "agent_response_invalid", "task_not_found_on_agent", "unknown_agent"]) expect(COMMAND_ERROR_COPY[kind], kind).toBeDefined();
+      "agent_unavailable", "agent_response_invalid", "task_not_found_on_agent", "unknown_agent", "approval_open", "approval_unanswered", "approval_unknown", "sender_not_permitted", "message_id_used", "idempotency_key_used"]) expect(COMMAND_ERROR_COPY[kind], kind).toBeDefined();
   });
 
   it("uses the message, as plain text, only when Taskbay has no words for the failure", () => {
@@ -46,6 +62,22 @@ describe("CommandError", () => {
     for (const kind of ["task_not_found", "task_not_cancelable", "task_terminal"]) expect(render({ failure: { kind, message: "m" }, onRetry: () => undefined })).not.toContain("Try again");
   });
 
+  it("leads to the approval that is in the way, when the server named one", () => {
+    const details = { kind: "approval_open", hidden: 0, requests: [{ id: "a/1", title: hostile }] };
+    const html = render({ failure: { kind: "approval_open", message: "m", details } });
+    expect(html).toContain('href="/approvals/a%2F1"');
+    expect(html).not.toContain("Remote said");
+    expect(html).not.toContain("Try again");
+    expect(render({ failure: { kind: "approval_unanswered", message: "m", details } })).toContain("Open approval");
+    // Once the approval is out of the way, the message can be sent again.
+    const again = render({ failure: { kind: "approval_open", message: "m", details }, onRetry: () => undefined });
+    expect(again).toContain("Open approval");
+    expect(again).toContain("Try again");
+    // A message held after it was accepted says why, without naming the approval.
+    expect(render({ failure: { kind: "approval_open", message: "m" } })).not.toContain("<a ");
+    expect(render({ failure: { kind: "invalid_request", message: "m", details } })).not.toContain("<a ");
+  });
+
   it("uses a danger tone for blocking problems and an info tone for finished states", () => {
     expect(COMMAND_ERROR_COPY.extension_required.tone).toBe("danger");
     expect(COMMAND_ERROR_COPY.task_terminal.tone).toBe("info");
@@ -57,6 +89,8 @@ describe("canResend", () => {
   it("offers a resend only when the agent certainly never got the message", () => {
     expect(canResend({ kind: "dispatch_failed" })).toBe(true);
     expect(canResend({ kind: "agent_unavailable" })).toBe(true);
+    expect(canResend({ kind: "approval_open" })).toBe(true);
+    expect(canResend({ kind: "sender_not_permitted" })).toBe(false);
     expect(canResend({ kind: "uncertain" })).toBe(false);
     expect(canResend({ kind: "invalid_request" })).toBe(false);
     expect(canResend({})).toBe(false);

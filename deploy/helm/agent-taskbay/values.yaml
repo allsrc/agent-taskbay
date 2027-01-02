@@ -12,14 +12,19 @@ image:
   pullPolicy: IfNotPresent
 imagePullSecrets: []
 
-# Non-secret settings, rendered into a ConfigMap shared by every pod. Values must be strings.
+# Non-secret settings, rendered into a ConfigMap shared by every pod. Values must be strings; an empty one is left out.
 config:
   A2A_TENANCY: "single"
   A2A_AUTH_MODE: "oidc"
   A2A_AUTH_ORIGIN: ""             # the exact HTTPS origin browsers use, for example https://taskbay.example.com
   A2A_OIDC_ISSUER: ""
   A2A_OIDC_CLIENT_ID: ""
+  A2A_OIDC_CLIENT_AUTH: ""        # client_secret_post (default) or client_secret_basic, which Okta applications expect by default
   A2A_AUTH_ORGANIZATION_SLUG: ""
+  # May people approve work they had a part in? allow or deny; unset is deny with OIDC. If only one person uses this installation,
+  # set allow, or that person can only reject and cancel.
+  A2A_APPROVAL_SELF_REVIEW: ""
+  A2A_STREAM_CONCURRENCY: ""      # task streams one worker pod keeps open at once, 1 to 512 (default 8)
   A2A_ALLOWED_AGENT_ORIGINS: ""   # exact agent origins, comma-separated
   A2A_VAULT_ACTIVE_KEY: ""
 

@@ -6,10 +6,10 @@ import { describe, expect, it } from "vitest";
 import { createDatabaseOrm } from "./orm";
 import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
-import { createGrant } from "./security-repository";
-import { withPrincipal } from "../auth/principal-context";
+import { createGrant } from "./grant-repository";
 import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
 import { createProjectionRebuilder } from "../../runtime/projection-rebuild";
 import { refreshTaskHistory } from "../../runtime/task-history";
@@ -29,11 +29,11 @@ async function contract(config: DatabaseConfig, directory: string) {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
     const store = new FilesystemArtifactStore(join(directory, "artifacts"));
-    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://agent.test/card");
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
     const foreign = await createPersistenceRepositories(orm.em.fork()).organizations.getOrCreate({ id: randomUUID(), slug: "foreign", name: "Foreign", createdAt: new Date(), updatedAt: new Date() });
-    const person = (subject: string, role: "admin" | "operator" | "viewer", organizationId = org.id) => provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, organizationId, displayName: subject, role });
+    const person = async (subject: string, role: "admin" | "operator" | "viewer", organizationId = org.id) => personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject, organizationId, displayName: subject, role }), "web");
     const admin = await person("admin", "admin");
     const whole = await person("whole", "operator");
     const skillScoped = await person("skill", "operator");
@@ -61,8 +61,8 @@ async function contract(config: DatabaseConfig, directory: string) {
       return remote.get(task.remoteTaskId!)!;
     } };
     const options = { orm, gateway: gateway as never, store };
-    const refresh = (who: typeof admin, id: string, input: { historyLength?: number } = {}) => withPrincipal(who, () => refreshTaskHistory(id, input, options));
-    const detail = (who: typeof admin, id: string) => withPrincipal(who, () => withTaskQueries((queries, organizationId) => queries.detail(organizationId, id), orm));
+    const refresh = (who: typeof admin, id: string, input: { historyLength?: number } = {}) => refreshTaskHistory(who, id, input, options);
+    const detail = (who: typeof admin, id: string) => withTaskQueries(who, (queries, organizationId) => queries.detail(organizationId, id), orm);
     expect((await detail(admin, live.localId))!.messages.map((item) => item.id)).toEqual(["u0", "a1", "u2"]);
     const ledger = (id: string) => orm.em.fork().count(TaskEventEntity, { taskId: id });
 

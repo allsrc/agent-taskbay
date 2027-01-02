@@ -6,11 +6,13 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createDatabaseOrm } from "./orm";
 import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
 import { OutboxMessageEntity, SecurityAuditEntity, SubscriptionEntity, SyncCursorEntity, TaskEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { createReconciliationWorker } from "../../runtime/reconciliation";
+import { createTaskObserver } from "../../runtime/task-persistence";
 import { changeAgentSettings } from "../../runtime/agent-settings";
 import { ensureAutomaticDiscoveryCursors } from "../../runtime/discovery-cursors";
 import { ListTasksUnsupported, type A2AReconciliationGateway, type ListOptions } from "../../application/ports/reconciliation";
@@ -46,10 +48,10 @@ async function contract(config: DatabaseConfig, directory: string) {
   try {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
-    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://agent.test/card");
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
-    const admin = await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "admin", role: "admin" });
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "admin", role: "admin" }), "web");
     const store = new FilesystemArtifactStore(join(directory, "artifacts"));
     const remote = fakeAgent();
     const worker = () => createReconciliationWorker({ orm, store, gateway: remote.gateway });
@@ -65,7 +67,7 @@ async function contract(config: DatabaseConfig, directory: string) {
       }
     };
     const discovered = () => orm.em.fork().count(TaskEntity, { origin: "discovered" });
-    const audits = async (action: string) => orm.em.fork().count(SecurityAuditEntity, { action, targetId: agent.id });
+    const audits = async (action: string) => orm.em.fork().count(SecurityAuditEntity, { action, targetId: agent.id, agentId: agent.id });
     const notifications = async () => (await orm.em.fork().find(OutboxMessageEntity, { topic: NOTIFICATION_TOPIC })).length;
 
     // Browse only (the default): the sweep never stores anything it did not already know.
@@ -136,6 +138,16 @@ async function contract(config: DatabaseConfig, directory: string) {
     await sweep();
     expect(await orm.em.fork().count(TaskEntity, {})).toBe(before);
 
+    // A card may not name every tenant. The same number in another conversation is then another task, and in the same one it is stored already.
+    const under = (tenant: string, id: string, contextId: string) => createTaskObserver({ organizationId: org.id, agentId: agent.id, tenant, sessionId: "send", requestId: id, source: "command_response" }, { orm, store })({ task: { id, contextId, status: { state: "TASK_STATE_WORKING" } } });
+    await under("blue", "7", "ctx-of-blue"); await under("blue", "8", "ctx-8");
+    await orm.em.fork().nativeUpdate(SyncCursorEntity, { resourceKey: { $ne: "" } }, { availableAt: new Date(Date.now() + 600_000) });
+    remote.tasks.clear(); remote.tasks.set("7", entry("7", "INPUT_REQUIRED", 0, { contextId: "ctx-of-none", tenant: "" })); remote.tasks.set("8", entry("8", "INPUT_REQUIRED", 0, { tenant: "" }));
+    await sweep();
+    const rows = async (remoteTaskId: string) => (await orm.em.fork().find(TaskEntity, { remoteTaskId }, { orderBy: { tenant: "asc" } })).map((row) => [row.tenant, row.remoteContextId, row.state]);
+    expect(await rows("7")).toEqual([["", "ctx-of-none", "TASK_STATE_INPUT_REQUIRED"], ["blue", "ctx-of-blue", "TASK_STATE_WORKING"]]);
+    expect((await rows("8")).map(([tenant]) => tenant)).toEqual(["blue"]);
+
     // An agent that cannot list tasks is marked, and the worker carries on.
     remote.setUnsupported(true);
     await sweep();
@@ -156,10 +168,10 @@ async function limits(config: DatabaseConfig, directory: string) {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
     process.env.A2A_TASK_DISCOVERY = "auto";
-    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://big.test/card");
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
-    const admin = await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "admin", role: "admin" });
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "admin", role: "admin" }), "web");
     await changeAgentSettings(admin, agent.id, { taskDiscovery: "auto" }, orm);
     const store = new FilesystemArtifactStore(join(directory, "artifacts"));
     const remote = fakeAgent();
@@ -190,7 +202,7 @@ async function limits(config: DatabaseConfig, directory: string) {
     const paused = await createPersistenceRepositories(orm.em.fork()).agents.findById(org.id, agent.id);
     expect(paused!.taskDiscoveryPausedReason).toBe("Reached the limit of 5,000 discovered tasks.");
     expect(await orm.em.fork().count(TaskEntity, { remoteTaskId: "one-more" })).toBe(0);
-    expect(await orm.em.fork().count(SecurityAuditEntity, { action: "task.discovery.paused", targetId: agent.id })).toBe(1);
+    expect(await orm.em.fork().find(SecurityAuditEntity, { action: "task.discovery.paused", targetId: agent.id })).toMatchObject([{ agentId: agent.id, actorType: "system", dataJson: { reason: "reconciliation" } }]);
     remote.asked.length = 0;
     await sweep();
     expect(remote.asked.at(-1)?.options).toBeUndefined();

@@ -1,16 +1,15 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
-import { apiError } from "@/lib/api-response";
-import { requirePrincipal } from "@/server/runtime/decisions";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
+import { apiError } from "@/server/http/api-response";
+import type { PersonActor } from "@/server/application/ports/actor";
 import { auditView, createAuditService, parseAuditQuery } from "@/server/runtime/audit";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-async function handleGET(request: Request) {
+async function handleGET(request: Request, _context: unknown, actor: PersonActor) {
   try {
-    const principal = requirePrincipal();
-    const page = await createAuditService().page(principal, parseAuditQuery(new URL(request.url).searchParams));
-    return Response.json(auditView(page, principal), { headers: { "Cache-Control": "no-store" } });
+    const page = await createAuditService().page(actor, parseAuditQuery(new URL(request.url).searchParams));
+    return Response.json(auditView(page, actor), { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return apiError(error, 400); }
 }
 
-export const GET = authenticatedRoute("read", handleGET);
+export const GET = authenticatedRoute("read", handleGET, "web");

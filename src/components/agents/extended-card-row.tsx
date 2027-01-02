@@ -3,7 +3,9 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Pill } from "@/components/patterns/status";
-import type { ExtendedCardView } from "@/lib/extended-card";
+import { apiFetch } from "@/lib/api-fetch";
+import { formatDateTime } from "@/lib/format-time";
+import type { ExtendedCardView } from "@/shared/extended-card";
 
 export function ExtendedCardStatus({ advertised, admin, card, busy, unavailable, failed, onFetch }: {
   advertised: boolean; admin: boolean; card?: ExtendedCardView; busy: boolean; unavailable: boolean; failed: boolean; onFetch: () => void;
@@ -12,7 +14,7 @@ export function ExtendedCardStatus({ advertised, admin, card, busy, unavailable,
     <span>Extended card</span>
     <div className="flex flex-wrap items-center gap-2" aria-live="polite">
       {failed ? <Pill tone="danger">Fetch failed</Pill> : unavailable ? <span>Not configured on this agent</span> :
-        card ? <span className="text-muted-foreground">Fetched <time dateTime={card.fetchedAt}>{new Date(card.fetchedAt).toLocaleString()}</time></span> :
+        card ? <span className="text-muted-foreground">Fetched <time dateTime={card.fetchedAt}>{formatDateTime(card.fetchedAt)}</time></span> :
           <Pill tone="neutral">{advertised ? "Available" : "Not advertised"}</Pill>}
       {admin && advertised && <Button size="sm" variant="outline" onClick={onFetch} disabled={busy}>
         {busy ? "Fetching…" : failed ? "Retry" : card ? "Refresh" : "Fetch"}
@@ -30,9 +32,7 @@ export function ExtendedCardRow({ agentId, advertised, admin, card, onChanged }:
     if (busy) return;
     setBusy(true);
     try {
-      const response = await fetch(`/api/agents/${agentId}/extended-card/refresh`, { method: "POST" });
-      const body = await response.json();
-      if (!response.ok) throw new Error("Fetch failed");
+      const body = await apiFetch<{ available?: boolean }>(`/api/agents/${encodeURIComponent(agentId)}/extended-card/refresh`, { method: "POST" });
       setOutcome(body.available === false ? "unavailable" : "ready");
       if (body.available !== false) await onChanged();
     } catch { setOutcome("failed"); }

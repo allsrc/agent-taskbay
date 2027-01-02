@@ -95,9 +95,9 @@ The `automation` card is a sample agent that already has tasks another system st
 | Agent catalog | Connect agents by Agent Card URL. Taskbay discovers their skills, interfaces and security schemes, and shows discovery errors and card signature status. |
 | Tasks started elsewhere | Browse an agent’s tasks live and track the ones you need to answer, steer or cancel. Automatic discovery is opt-in and bounded. See [the guide](docs/guides/find-and-steer-tasks-started-elsewhere.md). |
 | Durable tasks | Every command is saved before it is sent. Each task is followed by stream, push callback and polling, so work continues with no browser open and after a restart. |
-| Selective human decisions | Agents ask for input or approval when they need a person. Approvals execute against the exact reviewed revision, once, with expiry and separation of duties on by default. |
+| Selective human decisions | Agents ask for input or approval when they need a person. Approvals execute against the exact reviewed revision, once, and expire. An open approval holds its conversation. With real sign-in, nobody approves work they caused unless you allow it. |
 | Ownership and escalation | Claim and assign tasks, set due times, escalate overdue work, and work from one inbox across agents and teams. |
-| Audit trail | An append-only record of decisions, revisions, rationales, ownership changes and security-relevant actions. |
+| Audit trail | An append-only record of decisions, revisions, rationales, messages, ownership changes and security-relevant actions, with the person, the agent and the task. |
 | Notifications | An in-app inbox, plus one optional signed webhook per deployment. |
 | Safe rich content | Text, Markdown, JSON, CSV, images, audio, video, PDF and files are rendered by fixed code. Agent-supplied code and markup are never run. Optional structured forms, approval requests and a subset of A2UI. |
 | Access control | OIDC sign-in; `admin`, `operator` and `viewer` roles; teams; grants per agent and per skill; encrypted agent credentials; an outbound origin allowlist. |
@@ -125,13 +125,16 @@ Each row is explained, with its limits, in [Concepts](docs/concepts/overview.md)
   One organization per deployment; artifacts are stored on the local filesystem, in S3 or in Azure Blob Storage. See [Production deployment](docs/guides/production-deployment.md).
 - **Service credentials only.** Agents are reached with credentials an administrator stores; per-user delegated OAuth is not built
   ([#1](https://github.com/allsrc/agent-taskbay/issues/1)).
-- **An approval is a record, not a lock.** A plain reply can still bypass an open approval request
+- **With real sign-in, an approval needs a second person.** Nobody can approve work they caused. If you work alone with OIDC sign-in, set
+  `A2A_APPROVAL_SELF_REVIEW=allow` ([If you work alone](docs/guides/approvals-and-ownership.md#if-you-work-alone)). Local mode needs nothing.
+- **Nothing requires an approval by itself.** The agent or a person has to ask for one
   ([#16](https://github.com/allsrc/agent-taskbay/issues/16)), and Taskbay proves what was approved and sent, not what the agent then did.
 - **No gRPC.** Agents that only offer gRPC are rejected.
 - **The AG-UI adapter is experimental** and off by default: text-only input, same-origin clients only, not verified against a real
   AG-UI client ([AG-UI adapter](docs/reference/ag-ui.md)).
 - **No saved views, search or bulk triage** yet ([#5](https://github.com/allsrc/agent-taskbay/issues/5)).
-- **Tested versions are narrow.** CI runs Node.js 22.19 and PostgreSQL 18 on Linux. macOS, Windows and browser support are not verified.
+- **Tested versions are narrow.** CI runs Node.js 22.19 and PostgreSQL 18 on Linux. On macOS and Windows it runs lint, unit tests and the build, for information
+  only. There is no automated browser test. Sign-in is tested with a real Keycloak; Entra ID, Okta and Google only with test data.
 
 It is also not an agent framework, an orchestrator, a protocol test bench or a workflow designer. The full table of supported and
 unsupported behavior is in [Compatibility and limitations](docs/reference/compatibility.md).
@@ -204,7 +207,7 @@ pip install "git+https://github.com/allsrc/agent-taskbay.git#subdirectory=sdk/py
 | --- | --- |
 | Protocol | A2A client (1.0, and 0.3 cards the gateway can read). Not an agent framework. |
 | Hosting | Your machine, or your PostgreSQL deployment. Local mode uses no account. The application does not send telemetry. |
-| Approvals | `input-required` plus an approval-request data part. The decision is bound to one revision and its digest. Separation of duties is on by default. `auth-required` means the agent needs credentials, not a human approval. |
+| Approvals | `input-required` plus an approval-request data part. The decision is bound to one revision and its digest. With real sign-in, separation of duties is on unless you turn it off; local mode has one person and leaves it off. `auth-required` means the agent needs credentials, not a human approval. |
 | Record | Append-only audit trail, enforced by database triggers. That is immutability in the database, not cryptographic tamper evidence. |
 | Content | Text, Markdown, JSON, CSV, and archived images, audio, video, and PDF. Agent-supplied code is not run. |
 
@@ -237,7 +240,7 @@ workers for a team ([containers](docs/guides/container-deployment.md)). Your dat
 
 A hosted version is planned on the same core. It is not available, and nothing in this repository depends on it. The data model is
 already scoped by organization, but each deployment serves one organization today; the [deployment model](docs/concepts/deployment-model.md)
-explains how that is chosen and what serving several would take. Published images, tested multiple replicas and object storage are listed under Planned in [Status and roadmap](docs/project/status-and-roadmap.md).
+explains how that is chosen and what serving several would take. Published images and tested multiple replicas are listed under Planned in [Status and roadmap](docs/project/status-and-roadmap.md).
 
 ## Acknowledgements and license
 

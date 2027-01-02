@@ -11,12 +11,17 @@ import type { JsonValue } from "../../domain/persistence-model";
 import type { DurableTaskView } from "../../../shared/task-types";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { systemActor } from "../../application/ports/actor";
 import { SubscriptionEntity, SyncCursorEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { createReconciliationWorker } from "../../runtime/reconciliation";
 import { createSubscriptionWorker } from "../../runtime/subscriptions";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const chunk = (id: string, text: string): JsonValue =>
   ({ artifactUpdate: { taskId: id, contextId: "context", append: true, artifact: { artifactId: "a", parts: [{ text }] } } });
@@ -31,9 +36,9 @@ async function contract(config: DatabaseConfig, directory: string) {
   try {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
-    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://chunks.example.test/card");
-    const ports = () => createPersistenceRepositories(orm.em.fork());
+    const ports = () => createPersistenceRepositories(orm.em.fork(), everything);
     const org = (await ports().organizations.findBySlug("local"))!;
     const stream = (connectionId = randomUUID()) => createTaskObserver({ organizationId: org.id, agentId: agent.id, tenant: "",
       sessionId: randomUUID(), requestId: randomUUID(), source: "stream" }, { orm, store, connectionId });

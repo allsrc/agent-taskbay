@@ -1,21 +1,21 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
-import { apiError } from "@/lib/api-response";
-import { readJsonRequest } from "@/lib/request-guard";
-import { requirePrincipal } from "@/server/runtime/decisions";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
+import { apiError } from "@/server/http/api-response";
+import { readJsonRequest } from "@/server/http/request-guard";
+import type { PersonActor } from "@/server/application/ports/actor";
 import { createWorkflowService, listPolicies, parseWorkflowBody, policySchema, policyView } from "@/server/runtime/workflow";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-async function handleGET() {
-  try { return Response.json(await listPolicies(), { headers: { "Cache-Control": "no-store" } }); }
+async function handleGET(_request: Request, _context: unknown, actor: PersonActor) {
+  try { return Response.json(await listPolicies(actor), { headers: { "Cache-Control": "no-store" } }); }
   catch (error) { return apiError(error, 400); }
 }
-async function handlePUT(request: Request) {
+async function handlePUT(request: Request, _context: unknown, actor: PersonActor) {
   try {
-    const policy = await createWorkflowService().setPolicy(requirePrincipal(), parseWorkflowBody(policySchema, await readJsonRequest(request)));
+    const policy = await createWorkflowService().setPolicy(actor, parseWorkflowBody(policySchema, await readJsonRequest(request)));
     return Response.json({ policy: policyView(policy) }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) { return apiError(error, 400); }
 }
 
-export const GET = authenticatedRoute("administer", handleGET);
-export const PUT = authenticatedRoute("administer", handlePUT);
+export const GET = authenticatedRoute("administer", handleGET, "web");
+export const PUT = authenticatedRoute("administer", handlePUT, "web");

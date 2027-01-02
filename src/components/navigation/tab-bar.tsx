@@ -1,21 +1,22 @@
 "use client"
 
-import { Suspense } from "react"
+import type { Route } from "next"
 import Link from "next/link"
-import { usePathname } from "next/navigation"
+import type { LucideIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 
-import { isActive, type NavItem } from "@/lib/navigation"
-
-export type TabBarItem = (NavItem | { title: string; icon: NavItem["icon"]; onSelect: () => void; href?: undefined }) & {
+export type TabBarItem = {
+  title: string
+  icon: LucideIcon
+  /** The screen that is open belongs to this tab. */
+  active: boolean
   /** A count (or `true` for a dot) shown on the icon, for unread or pending items. */
   badge?: number | boolean
-}
+  /** What a count counts, read after the number: "items need you". */
+  badgeLabel?: string
+} & ({ href: Route; onSelect?: undefined } | { href?: undefined; /** Opens a sheet instead of a screen. */ onSelect: () => void })
 
-/**
- * Native-style bottom tab bar for phones. Shared by the public site and the
- * app, so moving between them never changes the navigation model.
- */
+/** Native-style bottom tab bar for phones. */
 export function TabBar({ items, className }: { items: TabBarItem[]; className?: string }) {
   return (
     <nav
@@ -24,22 +25,16 @@ export function TabBar({ items, className }: { items: TabBarItem[]; className?: 
       style={{ viewTransitionName: "tab-bar" }}
       className={cn("fixed inset-x-0 bottom-0 z-40 border-t bg-background/90 pb-safe backdrop-blur-xl backdrop-saturate-150 md:hidden", className)}
     >
-      <Suspense fallback={<Tabs items={items} pathname={null} />}>
-        <ActiveTabs items={items} />
-      </Suspense>
+      <Tabs items={items} />
     </nav>
   )
 }
 
-function ActiveTabs({ items }: { items: TabBarItem[] }) {
-  return <Tabs items={items} pathname={usePathname()} />
-}
-
-function Tabs({ items, pathname }: { items: TabBarItem[]; pathname: string | null }) {
+function Tabs({ items }: { items: TabBarItem[] }) {
   return (
     <ul className="grid" style={{ gridTemplateColumns: `repeat(${items.length}, minmax(0, 1fr))` }}>
       {items.map((item) => {
-        const active = item.href !== undefined && pathname !== null && isActive(pathname, item)
+        const { active } = item
         const inner = (
           <>
             <span
@@ -51,11 +46,13 @@ function Tabs({ items, pathname }: { items: TabBarItem[]; pathname: string | nul
               <item.icon className={cn("size-[19px] transition-transform", active && "scale-105")} strokeWidth={active ? 2.25 : 2} />
               {item.badge ? (
                 <span
+                  role="img"
                   className={cn(
-                    "absolute top-0.5 right-3 flex items-center justify-center rounded-full bg-brand font-mono text-[10px] leading-none font-semibold text-brand-foreground",
-                    item.badge === true ? "size-2" : "h-4 min-w-4 px-1"
+                    "absolute top-0 flex items-center justify-center rounded-full bg-brand-strong font-mono text-[10px] leading-none font-semibold text-brand-foreground",
+                    // A count grows to the right, so it never covers the icon.
+                    item.badge === true ? "right-3 size-2" : "left-[calc(50%+4px)] h-4 min-w-4 px-1"
                   )}
-                  aria-label={typeof item.badge === "number" ? `${item.badge} new` : "New"}
+                  aria-label={typeof item.badge === "number" ? `${item.badge} ${item.badgeLabel ?? "new"}` : "New"}
                 >
                   {typeof item.badge === "number" ? (item.badge > 99 ? "99+" : item.badge) : null}
                 </span>
@@ -65,7 +62,7 @@ function Tabs({ items, pathname }: { items: TabBarItem[]; pathname: string | nul
           </>
         )
         const cls = cn(
-          "flex h-[3.75rem] w-full flex-col items-center justify-center gap-1 text-muted-foreground outline-none transition-colors active:text-foreground focus-visible:text-foreground",
+          "flex h-[3.75rem] w-full flex-col items-center justify-center gap-1 text-muted-foreground outline-none transition-colors active:text-foreground focus-visible:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50 focus-visible:ring-inset",
           active && "text-foreground"
         )
         return (
@@ -75,7 +72,7 @@ function Tabs({ items, pathname }: { items: TabBarItem[]; pathname: string | nul
                 {inner}
               </Link>
             ) : (
-              <button type="button" onClick={item.onSelect} className={cls}>
+              <button type="button" onClick={item.onSelect} aria-haspopup="dialog" aria-current={active ? "true" : undefined} className={cls}>
                 {inner}
               </button>
             )}

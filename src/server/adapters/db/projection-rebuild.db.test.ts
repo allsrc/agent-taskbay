@@ -7,14 +7,20 @@ import type { DatabaseConfig } from "./config";
 import type { ArtifactStore } from "../../application/ports/artifact-store";
 import type { JsonValue } from "../../domain/persistence-model";
 import { createDatabaseOrm } from "./orm";
+import { provisionIdentity } from "./identity-repository";
 import { createPersistenceRepositories } from "./repositories";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { TaskEntity, TaskEventEntity, MessageProjectionEntity, ArtifactProjectionEntity, TaskProjectionEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
 import { createProjectionRebuilder } from "../../runtime/projection-rebuild";
 import { eventDigest } from "../../application/services/event-identity";
 import { externalizeBinary } from "../../application/services/protocol-archive";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const status = (id: string, state = "WORKING", timestamp?: string): JsonValue => ({ task: { id, contextId: "context", status: { state: `TASK_STATE_${state}`, ...(timestamp ? { timestamp } : {}) } } });
 const artifact = (id: string, text: string, append = true, lastChunk = false): JsonValue => ({ artifactUpdate: { taskId: id, artifact: { artifactId: "tokens", parts: [{ text }] }, append, lastChunk } });
@@ -26,9 +32,10 @@ async function contract(config: DatabaseConfig, directory: string) {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
     // A task stored before projections existed: legacy content, original binary archive and immutable ledger identity.
-    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://projection.example.test/card");
-    const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
+    const org = (await createPersistenceRepositories(orm.em.fork(), everything).organizations.findBySlug("local"))!;
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     const legacyId = randomUUID();
     const raw: JsonValue = { task: { id: "legacy", contextId: "context", status: { state: "TASK_STATE_INPUT_REQUIRED", timestamp: "2026-10-03T00:00:00Z",
       message: { messageId: "question", role: "ROLE_AGENT", parts: [{ text: "Continue?" }] } }, artifacts: [{ artifactId: "file", parts: [{ raw: "aGVsbG8=", mediaType: "text/plain" }] }] } };
@@ -38,11 +45,11 @@ async function contract(config: DatabaseConfig, directory: string) {
       [legacyId, org.id, agent.id, JSON.stringify(legacyView), new Date(legacyView.createdAt), new Date(legacyView.updatedAt)]);
     await orm.em.getConnection().execute(`insert into task_events (id, organization_id, agent_id, task_id, source, event_kind, received_at, remote_timestamp, source_key, payload_digest, payload_json, projection_version) values (?, ?, ?, ?, 'stream', 'task', ?, ?, 'legacy', ?, ?, 1)`,
       [randomUUID(), org.id, agent.id, legacyId, new Date(legacyView.createdAt), new Date(legacyView.createdAt), eventDigest(raw), JSON.stringify(safe)]);
-    const ports = () => createPersistenceRepositories(orm.em.fork());
+    const ports = () => createPersistenceRepositories(orm.em.fork(), everything);
     // Operational revisions and caller-specific detail fields are not part of the rebuilt content.
     const read = async (id: string = legacyId, organizationId: string = org.id) => {
-      const view = await withTaskQueries((queries) => queries.detail(organizationId, id), orm);
-      if (view) { delete view.version; delete view.contextSiblings; delete view.steering; delete view.related; delete view.canOperate; delete view.cancelable; }
+      const view = await withTaskQueries(admin, (queries) => queries.detail(organizationId, id), orm);
+      if (view) { delete view.version; delete view.contextSiblings; delete view.steering; delete view.related; delete view.canOperate; delete view.cancelable; delete view.promptId; }
       return view;
     };
     expect(await read()).toMatchObject({ messages: [], artifacts: [] });
@@ -82,7 +89,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const pending = createProjectionRebuilder({ orm, store: slowStore }).rebuild(org.id, legacyId);
     await entered;
     expect(await read()).toEqual(rebuilt);
-    await createTaskObserver({ agentId: agent.id, sessionId: "new", requestId: "new" }, { orm, store })(status("legacy", "COMPLETED", "2026-10-03T00:00:02Z"));
+    await createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: "new", requestId: "new" }, { orm, store })(status("legacy", "COMPLETED", "2026-10-03T00:00:02Z"));
     release();
     expect(await pending).toMatchObject({ state: "TASK_STATE_COMPLETED" });
     const beforeFailure = await read();
@@ -94,7 +101,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     // Cross-source duplicate appends, distinct same-byte occurrences, stale
     // snapshots and authoritative replacement assembly.
     const observe = (id: string, source: "stream" | "webhook" | "reconcile" = "stream", tenant = "", selected = agent.id) => createTaskObserver({
-      agentId: selected, tenant, source, sessionId: randomUUID(), requestId: randomUUID(),
+      organizationId: org.id, agentId: selected, tenant, source, sessionId: randomUUID(), requestId: randomUUID(),
     }, { orm, store });
     const writer = observe("shared");
     const shared = await writer(status("shared", "WORKING", "2026-10-03T00:00:01Z"));
@@ -131,15 +138,15 @@ async function contract(config: DatabaseConfig, directory: string) {
     await expect(rebuilder().rebuild(org.id, noEvents.id)).rejects.toThrow("without retained protocol events");
     expect(await ports().tasks.findById(org.id, noEvents.id)).toMatchObject({ projectionVersion: 1 });
     // Upload archive restoration also handles the original unwrapped Message.
-    const upload = await createTaskObserver({ agentId: agent.id, sessionId: "upload", requestId: "upload",
+    const upload = await createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: "upload", requestId: "upload",
       userMessage: { messageId: "upload", role: "ROLE_USER", parts: [{ raw: "aGVsbG8=" }] },
     }, { orm, store })(status("upload"));
     expect(await rebuilder().rebuild(org.id, upload.localId)).toEqual(await read(upload.localId));
     // A failure during replacement rolls back normalized rows and active pointer.
     const beforeRollback = await read(shared.localId);
     await expect(orm.em.fork().transactional(async (tx) => {
-      const task = (await createPersistenceRepositories(tx).tasks.findById(org.id, shared.localId))!;
-      await createPersistenceRepositories(tx).tasks.saveProjection({ ...task, contentJson: { ...final, messages: [] } as unknown as JsonValue });
+      const task = (await createPersistenceRepositories(tx, everything).tasks.findById(org.id, shared.localId))!;
+      await createPersistenceRepositories(tx, everything).tasks.saveProjection({ ...task, contentJson: { ...final, messages: [] } as unknown as JsonValue });
       throw new Error("interrupted activation");
     })).rejects.toThrow("interrupted activation");
     expect(await read(shared.localId)).toEqual(beforeRollback);

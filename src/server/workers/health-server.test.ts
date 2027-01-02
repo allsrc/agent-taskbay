@@ -2,7 +2,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 
 import { createWorkerHealthServer, startWorkerHealthServer } from "./health-server";
-import { endHeartbeat, heartbeat, stalledLoops } from "./report";
+import { endHeartbeat, heartbeat, stalledLoops } from "../runtime/worker-report";
 
 const servers: { close(): void }[] = [];
 afterEach(() => { for (const server of servers.splice(0)) server.close(); });

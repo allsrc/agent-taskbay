@@ -4,7 +4,6 @@ import { loadAuthConfig } from "./config";
 import { OidcIdentityAdapter, opaqueToken, tokenHash, sealFlow, openFlow, safeReturnTo, type LoginFlow } from "./oidc";
 import { authorize } from "../../application/services/authorization";
 import type { Principal } from "../../application/ports/identity";
-import { withPrincipal, currentPrincipal } from "./principal-context";
 
 const environment = { NODE_ENV: "production", A2A_AUTH_MODE: "oidc", A2A_OIDC_ISSUER: "https://idp.example.test",
   A2A_OIDC_CLIENT_ID: "console", A2A_OIDC_CLIENT_SECRET: "server-secret", A2A_AUTH_ORIGIN: "https://console.example.test",
@@ -29,8 +28,17 @@ describe("SEC-001 Plane A library adapters", () => {
     expect(await openFlow(sealed, key)).toEqual(flow);
     await expect(openFlow(sealed, Buffer.alloc(32))).rejects.toThrow();
     await expect(openFlow(sealed.slice(0, -8) + "tampered", key)).rejects.toThrow();
-    for (const path of ["https://evil.test", "//evil.test", "/\\evil", "/%2f%2fevil", "/\nevil", "/%0d%0aevil"]) expect(safeReturnTo(path)).toBe("/tasks");
+    for (const path of ["https://evil.test", "//evil.test", "/\\evil", "/%2f%2fevil", "/\nevil", "/%0d%0aevil", "/.//evil.test", "/x/..//evil.test"]) expect(safeReturnTo(path)).toBe("/tasks");
     expect(safeReturnTo("/tasks?filter=active")).toBe("/tasks?filter=active");
+    // An encoded slash is a trick in a path and ordinary text in a query.
+    expect(safeReturnTo("/tasks?context=a%2Fb%5Cc")).toBe("/tasks?context=a%2Fb%5Cc");
+    // Signing in ends on a page: not on JSON, and not on the start of the next sign-in.
+    for (const path of ["/api/auth/login?returnTo=/tasks", "/x/../api/auth/login", "/%2e/api/tasks", "/sign-in?reason=denied", "/api", `/${"a".repeat(2048)}`]) expect(safeReturnTo(path)).toBe("/tasks");
+    expect(safeReturnTo("/apiary")).toBe("/apiary");
+    // The result goes into a header, which cannot hold other alphabets. Checking it twice changes nothing.
+    const encoded = "/tasks?q=%E6%97%A5%E6%9C%AC#%C3%A9";
+    expect(safeReturnTo("/tasks?q=日本#é")).toBe(encoded); expect(safeReturnTo(encoded)).toBe(encoded);
+    expect(safeReturnTo(`/tasks?q=${"日".repeat(300)}`)).toBe("/tasks");
     const token = opaqueToken();
     expect(token).toHaveLength(43); expect(tokenHash(token)).toHaveLength(64); expect(tokenHash(token)).not.toBe(token);
   });
@@ -85,11 +93,5 @@ describe("SEC-004 organization role baseline", () => {
     expect(() => authorize({ ...principal, role: "operator" }, "operate")).not.toThrow();
     expect(() => authorize({ ...principal, role: "operator" }, "administer")).toThrow();
     expect(() => authorize({ ...principal, role: "admin" }, "administer")).not.toThrow();
-  });
-  it("isolates simultaneous requests without retaining an actor in a global mutable field", async () => {
-    const results = await Promise.all(["one", "two"].map((organizationId) => withPrincipal({ ...principal, organizationId }, async () => {
-      await Promise.resolve(); return currentPrincipal()?.organizationId;
-    })));
-    expect(results).toEqual(["one", "two"]); expect(currentPrincipal()).toBeUndefined();
   });
 });

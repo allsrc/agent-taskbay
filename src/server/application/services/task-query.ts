@@ -1,23 +1,31 @@
-import type { DurableTaskView } from "../../../shared/task-types";
+import type { DurableTaskView, ThreadMessage } from "../../../shared/task-types";
 import type { AgentRepository, TaskListQuery, TaskRepository } from "../ports/persistence";
-import type { TaskRecord } from "../../domain/persistence-model";
+import type { AgentRecord, TaskRecord } from "../../domain/persistence-model";
 import type { TaskOrigin } from "../../domain/discovery-mode";
 import { encodeTaskCursor } from "../../domain/task-cursor";
+import { messageSender } from "./message-sender";
 import { object } from "./task-projection";
 import { readSteering, type SteeringSources } from "./steering";
-import { terminalTask } from "../ports/reconciliation";
+import { terminalTask } from "../../domain/task-state";
 import type { TaskLinkRepository } from "../ports/task-links";
+import type { TaskPeople } from "../ports/task-people";
+
+/** What a view can say beyond the task itself. Each part that is left out is missing from the view. */
+export interface TaskQuerySources {
+  /** Who sent each message, and who tracked a task. */
+  people?: TaskPeople;
+  /** Where the steering outcome of messages sent to a working task is read from. */
+  steering?: SteeringSources;
+  links?: TaskLinkRepository;
+  canOperate?: (task: TaskRecord) => boolean;
+}
 
 export class TaskQueryService {
-  /** `names` resolves people for display (who tracked a task); without it that field is left out. */
-  constructor(private readonly tasks: TaskRepository, private readonly agents: AgentRepository, private readonly names?: (userIds: string[]) => Promise<Record<string, string>>,
-    /** Where the steering outcome of messages sent to a working task is read from; without it `detail` leaves `steering` out. */
-    private readonly steering?: SteeringSources, private readonly links?: TaskLinkRepository, private readonly canOperate?: (task: TaskRecord) => boolean) {}
+  constructor(private readonly tasks: TaskRepository, private readonly agents: AgentRepository, private readonly sources: TaskQuerySources = {}) {}
 
   async contentPage(organizationId: string, limit = 100, after?: string) {
     const rows = await this.tasks.listContentPage(organizationId, limit + 1, after);
-    const tasks: DurableTaskView[] = [];
-    for (const row of rows.slice(0, limit)) tasks.push(await this.view(organizationId, row));
+    const tasks = await this.views(organizationId, rows.slice(0, limit));
     return { tasks, next: rows.length > limit ? tasks.at(-1)!.localId : null };
   }
 
@@ -49,12 +57,13 @@ export class TaskQueryService {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(localId)) return undefined;
     const task = await this.tasks.findById(organizationId, localId);
     if (!task) return undefined;
-    const view = await this.view(organizationId, task);
-    view.canOperate = this.canOperate?.(task) ?? false;
+    const { people, steering, links, canOperate } = this.sources;
+    const [view] = await this.views(organizationId, [task]);
+    view.canOperate = canOperate?.(task) ?? false;
     view.cancelable = task.kind === "task" && !task.terminalAt && !terminalTask(task.state);
     if (task.origin === "discovered") {
-      const people = task.trackedByUserId && this.names ? await this.names([task.trackedByUserId]) : {};
-      view.trackedBy = task.trackedByUserId && people[task.trackedByUserId] ? { userId: task.trackedByUserId, name: people[task.trackedByUserId] } : null;
+      const names = task.trackedByUserId && people ? await people.names(organizationId, [task.trackedByUserId]) : {};
+      view.trackedBy = task.trackedByUserId && names[task.trackedByUserId] ? { userId: task.trackedByUserId, name: names[task.trackedByUserId] } : null;
     }
     if (task.remoteContextId) {
       // Same visibility rules as the list: the repository applies the caller's access filter.
@@ -63,13 +72,38 @@ export class TaskQueryService {
       });
       view.contextSiblings = siblings.map((sibling) => ({ localId: sibling.id, taskId: sibling.remoteTaskId ?? sibling.id, state: sibling.state, title: sibling.title ?? undefined, updatedAt: sibling.updatedAt.toISOString() }));
     } else view.contextSiblings = [];
-    if (this.steering) view.steering = await readSteering(task, this.steering);
-    if (this.links) view.related = await this.links.findRelated(organizationId, task.id);
+    const prompt = await this.tasks.latestPrompt(task);
+    if (prompt) view.promptId = prompt.id;
+    if (steering) view.steering = await readSteering(task, { ...steering, people });
+    if (links) view.related = await links.findRelated(organizationId, task.id);
     return view;
   }
 
-  private async view(organizationId: string, task: TaskRecord): Promise<DurableTaskView> {
-    const agent = await this.agents.findById(organizationId, task.agentId);
+  /** Every read of content goes through here, so a message has the same sender on a page, in a task and in a stream. */
+  private async views(organizationId: string, tasks: readonly TaskRecord[]): Promise<DurableTaskView[]> {
+    const agents = new Map<string, AgentRecord | undefined>();
+    for (const { agentId } of tasks) if (!agents.has(agentId)) agents.set(agentId, await this.agents.findById(organizationId, agentId));
+    const views: DurableTaskView[] = [];
+    for (const task of tasks) views.push(await this.view(organizationId, task, agents.get(task.agentId)));
+    return this.withSenders(organizationId, views);
+  }
+
+  /** Two queries, however many tasks there are. */
+  private async withSenders(organizationId: string, views: DurableTaskView[]): Promise<DurableTaskView[]> {
+    const { people } = this.sources;
+    if (!people) return views;
+    const sent = views.flatMap((view) => view.messages.filter((message) => message.role === "user").map((message) => ({ taskId: view.localId, messageId: message.id })));
+    const authors = await people.authors(organizationId, sent);
+    const names = await people.names(organizationId, [...new Set(authors.flatMap(({ userId }) => userId ?? []))]);
+    const senders = new Map(authors.map(({ taskId, messageId, userId, approvalId }) => [JSON.stringify([taskId, messageId]),
+      { ...messageSender(userId, names), ...(approvalId ? { approvalId } : {}) }]));
+    return views.map((view) => ({ ...view, messages: view.messages.map((message): ThreadMessage => {
+      const sender = message.role === "user" ? senders.get(JSON.stringify([view.localId, message.id])) : undefined;
+      return sender ? { ...message, sender } : message;
+    }) }));
+  }
+
+  private async view(organizationId: string, task: TaskRecord, agent: AgentRecord | undefined): Promise<DurableTaskView> {
     const view = {
       taskId: task.remoteTaskId ?? task.id, agentId: task.agentId, agentName: agent?.nickname || agent?.displayName || "Agent",
       kind: task.kind === "message" ? "message" : "task", state: task.state,

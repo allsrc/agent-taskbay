@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { StateChip } from "@/components/a2a/primitives";
 import { buildSequence, type RowTone, type SequenceRow, type WireEntry } from "@/lib/wire-sequence";
+import { formatDateTime } from "@/lib/format-time";
 import { cn } from "@/lib/utils";
 
 export type { WireEntry };
@@ -19,6 +20,9 @@ const DOT: Record<RowTone, string> = {
 
 const seconds = (ms: number) => (ms < 1000 ? `+${ms}ms` : `+${(ms / 1000).toFixed(1)}s`);
 
+const route = (from: SequenceRow["from"], agentName: string) =>
+  ({ you: `You → ${agentName}`, agent: `${agentName} → You`, taskbay: "Taskbay → You" })[from];
+
 function Row({ row, agentName }: { row: SequenceRow; agentName: string }) {
   const [open, setOpen] = useState(false);
   return (
@@ -28,16 +32,17 @@ function Row({ row, agentName }: { row: SequenceRow; agentName: string }) {
         type="button"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
-        className="hover:bg-accent/60 flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors"
+        className="hover:bg-accent/60 focus-visible:ring-ring/50 flex w-full items-start gap-2 rounded-lg px-2 py-1.5 text-left transition-colors outline-none focus-visible:ring-3"
       >
         <ChevronRight className={cn("text-muted-foreground mt-1 size-3 shrink-0 transition-transform", open && "rotate-90")} />
         <div className="min-w-0 flex-1">
           <div className="text-muted-foreground flex items-center gap-1.5 font-mono text-[10px]">
-            <span>{row.dir === "out" ? `You → ${agentName}` : `${agentName} → You`}</span>
-            <span className="ml-auto">{row.dir === "out" ? "t0" : seconds(row.offset)}</span>
+            <span>{route(row.from, agentName)}</span>
+            <span className="ml-auto">{row.dir === "out" ? "start" : seconds(row.offset)}</span>
           </div>
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-mono text-[13px] font-semibold">{row.label}</span>
+            {row.dir === "out" && <span className="text-muted-foreground text-[11px]" title="What this page asked Taskbay to send. Taskbay adds the settings and credentials of the connection.">as composed</span>}
             {row.state && <StateChip state={row.state} />}
             {row.count > 1 && <span className="text-muted-foreground font-mono text-[11px]">× {row.count} chunks</span>}
           </div>
@@ -80,11 +85,11 @@ export function SequencePanel({ entries, agentName }: { entries: WireEntry[]; ag
     <div className="flex flex-col gap-5">
       {turns.map((turn) => (
         <section key={turn.turn}>
-          <h3 className="label-mono mb-2 flex items-center gap-2">
+          <h2 className="label-mono mb-2 flex items-center gap-2">
             <span className="bg-secondary rounded px-1.5 py-0.5 normal-case">#{turn.turn}</span>
             {turn.title}
-            <span className="ml-auto normal-case">{new Date(turn.startedAt).toLocaleTimeString()}</span>
-          </h3>
+            <span className="ml-auto normal-case">{formatDateTime(new Date(turn.startedAt).toISOString())}</span>
+          </h2>
           <ol className="before:bg-border relative flex flex-col before:absolute before:top-3 before:bottom-3 before:left-[4px] before:w-px">
             {turn.rows.map((row) => (
               <Row key={row.id} row={row} agentName={agentName} />

@@ -20,7 +20,7 @@ the repository's own CI runs; nothing here is a claim about other versions or en
 | Component | Version | Source |
 | --- | --- | --- |
 | Node.js | `>=22.19.0` (the only version CI runs: `22.19.0`) | `engines` in `package.json`; `.nvmrc`; `.github/workflows/ci.yml` and `release.yml` |
-| PostgreSQL | CI runs `postgres:18-alpine` (the official image, pulled from its `public.ecr.aws/docker/library` mirror). No other version is tested. | `.github/workflows/ci.yml` |
+| PostgreSQL | CI runs `postgres:18-alpine` (the official image, from its `public.ecr.aws/docker/library` mirror or from Docker Hub). No other version is tested. | `.github/workflows/ci.yml` |
 | Embedded database | PGlite `0.5.8` (through `@mikro-orm/pglite` `7.2.5`), single process only | `package-lock.json` |
 | A2A SDK | `@a2a-js/sdk` `^1.3.0` (locked at `1.3.0`) | `package.json`, `package-lock.json` |
 | Web framework | Next.js `16.5.0`, React `19.3.0` | `package.json` |
@@ -61,7 +61,7 @@ The gateway uses the official `@a2a-js/sdk` for protocol handling.
 | Command refusals | Classified | Definite A2A refusals settle as `rejected` with `errorKind`; unknown failures after dispatch stay `uncertain` and are not resent automatically. Console notices use the kind to explain what to do. |
 | Task states | The A2A set | `AUTH_REQUIRED` is displayed with instructions to authorize elsewhere and reply to resume; no guided authorization handoff is implemented ([#1](https://github.com/allsrc/agent-taskbay/issues/1)). |
 
-Network limits that apply to every outbound call: redirects are never followed; responses over 25 MiB and Agent Cards over 2 MiB are rejected; the default timeout is 60 seconds; private,
+Network limits that apply to every outbound call: redirects are never followed; responses over 25 MiB and Agent Cards over 2 MiB are rejected; the default timeout is 60 seconds, or 10 seconds when Taskbay only reads the Agent Card for the console; private,
 loopback and reserved addresses are blocked unless allowed; the destination must be on the origin allowlist when one is configured or in production ([Configuration](configuration.md#outbound-network-policy)).
 
 ### Authentication Agent Taskbay can present to an agent
@@ -96,7 +96,7 @@ Credentials are bound to origins: a credential is sent only to the origins liste
 
 | Item | Supported |
 | --- | --- |
-| OpenID Connect authorization code with PKCE (`S256`), `client_secret_post`, ID tokens signed `RS256` | Yes. Scope `openid profile`. HTTPS issuer and origin only. |
+| OpenID Connect authorization code with PKCE (`S256`), `client_secret_post` or `client_secret_basic`, ID tokens signed `RS256` | Yes. Tested against Keycloak in CI; Entra ID, Okta and Google with fixtures only. Scope `openid profile`. HTTPS issuer and origin only. |
 | One organization per deployment configuration | Yes (`A2A_AUTH_ORGANIZATION_SLUG`) |
 | Roles `admin`, `operator`, `viewer`, plus per-agent and per-skill grants for organizations, people and teams | Yes |
 | Development identity (everyone is an administrator) | Yes, for local use only |
@@ -109,7 +109,7 @@ Credentials are bound to origins: a credential is sent only to the origins liste
 | Feature | Status | Evidence in the repository |
 | --- | --- | --- |
 | Local content-view overrides, sanitized inline HTML and isolated styled HTML preview | Implemented; no cross-browser verification | `content-view.test.ts`, `html-preview.test.ts`, `content-viewer.test.tsx`; [Rich content](../concepts/rich-content.md) |
-| Agent catalog, discovery, compliance report | Implemented | `src/lib/compliance.ts`, `verify-task-http` |
+| Agent catalog, discovery, compliance report | Implemented | `src/server/adapters/a2a/compliance.ts`, `verify-task-http` |
 | Durable commands, dispatch, idempotency, uncertain outcomes | Implemented | `commands.db.test.ts`, `verify-task-http` |
 | Streaming observation, push, polling reconciliation, projections, rebuild | Implemented | `*.db.test.ts`, `verify-task-http` |
 | OIDC sign-in, roles, grants, credential vault, card trust | Implemented | `verify-identity-http`, `verify-service-security` |
@@ -150,7 +150,7 @@ A2A defines no way to steer a task that is already working: a `SendMessage` with
 | AG-UI runs end after 50 seconds | Long tasks continue but the stream stops with `run_timeout` | [#12](https://github.com/allsrc/agent-taskbay/issues/12) |
 | AG-UI not verified against a real client or schema | Compatibility with real AG-UI clients is unknown | [#13](https://github.com/allsrc/agent-taskbay/issues/13) |
 | No automated browser tests for structured forms | Regressions rely on unit tests and manual checks | [#14](https://github.com/allsrc/agent-taskbay/issues/14) |
-| Replies can bypass an open approval request | An approval is a record and trigger, not a lock; there is no "approval required" policy | [#16](https://github.com/allsrc/agent-taskbay/issues/16) |
+| Nothing requires an approval by itself | The agent or a person has to ask for one; there is no "approval required" policy | [#16](https://github.com/allsrc/agent-taskbay/issues/16) |
 | No agent-side verification contract for the approval digest | "Executed as approved" cannot be proven | [#17](https://github.com/allsrc/agent-taskbay/issues/17) |
 | No adapter for framework-specific approval pauses (ADK) | Agents must use the approval-request extension | [#18](https://github.com/allsrc/agent-taskbay/issues/18) |
 | The project's extensions are not proposed to the A2A project | They are specific to Agent Taskbay | [#19](https://github.com/allsrc/agent-taskbay/issues/19) |

@@ -12,7 +12,7 @@ beforeEach(async () => { await agent.control({ reset: true }); });
 
 const record = { id: "a", organizationId: "o", cardUrl: "" } as unknown as AgentRecord;
 const cursor = (pageToken = "") => ({ tenant: "", pageToken } as unknown as SyncCursorRecord);
-const gateway = new SdkReconciliationGateway();
+const gateway = new SdkReconciliationGateway({ resolve: async () => undefined });
 const signal = new AbortController().signal;
 
 describe("SdkReconciliationGateway.list", () => {

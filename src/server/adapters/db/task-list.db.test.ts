@@ -6,15 +6,19 @@ import { describe, expect, it } from "vitest";
 import { createDatabaseOrm } from "./orm";
 import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
-import { createGrant } from "./security-repository";
+import { createGrant } from "./grant-repository";
 import { TeamEntity, TeamMembershipEntity } from "./entities";
-import { withPrincipal } from "../auth/principal-context";
 import { withTaskQueries } from "../../runtime/task-persistence";
 import { decodeTaskCursor } from "../../domain/task-cursor";
 import type { TaskListQuery } from "../../application/ports/persistence";
 import type { TaskRecord } from "../../domain/persistence-model";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 // Filters, cursor paging with tied update times, context siblings, and visibility for a skill-scoped member and a second organization.
 const base = Date.parse("2026-10-01T00:00:00.000Z");
@@ -24,17 +28,17 @@ async function contract(config: DatabaseConfig, directory: string) {
   try {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
-    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agentA = await registry.add("https://agent-a.test/card");
     const agentB = await registry.add("https://agent-b.test/card");
-    const ports = createPersistenceRepositories(orm.em.fork());
+    const ports = createPersistenceRepositories(orm.em.fork(), everything);
     const org = (await ports.organizations.findBySlug("local"))!;
     const otherOrg = await ports.organizations.getOrCreate({ id: randomUUID(), slug: "other", name: "Other", createdAt: new Date(base), updatedAt: new Date(base) });
     const foreignAgent = await ports.agents.insert({ id: randomUUID(), organizationId: otherOrg.id, cardUrl: "https://foreign.test/card", source: "managed", enabled: true,
       displayName: "Foreign", description: null, protocolSnapshotVersion: null, lastDiscoveryAt: null, lastHealthyAt: null, createdAt: new Date(base), updatedAt: new Date(base) });
-    const admin = await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" });
-    const foreignAdmin = await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "foreign", organizationId: otherOrg.id, displayName: "Foreign", role: "admin" });
-    const member = await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "operator", organizationId: org.id, displayName: "Operator", role: "operator" });
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
+    const foreignAdmin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "foreign", organizationId: otherOrg.id, displayName: "Foreign", role: "admin" }), "web");
+    const member = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "operator", organizationId: org.id, displayName: "Operator", role: "operator" }), "web");
     const teamId = randomUUID();
     await orm.em.fork().insert(TeamEntity, { id: teamId, organizationId: org.id, name: "Operations", enabled: true });
     await orm.em.fork().insert(TeamMembershipEntity, { id: randomUUID(), teamId, membershipId: member.membershipId });
@@ -58,7 +62,7 @@ async function contract(config: DatabaseConfig, directory: string) {
 
     const order = (rows: TaskRecord[]) => [...rows].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime() || (a.id < b.id ? -1 : 1)).map((row) => row.id);
     const list = (principal: typeof admin, query: Partial<TaskListQuery> = {}) =>
-      withPrincipal(principal, () => withTaskQueries((queries, id) => queries.listPage(id, { limit: 50, ...query }), orm));
+      withTaskQueries(principal, (queries, id) => queries.listPage(id, { limit: 50, ...query }), orm);
     const ids = async (principal: typeof admin, query: Partial<TaskListQuery>) => (await list(principal, { limit: 100, ...query })).tasks.map((task) => task.localId);
     const expected = (predicate: (task: TaskRecord) => boolean, rows = seeded) => order(rows.filter(predicate));
 
@@ -116,7 +120,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await ids(foreignAdmin, { contextId: "ctx-0", agentId: foreignAgent.id })).toHaveLength(1);
 
     // Context siblings: same agent, tenant and context; never the task itself; newest first; only what the reader may see.
-    const detail = (principal: typeof admin, id: string) => withPrincipal(principal, () => withTaskQueries((queries, organizationId) => queries.detail(organizationId, id), orm));
+    const detail = (principal: typeof admin, id: string) => withTaskQueries(principal, (queries, organizationId) => queries.detail(organizationId, id), orm);
     const inContext = seeded.filter((task) => task.remoteContextId === "ctx-0" && task.tenant === "");
     const subject = inContext.find((task) => task.skillId === "public")!;
     const adminView = await detail(admin, subject.id);

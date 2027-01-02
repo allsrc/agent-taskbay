@@ -1,5 +1,6 @@
 "use client";
 
+import { reach, SESSION_ENDED } from "./api-fetch";
 import { readSse } from "./sse";
 import { CommandFailureError } from "./command-failure";
 import type { OutgoingPart } from "./message-parts";
@@ -40,12 +41,13 @@ export async function sendAndStream(
   callbacks: StreamCallbacks,
   signal?: AbortSignal,
 ): Promise<void> {
-  const response = await fetch(`/api/agents/${agentId}/stream`, {
+  const response = await reach(`/api/agents/${agentId}/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
     signal,
   });
+  if (response.status === 401) window.dispatchEvent(new Event(SESSION_ENDED));
   for await (const { event, data } of readSse(response, signal)) {
     if (event === "accepted") callbacks.onAccepted?.((data as { commandId: string }).commandId);
     else if (event === "meta") callbacks.onMeta?.(data as StreamMeta);

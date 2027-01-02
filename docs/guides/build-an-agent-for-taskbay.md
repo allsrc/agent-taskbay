@@ -97,8 +97,8 @@ An approval is for actions where a human must say yes to specific content. In th
 
 | Field | Rule |
 | --- | --- |
-| `title` | Required, 1 to 300 characters. |
-| `summary` | Optional, up to 4000 characters. |
+| `title` | Required. Cut to 300 characters. |
+| `summary` | Optional. Cut to 4000 characters. |
 | `risk` | `low`, `medium` or `high`. Default `medium`. |
 | `expiresInSeconds` | Optional. Clamped to 5 minutes through 7 days. Default 24 hours. |
 | `action` | `{ "kind": "send_message", "text": "...", "data": {...}? }` (text up to 20,000 characters), or `{ "kind": "send_data", "form": {...}, "values": {...} }` where `form` is a valid form definition from the previous section and `values` are valid for it. |
@@ -108,6 +108,8 @@ The whole part may not exceed 128 KiB. A malformed part is ignored and the messa
 What happens next:
 
 - The console opens a pending approval for the task. Only the **latest** `INPUT_REQUIRED` message can open one. A changed request replaces the open one (one live approval per task). Re-sending the identical request opens nothing new.
+- While you wait, keep the question the same, its links included. If a part of it changes on every read, such as a freshly signed link or a countdown, the approved text is [never sent](../reference/extensions/approval-request.md#what-you-must-supply-and-what-agent-taskbay-does).
+- Put the question into the status message, give the status a time with fractions of a second, and keep the message's ID while you wait. Otherwise an approval can open late, or a changed question is [not noticed](../reference/extensions/approval-request.md#what-you-must-supply-and-what-agent-taskbay-does).
 - The agent cannot decide. Reviewers see the exact action, approve, reject, edit or send it back (see [Approvals and ownership](approvals-and-ownership.md)). The request cannot name an assignee or policy: such fields are not read.
 - On approval the console sends the approved content as a reply on the same task, once. That message carries `metadata.approval`:
 

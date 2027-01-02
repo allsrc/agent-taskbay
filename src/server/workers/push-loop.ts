@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createPushWorker } from "../runtime/push";
 import { loadPushCredentials } from "../runtime/push-config";
-import { endHeartbeat, heartbeat, reportRetry } from "./report";
+import { endHeartbeat, heartbeat, reportRetry } from "../runtime/worker-report";
 
 export function startPushLoop() {
   const credentials = loadPushCredentials();
@@ -34,9 +34,4 @@ export function startPushLoop() {
     }
   })();
   return async () => { shutdown.abort(); await loop; endHeartbeat("push"); };
-}
-type WorkerGlobal = typeof globalThis & { __a2aPushLoopStop?: () => Promise<void> };
-export function startEmbeddedPushLoop() {
-  const state = globalThis as WorkerGlobal;
-  state.__a2aPushLoopStop ??= startPushLoop();
 }

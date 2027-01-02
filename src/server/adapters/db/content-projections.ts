@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
 import type { EntityManager } from "@mikro-orm/core";
-import { PROJECTION_STATE_VERSION, ProjectionWork, type ProjectionRows, type ProjectionState, type TaskHead, type TouchedKeys } from "../../application/services/projection-work";
+import { PROJECTION_STATE_VERSION, ProjectionWork, type ProjectionRows, type ProjectionState, type TaskHead, type TouchedKeys } from "../../application/ports/projection";
 import type { JsonValue, TaskRecord } from "../../domain/persistence-model";
 import type { DurableTaskView, ThreadMessage } from "../../../shared/task-types";
-import type { AssembledArtifact } from "../../../lib/types";
+import type { AssembledArtifact } from "../../../shared/parts";
 import { ArtifactProjectionEntity, MessageProjectionEntity, ProjectionMarkEntity, TaskProjectionEntity } from "./entities";
 
 type ProjectionScope = Pick<TaskRecord, "id" | "organizationId" | "projectionVersion">;
@@ -95,9 +95,12 @@ export async function applyProjectionWork(em: EntityManager, task: TaskRecord, w
     (batch) => em.upsertMany(ProjectionMarkEntity, batch, { ...options, onConflictFields: ["taskId", "projectionVersion", "kind", "digest"] }));
 }
 
+/** What the agent said last in a status: its newest question, if it waits for an answer. */
 export async function readLatestPrompt(em: EntityManager, task: ProjectionScope): Promise<ThreadMessage | undefined> {
-  const rows = await em.getConnection().execute<{ content_json: ThreadMessage }[]>(`select content_json from message_projections
-    where task_id = ? and organization_id = ? and projection_version = ? and content_json->>'role' = 'agent' and content_json->>'fromStatus' = 'true'
-    order by position desc limit 1`, [task.id, task.organizationId, task.projectionVersion ?? 1], "all", em.getTransactionContext());
+  // Without a saved state, right after a rebuild, it is the last one in the thread.
+  const rows = await em.getConnection().execute<{ content_json: ThreadMessage }[]>(`select m.content_json from message_projections m
+    left join task_projections p on p.task_id = m.task_id and p.projection_version = m.projection_version
+    where m.task_id = ? and m.organization_id = ? and m.projection_version = ? and m.content_json->>'role' = 'agent' and m.content_json->>'fromStatus' = 'true'
+    order by m.remote_message_id = p.state_json->>'prompt' desc nulls last, m.position desc limit 1`, [task.id, task.organizationId, task.projectionVersion ?? 1], "all", em.getTransactionContext());
   return rows[0]?.content_json;
 }

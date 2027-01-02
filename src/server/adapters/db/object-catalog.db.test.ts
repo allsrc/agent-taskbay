@@ -7,8 +7,10 @@ import type { DatabaseConfig } from "./config";
 import type { ArtifactStore } from "../../application/ports/artifact-store";
 import type { JsonValue } from "../../domain/persistence-model";
 import { createDatabaseOrm } from "./orm";
+import { provisionIdentity } from "./identity-repository";
 import { createPersistenceRepositories } from "./repositories";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { describeObject } from "../blob/object-identity";
 import { acceptCommand } from "../../runtime/commands";
@@ -27,8 +29,9 @@ async function contract(config: DatabaseConfig, directory: string) {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
     const sql = <T = unknown>(text: string, values: unknown[] = []) => orm.em.getConnection().execute(text, values) as Promise<T[]>;
-    const agent = await new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).add("https://files.example.test/card");
+    const agent = await new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning")).add("https://files.example.test/card");
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!.id;
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org, displayName: "Admin", role: "admin" }), "web");
     const digestOf = (content: string) => describeObject(org, Buffer.from(content)).digest;
     const using = (changes: Partial<ArtifactStore>): ArtifactStore => Object.assign(Object.create(store) as ArtifactStore, changes);
     const observe = (event: JsonValue, target: ArtifactStore = store) => createTaskObserver({ organizationId: org, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID() }, { orm, store: target })(event);
@@ -43,8 +46,12 @@ async function contract(config: DatabaseConfig, directory: string) {
     // Every writer records its files in the transaction that names them.
     const one = await observe(file("one", "shared"));
     const two = await observe(file("two", "shared"));
-    const command = await acceptCommand(agent.id, { text: "hello" }, "first", { orm, store });
-    await acceptCommand(agent.id, { text: "hello" }, "first", { orm, store }); // a repeat stores a second payload that nothing uses
+    const command = await acceptCommand(admin, agent.id, { text: "hello" }, "first", { orm, store });
+    const files = async () => { const names: string[] = []; for await (const item of store.list(org)) names.push(item.digest); return names.sort(); };
+    const before = await files();
+    await acceptCommand(admin, agent.id, { text: "hello" }, "first", { orm, store });
+    expect(await files()).toEqual(before); // a repeat stores nothing
+    await store.put(org, Buffer.from("lost a race")); // two requests with one key at the same moment both store; one payload is used
     const recorded = await refs();
     expect(recorded).toHaveLength(5);
     expect(recorded).toEqual(expect.arrayContaining([

@@ -55,7 +55,7 @@ Top-level fields of the definition:
 | `order` | no | | Array of property names. Listed properties come first, in that order; the rest follow. Message parts are stored as JSON, which does not keep key order, so ordering must be explicit. Note `order` is a sibling of `schema`, not inside it. |
 
 The agent's text part in the same message is shown as the prompt. Only the **last** agent question of a task that is still waiting is rendered as a form;
-an earlier or answered form is shown as plain data.
+an earlier or answered form is shown in words, with its JSON one click away.
 
 ## Field types
 
@@ -119,7 +119,7 @@ When the agent advertises the extension and the definition validates, the chat s
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| The form shows as raw JSON data | The card does not advertise the URI, the stored card is stale (load the catalog to refresh it), the media type differs, the definition is outside the subset, or the message was already answered or is not the latest | Advertise the URI; check the media type string exactly; simplify the schema; check each rule above |
+| The form shows as raw JSON data | The card does not advertise the URI, the stored card is stale (choose **Refresh Agent Card** on the agent's page, or call `GET /api/agents/{agentId}`), the media type differs, the definition is outside the subset, or the message was already answered or is not the latest | Advertise the URI; check the media type string exactly; simplify the schema; check each rule above |
 | Only some fields appear | Not possible: any invalid field rejects the whole form | Fix the offending field |
 | A `pattern` is not enforced | Patterns are ignored by design | Validate in the agent |
 | The start form does not show | `params.startForm` missing or invalid, or the extension is not advertised | As above |
@@ -128,6 +128,7 @@ When the agent advertises the extension and the definition validates, the chat s
 
 - Flat objects only: no nesting, arrays, file upload, date pickers, conditional fields, or regular-expression validation.
 - No server-side validation of typed replies.
+- Name options and fields after what they send. Where `enumNames` or a field's `title` says something else than the value or the key, approvals and the chat show both ("Production, sent as prod-eu").
 - A form is the agent's request for input, not an approval. Use the [approval request](approval-request.md) extension when a person must authorize an action.
 - Browser behavior is verified manually and by unit tests; an automated end-to-end suite is not committed ([#14](https://github.com/allsrc/agent-taskbay/issues/14)).
 - Over AG-UI, the schema is passed as an interrupt `responseSchema` ([AG-UI adapter](../ag-ui.md)).

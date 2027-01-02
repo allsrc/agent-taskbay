@@ -55,6 +55,8 @@ A2A_VAULT_ACTIVE_KEY=key-1
 A2A_ARTIFACT_DATA_DIR=/var/lib/agent-taskbay/artifacts
 ```
 
+If only one person will use the installation, add `A2A_APPROVAL_SELF_REVIEW=allow` ([why](#authentication-people)).
+
 Run `npm run db:migrate` once per release before starting the new version. See the
 [production deployment guide](../guides/production-deployment.md) for the full procedure.
 
@@ -99,15 +101,17 @@ These control how people sign in to the console. Agent credentials are a differe
 | `A2A_AUTH_MODE` | `development` when `NODE_ENV` is not `production`; `oidc` when it is | `development`, `oidc` | `development` signs every request in as one local administrator. `oidc` uses an OpenID Connect provider. Any other value fails closed. |
 | `A2A_ALLOW_DEVELOPMENT_AUTH` | `false` | `true` | Required, together with `A2A_AUTH_MODE=development`, to use development identity under `NODE_ENV=production`. Without it a production build refuses to start serving identity. The launcher sets both. Never set this on a network-reachable deployment: every caller is an administrator. |
 | `A2A_AUTH_ORIGIN` | none | An `https://` origin with no path, query, fragment or credentials | Required for `oidc`. The externally visible origin. The callback is `<origin>/api/auth/callback`; register exactly that redirect URI with your provider. Forwarded and `Host` headers never override it. |
-| `A2A_OIDC_ISSUER` | none | An `https://` URL without credentials, query or fragment | Required for `oidc`. Discovery runs against this issuer. ID tokens must be signed with RS256. |
+| `A2A_OIDC_ISSUER` | none | An `https://` URL without credentials, query or fragment | Required for `oidc`. Discovery runs against this address as written, and a final slash is ignored for identities. ID tokens must be signed with RS256. For Microsoft Entra ID only `https://<host>/<tenant ID>/v2.0` is accepted. See [Your provider](../guides/sign-in-and-roles.md#your-provider). |
 | `A2A_OIDC_CLIENT_ID` | none | Non-empty string | Required for `oidc`. |
-| `A2A_OIDC_CLIENT_SECRET` | none | Non-empty string | Required for `oidc`. The client authenticates with `client_secret_post`. |
+| `A2A_OIDC_CLIENT_SECRET` | none | Non-empty string | Required for `oidc`. |
+| `A2A_OIDC_CLIENT_AUTH` | `client_secret_post` | `client_secret_post`, `client_secret_basic` | How the client secret is sent to the provider: in the request body or in the `Authorization` header. It must match the client's registration; Okta applications expect `client_secret_basic` by default. Any other value fails closed. |
 | `A2A_AUTH_ORGANIZATION_SLUG` | none | Organization slug | Required for `oidc`. The organization every sign-in is resolved against. Role, organization and e-mail claims from the provider are ignored; membership comes from [`npm run auth:provision`](cli.md#npm-run-authprovision). |
 | `A2A_AUTH_FLOW_KEY` | none | Exactly 64 hex characters | Required for `oidc`. Encrypts the short-lived login state (10 minutes). Share one value across all web replicas. Changing it invalidates sign-ins in progress. |
 | `A2A_AUTH_SESSION_SECONDS` | `28800` (8 hours) | Integer from `60` to `86400` | Absolute session lifetime and cookie max age. Out of range or not an integer fails closed. |
+| `A2A_APPROVAL_SELF_REVIEW` | `allow` with development sign-in, `deny` otherwise | `allow`, `deny` | Whether people may approve work they started, wrote or sent messages to. **With `oidc` and only one person, set `allow`**, or that person can only reject and cancel. Set the same value for the web process and the worker, which decides whom to notify. Anything else stops both at start with `A2A_APPROVAL_SELF_REVIEW must be allow or deny.` See [Human in the loop](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused). |
 
 If `oidc` is selected and any required value is missing or malformed, the server does not fall back to development identity. Authenticated
-routes answer `503 {"error":{"message":"Identity service unavailable."}}` and sign-in answers `503 "Sign-in service unavailable."`.
+routes answer `503 {"error":{"message":"Identity service unavailable."}}`, pages say that Agent Taskbay is not available, and the server log names the setting.
 Details and recovery are in [Sign in and roles](../guides/sign-in-and-roles.md).
 
 Cookies are named `__Host-a2a-session` and `__Host-a2a-login` and are always `Secure`, so OIDC sign-in requires HTTPS.
@@ -116,7 +120,7 @@ Cookies are named `__Host-a2a-session` and `__Host-a2a-login` and are always `Se
 
 | Variable | Default | Valid values | Effect |
 | --- | --- | --- | --- |
-| `A2A_ALLOWED_AGENT_ORIGINS` | empty | Comma-separated exact origins, such as `https://agents.example.com,https://auth.example.com` | If set, every outbound URL must have one of these origins, in every environment: Agent Card URLs, the interface URLs inside cards, OAuth token endpoints for agent credentials, and the notification webhook URL. A mismatch fails with `Agent target is not in the configured origin allowlist.` An entry with a path fails with `Agent allowlist entries must be exact origins.` Required under `NODE_ENV=production` unless [demo mode](#launcher-defaults) is on; when it is required and empty, every target is rejected. |
+| `A2A_ALLOWED_AGENT_ORIGINS` | empty | Comma-separated exact origins, such as `https://agents.example.com,https://auth.example.com` | If set, every outbound URL must have one of these origins, in every environment: Agent Card URLs, the interface URLs inside cards, OAuth token endpoints for agent credentials, and the notification webhook URL. A mismatch fails with `Agent target is not in the configured origin allowlist (A2A_ALLOWED_AGENT_ORIGINS).` An entry with a path fails with `Agent allowlist entries must be exact origins.` Required under `NODE_ENV=production` unless [demo mode](#launcher-defaults) is on; when it is required and empty, every target is rejected. |
 | `A2A_ALLOW_PRIVATE_NETWORKS` | `false` in production; allowed outside production | `true`, `false` | Whether targets that resolve to private, unique-local or loopback addresses are allowed. `true` allows them everywhere; `false` blocks them even in development. Link-local, metadata, multicast and other reserved ranges are always blocked (`Agent network address is blocked.`). The check runs against the address the socket actually connects to, so DNS rebinding does not bypass it. |
 
 Other outbound rules are fixed in code: URLs may not contain credentials, a query string or a fragment; redirects are never followed
@@ -140,6 +144,7 @@ Format of a credential binding and the rotation procedure: [Agent credentials](.
 | `A2A_COMMAND_WORKER_MODE` | `embedded` | `embedded`, `external` | `embedded` runs the background loops inside the web server process. `external` starts none of them there; run `npm run worker:tasks` yourself. `external` with the `pglite` profile throws `External command workers require PostgreSQL.`; any other value throws `Invalid A2A_COMMAND_WORKER_MODE.` Both checks run at server start. |
 | `A2A_COMMAND_CONCURRENCY` | `8` | Whole number, `1` to `64` | Commands one worker process delivers to agents at the same time. `1` delivers one at a time. Anything else throws `Invalid A2A_COMMAND_CONCURRENCY.` when the loops start. |
 | `A2A_COMMAND_CONCURRENCY_PER_AGENT` | `4` | Whole number, `1` to `64` | Sends in flight to any one agent, counted across all workers; cancels are not limited. Use the same value on every worker. Anything else throws `Invalid A2A_COMMAND_CONCURRENCY_PER_AGENT.` |
+| `A2A_STREAM_CONCURRENCY` | `8` | Whole number, `1` to `512` | Task streams one worker process keeps open to agents at the same time. Tasks beyond the limit still update about every 15 seconds. The metric `taskbay_streams_waiting` shows how many streams wait for a slot. Anything else throws `Invalid A2A_STREAM_CONCURRENCY.` when the loops start. |
 | `A2A_DECISION_SWEEP_MS` | `15000` | Number of milliseconds, `100` or more | Interval for the approval and escalation sweep: expire overdue approvals, supersede approvals whose task finished, refresh in-flight approved deliveries, and escalate overdue owned tasks. Values below 100 or non-numeric values fall back to `15000`. |
 | `A2A_PUSH_CALLBACK_ORIGIN` | unset (push disabled) | An `https://` origin with path `/` and no credentials, query or fragment | Enables worker-managed A2A push notifications. The callback URL registered with agents is `<origin>/api/webhooks/a2a/<registration id>`, so the origin must be reachable by the agents. A value that is not a URL throws `Invalid A2A_PUSH_CALLBACK_ORIGIN.`; any other invalid value throws `A2A_PUSH_CALLBACK_ORIGIN requires an HTTPS origin (or explicitly enabled loopback HTTP).` Both happen when the worker loops start (at server start in embedded mode). See [Agent push callbacks](../guides/agent-push-callbacks.md). |
 | `A2A_PUSH_SIGNING_KEY` | none | Exactly 64 hex characters | Required when the callback origin is set (`A2A_PUSH_SIGNING_KEY must contain 64 hexadecimal characters.`). Per-registration bearer tokens are derived from it with HMAC-SHA-256 and are not stored. Web and workers must share the same value. |
@@ -219,7 +224,7 @@ Variables read only by the repository's test and verification scripts, not by th
 | `Invalid deployment configuration: A2A_TENANCY ...` at start, and readiness `503` with `"configuration":"failed"` | `A2A_TENANCY` is `multi` or misspelled. | Unset it or set `single`. |
 | `External command workers require PostgreSQL.` at start | `A2A_COMMAND_WORKER_MODE=external` with PGlite. | Use PostgreSQL, or unset the mode. |
 | Every API call returns `503 Identity service unavailable.` | OIDC (or a production default) is selected and a variable is missing, malformed or not HTTPS. | Check the table above; all of issuer, origin, client ID, client secret, organization slug and a 64-hex flow key are required. |
-| `Agent target is not in the configured origin allowlist.` | The agent, its interface URL or an OAuth token endpoint has an origin that is not listed. | Add the exact origin to `A2A_ALLOWED_AGENT_ORIGINS`. |
+| `Agent target is not in the configured origin allowlist (A2A_ALLOWED_AGENT_ORIGINS).` | The agent, its interface URL or an OAuth token endpoint has an origin that is not listed. | Add the exact origin to `A2A_ALLOWED_AGENT_ORIGINS`. |
 | `Agent network address is blocked.` | The target resolves to a private, loopback or reserved address. | For private or loopback targets, set `A2A_ALLOW_PRIVATE_NETWORKS=true`. Reserved ranges can never be allowed. |
 | `Credential vault unavailable.` | `A2A_VAULT_KEYS` or `A2A_VAULT_ACTIVE_KEY` is missing or malformed, or the credential was encrypted with a key that is no longer in the ring. | Fix the ring; restore the old key if it was removed. |
 | Relative paths seem to point somewhere unexpected | Data paths resolve against the process working directory. | Use absolute paths in production. |
@@ -228,7 +233,7 @@ Variables read only by the repository's test and verification scripts, not by th
 
 - There is no runtime reload. Restart to apply a change.
 - There is no validation command that checks the whole environment at once; errors appear when a component first reads its variables.
-- Worker timings and rate limits are not configurable. See [HTTP API](http-api.md#rate-limits) for the fixed limits.
+- Worker timings other than those under [Workers](#workers), and rate limits, are not configurable. See [HTTP API](http-api.md#rate-limits) for the fixed limits.
 
 ## Related
 

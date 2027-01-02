@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { Download, ScrollText } from "lucide-react";
 import { AuditTrail } from "@/components/audit/audit-trail";
 import { EmptyState } from "@/components/a2a/primitives";
-import { Page, PageMessage } from "@/components/console/page";
+import { Page, PageMessage, ScreenFailed } from "@/components/console/page";
 import { FilterChips } from "@/components/patterns/filter-chips";
 import { Panel } from "@/components/patterns/layout";
 import { buttonVariants } from "@/components/ui/button";
@@ -35,11 +35,14 @@ export function AuditView({ taskId, embedded = false }: { taskId?: string; embed
   useEffect(() => { if (!embedded && !taskId && admin) router.replace("/admin/audit" as Route); }, [embedded, taskId, admin, router]);
 
   if (probe.loading) return <PageMessage>Loading audit trail…</PageMessage>;
+  if (!probe.data && probe.status !== 403 && probe.status !== 404) return <ScreenFailed title="The audit trail could not be loaded" error={probe.error} onRetry={probe.refresh} />;
   if (!probe.data) {
+    const title = taskId ? "Task not found" : "Administrators only";
     return (
       <EmptyState
         icon={ScrollText}
-        title={taskId ? "Task not found" : "Administrators only"}
+        heading="h1"
+        title={title}
         action={<Link href="/tasks" className={buttonVariants({ variant: "outline" })}>Back to Work</Link>}
       >
         {taskId ? "This task is not available to you." : "The organization-wide audit trail is limited to administrators. Open a task to see its own trail."}
@@ -61,9 +64,9 @@ export function AuditView({ taskId, embedded = false }: { taskId?: string; embed
       <div className="mb-4 space-y-3">
         <FilterChips
           label="Filter the audit trail"
-          options={GROUPS.filter((name) => admin || name === "all" || name === "approvals" || name === "ownership").map((name) => ({ value: name, label: GROUP_LABEL[name] }))}
+          options={GROUPS.filter((name) => admin || name !== "access").map((name) => ({ value: name, label: GROUP_LABEL[name] }))}
           value={[group]}
-          onValueChange={(next) => setGroup((next[0] as AuditGroup | undefined) ?? "all")}
+          onValueChange={(next) => setGroup(next[0] as AuditGroup)}
         />
         <div className="grid max-w-md grid-cols-1 gap-3 sm:grid-cols-2">
           <div className="space-y-1.5"><Label htmlFor="audit-since">From</Label><Input id="audit-since" type="datetime-local" value={since} onChange={(event) => setSince(event.target.value)} /></div>
@@ -71,9 +74,8 @@ export function AuditView({ taskId, embedded = false }: { taskId?: string; embed
         </div>
       </div>
       <Panel bodyClassName="p-4">
-        <AuditTrail key={`${taskId}|${group}|${since}|${until}`} taskId={taskId} group={group} since={since || undefined} until={until || undefined} />
+        <AuditTrail taskId={taskId} group={group} since={since || undefined} until={until || undefined} />
       </Panel>
     </Page>
   );
 }
-

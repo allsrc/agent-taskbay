@@ -159,6 +159,8 @@ A2A_VAULT_ACTIVE_KEY=key-1
 - `A2A_AUTH_ORIGIN` is the exact HTTPS origin browsers use; register `<origin>/api/auth/callback` with your provider ([authentication](../reference/configuration.md#authentication-people)).
 - `A2A_AUTH_ORGANIZATION_SLUG` is the one organization everyone signs in to; provision people into the same slug.
 - `A2A_AUTH_FLOW_KEY` encrypts the 10-minute login state; it is a different value from the vault key.
+- If only one person will use the installation, add `A2A_APPROVAL_SELF_REVIEW=allow`. With real sign-in nobody can approve work they caused, so that person could only reject and cancel ([why](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused)).
+- `A2A_OIDC_CLIENT_AUTH=client_secret_basic` is needed for providers that expect the client secret in a header, such as Okta by default ([your provider](sign-in-and-roles.md#your-provider)).
 - `A2A_ALLOWED_AGENT_ORIGINS` lists every exact origin Taskbay may call; with it empty in production, every agent is rejected ([outbound network policy](../reference/configuration.md#outbound-network-policy)).
 - `A2A_VAULT_KEYS` and `A2A_VAULT_ACTIVE_KEY` encrypt agent credentials; back them up separately from the database ([agent credentials and card trust](../reference/configuration.md#agent-credentials-and-card-trust)).
 
@@ -236,7 +238,7 @@ npm run worker:tasks
 ```
 
 - The worker must see `NODE_ENV=production` itself. It runs under `tsx`, which does not set it; without it the worker applies development network rules to its outbound calls. Loading `taskbay.env` covers this.
-- The worker needs the same database URL, artifact directory, allowlist, vault keys, and push and notification settings as the web process. On another host, mount the same artifact directory.
+- The worker needs the same database URL, artifact directory, allowlist, vault keys, and push and notification settings as the web process, and the same `A2A_AUTH_MODE` and `A2A_APPROVAL_SELF_REVIEW`, because it decides whom to notify about an approval. On another host, mount the same artifact directory.
 - The worker never applies migrations. Run `npm run db:migrate` before starting a new version.
 
 **Check it works.** A healthy worker prints nothing. Then:
@@ -274,7 +276,7 @@ You do not need this recipe for `npm run dev` (private networks are allowed outs
 Restart web and every worker after the change.
 
 **Check it works.** In **Agents**, choose **Add agent**, paste the internal Agent Card URL and choose **Fetch Agent Card**. You see the card instead of an error. A refusal
-names the rule: `Agent target is not in the configured origin allowlist.`, `Production agent targets require HTTPS.` or `Agent network address is blocked.`
+names the rule: `Agent target is not in the configured origin allowlist (A2A_ALLOWED_AGENT_ORIGINS).`, `Production agent targets require HTTPS.` or `Agent network address is blocked.`
 
 ## 6. Protected agents
 
@@ -319,7 +321,7 @@ rm binding.json
 credential, also add the token endpoint's origin to `A2A_ALLOWED_AGENT_ORIGINS`.
 
 **Check it works.** The CLI prints `Agent credential binding updated.` In **Administration → Agent access**, the **Agent credentials** card shows the kind and that it is enabled (never the
-secret). Open the agent in the catalog and run discovery: you see the card instead of `Agent credentials are required.` or `Agent credential destination is not permitted.`
+secret). Open the agent's page and choose **Check now** or **Refresh Agent Card**: you see the card instead of `Agent credentials are required.` or `Agent credential destination is not permitted.`
 With trust pins, a card that fails the policy is refused with `Agent Card trust policy rejected this connection.` Rotation and revocation are in
 [Agent credentials](agent-credentials.md).
 
@@ -356,7 +358,7 @@ A2A_PUSH_CALLBACK_ORIGIN=http://127.0.0.1:3002
 A2A_PUSH_ALLOW_LOOPBACK_HTTP=true
 ```
 
-**Check the webhook.** Sign in as an administrator, open **Administration → Policies & alerts**, find **Notification channel** and choose **Send test notification**. The card shows "On" with the
+**Check the webhook.** Sign in as an administrator, open **Administration → Channel** and choose **Send test notification**. The card shows "On" with the
 webhook host and a delivered count; `GET /api/notifications/channel` returns `"configured":true` and `"enabledForOrganization":true`. How to verify the signature on the
 receiving side is in [Notifications](notifications.md#verify-the-signature).
 
@@ -432,7 +434,7 @@ Taskbay has no command that checks the whole environment at once. Each component
 | `The separate worker requires PostgreSQL; PGlite uses embedded dispatch.` | The worker's shell does not have `A2A_DATABASE_PROFILE=postgresql`. | Load the same file before `npm run worker:tasks`. |
 | Messages are accepted but stay `pending` | External mode with no worker running. | Start `npm run worker:tasks`. |
 | Every API call answers `503 Identity service unavailable.` | OIDC (the production default) with a missing or malformed value, a non-HTTPS issuer or origin, or no database. | Check all six OIDC variables and the 64-hex flow key; see [Sign in and roles](sign-in-and-roles.md#when-it-fails). |
-| `Agent target is not in the configured origin allowlist.` | An agent, interface, token endpoint or webhook origin is not listed. | Add the exact origin to `A2A_ALLOWED_AGENT_ORIGINS`. |
+| `Agent target is not in the configured origin allowlist (A2A_ALLOWED_AGENT_ORIGINS).` | An agent, interface, token endpoint or webhook origin is not listed. | Add the exact origin to `A2A_ALLOWED_AGENT_ORIGINS`. |
 | `Agent allowlist entries must be exact origins.` | An allowlist entry has a path. | Remove the path, keep scheme, host and port. |
 | `Production agent targets require HTTPS.` | An `http://` agent on a production build. | Serve the agent over HTTPS. |
 | `Agent network address is blocked.` | The target resolves to a private or loopback address without `A2A_ALLOW_PRIVATE_NETWORKS=true`, or to a reserved range that is never allowed. | Recipe 5 for private and loopback targets. |
@@ -457,7 +459,8 @@ More messages: [Troubleshooting](../operations/troubleshooting.md).
 - No validation command for the whole environment; errors appear as each component reads its variables.
 - Recipes 3, 4, 5 and 7 have not been run end to end against a real PostgreSQL server and identity provider for this page. The individual responses marked "observed" were
   checked on a local production build.
-- One organization per deployment. The worker loops, timings and rate limits are not configurable.
+- One organization per deployment.
+- Worker timings other than those under [Workers](../reference/configuration.md#workers), and rate limits, are not configurable.
 - The npm package does not include the operator scripts (`db:migrate`, `auth:provision`, `security:credentials`, `worker:tasks`). Server recipes need a source checkout.
 - Variable names keep the `A2A_` prefix. Renaming them is the open breaking change [#27](https://github.com/allsrc/agent-taskbay/issues/27), not a silent minor-release change.
 

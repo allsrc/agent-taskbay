@@ -6,16 +6,22 @@ import { describe, expect, it } from "vitest";
 import type { DatabaseConfig } from "./config";
 import type { JsonValue } from "../../domain/persistence-model";
 import { createDatabaseOrm, withJobEntityManager } from "./orm";
+import { provisionIdentity } from "./identity-repository";
 import { createPersistenceRepositories } from "./repositories";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { OutboxMessageEntity, TaskEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
-import { DatabaseFreshness } from "../live/database-freshness";
+import { DatabaseFreshness } from "./database-freshness";
 import { InProcessFreshness } from "../live/in-process-freshness";
 import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
 import { createFreshnessDispatcher } from "../../runtime/freshness";
 import { createProjectionRebuilder } from "../../runtime/projection-rebuild";
 import { FreshnessDispatcher, TASK_FRESHNESS_TOPIC } from "../../application/services/task-freshness";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const snapshot = (id: string, state = "WORKING"): JsonValue => ({ task: { id, contextId: "context", status: { state: `TASK_STATE_${state}` } } });
 
@@ -25,10 +31,11 @@ async function contract(config: DatabaseConfig, directory: string) {
   try {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
-    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://freshness.example.test/card");
-    const ports = () => createPersistenceRepositories(orm.em.fork());
+    const ports = () => createPersistenceRepositories(orm.em.fork(), everything);
     const org = (await ports().organizations.findBySlug("local"))!;
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     expect(await orm.migrator.checkSchema()).toBe(false);
 
     const observe = (event = snapshot("shared"), tenant = "") => createTaskObserver({
@@ -38,7 +45,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const first = await observe();
     expect(await count()).toBe(1);
     await observe(); expect(await count()).toBe(1); // duplicate ingestion creates no signal.
-    await expect(createTaskObserver({ agentId: agent.id, sessionId: "rollback", requestId: "rollback" }, {
+    await expect(createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: "rollback", requestId: "rollback" }, {
       orm, store, onObserved: async () => { throw new Error("rollback"); },
     })(snapshot("rollback"))).rejects.toThrow("rollback");
     expect(await count()).toBe(1);
@@ -48,7 +55,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(signal.aggregateId).toBe(first.localId);
     const local = new InProcessFreshness();
     const shared = new DatabaseFreshness(orm);
-    const read = () => withTaskQueries((query) => query.detail(org.id, first.localId), orm);
+    const read = () => withTaskQueries(admin, (query) => query.detail(org.id, first.localId), orm);
     const before = await read();
     const publisher = config.profile === "pglite" ? local : shared;
     expect(await publisher.readToken(org.id)).toBe("");
@@ -88,7 +95,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await count()).toBe(5);
     await orm.em.fork().nativeDelete(OutboxMessageEntity, { topic: TASK_FRESHNESS_TOPIC, status: "processed" });
     // Expired ownership is safely republished after restart; late acknowledgement is fenced.
-    const lease = await orm.em.fork().transactional((tx) => createPersistenceRepositories(tx).outbox.claim(
+    const lease = await orm.em.fork().transactional((tx) => createPersistenceRepositories(tx, everything).outbox.claim(
       TASK_FRESHNESS_TOPIC, "crashed", new Date(), new Date(Date.now() + 15_000)));
     expect(lease).toBeDefined();
     await orm.em.fork().nativeUpdate(OutboxMessageEntity, { id: lease!.message.id }, { leaseUntil: new Date(0) });
@@ -111,7 +118,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await observe(snapshot("late"));
     let now = new Date();
     const late = new FreshnessDispatcher({ run: (work) => withJobEntityManager((em) => em.transactional((tx) =>
-      work(createPersistenceRepositories(tx).outbox)), orm) }, { publish: async () => { now = new Date(now.getTime() + 16_000); } }, { now: () => now });
+      work(createPersistenceRepositories(tx, everything).outbox)), orm) }, { publish: async () => { now = new Date(now.getTime() + 16_000); } }, { now: () => now });
     await late.runOne();
     expect(await orm.em.fork().count(OutboxMessageEntity, { topic: TASK_FRESHNESS_TOPIC, status: "processing" })).toBe(1);
     await orm.em.fork().nativeUpdate(OutboxMessageEntity, { topic: TASK_FRESHNESS_TOPIC, status: "processing" }, { leaseUntil: new Date(0) });

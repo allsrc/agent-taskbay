@@ -9,6 +9,7 @@ import { APPROVAL_EXTENSION_URI, startFormAgent } from "./fixture-form-agent.mjs
 // HITL-006 / ADR 0023: real Next production HTTP against the reference agent. An agent that advertises the approval-request
 // extension can ask for an approval inside its input request; only a person can decide it; the approved content reaches the agent
 // once, bound to the approved revision; an agent that does not advertise the extension, or sends a malformed request, opens nothing.
+// While the request is open nothing else reaches the agent. One person works alone here, so they may approve their own work, and the record says so.
 const directory = await mkdtemp(join(tmpdir(), "a2a-agent-approvals-http-"));
 const port = Number(process.env.A2A_AGENT_APPROVALS_HTTP_TEST_PORT ?? 3113);
 const base = `http://127.0.0.1:${port}`;
@@ -44,15 +45,15 @@ try {
 
   const agents = {};
   for (const variant of ["approver", "rogue"]) agents[variant] = (await call("/api/agents", { method: "POST", body: JSON.stringify({ cardUrl: fixture.cardUrl(variant) }) })).body.agent;
-  const listed = (await call("/api/agents")).body.agents;
-  const advertises = (variant) => (listed.find((agent) => agent.id === agents[variant].id).card.capabilities.extensions ?? []).some((extension) => extension.uri === APPROVAL_EXTENSION_URI);
-  assert.equal(advertises("approver"), true);
-  assert.equal(advertises("rogue"), false);
-
+  // Nobody has read the agent list yet: registering alone must be enough for an agent's first request to open.
   // The agent asks inside its input request; a pending request appears with no human requester, and nothing is sent to the agent.
   await send(agents.approver.id, "ask-1", { text: "delete the staging cluster" });
   const task = await waiting(agents.approver.id, "approver waiting");
   const request = await until(async () => (await decisions(task.localId))[0], "agent-originated request");
+  const listed = (await call("/api/agents")).body.agents;
+  const advertises = (variant) => (listed.find((agent) => agent.id === agents[variant].id).card.capabilities.extensions ?? []).some((extension) => extension.uri === APPROVAL_EXTENSION_URI);
+  assert.equal(advertises("approver"), true);
+  assert.equal(advertises("rogue"), false);
   assert.equal(request.status, "pending");
   assert.equal(request.kind, "send_message");
   assert.equal(request.requesterUserId ?? null, null, "no human requester");
@@ -77,17 +78,39 @@ try {
   await new Promise((resolve) => setTimeout(resolve, 1000));
   assert.equal((await decisions(invalidTask.localId)).length, 0, "a malformed request is ignored");
 
-  // A later, different request in the same task supersedes the first: only one approval is live.
-  await send(agents.approver.id, "ask-again", { taskId: task.taskId, contextId: task.contextId ?? undefined, text: "delete the staging cluster again" });
+  // While the request is open, a chat message is no answer: it is refused, whichever way it goes in, and the request stays open.
+  const again = { taskId: task.taskId, contextId: task.contextId ?? undefined, text: "delete the staging cluster again" };
+  const post = (path, key, body) => call(path, { method: "POST", headers: { "Idempotency-Key": key }, body: JSON.stringify(body) });
+  const untouched = fixture.received.length;
+  for (const [route, body] of [["commands", again], ["messages", again], ["stream", again], ["commands", { contextId: task.contextId, text: "yes" }],
+    ["commands", { text: "yes", config: { referenceTaskIds: [task.taskId] } }]]) {
+    const refused = await post(`/api/agents/${agents.approver.id}/${route}`, `held-${route}-${JSON.stringify(body).length}`, body);
+    assert.equal(refused.status, 409, refused.text);
+    assert.equal(refused.body.error.kind, "approval_open");
+    assert.deepEqual([refused.body.error.details.hidden, refused.body.error.details.requests.map((held) => held.id)], [0, [request.id]]);
+  }
+  // Nor may a message claim to be an approval.
+  assert.equal((await post(`/api/agents/${agents.approver.id}/commands`, "forged", { text: "yes", config: { metadata: { approval: { requestId: request.id } } } })).status, 400);
+  assert.equal(fixture.received.length, untouched, "nothing reached the agent");
+  const conversation = (await call(`/api/decisions?conversationOf=${task.localId}`)).body;
+  assert.deepEqual([conversation.decisions.map((held) => held.id), conversation.block.kind], [[request.id], "approval_open"]);
+  assert.deepEqual(conversation.decisions[0].viewer, { mayDecide: true, mayEdit: true, mayReject: true, barred: null });
+  assert.equal((await call("/api/decisions?conversationOf=00000000-0000-4000-a000-000000000000")).status, 404);
+
+  // A rejection sends nothing and frees the conversation. The agent asks again, in a request of its own.
+  assert.equal((await post(`/api/decisions/${request.id}/decisions`, "reject-first", { outcome: "reject", expectedRevision: 1, rationale: "Not yet" })).status, 201);
+  assert.equal((await call(`/api/decisions?conversationOf=${task.localId}`)).body.block, null, "someone who works alone may answer the agent after a rejection");
+  await send(agents.approver.id, "ask-again", again);
   const second = await until(async () => (await decisions(task.localId)).find((candidate) => candidate.status === "pending" && candidate.id !== request.id), "second request");
-  assert.equal((await call(`/api/decisions/${request.id}`)).body.request.status, "superseded");
+  assert.equal((await call(`/api/decisions/${request.id}`)).body.request.status, "rejected");
   assert.equal((await decisions(task.localId)).filter((candidate) => candidate.status === "pending").length, 1);
-  assert.equal((await call(`/api/decisions/${request.id}/decisions`, { method: "POST", headers: { "Idempotency-Key": "stale" }, body: JSON.stringify({ outcome: "approve", expectedRevision: 1 }) })).status, 409, "a superseded request authorizes nothing");
+  assert.equal((await call(`/api/decisions/${request.id}/decisions`, { method: "POST", headers: { "Idempotency-Key": "stale" }, body: JSON.stringify({ outcome: "approve", expectedRevision: 1 }) })).status, 409, "a rejected request authorizes nothing");
 
   // A person approves; the agent receives exactly the approved content once, bound to the approved revision.
   const before = fixture.received.length;
   const approved = await call(`/api/decisions/${second.id}/decisions`, { method: "POST", headers: { "Idempotency-Key": "approve-agent-ask" }, body: JSON.stringify({ outcome: "approve", expectedRevision: 1, rationale: "Verified" }) });
   assert.equal(approved.status, 201, approved.text);
+  assert.equal(approved.body.decision.selfReview, true, "the record says that the reviewer had a part in the work");
   const done = await until(async () => { const current = (await call(`/api/decisions/${second.id}`)).body; return current.executions?.[0]?.status === "succeeded" && current.executions[0].observedTaskState === "TASK_STATE_COMPLETED" ? current : undefined; }, "execution");
   const sent = fixture.received.slice(before).filter((item) => item.message.metadata?.approval);
   assert.equal(sent.length, 1, "exactly one approved message reaches the agent");

@@ -7,12 +7,11 @@ import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity } from "./identity-repository";
-import { createGrant } from "./security-repository";
-import { DatabaseAgentRegistry } from "./agent-registry";
-import { withPrincipal } from "../auth/principal-context";
-import { bootstrapDefaultLocalOrganization } from "../../application/services/bootstrap-default-organization";
+import { createGrant } from "./grant-repository";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { type PersonActor, personActor, systemActor } from "../../application/ports/actor";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { readInbox } from "../../runtime/inbox";
-import type { Principal } from "../../application/ports/identity";
 import type { InboxItem } from "../../../shared/inbox-types";
 
 const HOUR = 3_600_000;
@@ -24,7 +23,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await orm.migrator.up();
     const org = await bootstrapDefaultLocalOrganization(createPersistenceRepositories(orm.em.fork()).organizations);
     const foreign = await createPersistenceRepositories(orm.em.fork()).organizations.getOrCreate({ id: randomUUID(), slug: "foreign", name: "Foreign", createdAt: new Date(), updatedAt: new Date() });
-    const registry = new DatabaseAgentRegistry({ orm, environmentUrls: () => [], legacyFilePath: join(directory, "absent") });
+    const registry = new DatabaseAgentRegistry({ orm, environmentUrls: () => [], legacyFilePath: join(directory, "absent") }).as(systemActor("provisioning"));
     const agentA = await registry.add("https://a.example.test/card");
     const agentB = await registry.add("https://b.example.test/card");
     const sql = (text: string, args: unknown[] = []) => orm.em.getConnection().execute(text, args);
@@ -44,11 +43,10 @@ async function contract(config: DatabaseConfig, directory: string) {
         [id, organizationId, taskId, agentId, status, `key-${id}`, title, risk, assignee, new Date(Date.now() + expiresInHours * HOUR), when, when]);
       return id;
     };
-    const person = (subject: string, role: "admin" | "operator" | "viewer", organizationId = org.id) =>
-      provisionIdentity(orm.em.fork(), { issuer: "https://idp.example.test", subject, displayName: subject, organizationId, role });
+    const person = async (subject: string, role: "admin" | "operator" | "viewer", organizationId = org.id) =>
+      personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.example.test", subject, displayName: subject, organizationId, role }), "web");
     const admin = await person("admin", "admin"); const op = await person("op", "operator"); const nobody = await person("nobody", "operator"); const outsider = await person("outsider", "operator", foreign.id);
     await orm.em.fork().transactional((tx) => createGrant(tx, admin, { subjectType: "membership", subjectId: op.membershipId, agentId: agentA.id, skillId: null, permission: "read" }));
-    const as = <T>(principal: Principal, work: () => Promise<T>) => withPrincipal(principal, work);
 
     const tWorking = await task(agentA.id, "TASK_STATE_WORKING", "Working on A");
     const tInput = await task(agentA.id, "TASK_STATE_INPUT_REQUIRED", "Needs input A");
@@ -65,7 +63,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await sql("insert into task_assignments (id, organization_id, task_id, assignee_membership_id, due_at, escalation_level, updated_at, version) values (?, ?, ?, ?, ?, 1, now(), 1)",
       [randomUUID(), org.id, tWorking, op.membershipId, new Date(Date.now() - HOUR)]);
 
-    const read = async (principal: Principal, request: Parameters<typeof readInbox>[0] = {}) => as(principal, () => readInbox(request, { orm }));
+    const read = async (principal: PersonActor, request: Parameters<typeof readInbox>[1] = {}) => readInbox(principal, request, { orm });
     const ids = (items: InboxItem[]) => items.map((item) => item.id);
 
     // --- Newest first across both kinds; administrators see all four tasks and four approvals.
@@ -110,7 +108,6 @@ async function contract(config: DatabaseConfig, directory: string) {
     // --- Validation fails closed.
     for (const bad of [{ view: "bogus" }, { kind: "x" }, { risk: "extreme" }, { agentId: "nope" }, { limit: 0 }, { limit: 101 }, { cursor: "garbage" }, { updatedAfter: "yesterday" }])
       await expect(read(admin, bad)).rejects.toMatchObject({ status: 400 });
-    await expect(readInbox({}, { orm })).rejects.toBeTruthy(); // No principal, no inbox.
 
     // --- The read plan uses the typed indexes rather than scanning raw event payloads.
     const plan = JSON.stringify(await sql("explain select id from decision_requests where organization_id = ? order by updated_at desc limit 5", [org.id]));

@@ -82,6 +82,7 @@ Common statuses:
 | `409` | State conflict: idempotency key reuse with different content, closed or expired approval, task already finished, task already owned. |
 | `422` | Well-formed but not allowed: assignee or delegate cannot operate the agent, an edit that changes nothing. |
 | `429` | Rate limit. `Too many requests. Try again shortly.` |
+| `500` | `Something went wrong on the server. Try again.` An unexpected failure. The text is always this one; the server log says what it was, after `[agent-taskbay] request failed:`. |
 | `502` | Upstream agent error on routes that call the agent directly (for example agent discovery). |
 | `503` | `Identity service unavailable.` (sign-in or database problem). |
 | `504` | A blocking route stopped waiting; the work continues (see `/messages`). |
@@ -112,14 +113,14 @@ When a limit is hit the route answers `429`. The webhook, extended card refresh,
 | `GET /api/health/live` | public | Operations | The process answers |
 | `GET /api/health/ready` | public | Operations | Configuration, database and schema are ready to serve |
 | `GET /api/metrics` | metrics token | Operations | Prometheus metrics; off unless `A2A_METRICS_TOKEN` is set |
-| `GET /api/agents` | read | Integration | Catalog with discovered cards |
-| `PATCH /api/agents/{agentId}/settings` | administer | Console | Change an agent's settings (extension override, stream replay) |
+| `GET /api/agents` | read | Integration | The agents you can see, with their last known cards |
+| `PATCH /api/agents/{agentId}/settings` | administer | Console | Change an agent's settings (nickname, extension override, stream replay, task discovery) |
 | `GET /api/agents/{agentId}/discovery` | read | Console | How task discovery is set for the agent and what it has done |
 | `GET /api/agents/{agentId}/remote-tasks` | operate | Console | Browse the agent's tasks now (nothing is stored) |
 | `POST /api/agents/{agentId}/remote-tasks/track` | operate | Console | Store one of the agent's tasks and follow it |
 | `POST /api/agents` | administer | Integration | Register an agent by Agent Card URL |
 | `POST /api/agents/preview` | administer | Console | Fetch and validate a card without registering |
-| `GET /api/agents/{agentId}` | read | Integration | One agent with its card and trust status |
+| `GET /api/agents/{agentId}` | read | Integration | Ask one agent for its card now |
 | `POST /api/agents/{agentId}/extended-card/refresh` | administer | Console | Fetch and store the extended card |
 | `DELETE /api/agents/{agentId}` | administer | Integration | Remove a managed agent |
 | `POST /api/agents/{agentId}/commands` | operate | Integration | Send a message or cancel (durable, returns `202`) |
@@ -165,18 +166,23 @@ Route handlers run on the Node.js runtime. Task and event content shown here is 
 
 ### `GET /api/auth/login`
 
-Public. In `development` mode it answers `303` to `/tasks`. In `oidc` mode it stores encrypted login state for 10 minutes, sets the `__Host-a2a-login`
-cookie and answers `303` to the provider. Query `returnTo` is honored only if it is a relative path starting with a single `/` (otherwise `/tasks`).
-Errors: `429 Too many sign-in requests.`; `503 Sign-in service unavailable.` (misconfiguration or provider unreachable).
+Public. In `development` mode it answers `303` to `returnTo`. In `oidc` mode it stores encrypted login state that is valid for 10 minutes, sets the `__Host-a2a-login`
+cookie and answers `303` to the provider.
 
-Observed (development mode): `303`, `location: http://localhost:<port>/tasks`.
+| Query | Meaning |
+| --- | --- |
+| `returnTo` | The page to end on. Honored only if it is a relative path to a page, starting with a single `/`, of at most 2048 characters once encoded; not under `/api` or `/sign-in`. Otherwise `/tasks`. |
+| `chooseAccount=1` | Makes the provider ask who is signing in, even if it still has a session. |
+
+A failure answers `303` to `/sign-in?reason=<code>&returnTo=<page>`. The codes are `denied`, `not_a_member`, `expired`, `provider`, `configuration` and `too_many`; see
+[Reasons on the sign-in page](../guides/sign-in-and-roles.md#reasons-on-the-sign-in-page).
 
 ### `GET /api/auth/callback`
 
 Public. Completes the authorization-code flow with PKCE, requires an enabled membership for the configured organization, rotates any previous session and
-answers `303` to the validated `returnTo` on the configured origin with the session cookie set. Every failure, including an expired or reused attempt,
-an unknown person and a provider error, is the same `401 Sign-in failed. Start a new sign-in attempt.`; provider responses are never reflected.
-Rate limited (`429`).
+answers `303` to the validated `returnTo` on the configured origin with the session cookie set. Every failure, the rate limit included, answers `303` to `/sign-in` as above, with
+`returnTo` when the attempt is still known. Provider responses are never reflected. An answer whose
+`state` belongs to another attempt leaves the browser's own attempt usable; any other answer ends it.
 
 ### `POST /api/auth/logout`
 
@@ -187,7 +193,7 @@ Rate limited (`429`).
 `read`. Observed (development mode):
 
 ```json
-{ "user": { "displayName": "Local operator", "role": "admin" }, "mode": "development" }
+{ "user": { "membershipId": "<uuid>", "displayName": "Local operator", "role": "admin" }, "mode": "development", "taskDiscoveryCap": "browse" }
 ```
 
 `mode` is `development` or `oidc`. The launcher polls this route to know the server is up.
@@ -237,12 +243,29 @@ Prometheus text format, `Content-Type: text/plain; version=0.0.4; charset=utf-8`
 
 ### `GET /api/agents`
 
-`read`. Fetches every visible agent's Agent Card (this makes outbound requests and records a card snapshot per agent) and returns
-`{ "agents": [ ... ] }`. Each entry has `id`, `cardUrl`, `source` (`env` or `managed`) and either `name`, `description`, `skills`, `card`, `trust` or, when discovery
-failed, `error`. A failing agent stays in the list. `trust` is `unsigned`, `verified`, `untrusted` or `invalid`. Non-administrators receive a reduced card for agents
-they only partly hold (see [Authentication and roles](#authentication-and-roles)). Each entry also has `extensions`: `{ "required": [...], "unsupportedRequired": [...], "override": false }`, the extensions the card marks required, which of them Taskbay does not support, and whether an administrator allowed sending anyway.
+`read`. Returns `{ "agents": [ ... ] }` from the stored Agent Cards. **It never waits for an agent**, so one that does not answer slows nobody down. After the response, Taskbay
+asks every agent again whose last check is 60 seconds old or missing: one check per agent at a time in each server process, and at most 10 seconds each. Poll while an entry has `checking: true`, or
+use [`GET /api/agents/{agentId}`](#get-apiagentsagentid) to wait for one agent.
 
-Calling this route is also what stores the card snapshot that [extension](extensions/README.md) negotiation reads; see the note there.
+Each entry has `id`, `cardUrl`, `source` (`env` or `managed`), `nickname` when set, `streamReplaysChunks`, and:
+
+| Field | Meaning |
+| --- | --- |
+| `checkedAt` | When the agent was last asked for its card; `null` before the first check. |
+| `reachedAt` | When it last answered with a card; `null` when it never did. |
+| `reachable` | Whether the last check succeeded; `null` before the first one. |
+| `checking` | A check is running now. |
+| `canOperate` | Whether you may send to it, or to at least one of its skills. |
+| `operableSkills` | The skills you must choose from: a new message has to name one as `skillId`, or it is refused with `403`. `null` when you may operate the whole agent, so no skill is needed. You can see more skills in `skills` than you may operate. Empty also when the agent does not advertise [skill routing](extensions/skill-routing.md), because then it gets no message for a single skill. |
+| `name`, `description`, `skills`, `card`, `trust`, `connection`, `extensions` | From the last card, also while the agent is unreachable. Absent until there is one. |
+| `extendedCard` | See [below](#post-apiagentsagentidextended-cardrefresh). |
+| `error` | Only for an agent that was asked and never gave a card. |
+
+An agent can be used when `reachable` is `true` and `connection.binding` is not `null`. A `null` binding means that the card offers no interface Taskbay can use, for example only gRPC.
+`trust` is `unsigned`, `verified`, `untrusted` or `invalid`. Non-administrators receive a reduced card for agents
+they only partly hold (see [Authentication and roles](#authentication-and-roles)). `extensions` is `{ "required": [...], "unsupportedRequired": [...], "override": false }`, the extensions the card marks required, which of them Taskbay does not support, and whether an administrator allowed sending anyway.
+
+A check stores the card that [extension](extensions/README.md) negotiation reads. It adds a row only when the card, its trust or its compliance report changed.
 
 ### `POST /api/agents/{agentId}/extended-card/refresh`
 
@@ -254,28 +277,28 @@ After a successful fetch, the catalog and individual-agent reads include `extend
 
 ### `POST /api/agents`
 
-`administer`. Body `{ "cardUrl": "<string>", "nickname": "<string> | null" }` (`nickname` optional; see the settings route for its rules). Registers the agent; it does not fetch the card. Response `201 { "agent": { "id", "cardUrl", "source": "managed", "nickname"? } }`. A nickname another enabled agent has is `400`. `GET /api/agents` entries carry `nickname` beside the card's `name`.
-Registering the same URL again returns the same agent (and re-enables it if it was removed). `400` for a missing `cardUrl`, a URL that is not `http(s)`, or one with credentials, a query string or a fragment. The network policy (origin allowlist, private addresses) is applied when the card is first fetched, not at registration. The audit trail records `agent.registered`.
+`administer`. Body `{ "cardUrl": "<string>", "nickname": "<string> | null" }` (`nickname` optional; see the settings route for its rules). Registers the agent and asks it for its card once, for up to 10 seconds. Response `201 { "agent": { "id", "cardUrl", "source": "managed", "nickname"? }, "check": { "reachable": true } }`. The agent is registered whether or not it answered; when it did not, `check` is `{ "reachable": false, "message": "<why>" }`. A nickname another enabled agent has is `400`. `GET /api/agents` entries carry `nickname` beside the card's `name`.
+The address is stored in its standard spelling (host in small letters, no default port, no `./`). Registering the same address again, in any spelling, returns the same agent (and re-enables it if it was removed). `400` for a missing `cardUrl`, a URL that is not `http(s)`, or one with credentials, a query string or a fragment. The network policy (origin allowlist, private addresses) is applied when the card is fetched, so a refused address is registered and reported in `check`. The audit trail records `agent.registered`.
 
-Observed: `{"agent":{"id":"e6e890ae-...","cardUrl":"http://127.0.0.1:4011/showcase/card.json","source":"managed"}}`.
+Observed: `{"agent":{"id":"c00eabc9-...","cardUrl":"http://127.0.0.1:8110/showcase/card.json","source":"managed"},"check":{"reachable":true}}`.
 
 ### `POST /api/agents/preview`
 
 `administer`. Body `{ "cardUrl": "<string>" }`. Fetches and validates a card without credentials and without registering it. Response
-`{ "card", "resolvedCardUrl", "report" }` where `report` is the compliance report (`version` `1.0`, `0.3` or `unknown`, a score and a list of issues).
-Does not record a snapshot. The card URL may be the card itself (a path ending in `.json`) or a base URL, in which case `/.well-known/agent-card.json` is tried.
+`{ "card", "resolvedCardUrl", "report", "connection" }` where `connection` says what Taskbay would use, as in the list, and `report` is the compliance report (`version` `1.0`, `0.3` or `unknown`, a score and a list of issues).
+Does not store the card. Fails with `400` when there is no answer within 10 seconds. The card URL may be the card itself (a path ending in `.json`) or a base URL, in which case `/.well-known/agent-card.json` is tried.
 
 ### `GET /api/agents/{agentId}`
 
-`read`. `{ "id", "cardUrl", "source", "card", "trust", "report" }`. `404` if unknown or not visible. Failures talking to the agent surface as `502` (or the
-status of the underlying error). Records a card snapshot.
+`read`. Asks the agent for its card now and waits up to 10 seconds: `{ "id", "cardUrl", "source", "card", "trust", "report", "extendedCard"? }`. `404` if unknown or not visible. Failures talking to
+the agent surface as `502`. Either way the outcome is stored, so the next list shows it. A call made during a running check gets the result of that check.
 
 ### `PATCH /api/agents/{agentId}/settings`
 
 `administer`. `{ "streamReplaysChunks": true | false }` says whether the agent sends earlier chunks again on a reopened stream (default `false`; audited as `agent.stream_replay.enabled` or `agent.stream_replay.disabled`; see [Chunked artifacts](../concepts/durable-tasks.md#chunked-artifacts)). Body `{ "extensionOverride": true | false }`; unknown fields and an empty body are `400`. `true` allows sending to an agent whose card requires an extension
 Taskbay does not support; `false` blocks again. Response `200 { "agentId", "extensionOverride" }`.
 
-The same route also takes `nickname`: a string of at most 100 characters (whitespace is trimmed and collapsed; control characters are `400`), or an empty string or `null` to clear it. It replaces the card name in every view, and must be unique among the organization's enabled agents, ignoring case (`409` with `error.kind` `nickname_taken`). Audited as `agent.nickname.set` or `agent.nickname.cleared`. It also takes `taskDiscovery` (`off`, `browse` or `auto`) and `taskDiscoveryHistoryDays` (a whole number from 0 to 90, used by automatic discovery). A mode above the deployment's `A2A_TASK_DISCOVERY` is `409` with `error.kind` `discovery_capped`. Switching a mode to `auto` starts the worker's sweep for the agent. A change of mode is audited as `task.discovery.mode_changed.<mode>`. `404` for an unknown agent. Audited as `agent.extension.override` or
+The same route also takes `nickname`: a string of at most 100 characters (whitespace is trimmed and collapsed; control characters are `400`), or an empty string or `null` to clear it. It replaces the card name in every view, and must be unique among the organization's enabled agents, ignoring case (`409` with `error.kind` `nickname_taken`). Audited as `agent.nickname.set` or `agent.nickname.cleared`. It also takes `taskDiscovery` (`off`, `browse` or `auto`) and `taskDiscoveryHistoryDays` (a whole number from 0 to 90, used by automatic discovery). A mode above the deployment's `A2A_TASK_DISCOVERY` is `409` with `error.kind` `discovery_capped`. Switching a mode to `auto` starts the worker's sweep for the agent. A change of mode is audited as `task.discovery.mode_changed`, a change of the days as `task.discovery.history_changed`. Every entry names the agent and, for a nickname, a mode or the days, the new value. `404` for an unknown agent. Audited as `agent.extension.override` or
 `agent.extension.override.removed`. See [Required extensions](../guides/connect-an-agent.md#required-extensions).
 
 ### `GET /api/agents/{agentId}/discovery`
@@ -316,7 +339,7 @@ say whether Taskbay already stores the task. `dropped` counts entries the agent 
 (`GetTask`), checks that it is the task asked for, in the right tenant and with a valid state, and stores it as a discovered task: `origin` `discovered`, tracked by the caller, no owner, no skill.
 Non-finished tasks are then followed like any other (stream, push, polling); a finished one is stored as read-only history. Tracking does not notify anyone about the task's current state.
 
-`201 { "localId", "created": true }` for a new task, `200 { "localId", "created": false }` when Taskbay already stored it (the agent is not asked again). Audited as `task.discovery.tracked`.
+`201 { "localId", "created": true }` for a new task, `200 { "localId", "created": false }` when Taskbay already stored it. A tenant that is not on the agent's card usually means nothing to the agent, so a task in the same conversation that is stored under another tenant is the same task; two tenants that are both on the card have tasks of their own. If the agent does not answer, a task stored with this ID under such another tenant is returned. Audited as `task.discovery.tracked`.
 Errors: as above, plus `404` `task_not_found_on_agent`, `502` `agent_response_invalid` when the agent answers with a different task, another tenant or an invalid state, and `429` after 20 tracks in a minute.
 
 ### `DELETE /api/agents/{agentId}`
@@ -336,12 +359,14 @@ All sends are recorded as a durable command first, then dispatched by a worker. 
 | `action` | `"send"` or `"cancelTask"` | Default `send`. |
 | `text` | string | Plain text. Sent as a `text/plain` part before any `parts`. |
 | `parts` | array of objects | A2A v1 part objects, for example `{ "text": "...", "mediaType": "text/plain" }` or `{ "data": { ... }, "mediaType": "application/json" }`. A `send` needs non-empty `text` or at least one part. |
-| `taskId` | string | Remote task ID. Required for `cancelTask`; on `send` it continues that task. |
-| `contextId` | string | Remote context ID. Must match the task's context when `taskId` is given (`403 Task context mismatch.`). |
-| `tenant` | string, at most 255 | Omitted or empty uses the selected interface’s default for new work. Existing empty-tenant tasks retain their identity. An explicit tenant selects a compatible advertised interface within connection pins. |
-| `messageId` | string, 1 to 255 | Becomes the A2A `messageId`; generated if omitted. |
+| `taskId` | string, at most 512 | Remote task ID. Required for `cancelTask`; on `send` it continues that task. |
+| `contextId` | string, at most 512 | Remote context ID. Must match the task's context when `taskId` is given (`403 Task context mismatch.`). |
+| `tenant` | string, at most 255 | Omitted or empty uses the selected interface’s default for new work. Existing empty-tenant tasks retain their identity. An explicit tenant selects a compatible advertised interface within connection pins. One that the agent's card does not name usually means nothing to the agent. If it answers with a task that is already stored under another tenant, in the same conversation, the answer goes to that task, and `result.tenant` is the one the task is stored with. You may then name the task under either. |
+| `messageId` | string, 1 to 255 | Becomes the A2A `messageId`; generated if omitted. Use each ID once: see [Message IDs](#message-ids). |
 | `skillId` | string, 1 to 255 | Restrict the send to one skill. Needs a skill-routing agent; see [Skill routing](extensions/skill-routing.md). |
-| `config` | object | `returnImmediately`, `historyLength`, `acceptedOutputModes`, `referenceTaskIds`, `extensions`, `metadata`, `requestMetadata`. Strict. Referenced tasks must be known (`404 Referenced task not found.`). |
+| `config` | object | `returnImmediately`, `historyLength`, `acceptedOutputModes`, `referenceTaskIds`, `extensions`, `metadata`, `requestMetadata`. Strict. Referenced tasks must be known (`404 Referenced task not found.`). `metadata` and `requestMetadata` may not have a key `approval` or `decision` (`400`): those mark an approved text. |
+
+Input that a database cannot hold is `400` on every route that takes JSON: a NUL character, half of a surrogate pair, or data nested more than 100 levels deep. A send with a `raw` part that is not valid base64 is `400` too (`error.kind` `not_storable`).
 
 Server rules: the console always asks the agent to return immediately and observes progress separately; extensions the agent advertises and Agent
 Taskbay understands are negotiated automatically; a task's skill and context cannot be changed by a later message; a scoped caller cannot start a send in an existing
@@ -365,12 +390,13 @@ Observed: `202 Accepted`, header `Location: /api/commands/<id>`, body:
   "createdAt": "2026-10-06T20:04:40.363Z", "updatedAt": "2026-10-06T20:04:40.363Z" } }
 ```
 
-Repeating the request with the same key and body returns `202` with the same command and its current state. Same key with different content:
-`409 This idempotency key already belongs to different command content.` Unknown agent: `404 Unknown agent.` Unknown keys or an empty send: `400` with the validation message.
+Repeating the request with the same key and body returns `202` with the same command and its current state, also when the task has finished or the agent's card has changed
+since. It still needs operate access to the agent and skill the command addressed. Same key with different content:
+`409 This idempotency key already belongs to different command content.` with `error.kind` `idempotency_key_used`. Unknown agent: `404 Unknown agent.` Unknown keys or an empty send: `400` with the validation message.
 
 Command `status` values: `pending`, `dispatching`, `succeeded`, `failed`, `uncertain`, `rejected`. `uncertain` means the request may have reached the agent and
 the result is unknown; Agent Taskbay does not resend automatically. `rejected` means the agent returned a definite A2A error saying it did not carry the request
-out; the command carries `errorKind` (below), and sending again with a new idempotency key is safe. When `succeeded`, `result` is `{ event, localId, taskId, tenant }`, where `localId`
+out, or that Taskbay itself kept the message back; the command carries `errorKind` (below), and sending again with a new idempotency key is safe. When `succeeded`, `result` is `{ event, localId, taskId, tenant }`, where `localId`
 is the task's local ID and `event` is the agent's reply (`task` or `message`).
 
 A send to an agent whose card requires an extension Taskbay does not support is refused before anything is saved: `409` with `error.kind` `extension_required` and
@@ -380,10 +406,43 @@ A send to a task, or a cancel, that names a task which is already `COMPLETED`, `
 `409 This task is finished. Start a new task in the same conversation.` with `error.kind` `task_terminal`. A2A terminal states are final, so Taskbay does not ask the
 agent. To continue the work, send without `taskId` and with the same `contextId`. This applies to `/commands`, `/messages`, `/stream` and `/tasks/{taskId}/cancel`.
 
-`errorKind` values, set only when the status is `rejected`:
+#### Message IDs
 
-| `errorKind` | The agent said |
+An agent and Taskbay recognize a message by its `messageId`. Leave it out, or use a new UUID for every message.
+
+| Refused before anything is saved | When |
 | --- | --- |
+| `409` `error.kind` `message_id_used` | A message with this ID is already stored in the same conversation or the task you name, whoever wrote it: a person, the agent, or another client of the agent. Or another command brought the ID there, or is about to. |
+| `400` `error.kind` `message_id_reserved` | The ID starts with `decision-`. Those are the IDs of texts that were approved in Taskbay. |
+
+- An ID may be used again in a conversation that is known to be another one. While the conversation of the earlier message is not known, for example because it started one and has no answer yet, the ID counts as used.
+- You may correct a message and send it again with the same ID when the first one certainly never reached the agent: its command is `failed`, or `rejected` with `errorKind` `approval_open`, `approval_unknown` or `sender_not_permitted`. A message that the agent refused counts as used, because the agent may have kept it.
+- If the agent asks something under the ID of your message, the thread shows its question in place of your text. No screen and no API answer shows your text then. An operator can find it in the archived input of the command.
+- A retry with the same idempotency key is not a second message. It returns the first command.
+
+#### Messages that wait for an approval
+
+A send is refused before anything is saved while it could stand in for an approval. This applies to `/commands`, `/messages`, `/stream` and AG-UI, and to every way a message can reach the task: its `taskId`,
+its `contextId`, another task in the same conversation, or `referenceTaskIds`. Cancels are never refused.
+
+| `409` `error.kind` | Meaning |
+| --- | --- |
+| `approval_open` | An approval is open in the conversation. Nobody may send. |
+| `approval_unanswered` | The agent asked for an approval and did not get one, or nobody knows whether it arrived (`uncertain`), and you had a part in the work. Someone else may answer. Not used where [self-review](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused) is allowed. |
+| `approval_unknown` | The answer to your last message in the conversation was lost (`uncertain`), so the agent may have asked for an approval. Lifted when Taskbay learns more ([how](../concepts/human-in-the-loop.md#an-open-approval-holds-the-conversation)). A new conversation is not affected. `requests` is empty, and `readAgain` says whether to try again. Not used where self-review is allowed. |
+
+`error.details` is `{ kind, requests: [ { id, taskId, title, status, expiresAt, nobodyLeft? } ], hidden }`. `taskId` is the local ID. `hidden` counts requests you may not read. `GET /api/decisions?conversationOf=` answers the same before you try.
+With `approval_unanswered`, a request has `nobodyLeft: true` when everyone who may operate the agent had a part in the work of its task. Then nobody may answer there, and a proposal could never be approved: cancel the task and start a new conversation, or have an administrator give somebody else access to the agent.
+With `approval_unknown` there is also `readAgain`. `true`: the lost message named a task, which Taskbay reads again, so try again in a minute. `false`: do not count on the conversation opening by itself, as when the message named only the conversation.
+Then start a new conversation, or have someone else who may operate the agent write in this one.
+
+`errorKind` values, set only when the status is `rejected`. The first three come from Taskbay, which had accepted the message and then did not send it; the agent never saw it:
+
+| `errorKind` | Reason |
+| --- | --- |
+| `approval_open` | An approval in the conversation opened or changed after the message was accepted. For an approved text: the agent asked for another approval after it was approved, or now waits for the answer to [another question](../concepts/human-in-the-loop.md#an-open-approval-holds-the-conversation). If the reviewer changed the text: the agent asked for an approval of other work that they had a part in. |
+| `approval_unknown` | The answer to the sender's message before this one was lost, so the agent may have asked for an approval. For an approved text that the reviewer changed, the same about the reviewer. The command's `error` says what helps. |
+| `sender_not_permitted` | The person who sent it was deactivated or lost access to the agent before it left. |
 | `task_not_found` | It does not know that task (`TaskNotFoundError`). |
 | `task_not_cancelable` | The task cannot be canceled in its current state (`TaskNotCancelableError`). |
 | `push_not_supported` | It does not support push notifications (`PushNotificationNotSupportedError`). |
@@ -395,7 +454,7 @@ agent. To continue the work, send without `taskId` and with the same `contextId`
 | `invalid_request` | The request was malformed (`RequestMalformedError`, JSON-RPC `-32700`, `-32600`, `-32602`). |
 
 `InvalidAgentResponseError` and JSON-RPC internal errors (`-32603`) are not refusals: the agent may have acted, so the command ends `uncertain`. The stored and returned
-`error` text for a rejection is fixed (`Agent rejected the request: <errorKind>.`); the agent's own message is never stored or returned.
+`error` text for a rejection by the agent is fixed (`Agent rejected the request: <errorKind>.`); the agent's own message is never stored or returned.
 
 ### `GET /api/commands/{commandId}`
 
@@ -407,7 +466,7 @@ agent. To continue the work, send without `taskId` and with the same `contextId`
 the body has one (so retries are safe), otherwise to a random value (retries are **not** safe).
 
 Success `200`: `{ "result": <task or message>, "localId", "commandId", "sessionId", "requestId", "telemetry": [] }`.
-`409` when the command failed, ended `uncertain` or was `rejected`. The body is `{ "error": { "name", "message", "kind" } }`; `kind` is the `errorKind` for a rejection and `uncertain` for an uncertain outcome (the message carries the reason). `504` when still pending after 50 seconds:
+`409` when the command failed, ended `uncertain` or was `rejected`. The body is `{ "error": { "name", "message", "kind" } }`; `kind` is the `errorKind` for a rejection and `uncertain` for an uncertain outcome (the message carries the reason). With `approval_unknown` there is also `details.readAgain`, as [above](#messages-that-wait-for-an-approval). `504` when still pending after 50 seconds:
 `Command accepted; waiting stopped. Query /api/commands/<id> for its outcome before submitting again.` The command continues; do not resubmit.
 
 ### `POST /api/agents/{agentId}/tasks/{taskId}/cancel`
@@ -469,10 +528,17 @@ Bad filter: `400 Invalid task filter.`
 
 `canOperate` on the detail and each related entry is computed on the server from the caller’s role and agent/skill grants; viewers always receive `false`. `cancelable` means a stored A2A task is non-terminal; it does not guarantee the agent will accept a cancel. Each ordinary cancel rechecks permissions and terminal state.
 
-`steering` lists what happened to each message a person sent while the task was `SUBMITTED` or `WORKING`, oldest first: `{ messageId, commandId, sentAt, outcome, errorKind?, text? }`. `outcome` is `delivered` (accepted, nothing new from the agent since), `responded` (accepted, and the agent has since sent a message, artifact or status update), `refused` (the agent returned an error; `errorKind` says which), `waiting` (the command is `pending` or `dispatching`) or `unknown` (the command is `uncertain` or `failed`). `text` is the message text, present only for messages that never reached the task (`refused`, `waiting`, `unknown`). It is worked out when you read it, from the command and the task's event history, and is `[]` when there is none. A reply to a task that was waiting for input is not listed. List rows have no `steering`.
+`steering` lists what happened to each message a person sent while the task was `SUBMITTED` or `WORKING`, oldest first: `{ messageId, commandId, sentAt, outcome, errorKind?, text?, sender? }`. `outcome` is `delivered` (accepted, nothing new from the agent since), `responded` (accepted, and the agent has since sent a message, artifact or status update), `refused` (the agent returned an error and `errorKind` says which, or Taskbay kept the message back: `approval_open`, `approval_unknown` or `sender_not_permitted`), `waiting` (the command is `pending` or `dispatching`) or `unknown` (the command is `uncertain` or `failed`). `text` is the message text, present only for messages that never reached the task (`refused`, `waiting`, `unknown`), and `sender` is the person who sent it, `{ userId, name }` as in `messages`. It is worked out when you read it, from the command and the task's event history, and is `[]` when there is none. A reply to a task that was waiting for input is not listed. List rows have no `steering`.
 
 `read`. `{taskId}` is the local ID. `{ "task": <view> }` with `messages` (each with `id`, `role` `user` or `agent`, normalized `parts`, `timestamp`,
 `fromStatus` for the agent's question), `artifacts`, `transitions`, `version` and the fields above. `404 Task not found.`
+
+A message that was sent from Taskbay has `sender`: `{ userId, name, approvalId? }`. For a text that was sent by an approval it names the person who approved it, and `approvalId` is the ID of the approval request. `userId` is `null` when the command was stored without a person. A `user` message without `sender` was not sent from Taskbay. `GET /api/task-views` and the `snapshot` event of a stream say the same.
+
+A message is recognized by its `messageId`. Earlier releases let several people send the same `messageId` in one conversation ([now refused](#message-ids)). For those messages Taskbay cannot tell whose text the agent returned: `sender` is then
+`{ "userId": null, "name": "Unknown sender" }`. `approvalId` is left out as soon as an ordinary message used the ID of an approved text. The text itself is what the agent returned, if it returns its history; Taskbay does not compare it with what was sent. The audit trail names the sender of every command.
+
+`promptId` is the `id` of the message that came with the agent's newest status: its question, while it waits for an answer. It need not be the last message, because some agents use an ID again and a message keeps its place. It is left out if there is no such message, and on list rows.
 
 A message that reached Taskbay only because the agent's history was loaded has `origin: "agent-history"`. Messages Taskbay received itself have no `origin`.
 
@@ -488,6 +554,7 @@ A message that reached Taskbay only because the agent's history was loaded has `
 | `403` | | The caller cannot operate (a viewer, or a read-only grant). |
 | `404` | `task_not_found` | Unknown task, or one the caller has no access to. |
 | `409` | `no_remote_task` | A direct message: there is no task on the agent. |
+| `409` | `task_changed` | The task changed while the agent was asked. Nothing was stored. Try again. |
 | `409` | `task_not_found` | The agent no longer knows the task. Nothing changes. |
 | `409` | `unknown_agent` | The agent is disabled or removed. |
 | `429` | | More than 6 loads for this task in a minute (kept in the database, so it holds across instances). `Retry-After: 60`. |
@@ -502,7 +569,8 @@ A message that reached Taskbay only because the agent's history was loaded has `
 
 `read`. A long-lived SSE signal that "something changed for this organization". Frames carry no task data (`data: {}`); clients re-query. Event names:
 `ready` (first frame), `freshness` (a change was committed), `resync` (sent after 15 seconds of silence so clients refresh anyway). Each frame is preceded by
-`retry: 1000`. The server closes the stream after 40 to 55 seconds (randomized so connections do not expire together); reconnect.
+`retry: 1000`. The server closes the stream after 40 to 55 seconds (randomized so connections do not expire together); reconnect. It checks again before each frame that the person may still sign in,
+and ends when they may not; reconnecting then answers `401`.
 
 ## Task workflow
 
@@ -533,7 +601,7 @@ Records a browser-reported summary after sequential ordinary cancel commands. Re
 
 `GET /api/escalation-policies` (`administer`) returns `{ "policies": [ { id, agentId, targetMembershipId, enabled, updatedAt } ], "people": { ... } }`.
 `PUT` takes `{ "agentId": "<uuid>" or null, "targetMembershipId": "<uuid>", "enabled": true|false }` (`agentId: null` applies to every agent) and answers
-`{ "policy": { ... } }`. The target must be an active operator or administrator (`422`). When a task passes its due time and a policy exists, a worker
+`{ "policy": { ... } }`. The target must be an active operator or administrator (`422`), and the agent must be one of the organization's (`404`). When a task passes its due time and a policy exists, a worker
 reassigns it to the target once per due time. With no policy it only shows as overdue.
 
 ## Inbox
@@ -557,8 +625,23 @@ reassigns it to the target once per due time. With no policy it only shows as ov
 With `view=needs-input` and no `kind=task`, a task that is waiting on an open approval is returned only as that approval, so one decision is one row.
 
 Response `{ "items": [ ... ], "next": "<cursor>" | null }`. Each item: `kind`, `id` (task local ID or request ID), `taskId`, `agentId`, `agentName`, `skillId`,
-`status`, `open`, `title`, `risk`, `assigneeMembershipId`, `assigneeName`, `dueAt`, `expiresAt`, `escalationLevel`, `updatedAt`. Errors are `400` (`Unknown inbox view.`, `Invalid cursor.`, ...).
+`status`, `open`, `needsYou`, `blocked`, `title`, `risk`, `barred` (approvals only), `assigneeMembershipId`, `assigneeName`, `dueAt`, `expiresAt`, `escalationLevel`, `updatedAt`. Errors are `400` (`Unknown inbox view.`, `Invalid cursor.`, ...).
 No event payloads are read, so the route stays cheap on large histories.
+
+`title` of a task is the first text that a person wrote in it. A task without one, for example because it was started with a form or a file, is called `Task` and the first 8 characters of the agent's task ID. `barred` says why someone else must decide an open approval:
+`requester`, `author`, `starter`, `sender` or `null`, as in [`viewer`](#get-apidecisions). It is `null` for a request that is closed or ran out. An approval you may not decide stays in the list.
+
+`needsYou` is `true` when the item waits for a person and you may settle it: decide an approval, write the new version that a reviewer asked for, or answer an agent that waits for input or access. Count these to say how many items need someone.
+What waits for a person who can't be you is listed with `needsYou: false` and `blocked`:
+
+| `blocked` | Meaning |
+| --- | --- |
+| `read_only` | You may read it but not operate the agent. |
+| `barred` | You had a part in the work; `barred` says which. Not while a request waits for a new version (`changes_requested`): everyone who may operate the agent may write it, so it counts as theirs. |
+| `assigned` | The approval is assigned to someone else, and you are not an administrator. |
+| `approval_open`, `approval_unanswered`, `approval_unknown` | A message from you would be [refused](#messages-that-wait-for-an-approval) with this `error.kind`. With `approval_unknown` the item also has `readAgain`. |
+
+An item that waits for nobody, such as a running task or an approval that ran out, has `needsYou: false` and no `blocked`.
 
 ## Approvals
 
@@ -567,11 +650,19 @@ An approval request asks a reviewer to approve one exact action on a task. The d
 
 ### `GET /api/decisions`
 
-`read`. Query `status` (`pending`, `approved`, `rejected`, `changes_requested`, `expired`, `superseded`; else `400 Unknown status.`), `taskId`, and `assigned=me`. Returns up to 100 requests,
+`read`. Query `status` (`pending`, `approved`, `rejected`, `changes_requested`, `expired`, `superseded`; else `400 Unknown status.`), `taskId`, `assigned=me`, and `conversationOf` (alone, see below). Returns up to 100 requests,
 `{ "decisions": [ <request> ] }`, each with the agent and task context (`agentName`, `taskTitle`, `taskState`). There is no paging.
 
 A request has `id`, `requesterUserId` (`null` when the agent asked), `taskId`, `agentId`, `tenant`, `skillId`, `kind` (`send_message` or `send_data`), `status`, `title`, `summary`, `risk`,
 `policy` (`{ allowedOutcomes, separationOfDuties }`), `assignedMembershipId`, `currentRevision`, `expiresAt`, `createdAt`, `updatedAt`.
+
+With `taskId` or `conversationOf`, each request also has `viewer`: `{ mayDecide, mayEdit, mayReject, barred, likely?, nobodyLeft?, assignedTo? }`, what you may do with it now. `barred` says why someone else must decide: `requester`, `author`, `starter`, `sender` or `null`. With `starter`, `likely: true` means that you may have started the work, but nobody knows for certain.
+`mayEdit` is `false` when you may not decide, or may but not [change the text](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused). Neither looks at the outcomes that the policy allows.
+`nobodyLeft: true` means that nobody may approve an open request: everyone who may operate the agent had a part in the work, or the request is assigned to someone who may not decide it any more. It is left out otherwise.
+`assignedTo` comes with it when only the assignment stands in the way: the name of the person it is assigned to. Somebody else could approve the same request without an assignment, so close it and open it again. A refused decision (`403`) says so in the same words.
+
+`?conversationOf=<local task ID>` returns `{ "decisions": [ <request> ], "block": <block> | null }`: the open requests in that task's conversation that you may read, and why the server would refuse a message from you now
+(the same object as `error.details` [above](#messages-that-wait-for-an-approval)). `404 Task not found.` for a task you cannot read.
 
 ### `POST /api/decisions`
 
@@ -580,29 +671,41 @@ A request has `id`, `requesterUserId` (`null` when the agent asked), `taskId`, `
 | Field | Required | Notes |
 | --- | --- | --- |
 | `taskId` | yes | Local task UUID. |
-| `requestKey` | one of this or the `Idempotency-Key` header | 1 to 255 characters. The body field wins. |
+| `requestKey` | one of this or the `Idempotency-Key` header | 1 to 255 characters. The body field wins. A key that starts with `agent:` is refused (`400`). |
 | `title` | yes | 1 to 300 characters. |
 | `summary` | no | At most 4000 characters. |
 | `risk` | no | `low`, `medium` (default), `high`. |
-| `action` | yes | `{ "kind": "send_message", "text": "<1-20000 chars>", "data": { } }` or `{ "kind": "send_data", "form": { ... }, "values": { ... } }`. For `send_data` the `form` must be in the [structured-form subset](extensions/structured-form.md) (at most 64 KB) and `values` must validate against it. Message `data` is at most 64 KB. |
+| `action` | yes | `{ "kind": "send_message", "text": "<1-20000 chars>", "data": { } }` or `{ "kind": "send_data", "form": { ... }, "values": { ... } }`. For `send_data` the `form` must be the one in the agent's newest question, which is the message that `promptId` of the [task](#get-apitaskstaskid) names. It must be in the [structured-form subset](extensions/structured-form.md) (at most 64 KB; the order of its keys does not matter), and `values` must validate against it. Any other form is `400`, also one that the agent sent earlier in this task: its names could say something else than what the agent asks. Message `data` is at most 64 KB. |
 | `expiresAt` | yes | ISO datetime in the future and at most 30 days ahead. |
-| `assignedMembershipId` | no | A person who can operate the agent (`422` otherwise). |
-| `policy` | no | `{ "allowedOutcomes": [...], "separationOfDuties": true }`. Outcomes are `approve`, `reject`, `edit`, `request_changes`, `delegate`; at least `approve` or `edit` must be allowed. `separationOfDuties` defaults to `true`. |
+| `assignedMembershipId` | no | A person who can operate the agent and had no part in the work (`422` otherwise). |
+| `policy` | no | `{ "allowedOutcomes": [...], "separationOfDuties": true }`. Outcomes are `approve`, `reject`, `edit`, `request_changes`, `delegate`; at least `approve` or `edit` must be allowed, and `reject` is always added. `separationOfDuties: true` keeps you from deciding your own request. It is the default, and `false` is `403`, unless the installation allows self-review; then it defaults to `false`. |
 
-Opening a request marks any older open request on the same task `superseded`: one approval is live per task. Response `201 { "decision": <request> }` with `Location: /api/decisions/<id>`; `200` when the same key and content already created it. Errors: `404` unknown task, `409` task
+Opening a request marks any older open request on the same task `superseded`: one approval is live per task. A request the agent opened is not replaced: `409 The agent is waiting for a decision on its own request. Decide that one first.`, or, when it was sent back, `409 The agent's own request was sent back for changes. Submit a revised proposal on that request instead.` Response `201 { "decision": <request> }` with `Location: /api/decisions/<id>`; `200` when the same key and content already created it. Errors: `404` unknown task, `409` task
 finished or not an A2A task or key reused for a different request, `422` assignee.
-Observed: a minimal body (`taskId`, `title`, `expiresAt`, `action`) produced `status: "pending"`, `risk: "medium"`, `currentRevision: 1` and the default policy.
+Observed (development sign-in): a minimal body (`taskId`, `title`, `expiresAt`, `action`) produced `status: "pending"`, `risk: "medium"`, `currentRevision: 1` and the default policy.
 
 ### `GET /api/decisions/{decisionId}`
 
-`read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer" }`. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
-Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer and delegate IDs. Executions correlate each approval with the command it produced
+`read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer", "origin", "question"? }`. `viewer` is `{ userId, membershipId, role, mayDecide, mayEdit, mayReject, barred, likely?, nobodyLeft?, assignedTo? }`, as [above](#get-apidecisions). `origin` is `{ startedByUserId, outside }`: who started the task, or `outside: true` when it was started outside Taskbay by someone Taskbay does not know. `likely: true` is added when this person may have started it, but nobody knows for certain. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
+Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer and delegate IDs, and `selfReview`: whether the reviewer had a part in the work (`false` on decisions made before this was recorded). Executions correlate each approval with the command it produced
 (`status`, `observedTaskState`). Reading refreshes execution status from the task. A non-UUID or invisible ID is `404 Decision request not found.`
+
+`question` is there while a request that a person opened can still be decided: `{ mark, waiting, text, form?, more?, other, otherForm? }`. All of it is about the agent's newest status message.
+
+| Field | Meaning |
+| --- | --- |
+| `waiting` | Whether the agent waits for an answer now. |
+| `text` | What it asks, in words. `null` if the message has none. |
+| `form` | The title of the form that it asks to fill in. |
+| `more` | `true` if the message has anything else: data, a file or a link. Read the task before you decide. |
+| `other` | `true` if the current revision was not written for this question, so it would not be sent if you approve it as it is. |
+| `otherForm` | `true` if the proposal fills in a form that this question does not ask for. An edit or a new revision is `409` then, because it keeps the form. Reject the request and open another. |
+| `mark` | Stays the same as long as the agent asks the same, data, files and links included. Send it back with an edit. |
 
 ### `POST /api/decisions/{decisionId}/revisions`
 
 `operate`. `{ "action": <action>, "expectedRevision": <int >= 1> }`. Adds a revision (same action kind), resets the request to `pending` and voids earlier reviews. `201 { "decision": <request>, "revision": { id, number, action, digest, authorType, authorUserId, createdAt } }`.
-`409` when closed, expired or `expectedRevision` is stale; `422` for a different kind.
+`409` when closed, expired or `expectedRevision` is stale, and for a person's proposal whose form is not the one that the agent asks for now; `422` for a different kind, or for another form than the version before.
 
 ### `POST /api/decisions/{decisionId}/decisions`
 
@@ -613,29 +716,33 @@ Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer
 | `outcome` | yes | `approve`, `reject`, `edit`, `request_changes`, `delegate`. |
 | `expectedRevision` | yes | Must equal the request's current revision (`409 A newer revision exists; review it before deciding.`). |
 | `rationale` | required except for `approve` | At most 4000 characters. |
-| `edit` | with `edit` only | The edited action. May change values but not the form; must differ from the current proposal (`422`). |
-| `delegateMembershipId` | with `delegate` only | Not yourself; must be able to operate the agent (`422`). |
+| `edit` | with `edit` only | The edited action. May change values but not the form; must differ from the current proposal (`422`). `409` for a person's proposal whose form is not the one that the agent asks for now. |
+| `question` | no, with `edit` only | The `question.mark` that you read. The edited text then answers that question: `409` if the agent asks something else by now, and nothing is stored. Without it, the text is sent only if the agent still asks what the revision you edit was written for. |
+| `delegateMembershipId` | with `delegate` only | Not yourself; must be able to operate the agent and have had no part in the work (`422`). |
 
-Rules: the request must be `pending` and unexpired; the policy must allow the outcome (`403`); with `separationOfDuties` the requester cannot decide
-(`403 The requester cannot decide their own request.`); an assigned request can be decided only by the assignee or an administrator. `approve` and `edit` send the exact
+Rules: the request must be `pending` and unexpired; the policy must allow the outcome (`403`), except `reject`, which is always allowed; an assigned request can be decided only by the assignee or an administrator. Someone who had a part in the work gets
+`403` with the reason, for example `You started this work, so someone else must decide it.` ([who that is](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused)). `edit` is also `403` while `viewer.mayEdit` is `false`; the other outcomes stay open to you. `reject` is open to everyone who may operate the agent,
+also when they had a part in the work or the request is assigned to someone else. The person who opened a request may reject it even when it waits for a new version. `approve` and `edit` send the exact
 revision to the agent once, as a command with `metadata.approval` (`requestId`, `decisionId`, `revision`, `revisionDigest`); `reject` and `request_changes` send nothing.
 Approving a request whose task has finished, or deciding after expiry, closes it (`superseded` or `expired`) and answers `409 This request is <reason> and can no longer authorize an action.`
 
 Response `201 { "decision", "request", "execution", "replay": false }`; a replay of the same key returns `200` with `"replay": true`. A key reused with a
-different decision is `409`. Observed: self-deciding with the default policy returned `403`, and a `reject` without a rationale returned `400 A rationale is required for this decision.`
+different decision is `409`. Observed: a `reject` without a rationale returned `400 A rationale is required for this decision.`
 
 ### `GET /api/reviewers`
 
-`operate`. Query `taskId` (local UUID). `{ "reviewers": [ { membershipId, displayName, role, self } ] }`: active admins and operators who may operate that task's agent and skill. `404 Task not found.`
+`operate`. Query `taskId` (local UUID). `{ "reviewers": [ { membershipId, displayName, role, self, barred } ] }`: active admins and operators who may operate that task's agent and skill. `barred` is the reason someone may not review, or `null`. It is about the request that is open on the task, or else about one you would open. With `for=proposal` it is always about one you would open. `404 Task not found.`
 
 ## Notifications
 
 ### `GET /api/notifications`
 
 `read`. The caller's own notifications. Query `unread` (`true`/`false`, default `false`), `limit` (1 to 100, default 30), `cursor`. Response
-`{ "items": [ { id, kind, title, body, link, taskId, createdAt, readAt } ], "next", "unread" }`. Items about tasks the person can no longer read are hidden. Kinds:
-`approval.requested`, `approval.revised`, `approval.assigned`, `approval.decided`, `approval.expiring`, `approval.expired`, `approval.superseded`, `task.assigned`, `task.escalated`,
+`{ "items": [ { id, kind, title, body, link, taskId, createdAt, readAt, resolved } ], "next", "unread" }`. Items about tasks the person can no longer read are hidden. Kinds:
+`approval.requested`, `approval.revised`, `approval.assigned`, `approval.decided`, `approval.expiring`, `approval.expired`, `approval.superseded`, `approval.not_sent`, `task.assigned`, `task.escalated`,
 `task.needs_input`, `task.finished`, `task.failed`, `test`. Unknown query keys are `400`.
+
+`resolved` is `true` when nothing is left to do: the approval request is closed or ran out, or the agent no longer waits for input or authorization (also for `approval.not_sent`). A notification about a task that was assigned or escalated is resolved when the task is finished or is no longer assigned to the reader, and a `test` never is.
 
 ### `POST /api/notifications/read`
 
@@ -655,11 +762,23 @@ different decision is `409`. Observed: self-deciding with the default policy ret
 
 `read`. Query `taskId` (UUID), `group` (`all`, `approvals`, `ownership`, `commands`, `access`), `actor` (user UUID), `since` and `until` (ISO datetimes), `cursor`, `limit` (1 to 200, default 50).
 Without `taskId` the caller must be an administrator (`403`). With `taskId` any member who can read that task's agent sees that task's trail, without identity and access events (`404` if not visible).
-Response `{ entries: [ { key, at, kind, actorUserId, taskId, subjectId, data } ], people, context, next, viewer }`. `since` after `until` is `400`. Unknown query keys are `400`.
+Response `{ entries: [ { key, at, kind, actorUserId, taskId, agentId, surface, subjectId, data } ], people, context, agents, next, viewer }`. `since` after `until` is `400`. Unknown query keys are `400`.
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | What happened, such as `decision.approve`, `task.send.accepted` or `team.member_added`. Names that older releases stored are answered under today's name: `push.cleanup.<count>` as `push.cleanup` with `data.removed`, `task.discovery.mode_changed.<mode>` as `task.discovery.mode_changed` with `data.mode`. |
+| `actorUserId` | The person who did it. `null` for Taskbay itself and for an agent. `data.actorType` (`user`, `system`, `agent`), where present, tells them apart. |
+| `agentId` | The agent it is about, or `null`. `agents` holds the names: `{ "<agentId>": { "name" } }`, removed agents included. Entries of older releases about grants (`access.*`) have none. |
+| `surface` | How the person reached Taskbay: `web` or `ag-ui`. `null` for Taskbay itself, an agent, entries of an older release, and entries about approvals, ownership and notes. |
+| `subjectId` | What it is about. For entries that start with `member.` or `identity.` it is a membership, and `people` has its name. |
+| `data.reason` | Why Taskbay itself acted, such as `registry-import`, `provisioning` (the command line) or `command-dispatch`. |
+
+Entries about messages (`group=commands`) carry `commandId`, `messageId`, `delivery` (the status of the command now), `errorKind` and `senderUserId` in `data`. `decisionId` is present when the message is an approved text that Taskbay sent for the approval, not one that the person typed.
+`task.send.held` is a message that Taskbay accepted and then kept back; its actor is Taskbay, and `senderUserId` says whose message it was. A task's trail includes the message that started it.
 
 ### `GET /api/audit/export`
 
-`administer`. Same query; `limit` defaults to 200. Returns `text/csv` with columns `time, kind, actor, task, subject, detail` as an attachment named `audit-trail.csv`. When more rows exist the header
+`administer`. Same query; `limit` defaults to 200. Returns `text/csv` with columns `time, kind, actor, task, subject, detail, agent, agent_id, task_title, surface` as an attachment named `audit-trail.csv`. When more rows exist the header
 `X-Next-Cursor` carries the cursor to pass as `cursor`. Cells that start with `=`, `+`, `-`, `@`, tab or carriage return are prefixed with `'` so spreadsheets do not execute them.
 The audit trail is append-only: database triggers reject updates and deletes.
 
@@ -671,20 +790,27 @@ The audit trail is append-only: database triggers reject updates and deletes.
 
 ### `POST /api/admin/security`
 
-`administer`. A strict, discriminated body on `action`; success is `{ "updated": true }`, a malformed body is `400 Invalid access management request.`, and other failures are `400` with a message.
+`administer`. A strict, discriminated body on `action`; success is `{ "updated": true }` and a malformed body is `400 Invalid access management request.` Other refusals carry a message and a `kind`:
+
+| Status | `kind` | When |
+| --- | --- | --- |
+| `400` | `invalid`, `unknown_skill` | A value is out of range, or the skill is not on the public Agent Card |
+| `404` | `unknown_person`, `unknown_team`, `unknown_grant`, `unknown_agent`, `unknown_subject` | The ID is not in your organization, or names a disabled agent, person or team that a grant needs |
+| `409` | `yourself`, `last_administrator`, `account_disabled`, `person_deactivated`, `team_disabled`, `team_name_taken`, `needs_oidc` | The change is not possible in the current state |
+| `500` | none | Unexpected; the text is fixed and the server log names the error |
 
 | `action` | Fields |
 | --- | --- |
-| `createTeam` | `name` (1 to 200) |
+| `createTeam` | `name` (1 to 200). Unique among enabled teams, ignoring capitals. |
 | `addTeamMember`, `removeTeamMember` | `teamId`, `membershipId` |
-| `disableTeam` | `teamId` |
-| `grant` | `agentId`, `skillId` (string or `null` for the whole agent), `subjectType` (`organization`, `membership`, `team`), `subjectId`, `permission` (`read`, `operate`) |
+| `disableTeam`, `enableTeam` | `teamId`. A disabled team keeps its people and grants; enabling it brings them back. |
+| `grant` | `agentId`, `skillId` (string or `null` for the whole agent), `subjectType` (`organization`, `membership`, `team`), `subjectId`, `permission` (`read`, `operate`). Granting the same access again changes nothing. |
 | `revokeGrant` | `grantId` |
 | `provisionMember` | `subject` (1 to 255), `displayName` (1 to 200), `role` (`admin`, `operator`, `viewer`). Uses the configured OIDC issuer; refused with a message when the console runs in development mode. Adding someone already provisioned changes their role and turns them back on. |
 | `changeRole` | `membershipId`, `role` |
 | `deactivateMember`, `reactivateMember` | `membershipId`. Deactivating ends the person's sessions at once and keeps their history. A person whose user account is disabled on the server cannot be reactivated here. |
 
-You cannot change the role of, or deactivate, your own membership, so an administrator always remains. Audit actions: `member.provisioned`, `member.role_changed`, `member.deactivated`, `member.reactivated`.
+You cannot add, change or deactivate yourself, and no change can take away the last enabled administrator whose account is enabled. Audit actions: `member.provisioned`, `member.role_changed`, `member.deactivated`, `member.reactivated`, `team.created`, `team.disabled`, `team.enabled`, `team.member_added`, `team.member_removed`, `access.granted`, `access.revoked`. A change that alters nothing writes no entry.
 
 All changes are audited. Credential values are managed with [`npm run security:credentials`](cli.md#npm-run-securitycredentials), not through the API.
 

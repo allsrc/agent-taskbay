@@ -25,6 +25,15 @@ const nextConfig = {
     "@mikro-orm/pglite",
     "@mikro-orm/postgresql",
   ],
+  // Addresses that only point at another screen. A `redirect()` in their page would answer 200 and move on in the browser,
+  // because `app/loading.tsx` has already started the response by then.
+  async redirects() {
+    return [
+      { source: "/", destination: "/inbox", permanent: false },
+      { source: "/approvals", destination: "/inbox?kind=approval&view=needs-input", permanent: false },
+      { source: "/inbox/approvals/:id", destination: "/approvals/:id", permanent: false },
+    ];
+  },
   async headers() {
     const isProd = process.env.NODE_ENV === "production";
     const scriptSrc = isProd ? "'self' 'unsafe-inline'" : "'self' 'unsafe-inline' 'unsafe-eval'";

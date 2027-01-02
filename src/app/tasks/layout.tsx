@@ -8,10 +8,12 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { StateChip } from "@/components/a2a/primitives";
 import { ListPane, ListRow, ListStatus, MasterDetail } from "@/components/console/master-detail";
 import { FilterChips } from "@/components/patterns/filter-chips";
-import { Pill } from "@/components/patterns/status";
+import { Tag } from "@/components/patterns/status";
 import { ContextFilterChip } from "@/components/tasks/context-filter-chip";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { isActiveState, needsYou, relativeTime, taskTitle } from "@/lib/task-view";
+import { isActiveState, needsYou, taskTitle } from "@/shared/task-view";
+import { relativeTime } from "@/lib/format-time";
+import { shortId } from "@/lib/identifiers";
 import { dueLabel, isOverdue } from "@/lib/workflow";
 import { taskListQuery, TASK_PAGE_SIZE } from "@/lib/task-list-query";
 import { useServerResource } from "@/lib/use-server-resource";
@@ -70,7 +72,8 @@ function TasksShell({ children }: { children: React.ReactNode }) {
           actions={
             <>
               <Link href={"/discover" as Route} title="Find tasks another system started" className={buttonVariants({ variant: "outline", size: "sm" })}><SearchCheck /> Find</Link>
-              <Link href={"/chat" as Route} className={buttonVariants({ size: "sm" })}><MessageSquare /> New chat</Link>
+              {/* From `md` up the sidebar beside the list has it. */}
+              <Link href={"/chat" as Route} className={buttonVariants({ size: "sm", className: "md:hidden" })}><MessageSquare /> New chat</Link>
             </>
           }
           controls={
@@ -113,18 +116,15 @@ function TasksShell({ children }: { children: React.ReactNode }) {
                 <span className="min-w-0 flex-1 truncate text-sm font-medium">{taskTitle(task)}</span>
                 <StateChip state={task.state} />
               </div>
-              <div className="truncate text-xs text-muted-foreground">
-                Task {task.taskId.slice(0, 8)} · {task.agentName} · {relativeTime(task.updatedAt)}
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
+                {task.origin === "discovered" && <Tag>Discovered</Tag>}
+                <span className="truncate">{task.agentName} · {relativeTime(task.updatedAt)}</span>
+                <span className="font-mono text-[11px]" title={`Task ID ${task.taskId}`}>{shortId(task.taskId)}</span>
+                {task.workflow?.assigneeName && <span>Assigned to {task.workflow.assigneeName}</span>}
+                {task.workflow?.dueAt && isActiveState(task.state) && (
+                  <span className={isOverdue(task.workflow.dueAt) ? "text-danger" : undefined}>{dueLabel(task.workflow.dueAt)}</span>)}
+                {(task.workflow?.escalationLevel ?? 0) > 0 && <span className="text-info">escalated</span>}
               </div>
-              {task.origin === "discovered" && <Pill tone="neutral">Discovered</Pill>}
-              {task.workflow && (task.workflow.assigneeName || task.workflow.dueAt) && (
-                <div className="flex flex-wrap items-center gap-x-2 font-mono text-[11px]">
-                  {task.workflow.assigneeName && <span className="text-muted-foreground">→ {task.workflow.assigneeName}</span>}
-                  {task.workflow.dueAt && isActiveState(task.state) && (
-                    <span className={isOverdue(task.workflow.dueAt) ? "text-danger" : "text-muted-foreground"}>{dueLabel(task.workflow.dueAt)}</span>)}
-                  {task.workflow.escalationLevel > 0 && <span className="text-info">escalated</span>}
-                </div>
-              )}
             </ListRow>
           ))}
         </ListPane>

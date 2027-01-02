@@ -3,8 +3,8 @@ import { LockMode, type EntityManager } from "@mikro-orm/core";
 import type { WorkflowFilter, WorkflowRepository } from "../../application/ports/workflow";
 import type { AssignmentEventRecord, EscalationPolicyRecord, TaskAssignmentRecord, TaskNoteRecord } from "../../domain/workflow-model";
 import { EscalationPolicyEntity, TaskAssignmentEntity, TaskAssignmentEventEntity, TaskNoteEntity } from "./entities";
+import { TERMINAL_STATES_SQL } from "./task-state-sql";
 
-const TERMINAL_SQL = "('TASK_STATE_COMPLETED', 'TASK_STATE_FAILED', 'TASK_STATE_CANCELED', 'TASK_STATE_REJECTED')";
 
 function assignmentRecord(entity: TaskAssignmentEntity): TaskAssignmentRecord {
   return { id: entity.id, organizationId: entity.organizationId, taskId: entity.taskId, assigneeMembershipId: entity.assigneeMembershipId ?? null,
@@ -49,7 +49,7 @@ export class MikroOrmWorkflowRepository implements WorkflowRepository {
     const rows = await this.em.getConnection().execute(
       filter === "mine" ? `select a.task_id as id from task_assignments a where a.organization_id = ? and a.assignee_membership_id = ?` :
         filter === "overdue" ? `select a.task_id as id from task_assignments a join tasks t on t.id = a.task_id
-          where a.organization_id = ? and a.due_at <= ? and t.terminal_at is null and t.state not in ${TERMINAL_SQL}` :
+          where a.organization_id = ? and a.due_at <= ? and t.terminal_at is null and t.state not in ${TERMINAL_STATES_SQL}` :
           `select a.task_id as id from task_assignments a where a.organization_id = ? and a.assignee_membership_id is not null`,
       filter === "mine" ? [organizationId, membershipId] : filter === "overdue" ? [organizationId, now] : [organizationId],
       "all", this.em.getTransactionContext()) as Array<{ id: string }>;
@@ -77,7 +77,7 @@ export class MikroOrmWorkflowRepository implements WorkflowRepository {
   async dueForEscalation(now: Date, limit: number) {
     const rows = await this.em.getConnection().execute(
       `select a.id from task_assignments a join tasks t on t.id = a.task_id
-       where a.due_at <= ? and a.escalated_at is null and t.terminal_at is null and t.state not in ${TERMINAL_SQL}
+       where a.due_at <= ? and a.escalated_at is null and t.terminal_at is null and t.state not in ${TERMINAL_STATES_SQL}
        order by a.due_at asc limit ?`, [now, limit], "all", this.em.getTransactionContext()) as Array<{ id: string }>;
     if (!rows.length) return [];
     return (await this.em.find(TaskAssignmentEntity, { id: { $in: rows.map((row) => row.id) } }, { orderBy: { dueAt: "asc" }, refresh: true })).map(assignmentRecord);

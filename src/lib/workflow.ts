@@ -1,3 +1,4 @@
+import { formatDateTime } from "./format-time";
 import type { AssignmentEventView, AssignmentView } from "@/shared/workflow-types";
 
 function span(ms: number) {
@@ -18,7 +19,6 @@ export function dueLabel(dueAt: string, now = Date.now()) {
 export function canManage(viewer: { membershipId: string; role: string }, assignment: Pick<AssignmentView, "assigneeMembershipId"> | null) {
   return viewer.role === "admin" || !assignment?.assigneeMembershipId || assignment.assigneeMembershipId === viewer.membershipId;
 }
-export const canOperate = (role: string) => role === "admin" || role === "operator";
 
 export function assigneeLabel(assignment: Pick<AssignmentView, "assigneeMembershipId"> | null, viewerMembershipId: string, people: Record<string, string>) {
   if (!assignment?.assigneeMembershipId) return "Unassigned";
@@ -28,12 +28,12 @@ export function assigneeLabel(assignment: Pick<AssignmentView, "assigneeMembersh
 /** One line of plain-language activity, naming the people involved. */
 export function eventSummary(event: AssignmentEventView, people: Record<string, string>, viewerMembershipId: string) {
   const name = (id: string | null) => id === viewerMembershipId ? "you" : id ? people[id] ?? "another reviewer" : "nobody";
-  const actor = event.actorUserId ? people[event.actorUserId] ?? "Someone" : "The system";
+  const actor = event.actorUserId ? people[event.actorUserId] ?? "Someone" : "Taskbay";
   switch (event.kind) {
     case "claimed": return `${actor} claimed this task`;
     case "released": return `${actor} released it${event.fromMembershipId ? ` (was ${name(event.fromMembershipId)})` : ""}`;
     case "assigned": return `${actor} assigned it to ${name(event.toMembershipId)}`;
-    case "due_set": return `${actor} set the due time${event.dueAt ? ` to ${new Date(event.dueAt).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}` : ""}`;
+    case "due_set": return `${actor} set the due time${event.dueAt ? ` to ${formatDateTime(event.dueAt)}` : ""}`;
     case "due_cleared": return `${actor} cleared the due time`;
     case "escalated": return event.toMembershipId ? `Escalated from ${name(event.fromMembershipId)} to ${name(event.toMembershipId)} after it became overdue`
       : `Overdue and escalated, but the escalation target could not take it; ${name(event.fromMembershipId)} keeps it`;

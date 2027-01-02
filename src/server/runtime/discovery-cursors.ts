@@ -4,7 +4,7 @@ import { AgentEntity } from "../adapters/db/entities";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { effectiveTaskDiscovery, DEFAULT_TASK_DISCOVERY_MODE } from "../domain/discovery-mode";
 import { taskDiscoveryCap } from "./runtime-config";
-import { advertisedTenants, cardInterfaces } from "../../lib/connection-interface";
+import { advertisedTenants, cardInterfaces } from "../../shared/connection-interface";
 
 /** Tenants an agent's card declares for its interfaces. */
 function cardTenants(card: unknown): string[] {

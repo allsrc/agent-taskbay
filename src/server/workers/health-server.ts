@@ -2,7 +2,7 @@ import { createServer, type Server } from "node:http";
 
 import { cachedReadiness, type Readiness } from "../runtime/health";
 import { metricsResponse } from "../runtime/metrics";
-import { stalledLoops } from "./report";
+import { stalledLoops } from "../runtime/worker-report";
 
 export type WorkerHealthOptions = {
   readiness?: () => Promise<Readiness>;

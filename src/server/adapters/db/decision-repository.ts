@@ -4,6 +4,8 @@ import type {
   DecisionExecutionRecord, DecisionRecord, DecisionRequestRecord, DecisionRevisionRecord,
 } from "../../domain/decision-model";
 import { DecisionEntity, DecisionExecutionEntity, DecisionRequestEntity, DecisionRevisionEntity } from "./entities";
+import { TERMINAL_STATES_SQL } from "./task-state-sql";
+import { TERMINAL_TASK_STATES } from "../../domain/task-state";
 
 function requestRecord(entity: DecisionRequestEntity): DecisionRequestRecord {
   return { id: entity.id, organizationId: entity.organizationId, taskId: entity.taskId, agentId: entity.agentId, tenant: entity.tenant,
@@ -30,7 +32,6 @@ function executionRecord(entity: DecisionExecutionEntity): DecisionExecutionReco
 }
 
 const ACTIVE = ["pending", "changes_requested"];
-const TERMINAL_TASK_STATES = ["TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"];
 
 export class MikroOrmDecisionRepository implements DecisionRepository {
   constructor(private readonly em: EntityManager) {}
@@ -71,12 +72,16 @@ export class MikroOrmDecisionRepository implements DecisionRepository {
   }
   async listRequests(organizationId: string, filter: DecisionRequestFilter, limit: number) {
     const entities = await this.em.find(DecisionRequestEntity, { organizationId,
-      ...(filter.status ? { status: filter.status } : {}), ...(filter.taskId ? { taskId: filter.taskId } : {}),
+      ...(filter.status ? { status: filter.status } : {}), ...(filter.taskId ? { taskId: filter.taskId } : {}), ...(filter.ids ? { id: { $in: [...filter.ids] } } : {}),
       ...(filter.assignedMembershipId ? { assignedMembershipId: filter.assignedMembershipId } : {}),
       ...(filter.scope ? (filter.scope.length ? { $or: filter.scope.map((grant) => ({ agentId: grant.agentId,
-        ...(grant.skillId !== null ? { skillId: grant.skillId } : {}) })) } : { id: { $in: [] } }) : {}) },
+        ...(grant.skillId !== null ? { skillId: grant.skillId } : {}) })) } : { $and: [{ id: { $in: [] } }] }) : {}) },
     { orderBy: { createdAt: "desc", id: "asc" }, limit, refresh: true });
     return entities.map(requestRecord);
+  }
+  async newestFromAgent(organizationId: string, taskId: string) {
+    const entity = await this.em.findOne(DecisionRequestEntity, { organizationId, taskId, requesterUserId: null }, { orderBy: { createdAt: "desc", id: "desc" }, refresh: true });
+    return entity ? requestRecord(entity) : undefined;
   }
   async lockActiveForTask(organizationId: string, taskId: string) {
     const entities = await this.em.find(DecisionRequestEntity, { organizationId, taskId, status: { $in: ACTIVE as never[] } },
@@ -101,7 +106,7 @@ export class MikroOrmDecisionRepository implements DecisionRepository {
     const ids = await this.em.getConnection().execute(
       `select r.id from decision_requests r join tasks t on t.id = r.task_id
        where r.status in ('pending', 'changes_requested') and (t.terminal_at is not null
-         or t.state in ('TASK_STATE_COMPLETED', 'TASK_STATE_FAILED', 'TASK_STATE_CANCELED', 'TASK_STATE_REJECTED'))
+         or t.state in ${TERMINAL_STATES_SQL})
        order by r.updated_at asc limit ?`, [limit], "all", this.em.getTransactionContext()) as Array<{ id: string }>;
     if (!ids.length) return [];
     return (await this.em.find(DecisionRequestEntity, { id: { $in: ids.map((row) => row.id) } }, { orderBy: { updatedAt: "asc" }, refresh: true })).map(requestRecord);
@@ -109,13 +114,21 @@ export class MikroOrmDecisionRepository implements DecisionRepository {
   async unsettledExecutions(since: Date, limit: number) {
     const entities = await this.em.find(DecisionExecutionEntity, { createdAt: { $gte: since }, $or: [
       { status: { $in: ["pending", "dispatching"] as never[] } },
-      { status: "succeeded", $or: [{ observedTaskState: null }, { observedTaskState: { $nin: TERMINAL_TASK_STATES } }] }] },
+      { status: "succeeded", $or: [{ observedTaskState: null }, { observedTaskState: { $nin: [...TERMINAL_TASK_STATES] } }] }] },
     { orderBy: { updatedAt: "asc" }, limit, refresh: true });
     return entities.map(executionRecord);
   }
   async decisionById(organizationId: string, id: string) {
     const entity = await this.em.findOne(DecisionEntity, { organizationId, id }, { refresh: true });
     return entity ? decisionRecord(entity) : undefined;
+  }
+  async currentAuthors(organizationId: string, requestIds: readonly string[]) {
+    if (!requestIds.length) return new Map<string, string>();
+    const rows = await this.em.getConnection().execute(
+      `select r.id, v.author_user_id from decision_requests r join decision_revisions v on v.request_id = r.id and v.number = r.current_revision
+       where r.organization_id = ? and r.id in (${requestIds.map(() => "?").join(", ")}) and v.author_type = 'user' and v.author_user_id is not null`,
+      [organizationId, ...requestIds], "all", this.em.getTransactionContext()) as Array<{ id: string; author_user_id: string }>;
+    return new Map(rows.map((row) => [row.id, row.author_user_id]));
   }
   async revisions(organizationId: string, requestId: string) {
     return (await this.em.find(DecisionRevisionEntity, { organizationId, requestId }, { orderBy: { number: "asc" }, refresh: true })).map(revisionRecord);

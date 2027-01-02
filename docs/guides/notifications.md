@@ -9,25 +9,26 @@ This page covers Taskbay's outgoing webhook; for agents pushing task updates int
 ## Before you start
 
 - To read notifications: any signed-in role. Notifications are personal, and read marks follow you across browsers.
-- To configure the webhook: access to the server's environment, an HTTPS endpoint you control (HTTP is accepted in local mode), and the administrator role to use the **Notification channel** card.
+- To configure the webhook: access to the server's environment, an HTTPS endpoint you control (HTTP is accepted in local mode), and the administrator role to open **Administration → Channel**.
 - The worker that creates notifications runs inside the console process by default. With an external worker it runs there ([Running and workers](../operations/running-and-workers.md)).
 
 ## What you are told
 
-Open **Notifications**, at the bottom of the sidebar (or under **You** on a phone). It shows an unread count, capped at "99+". Items that ask you to act show an `ACTION` tag. Opening one marks it read and goes to the task or approval.
+Open **Notifications**, at the bottom of the sidebar (or under **You** on a phone). It shows an unread count, capped at "99+". Items that ask you to act show a **To do** tag, and **Done** once that is done, by you or by someone else. Opening one marks it read and goes to the task or approval.
 
 | Event | Title | Who is told |
 | --- | --- | --- |
-| Approval opened | Approval needed | The assignee if there is one, otherwise every operator or administrator who can operate that agent, except the opener (and the requester, when separation of duties applies) |
+| Approval opened | Approval needed | The assignee if there is one, otherwise every operator or administrator who can operate that agent. Not the person who opened or revised it, and nobody who may not decide it because they [had a part in the work](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused) |
 | Approval revised | Revised proposal to review | Same as above |
+| Nobody is left who may decide it | Approval needs another reviewer | The administrators who can operate that agent, instead of the notices for opened, revised and expiring |
 | Approval assigned or delegated to you | Approval assigned to you | The new assignee |
 | Approval decided | Your request was approved, rejected, edited and approved, or sent back for changes | The requester |
-| Approval about to lapse | Approval expiring soon (once, within 15 minutes of the deadline, only if it was open long enough to warn) | The assignee, or eligible reviewers |
+| Approval about to lapse | Approval expiring soon (once, within 15 minutes of the deadline, only if it was open long enough to warn) | The assignee, or the people who may decide it |
 | Approval expired | Approval expired | The requester and the assignee |
 | Approval superseded | Approval superseded | The requester and the assignee |
 | Task assigned to you | Task assigned to you | The new assignee |
 | Overdue task escalated | Overdue task escalated | The new owner and the previous owner |
-| Task needs input or authorization | Input needed / Authorization needed | The owner, or if unowned, up to 25 eligible reviewers |
+| Task needs input or authorization | Input needed / Authorization needed | The owner, or if unowned, up to 25 eligible reviewers. Nobody while an approval on the task is waiting for a decision: the approval has its own notice (see [Limits](#limits)) |
 | Task finished or failed | Task finished / Task failed | The owner only (nobody if unowned) |
 
 ### Tasks that were started outside Taskbay
@@ -46,10 +47,10 @@ Rules that apply to all of them:
 
 - You are never told about your own action.
 - A person is only told if they can read the agent (or skill) concerned.
-- Text contains only titles the console already shows to anyone who can open the task. It never includes proposal content, rationales or notes.
+- Text contains only titles the console already shows to anyone who can open the task. A task without a title is called "Task" and the first 8 characters of the agent's task ID. It never includes proposal content, rationales or notes.
 - Each notification is created once, even if the event is processed twice.
 
-Use the **All** and **Unread** tabs, **Mark all read**, and **Show older notifications** (30 per page). The same data is available at `GET /api/notifications` (query: `limit`, `cursor`, `unread=true`) and `POST /api/notifications/read` (`{"ids": [...]}` or `{"all": true}`). Only your own notifications can be read or marked.
+Use the **All** and **Unread** tabs, **Mark all read**, and **Show older notifications** (30 per page). The same data is available at `GET /api/notifications` (query: `limit`, `cursor`, `unread=true`) and `POST /api/notifications/read` (`{"ids": [...]}` or `{"all": true}`). There, `resolved` says whether what a notification asked for is done ([details](../reference/http-api.md#get-apinotifications)). Only your own notifications can be read or marked.
 
 ## Set up the webhook
 
@@ -71,7 +72,7 @@ A2A_ALLOWED_AGENT_ORIGINS=https://hooks.example.com
 
 `A2A_NOTIFY_WEBHOOK_ORGANIZATION` is the slug of the one organization whose notifications are sent; it defaults to `local`. Setting `A2A_AUTH_ORIGIN` makes the `link` in each payload absolute; without it the link is a path such as `/approvals/<id>`. If the URL is set and the secret is shorter than 32 characters, the setting is rejected: the error is logged and only in-app notifications work. Every variable is listed in [Configuration](../reference/configuration.md).
 
-4. Sign in as an administrator, open **Administration**, then **Policies & alerts**, and find **Notification channel**. It shows the webhook state ("Not configured", "On → host", or "Configured for another organization"), delivered, waiting/retrying and gave-up counts, and the last failure. The URL and secret are never shown.
+4. Sign in as an administrator, open **Administration**, then **Channel**. It shows the webhook state ("Not configured", "On → host", or "Configured for another organization"), delivered, waiting/retrying and gave-up counts, and the last failure. The URL and secret are never shown.
 5. Choose **Send test notification**. A "Test notification" appears in your inbox and is posted to the webhook.
 
 Against a local build with a throwaway receiver on `127.0.0.1`, the channel card's API reports `delivered: 1` and the receiver gets the payload below. Delivery to a local receiver is covered by `npm run test:http` (`verify-notifications-http.mjs`). Slack and other real services are not tested.
@@ -102,7 +103,7 @@ Body (the test notification as received):
 }
 ```
 
-`kind` is one of `approval.requested`, `approval.revised`, `approval.assigned`, `approval.decided`, `approval.expiring`, `approval.expired`, `approval.superseded`, `task.assigned`, `task.escalated`, `task.needs_input`, `task.finished`, `task.failed` or `test`. `recipients` are display names. `text` is a one-line summary, with the link appended when `A2A_AUTH_ORIGIN` is set, so a Slack-style incoming webhook that reads `text` works unchanged.
+`kind` is one of `approval.requested`, `approval.revised`, `approval.assigned`, `approval.decided`, `approval.expiring`, `approval.expired`, `approval.superseded`, `approval.not_sent`, `task.assigned`, `task.escalated`, `task.needs_input`, `task.finished`, `task.failed` or `test`. `recipients` are display names. `text` is a one-line summary, with the link appended when `A2A_AUTH_ORIGIN` is set, so a Slack-style incoming webhook that reads `text` works unchanged.
 
 The console gives up on a single request after 10 seconds, does not follow redirects, and treats any non-2xx response as a failure. It does not read the response body.
 
@@ -142,8 +143,10 @@ The 300-second window is a suggestion; the console does not define one.
 
 ## Retries and failure behavior
 
-- Creating the in-app notification and sending to the webhook are separate. A failing webhook never delays or blocks in-app notifications.
+- Creating the in-app notification and sending to the webhook are separate loops. A failing or slow webhook never delays or blocks in-app notifications.
+- Notifications are sent one after another, so a receiver that takes long to answer delays the ones behind it. Answer first, then do your work.
 - A failed delivery is retried with exponential backoff, starting at 5 seconds and capped at 10 minutes, and abandoned after 8 attempts. Abandoned deliveries count under "Gave up" and the card shows the last failure message. They are not resent automatically.
+- When a separate worker is stopped, a request it cuts short goes back into the queue at once and does not count as an attempt. When the web server runs the loops itself (the default), or a process is killed, the request is sent again after up to 30 seconds and the cut-short one counts as an attempt. In both cases your server may see it twice.
 - Delivery is at least once. If your server processed a request but the response was lost, you will see the same `X-Agent-Taskbay-Delivery` again.
 - Order is not guaranteed.
 - If creating a notification itself fails, it is retried up to five times, then dropped with an internal "could not be created" error. No in-app item exists in that case.
@@ -156,7 +159,7 @@ The 300-second window is a suggestion; the console does not define one.
 | The card says "Not configured" | `A2A_NOTIFY_WEBHOOK_URL` is empty, or was rejected at startup | Set it, and read the console log for the reason |
 | "On" never appears, log shows `A2A_NOTIFY_WEBHOOK_SECRET must be at least 32 characters` | Short or missing secret | Use 32 or more characters |
 | "Configured for another organization" | `A2A_NOTIFY_WEBHOOK_ORGANIZATION` does not match your organization slug | Set the right slug |
-| Log shows "Agent target is not in the configured origin allowlist." or an HTTPS or address error | Webhook origin is not allowed under the same rules as agents | Add the origin to `A2A_ALLOWED_AGENT_ORIGINS`; use HTTPS; allow private networks if the receiver is internal |
+| Log shows "Agent target is not in the configured origin allowlist (A2A_ALLOWED_AGENT_ORIGINS)." or an HTTPS or address error | Webhook origin is not allowed under the same rules as agents | Add the origin to `A2A_ALLOWED_AGENT_ORIGINS`; use HTTPS; allow private networks if the receiver is internal |
 | "Gave up" count grows; last failure is "Webhook responded with 401." | Your receiver rejects the signature | Check you hash the raw body, `timestamp.body`, and the same secret |
 | Last failure is "Webhook request failed." | Network error, timeout (10 s), TLS problem or a redirect | Test the URL from the console host |
 | Receiver gets duplicates | At-least-once delivery | Deduplicate on `X-Agent-Taskbay-Delivery` |
@@ -168,6 +171,7 @@ The 300-second window is a suggestion; the console does not define one.
 - One webhook for one organization. Per-user or per-channel routing, quiet hours, email and mobile push do not exist.
 - The webhook carries titles and names, not content. A receiver that needs more must call back into the console.
 - The signature scheme has one version (`v1`). Rotating the secret means changing the environment variable and restarting; deliveries signed with the old secret that are still queued are signed at send time, so they use the new one.
+- While an approval is waiting for a decision, the owner of its task is not told that the task needs input, even if the approval is assigned to someone else. Both are in the inbox.
 - Payload fields may be added in a minor release. Existing fields follow semantic versioning.
 
 ## Further reading

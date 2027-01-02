@@ -156,6 +156,12 @@ export interface TaskCommandRecord {
   lastError: string | null;
   /** Set when the status is `rejected`: why the agent refused (see `RemoteErrorKind`). */
   errorKind?: string | null;
+  /** The person who sent it. Null for commands of an older release that left no audit fact. */
+  actorUserId?: string | null;
+  /** The task it belongs to, by local ID: the one the message named, else the one that answered. */
+  taskId?: string | null;
+  /** When it was last handed over to be sent: it can wait in the queue for a while first. Null until then, and for commands of an older release. */
+  dispatchedAt?: Date | null;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -204,6 +210,7 @@ export interface SyncCursorRecord {
   status: "pending" | "syncing" | "stopped" | "unsupported";
   pageToken: string; availableAt: Date; attempts: number;
   leaseOwner: string | null; leaseUntil: Date | null; lastError: string | null;
+  /** When the last read whose result was used began. What the agent did later may be missing from it. */
   lastSyncedAt: Date | null; createdAt: Date; updatedAt: Date;
   /** Automatic discovery: when the whole agent was last listed without a time filter. */
   lastFullSweepAt?: Date | null;

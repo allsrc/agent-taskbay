@@ -4,9 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createDatabaseOrm } from "./orm";
+import { provisionIdentity } from "./identity-repository";
 import type { DatabaseConfig } from "./config";
 import { createPersistenceRepositories } from "./repositories";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { acceptCommand } from "../../runtime/commands";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
@@ -18,9 +20,10 @@ async function contract(config: DatabaseConfig, directory: string) {
   try {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
-    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://agent.test/card");
     const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     const store = new FilesystemArtifactStore(join(directory, "artifacts"));
     const observe = createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID() },
       { orm, store, manageSubscription: false, managePush: false });
@@ -28,7 +31,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     for (const [id, state] of Object.entries(states)) await observe({ task: { id, contextId: `ctx-${id}`, status: { state: `TASK_STATE_${state}` } } });
     const commands = () => orm.em.fork().count(TaskCommandEntity, {});
     let key = 0;
-    const send = (body: Record<string, unknown>) => acceptCommand(agent.id, body, `key-${key++}`, { orm, store });
+    const send = (body: Record<string, unknown>) => acceptCommand(admin, agent.id, body, `key-${key++}`, { orm, store });
 
     for (const id of ["done", "broke", "stopped", "refused"]) {
       for (const body of [{ text: "more", taskId: id }, { action: "cancelTask", taskId: id }]) {

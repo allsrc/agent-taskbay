@@ -1,152 +1,12 @@
-import { ArrowDownRightIcon, ArrowUpRightIcon, CheckIcon, MinusIcon } from "lucide-react"
+import { CheckIcon } from "lucide-react"
 import { cn } from "@/lib/utils"
 
-import type { Tone } from "@/lib/tone"
+import type { Tone } from "@/shared/tone"
 
-import { toneBg, toneText } from "./status"
-
-/* ------------------------------------------------------------------ */
-/* Sparkline                                                           */
-/* ------------------------------------------------------------------ */
-
-/** Tiny inline trend line. Colour follows `currentColor`. */
-export function Sparkline({
-  data,
-  className,
-  fill = true,
-}: {
-  data: number[]
-  className?: string
-  fill?: boolean
-}) {
-  const w = 100
-  const h = 32
-  const min = Math.min(...data)
-  const max = Math.max(...data)
-  const range = max - min || 1
-  const points = data.map((v, i) => [(i / (data.length - 1)) * w, h - 2 - ((v - min) / range) * (h - 4)] as const)
-  const line = points.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)} ${y.toFixed(1)}`).join(" ")
-  return (
-    <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" className={cn("h-8 w-full overflow-visible", className)} aria-hidden="true">
-      {fill && <path d={`${line} L${w} ${h} L0 ${h} Z`} fill="currentColor" fillOpacity={0.1} />}
-      <path d={line} fill="none" stroke="currentColor" strokeWidth={1.5} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
-    </svg>
-  )
-}
+import { toneText } from "./status"
 
 /* ------------------------------------------------------------------ */
-/* StatTile                                                            */
-/* ------------------------------------------------------------------ */
-
-/** A single metric with optional delta and trend. */
-export function StatTile({
-  label,
-  value,
-  unit,
-  delta,
-  deltaIntent = "up-good",
-  trend,
-  icon: Icon,
-  className,
-}: {
-  label: string
-  value: React.ReactNode
-  unit?: string
-  /** Percentage change, e.g. 12.4 or -3 */
-  delta?: number
-  /** Whether a rising number is good (requests) or bad (latency, errors). */
-  deltaIntent?: "up-good" | "up-bad"
-  trend?: number[]
-  icon?: React.ComponentType<{ className?: string }>
-  className?: string
-}) {
-  const good = delta === undefined ? null : deltaIntent === "up-good" ? delta >= 0 : delta <= 0
-  const DeltaIcon = delta === undefined || delta === 0 ? MinusIcon : delta > 0 ? ArrowUpRightIcon : ArrowDownRightIcon
-  return (
-    <div className={cn("flex flex-col gap-3 rounded-xl border bg-card p-4", className)}>
-      <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        {Icon && <Icon className="size-3.5" />}
-        {label}
-      </div>
-      <div className="flex items-end justify-between gap-3">
-        <div className="flex items-baseline gap-1">
-          <span className="font-heading text-2xl font-semibold tracking-tight tabular-nums">{value}</span>
-          {unit && <span className="text-sm text-muted-foreground">{unit}</span>}
-        </div>
-        {delta !== undefined && (
-          <span
-            className={cn(
-              "inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 font-mono text-[11px] tabular-nums",
-              good ? "bg-success/10 text-success" : "bg-danger/10 text-danger"
-            )}
-          >
-            <DeltaIcon className="size-3" />
-            {Math.abs(delta)}%
-          </span>
-        )}
-      </div>
-      {trend && <Sparkline data={trend} className={good === false ? "text-danger" : "text-brand"} />}
-    </div>
-  )
-}
-
-/* ------------------------------------------------------------------ */
-/* ProgressRing                                                        */
-/* ------------------------------------------------------------------ */
-
-/** Circular progress — session lifetime, quotas, completion. */
-export function ProgressRing({
-  value,
-  size = 40,
-  stroke = 4,
-  tone = "brand",
-  label,
-  className,
-}: {
-  /** 0–1 */
-  value: number
-  size?: number
-  stroke?: number
-  tone?: Tone
-  label?: React.ReactNode
-  className?: string
-}) {
-  const r = (size - stroke) / 2
-  const c = 2 * Math.PI * r
-  const clamped = Math.min(1, Math.max(0, value))
-  return (
-    <span
-      className={cn("relative inline-flex shrink-0 items-center justify-center", toneText[tone], className)}
-      style={{ width: size, height: size }}
-      role="progressbar"
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={Math.round(clamped * 100)}
-    >
-      <svg width={size} height={size} className="-rotate-90">
-        <circle cx={size / 2} cy={size / 2} r={r} fill="none" strokeWidth={stroke} className="stroke-muted" />
-        <circle
-          cx={size / 2}
-          cy={size / 2}
-          r={r}
-          fill="none"
-          stroke="currentColor"
-          strokeWidth={stroke}
-          strokeLinecap="round"
-          strokeDasharray={c}
-          strokeDashoffset={c * (1 - clamped)}
-          className="transition-[stroke-dashoffset] duration-500"
-        />
-      </svg>
-      {label !== undefined && (
-        <span className="absolute font-mono text-[10px] font-medium text-foreground tabular-nums">{label}</span>
-      )}
-    </span>
-  )
-}
-
-/* ------------------------------------------------------------------ */
-/* Callout & Banner                                                    */
+/* Callout                                                             */
 /* ------------------------------------------------------------------ */
 
 const calloutTone: Record<Tone, string> = {
@@ -189,27 +49,6 @@ export function Callout({
   )
 }
 
-/** Full-width strip for platform-level announcements (maintenance, launches). */
-export function Banner({
-  tone = "brand",
-  children,
-  action,
-  className,
-}: {
-  tone?: Tone
-  children: React.ReactNode
-  action?: React.ReactNode
-  className?: string
-}) {
-  return (
-    <div className={cn("flex items-center justify-center gap-3 border-b px-4 py-2 text-center text-xs", calloutTone[tone], className)}>
-      <span className={cn("size-1.5 shrink-0 rounded-full", toneBg[tone])} aria-hidden="true" />
-      <span className="text-foreground/90">{children}</span>
-      {action}
-    </div>
-  )
-}
-
 /* ------------------------------------------------------------------ */
 /* Stepper                                                             */
 /* ------------------------------------------------------------------ */
@@ -241,7 +80,7 @@ export function Stepper({
               <span
                 className={cn(
                   "relative z-10 flex size-6 shrink-0 items-center justify-center rounded-full border font-mono text-[11px]",
-                  step.state === "complete" && "border-brand bg-brand text-brand-foreground",
+                  step.state === "complete" && "border-brand bg-brand-strong text-brand-foreground",
                   step.state === "current" && "border-foreground bg-card text-foreground ring-4 ring-foreground/10",
                   step.state === "upcoming" && "bg-card text-muted-foreground",
                   step.state === "error" && "border-danger bg-danger text-white"

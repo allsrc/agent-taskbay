@@ -7,18 +7,17 @@ import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity } from "./identity-repository";
-import { createGrant } from "./security-repository";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { createGrant } from "./grant-repository";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { type PersonActor, personActor, systemActor } from "../../application/ports/actor";
 import { SecurityAuditEntity, TaskEntity, DecisionRequestEntity } from "./entities";
-import { withPrincipal } from "../auth/principal-context";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
-import { bootstrapDefaultLocalOrganization } from "../../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { DecisionService } from "../../application/services/decisions";
 import { TaskWorkflowService } from "../../application/services/task-workflow";
 import { decisionUnitOfWork } from "../../runtime/decisions";
 import { workflowUnitOfWork } from "../../runtime/workflow";
 import { auditCsv, createAuditService, csvCell, parseAuditQuery } from "../../runtime/audit";
-import type { Principal } from "../../application/ports/identity";
 import type { AuditGroup } from "../../application/ports/audit";
 
 const HOUR = 3_600_000;
@@ -32,7 +31,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await orm.migrator.checkSchema()).toBe(false);
     const org = await bootstrapDefaultLocalOrganization(createPersistenceRepositories(orm.em.fork()).organizations);
     const foreign = await createPersistenceRepositories(orm.em.fork()).organizations.getOrCreate({ id: randomUUID(), slug: "foreign", name: "Foreign", createdAt: new Date(), updatedAt: new Date() });
-    const registry = new DatabaseAgentRegistry({ orm, environmentUrls: () => [], legacyFilePath: join(directory, "absent") });
+    const registry = new DatabaseAgentRegistry({ orm, environmentUrls: () => [], legacyFilePath: join(directory, "absent") }).as(systemActor("provisioning"));
     const agent = await registry.add("https://fixture.example.test/card");
     const hiddenAgent = await registry.add("https://hidden.example.test/card");
     const task = async (agentId = agent.id, state = "TASK_STATE_INPUT_REQUIRED") => {
@@ -42,8 +41,8 @@ async function contract(config: DatabaseConfig, directory: string) {
         [id, org.id, agentId, `remote-${id}`, state, "Clean up"]);
       return id;
     };
-    const person = (subject: string, role: "admin" | "operator" | "viewer", organizationId = org.id) =>
-      provisionIdentity(orm.em.fork(), { issuer: "https://idp.example.test", subject, displayName: subject, organizationId, role });
+    const person = async (subject: string, role: "admin" | "operator" | "viewer", organizationId = org.id) =>
+      personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.example.test", subject, displayName: subject, organizationId, role }), "web");
     const admin = await person("admin", "admin"); const op1 = await person("op1", "operator"); const op2 = await person("op2", "operator");
     const unscoped = await person("unscoped", "operator"); const viewer = await person("viewer", "viewer"); const outsider = await person("outsider", "operator", foreign.id);
     for (const [member, permission] of [[op1, "operate"], [op2, "operate"], [viewer, "read"]] as const)
@@ -54,13 +53,12 @@ async function contract(config: DatabaseConfig, directory: string) {
     const decisions = new DecisionService(decisionUnitOfWork({ orm, store }), clock);
     const workflow = new TaskWorkflowService(workflowUnitOfWork({ orm }), clock);
     const audit = createAuditService({ orm });
-    const as = <T>(principal: Principal, work: () => Promise<T>) => withPrincipal(principal, work);
-    const open = (taskId: string, key: string, text: string, extra: object = {}) => as(admin, () => decisions.open({ principal: admin, taskId, requestKey: key, title: `Approve ${key}`,
-      summary: "Needs sign-off", risk: "high", action: { kind: "send_message", text }, expiresAt: new Date(now.getTime() + HOUR), ...extra }));
-    const decide = (principal: Principal, requestId: string, key: string, input: object = {}) => as(principal, () => decisions.decide({ principal, requestId, outcome: "approve",
-      rationale: "", expectedRevision: 1, idempotencyKey: key, ...input } as Parameters<DecisionService["decide"]>[0]));
-    const page = (principal: Principal, query: { taskId?: string; group?: AuditGroup; actorUserId?: string; since?: Date; until?: Date; cursor?: string; limit?: number } = {}) =>
-      as(principal, () => audit.page(principal, { limit: 200, ...query }));
+    const open = (taskId: string, key: string, text: string, extra: object = {}) => decisions.open({ principal: admin, taskId, requestKey: key, title: `Approve ${key}`,
+      summary: "Needs sign-off", risk: "high", action: { kind: "send_message", text }, expiresAt: new Date(now.getTime() + HOUR), ...extra });
+    const decide = (principal: PersonActor, requestId: string, key: string, input: object = {}) => decisions.decide({ principal, requestId, outcome: "approve",
+      rationale: "", expectedRevision: 1, idempotencyKey: key, ...input } as Parameters<DecisionService["decide"]>[0]);
+    const page = (principal: PersonActor, query: { taskId?: string; group?: AuditGroup; actorUserId?: string; since?: Date; until?: Date; cursor?: string; limit?: number } = {}) =>
+      audit.page(principal, { limit: 200, ...query });
     const sql = (text: string, args: unknown[] = []) => orm.em.getConnection().execute(text, args);
     const tick = () => { now = new Date(now.getTime() + 1000); };
 
@@ -73,7 +71,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const edited = (await open(t2, "edited", "Rotate every key")).request; tick();
     await decide(op2, edited.id, "edit-1", { outcome: "edit", rationale: "Keep the read-only key", edit: { kind: "send_message", text: "Rotate every key except read-only" } }); tick();
     const rejected = (await open(t3, "rejected", "Disable alerts")).request; tick();
-    await as(admin, () => decisions.revise({ principal: admin, requestId: rejected.id, expectedRevision: 1, action: { kind: "send_message", text: "Disable noisy alerts" } })); tick();
+    await decisions.revise({ principal: admin, requestId: rejected.id, expectedRevision: 1, action: { kind: "send_message", text: "Disable noisy alerts" } }); tick();
     await decide(op1, rejected.id, "reject-1", { outcome: "reject", rationale: "Still too broad", expectedRevision: 2 }); tick();
     const lapses = (await open(await task(), "lapses", "Never decided")).request; tick();
     const shared = await task();
@@ -83,12 +81,12 @@ async function contract(config: DatabaseConfig, directory: string) {
     now = new Date(now.getTime() + 2 * HOUR);
     await decisions.sweep();
     const owned = await task();
-    await as(op1, () => workflow.claim(op1, owned)); tick();
-    await as(op1, () => workflow.assign(op1, owned, op2.membershipId)); tick();
-    await as(op2, () => workflow.setDue(op2, owned, new Date(now.getTime() + HOUR))); tick();
+    await workflow.claim(op1, owned); tick();
+    await workflow.assign(op1, owned, op2.membershipId); tick();
+    await workflow.setDue(op2, owned, new Date(now.getTime() + HOUR)); tick();
     const secret = "Contract number 4471-private";
-    await as(op2, () => workflow.addNote(op2, owned, { body: secret, noteKey: randomUUID() })); tick();
-    await as(admin, () => workflow.release(admin, owned)); tick();
+    await workflow.addNote(op2, owned, { body: secret, noteKey: randomUUID() }); tick();
+    await workflow.release(admin, owned); tick();
     await open(hidden, "hidden", "Restricted action");
 
     // --- Org-wide trail: administrators only, newest first, nothing repeated, nothing missing.
@@ -99,7 +97,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(all.entries.map((entry) => entry.at.getTime())).toEqual([...all.entries.map((entry) => entry.at.getTime())].sort((a, b) => b - a));
     for (const denied of [op1, viewer, unscoped]) await expect(page(denied)).rejects.toMatchObject({ status: 403 });
     expect((await page(outsider, { taskId: t1 }).catch((error) => error)).status).toBe(404);
-    expect((await as(outsider, () => audit.page(outsider, { limit: 10 })).catch((error) => error)).status).toBe(403);
+    expect((await audit.page(outsider, { limit: 10 }).catch((error) => error)).status).toBe(403);
     const kinds = new Set(all.entries.map((entry) => entry.kind));
     for (const kind of ["decision.requested", "decision.revised", "decision.approve", "decision.edit", "decision.reject", "decision.expired", "decision.superseded",
       "task.claimed", "task.assigned", "task.due_set", "task.released", "task.note_added", "task.send.accepted", "access.granted", "identity.provisioned"]) expect(kinds.has(kind), kind).toBe(true);
@@ -186,15 +184,22 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await orm.em.fork().findOneOrFail(DecisionRequestEntity, { id: approved.id }, { refresh: true })).toMatchObject({ title: "Approve approved", status: "approved" });
     await orm.em.fork().nativeUpdate(TaskEntity, { id: t2 }, { state: "TASK_STATE_WORKING" }); // Unrelated rows stay writable.
 
+    // --- An escalation rule names the person who gets the tasks, also when no other entry of the page is about them.
+    await workflow.setPolicy(admin, { agentId: null, targetMembershipId: op2.membershipId, enabled: true });
+    const { at: ruleAt } = (await page(admin)).entries.find((entry) => entry.kind === "escalation.policy_saved")!;
+    const rule = await page(admin, { since: ruleAt, until: ruleAt });
+    expect(rule.entries).toMatchObject([{ kind: "escalation.policy_saved", data: { enabled: true, targetMembershipId: op2.membershipId } }]);
+    expect(rule.people[op2.membershipId]).toBe("op2");
+
     // --- Export neutralizes spreadsheet formulas in any text cell and quotes separators.
     const injected = (await open(await task(), "formula", "Text, with \"quotes\"", { title: "=HYPERLINK(\"http://evil.example\",\"x\")" })).request;
     const evil = await person("=SUM(1,1)", "operator");
     await orm.em.fork().transactional((tx) => createGrant(tx, admin, { subjectType: "membership", subjectId: evil.membershipId, agentId: agent.id, skillId: null, permission: "operate" }));
     const evilTask = await task();
-    await as(evil, () => workflow.claim(evil, evilTask));
+    await workflow.claim(evil, evilTask);
     const csv = auditCsv(await page(admin));
     const lines = csv.split("\r\n");
-    expect(lines[0]).toBe("time,kind,actor,task,subject,detail");
+    expect(lines[0]).toBe("time,kind,actor,task,subject,detail,agent,agent_id,task_title,surface");
     expect(lines.some((line) => /,task\.claimed,"'=SUM\(1,1\)",/.test(line))).toBe(true); // Actor cell is defused and quoted.
     expect(lines.every((line) => !/(^|,)"?=/.test(line))).toBe(true); // No cell begins with a formula character.
     expect(csv).toContain(injected.id);
@@ -211,7 +216,7 @@ async function contract(config: DatabaseConfig, directory: string) {
 
     // --- Survives a restart; rollback and reapply restore the same schema.
     await orm.close(true); orm = await createDatabaseOrm(config);
-    const restarted = await as(admin, () => createAuditService({ orm }).page(admin, { limit: 200 }));
+    const restarted = await createAuditService({ orm }).page(admin, { limit: 200 });
     expect(restarted.entries.find((entry) => entry.kind === "decision.approve")?.data.text).toBe("Delete staging-old");
     await orm.migrator.down(); await orm.migrator.up();
     expect(await orm.migrator.checkSchema()).toBe(false);

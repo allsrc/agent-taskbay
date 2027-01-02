@@ -10,6 +10,8 @@ export default function NotFound() {
       icon={Compass}
       illustration={<NotFoundIllustration />}
       title="This page isn't here"
+      screenTitle="Page not found"
+      heading="h1"
       className="min-h-[60vh]"
       action={
         <div className="flex flex-wrap justify-center gap-2">

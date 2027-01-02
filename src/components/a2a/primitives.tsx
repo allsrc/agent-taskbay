@@ -1,5 +1,6 @@
-import { agentBadge } from "@/lib/agent-card";
-import { STATE_TONE, stateLabel, stateName } from "@/lib/task-view";
+import { ScreenTitle } from "@/components/navigation/screen-title";
+import { agentBadge } from "@/shared/agent-card";
+import { STATE_TONE, stateLabel, stateName } from "@/shared/task-view";
 import { cn } from "@/lib/utils";
 import { Panel } from "@/components/patterns/layout";
 import { Pill, Tag } from "@/components/patterns/status";
@@ -43,20 +44,25 @@ export function InfoCard({ label, children, className, action }: { label: string
 }
 
 /** Empty or missing state, centred in the pane it fills. */
-export function EmptyState({ icon: Icon, illustration, title, children, action, className }: {
+export function EmptyState({ icon: Icon, illustration, title, screenTitle = title, heading: Heading = "h2", children, action, className }: {
   icon: React.ComponentType<{ className?: string }>;
   /** A fine-line illustration from `@/components/illustrations`; shown instead of the icon. */
   illustration?: React.ReactNode;
-  title: string; children?: React.ReactNode; action?: React.ReactNode; className?: string }) {
+  title: string;
+  /** What the browser tab says, where it is not the heading. */
+  screenTitle?: string;
+  /** `h1` when the empty state is the whole screen, so the screen still has a main heading and a name. */
+  heading?: "h1" | "h2"; children?: React.ReactNode; action?: React.ReactNode; className?: string }) {
   return (
     <div className={cn("flex flex-1 items-center justify-center p-6 md:p-10", className)}>
+      {Heading === "h1" && <ScreenTitle title={screenTitle} />}
       <div className="flex max-w-sm flex-col items-center text-center">
         {illustration ?? (
           <span className="flex size-11 items-center justify-center rounded-xl border bg-sunken text-muted-foreground">
             <Icon className="size-5" />
           </span>
         )}
-        <h2 className={cn("font-heading font-semibold", illustration ? "mt-5 text-base" : "mt-4 text-sm")}>{title}</h2>
+        <Heading className={cn("font-heading font-semibold", illustration ? "mt-5 text-base" : "mt-4 text-sm")}>{title}</Heading>
         {children && <div className="mt-1 text-sm text-muted-foreground">{children}</div>}
         {action && <div className="mt-5">{action}</div>}
       </div>

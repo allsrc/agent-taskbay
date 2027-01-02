@@ -1,66 +1,38 @@
-import { authenticatedRoute } from "@/server/runtime/identity";
-import { NextResponse } from "next/server";
-import { discoverRegisteredAgent } from "@/server/runtime/agent-discovery";
-import { agentRegistry } from "@/lib/agent-registry";
-import { apiError } from "@/lib/api-response";
-import type { ConnectionView } from "@/lib/connection-interface";
-import { readJsonRequest } from "@/lib/request-guard";
-import { readExtendedCard } from "@/server/runtime/extended-card";
+import { after, NextResponse } from "next/server";
+import type { PersonActor } from "@/server/application/ports/actor";
+import { apiError, failureText } from "@/server/http/api-response";
+import { authenticatedRoute } from "@/server/http/authenticated-route";
+import { readJsonRequest, RequestValidationError } from "@/server/http/request-guard";
+import { checkAgent, listAgents } from "@/server/runtime/agent-discovery";
+import { agentRegistry } from "@/server/runtime/agent-registry";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export interface CatalogEntry {
-  id: string;
-  cardUrl: string;
-  source: "env" | "managed";
-  /** The administrator's own name for this agent; `name` is what its card advertises. */
-  nickname?: string;
-  name?: string;
-  description?: string;
-  skills?: Array<{ id: string; name: string; description: string; tags: string[] }>;
-  card?: unknown;
-  extendedCard?: import("@/lib/extended-card").ExtendedCardView;
-  error?: string;
-  trust?: string;
-  /** Extensions the card requires: which ones Taskbay cannot honor, and whether an administrator allowed sending anyway. */
-  connection?: ConnectionView;
-  extensions?: { required: string[]; unsupportedRequired: string[]; override: boolean };
+/** Every agent this person may see, from stored cards, so one agent that never answers holds nobody up. Old answers are renewed afterwards. */
+async function handleGET(_request: Request, _context: unknown, actor: PersonActor) {
+  try {
+    const { agents, checks } = await listAgents(actor);
+    after(() => checks);
+    return NextResponse.json({ agents }, { headers: { "Cache-Control": "no-store" } });
+  } catch (error) {
+    return apiError(error, 500);
+  }
 }
 
-/**
- * Service-catalog view (design doc §7.2.1): admin-curated registry of the
- * org's known agents, each surfacing its advertised skills. A card that
- * fails discovery still appears, with `error` set, rather than disappearing
- * from the catalog silently.
- */
-async function handleGET() {
-  const agents = await agentRegistry().list();
-  const entries: CatalogEntry[] = await Promise.all(agents.map(async (agent) => {
-    try {
-      const discovery = await discoverRegisteredAgent(agent);
-      const card = discovery.card as { name?: string; description?: string; skills?: CatalogEntry["skills"] };
-      return { id: agent.id, cardUrl: agent.cardUrl, source: agent.source, nickname: agent.nickname, streamReplaysChunks: agent.streamReplaysChunks ?? false, name: card.name, description: card.description, skills: card.skills, card: discovery.card, trust: discovery.trust, connection: discovery.connection,
-        extendedCard: await readExtendedCard(agent.id),
-        extensions: { required: discovery.sideband?.requiredUris ?? [], unsupportedRequired: discovery.sideband?.unsupportedRequiredUris ?? [], override: agent.extensionOverride ?? false } };
-    } catch (error) {
-      return { id: agent.id, cardUrl: agent.cardUrl, source: agent.source, nickname: agent.nickname, error: error instanceof Error ? error.message : "Agent discovery failed." };
-    }
-  }));
-  return NextResponse.json({ agents: entries }, { headers: { "Cache-Control": "no-store" } });
-}
-
-/** Catalog management (design doc's "next features"): register a new agent by its Agent Card URL. */
-async function handlePOST(request: Request) {
+/** Registers an agent by its Agent Card URL and asks it for its card once. It stays registered when it does not answer. */
+async function handlePOST(request: Request, _context: unknown, actor: PersonActor) {
   try {
     const body = await readJsonRequest<{ cardUrl?: string; nickname?: string | null }>(request);
-    if (!body.cardUrl?.trim()) throw new Error("cardUrl is required.");
-    const agent = await agentRegistry().add(body.cardUrl, body.nickname);
-    return NextResponse.json({ agent }, { status: 201, headers: { "Cache-Control": "no-store" } });
+    if (!body.cardUrl?.trim()) throw new RequestValidationError("cardUrl is required.");
+    const agent = await agentRegistry().as(actor).add(body.cardUrl, body.nickname);
+    const check = await checkAgent(actor, agent).then(() => ({ reachable: true }),
+      (error: unknown) => ({ reachable: false, message: failureText(error) }));
+    return NextResponse.json({ agent, check }, { status: 201, headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     return apiError(error, 400);
   }
 }
 
-export const GET = authenticatedRoute("read", handleGET);
-export const POST = authenticatedRoute("administer", handlePOST);
+export const GET = authenticatedRoute("read", handleGET, "web");
+export const POST = authenticatedRoute("administer", handlePOST, "web");

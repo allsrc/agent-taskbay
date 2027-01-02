@@ -5,7 +5,7 @@ import type { MikroORM } from "@mikro-orm/core";
 import packageJson from "../../../package.json";
 import { getDatabaseOrm } from "../adapters/db/orm";
 import { DB_SCHEMA_VERSION } from "../adapters/db/schema-version";
-import { loopHeartbeats, retryTotals } from "../workers/report";
+import { loopHeartbeats, retryTotals } from "./worker-report";
 import { cachedReadiness, type Readiness } from "./health";
 
 export type Sample = { labels?: Record<string, string>; value: number };
@@ -117,7 +117,12 @@ export async function databaseFamilies(query: Query, now = Date.now()): Promise<
     const at = row?.at ? new Date(row.at as string | Date).getTime() : undefined;
     return at === undefined || Number.isNaN(at) ? 0 : Math.max(0, (now - at) / 1000);
   };
+  // The same rows a worker with a free slot would take.
+  const [streams] = await query(`select count(*)::int as n from task_subscriptions
+    where (status = 'pending' and available_at <= now()) or (status = 'streaming' and lease_until <= now())`);
   families.push(
+    { name: "taskbay_streams_waiting", help: "Task streams that are due and that no worker has opened; stays above 0 while every stream slot is taken.", type: "gauge",
+      samples: [{ value: Number(streams?.n ?? 0) }] },
     { name: "taskbay_oldest_pending_command_age_seconds", help: "Age of the oldest send or cancel not yet dispatched; 0 when none waits.", type: "gauge",
       samples: [{ value: await oldest("select min(created_at) as at from task_commands where status in ('pending', 'dispatching')") }] },
     { name: "taskbay_oldest_pending_outbox_age_seconds", help: "How long the oldest due outbox message has waited; 0 when none waits.", type: "gauge",

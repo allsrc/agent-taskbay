@@ -25,7 +25,7 @@ export function CopyIdButton({ value, label, className }: { value: string; label
             type="button"
             variant="ghost"
             size="icon-xs"
-            className={cn("text-muted-foreground hover:text-foreground size-5 shrink-0 rounded-md pointer-coarse:size-8 [&_svg:not([class*='size-'])]:size-3 pointer-coarse:[&_svg:not([class*='size-'])]:size-4", className)}
+            className={cn("text-muted-foreground hover:text-foreground size-6 shrink-0 rounded-md pointer-coarse:size-8 [&_svg:not([class*='size-'])]:size-3 pointer-coarse:[&_svg:not([class*='size-'])]:size-4", className)}
             aria-label={copied ? `${label} copied` : label}
             onClick={(event) => {
               event.preventDefault()
@@ -153,7 +153,7 @@ export function IdentifierList({
               <FoldedValue value={item.value!} href={item.href} />
               <CopyIdButton value={item.value!} label={`Copy ${name}`} />
             </dd>
-            <p className="text-muted-foreground mt-0.5 text-xs">{info.help}</p>
+            <dd className="text-muted-foreground mt-0.5 text-xs">{info.help}</dd>
           </div>
         )
       })}

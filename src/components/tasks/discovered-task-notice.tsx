@@ -3,7 +3,8 @@
 import { useSyncExternalStore } from "react";
 import { Callout } from "@/components/patterns/data-display";
 import { Button } from "@/components/ui/button";
-import type { TrackedTask } from "@/shared/task-types";
+import { formatDate } from "@/lib/format-time";
+import type { DurableTaskView } from "@/shared/task-types";
 
 const key = (localId: string) => `agent-taskbay-discovered-notice:${localId}`;
 // Dismissal is a per-browser convenience. It is kept in memory too, so it still works when storage is blocked or throws.
@@ -25,14 +26,14 @@ function subscribe(listener: () => void) {
 }
 
 /** What a person should know about a task another system started. */
-export function DiscoveredTaskNotice({ task }: { task: Pick<TrackedTask, "origin" | "trackedBy" | "discoveredAt"> & { localId: string } }) {
+export function DiscoveredTaskNotice({ task }: { task: Pick<DurableTaskView, "localId" | "origin" | "trackedBy" | "discoveredAt" | "canOperate"> }) {
   const dismissed = useSyncExternalStore(subscribe, () => isDismissed(task.localId), () => false);
   if (task.origin !== "discovered" || dismissed) return null;
-  const who = task.trackedBy ? ` Tracked by ${task.trackedBy.name}${task.discoveredAt ? ` on ${task.discoveredAt.slice(0, 10)}` : ""}.` : "";
+  const who = task.trackedBy ? ` Tracked by ${task.trackedBy.name}${task.discoveredAt ? ` on ${formatDate(task.discoveredAt)}` : ""}.` : "";
   return (
     <Callout tone="info" title="Started outside Taskbay" className="mb-4"
       action={<Button size="sm" variant="ghost" onClick={() => dismiss(task.localId)}>Dismiss</Button>}>
-      You can answer it, send it more input or cancel it here.{who}
+      {task.canOperate ? "You can answer it, send it more input or cancel it here." : "You can follow it here."}{who}
     </Callout>
   );
 }

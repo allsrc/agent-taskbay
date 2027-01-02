@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { isActivityArtifact } from "@/lib/chat-activity";
 import { callNames, describeData } from "@/lib/data-part";
-import type { AssembledArtifact } from "@/lib/types";
+import type { AssembledArtifact } from "@/shared/parts";
 
 const data = (value: unknown, metadata?: Record<string, unknown>) => ({ id: "p", kind: "data" as const, value, mediaType: "application/json", metadata });
 const artifact = (part: ReturnType<typeof data>): AssembledArtifact => ({ artifactId: "a", parts: [part], complete: true, updateCount: 1 });

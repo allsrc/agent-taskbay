@@ -53,7 +53,7 @@ These hold for every extension on this page unless its own page says otherwise.
 | Rule | Behavior |
 | --- | --- |
 | Opt-in by card | Content is interpreted only if the agent's Agent Card advertises the extension URI. A part with the right media type from an agent that did not advertise it stays an ordinary data part. |
-| Stored card, not live | Agent Taskbay reads the agent's most recent **stored card snapshot**. A snapshot is stored when the card is discovered through `GET /api/agents` or `GET /api/agents/{agentId}` (the catalog and agent pages do this). `POST /api/agents` only registers the URL and does not store one. If extension behavior is missing right after registration, load the catalog once. A card change takes effect at the next discovery. |
+| Stored card, not live | Agent Taskbay reads the agent's most recent **stored card snapshot**. It is renewed when the agent is registered, when the console is open and the last check is more than a minute old, when a message finds a changed card, when someone tracks a task by its ID, and on **Refresh Agent Card** or `GET /api/agents/{agentId}`. If extension behavior is missing after the agent changed its card, choose **Refresh Agent Card**. |
 | Failure is quiet | Malformed or over-limit content is not an error. It stays ordinary message content and the normal composer remains available. |
 | Never executed | Nothing an agent sends is evaluated, and no agent-supplied string is rendered as markup or a URL that the console loads. |
 | Authorization is unchanged | Anything the console sends back (a form submission, an approved action, an A2UI action) goes through the normal command path: same role and grant checks, rate limits, idempotency and audit as a typed reply. |

@@ -2,6 +2,8 @@ import type { SteeringEntry, SteeringOutcome } from "../../../shared/task-types"
 import type { CommandStatus, JsonValue, TaskCommandRecord, TaskEventRecord, TaskRecord } from "../../domain/persistence-model";
 import type { ArtifactStore } from "../ports/artifact-store";
 import type { TaskCommandRepository, TaskEventRepository } from "../ports/persistence";
+import type { TaskPeople } from "../ports/task-people";
+import { messageSender } from "./message-sender";
 import { eventSubject, object } from "./task-projection";
 
 /** A message sent while the task is in one of these states is "more input to running work", not a reply. */
@@ -11,7 +13,7 @@ const isUser = (role: unknown) => role === "ROLE_USER" || role === "user";
 /** Commands that never reached the task are looked up from this far back, newest first. */
 const UNSETTLED_LIMIT = 50;
 
-/** What a command's own status says about the outcome, before looking at what the agent did afterwards. */
+/** What a command's own status says about the outcome, before looking at what the agent did afterwards. A message that Taskbay itself held back is refused too; its `errorKind` tells the two apart. */
 export function outcomeForCommand(status: CommandStatus): Exclude<SteeringOutcome, "responded"> | "sent" {
   if (status === "succeeded") return "sent";
   if (status === "rejected") return "refused";
@@ -57,6 +59,8 @@ export interface SteeringInput {
   commands: Map<string, TaskCommandRecord>;
   /** Commands whose message never reached the ledger, with what they carried. */
   unsettled: Array<{ command: TaskCommandRecord; taskId?: string; text?: string }>;
+  /** Display names of the people who sent the unsettled commands. Without it their entries have no `sender`. */
+  names?: Record<string, string>;
   remoteTaskId: string | null;
 }
 
@@ -71,14 +75,16 @@ export function computeSteering(input: SteeringInput): SteeringEntry[] {
   // The task state after each row, so a command that never reached the ledger can be placed in time.
   const timeline: Array<{ at: number; state: string }> = [];
   const found: Array<SteeringEntry & { index: number }> = [];
-  const activityAfter: number[] = [];
+  const activity: Array<{ index: number; at: number }> = [];
   const delivered = new Set<string>();
+  const stateAt = (moment: Date) => timeline.findLast(({ at }) => at <= moment.getTime())?.state ?? "";
   ordered.forEach((row, index) => {
     const { kind, subject } = eventSubject((object(row.payloadJson).event ?? row.payloadJson) as JsonValue);
     if (kind === "message" && isUser(subject.role)) {
       const messageId = typeof subject.messageId === "string" ? subject.messageId : "";
       const command = input.commands.get(messageId);
-      if (command && !delivered.has(messageId) && RUNNING.includes(position.state)) {
+      // A message is stored with its answer, so what the stream brought while it was on its way stands before it.
+      if (command && !delivered.has(messageId) && RUNNING.includes(command.dispatchedAt ? stateAt(command.dispatchedAt) : position.state)) {
         delivered.add(messageId);
         const base = outcomeForCommand(command.status);
         found.push({ messageId, commandId: command.id, sentAt: row.receivedAt.toISOString(), index,
@@ -86,27 +92,27 @@ export function computeSteering(input: SteeringInput): SteeringEntry[] {
       }
       return;
     }
-    if (agentActivity(row, position)) activityAfter.push(index);
+    if (agentActivity(row, position)) activity.push({ index, at: row.receivedAt.getTime() });
     timeline.push({ at: row.receivedAt.getTime(), state: position.state });
   });
   const entries: SteeringEntry[] = found.map(({ index, ...entry }) => {
-    if (entry.outcome === "delivered" && activityAfter.some((at) => at > index)) return { ...entry, outcome: "responded" as const };
+    const sentAt = input.commands.get(entry.messageId)?.dispatchedAt?.getTime() ?? Infinity;
+    if (entry.outcome === "delivered" && activity.some((seen) => seen.index > index || seen.at > sentAt)) return { ...entry, outcome: "responded" as const };
     return entry;
   });
   // Commands that never reached the ledger: placed by the time they were created.
   for (const { command, taskId, text } of input.unsettled) {
     if (!input.remoteTaskId || taskId !== input.remoteTaskId || delivered.has(command.messageId)) continue;
-    const before = [...timeline].reverse().find((point) => point.at <= command.createdAt.getTime());
-    if (!before || !RUNNING.includes(before.state)) continue;
+    if (!RUNNING.includes(stateAt(command.createdAt))) continue;
     const base = outcomeForCommand(command.status);
     if (base === "sent") continue;
     entries.push({ messageId: command.messageId, commandId: command.id, sentAt: command.createdAt.toISOString(), outcome: base,
-      ...(command.status === "rejected" && command.errorKind ? { errorKind: command.errorKind } : {}), ...(text ? { text } : {}) });
+      ...(command.status === "rejected" && command.errorKind ? { errorKind: command.errorKind } : {}), ...(text ? { text, ...(input.names ? { sender: messageSender(command.actorUserId ?? null, input.names) } : {}) } : {}) });
   }
   return entries.sort((a, b) => a.sentAt.localeCompare(b.sentAt));
 }
 
-export interface SteeringSources { events: TaskEventRepository; commands: TaskCommandRepository; store: ArtifactStore }
+export interface SteeringSources { events: TaskEventRepository; commands: TaskCommandRepository; store: ArtifactStore; people?: TaskPeople }
 
 /** Loads what `computeSteering` needs, in a fixed number of queries plus one archived payload read per command that never reached the task. */
 export async function readSteering(task: TaskRecord, sources: SteeringSources): Promise<SteeringEntry[]> {
@@ -130,5 +136,7 @@ export async function readSteering(task: TaskRecord, sources: SteeringSources): 
       : (Array.isArray(params.parts) ? params.parts.map(object).find((part) => typeof part.text === "string")?.text as string | undefined : undefined);
     unsettled.push({ command, taskId: typeof params.taskId === "string" ? params.taskId : undefined, text: text?.slice(0, 2000) });
   }
-  return computeSteering({ ledger, commands, unsettled, remoteTaskId: task.remoteTaskId });
+  const senders = new Set(unsettled.flatMap(({ command }) => command.actorUserId ?? []));
+  const names = await sources.people?.names(task.organizationId, [...senders]);
+  return computeSteering({ ledger, commands, unsettled, names, remoteTaskId: task.remoteTaskId });
 }

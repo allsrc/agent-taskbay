@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { A2uiSurfaces } from "@/components/a2ui/surface";
-import { A2UI_BASIC_CATALOG_ID, surfacesFromParts } from "@/lib/a2ui";
-import type { NormalizedPart } from "@/lib/types";
+import { A2UI_BASIC_CATALOG_ID, surfacesFromParts } from "@/shared/a2ui";
+import type { NormalizedPart } from "@/shared/parts";
 
 const part = (value: unknown[]): NormalizedPart => ({ id: "p", kind: "data", value, mediaType: "application/a2ui+json" });
 const surface = [

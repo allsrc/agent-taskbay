@@ -24,8 +24,12 @@ export type ProposedActionKind = ProposedAction["kind"];
 /** Reviewer policy snapshot recorded with each request and with each decision made under it. */
 export interface DecisionPolicy {
   allowedOutcomes: DecisionOutcome[];
-  /** When true, the user who requested the decision cannot decide it. */
+  /** When true, the user who requested the decision cannot decide it, also where people may review their own work. */
   separationOfDuties: boolean;
+  /** Only on a decision: whether the reviewer had a part in the work. Missing on decisions made before this was recorded. */
+  selfReview?: boolean;
+  /** Only on an edit: the mark of the question that the reviewer saw when they changed the text. Missing when the decision did not say. */
+  question?: string;
 }
 
 export interface DecisionRequestRecord {

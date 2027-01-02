@@ -102,7 +102,11 @@ Approving sends that action once, on the same task. The message's `metadata.appr
 }
 ```
 
-Rejecting or asking for changes sends nothing. The digest covers the canonical JSON of the action, with object keys sorted at every level. It is not a signature. A chat reply can still be sent while an approval is open.
+Rejecting or asking for changes sends nothing. The digest covers the canonical JSON of the action, with object keys sorted at every level. It is not a signature.
+
+While an approval is open, Taskbay refuses every other message to its conversation, from everyone (`409`, `approval_open`). When the agent's request ran out, was rejected or was sent back, or its approval was not delivered for certain, the people who caused the work still cannot answer the agent themselves (`409`, `approval_unanswered`); someone else can.
+
+With OIDC sign-in, nobody can approve work they caused: they opened the request, wrote its current version, started the task, or sent messages that led to it. They can reject it. An installation with one person sets `A2A_APPROVAL_SELF_REVIEW=allow` for the web process and the worker. Local mode allows it by default.
 
 ## Where it fits
 
@@ -130,7 +134,8 @@ From a checkout: `pip install -e sdk/python`. `examples/python-requests-taskbay`
 - No independent security review.
 - No stable console API, no service tokens, no `/api/v1`.
 - Local mode is not a security boundary.
-- A Dockerfile (separate web and worker images) and a Compose project and a Helm chart are in the repository; nothing is published to a registry.
+- Nothing requires an approval by itself. The agent or a person has to ask for one (issue 16).
+- A Dockerfile (separate web and worker images), a Compose project and a Helm chart are in the repository; nothing is published to a registry.
 - No gRPC. The AG-UI adapter is experimental and off by default.
 - Tested in CI on Node.js 22.19 and PostgreSQL 18 on Linux.
 

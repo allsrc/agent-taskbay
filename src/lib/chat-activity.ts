@@ -1,8 +1,11 @@
-import { isA2uiPart } from "@/lib/a2ui";
+import { isA2uiPart } from "@/shared/a2ui";
 import { describeData, taggedKind } from "@/lib/data-part";
-import type { AssembledArtifact, NormalizedPart } from "@/lib/types";
-import { isActiveState, stateName } from "@/lib/task-view";
-import type { ThreadMessage, TrackedTask } from "@/store/task-store";
+import type { AssembledArtifact, NormalizedPart } from "@/shared/parts";
+import { isActiveState, stateName } from "@/shared/task-view";
+import type { ThreadMessage, TrackedTask } from "@/shared/task-types";
+
+/** The request an agent attaches when it wants a person to approve an action. */
+export const APPROVAL_REQUEST_MEDIA_TYPE = "application/vnd.agent-taskbay.approval-request+json";
 
 const isJsonPart = (part: NormalizedPart) => part.kind === "data" || /json/i.test(part.mediaType);
 
@@ -114,4 +117,15 @@ export function planMessages(task: Pick<TrackedTask, "kind" | "state" | "message
   // The last message is dropped when it only repeats a finished result, so the answer appears once.
   const repeated = isTask && !isActiveState(task.state) && lastIndex >= 0 && messages[lastIndex].role === "agent" && repeatsArtifact(messages[lastIndex], results);
   return { activityMessages, isUpdate, repeated };
+}
+
+/** The `options` / `choices` list of strings an agent may attach as a data part, shown as quick replies. */
+export function quickReplies(message: Pick<ThreadMessage, "parts">): string[] {
+  for (const part of message.parts) {
+    if (part.kind !== "data" || !part.value || typeof part.value !== "object") continue;
+    const value = part.value as Record<string, unknown>;
+    const list = value.options ?? value.choices;
+    if (Array.isArray(list) && list.every((item) => typeof item === "string")) return list as string[];
+  }
+  return [];
 }

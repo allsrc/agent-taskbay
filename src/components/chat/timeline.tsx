@@ -1,15 +1,18 @@
 "use client";
 
+import { useRef, useState } from "react";
+import Link from "next/link";
+import type { Route } from "next";
 import { ChatApprovals } from "@/components/approvals/chat-approvals";
-import { useState } from "react";
 import { Ban, Braces, Brain, Check, ChevronDown, ChevronRight, Circle, CornerDownRight, Loader2, SquareCode, SquareTerminal, TriangleAlert, Wrench, X } from "lucide-react";
 import { motion } from "motion/react";
 import { BubblePart } from "@/components/chat/part-content";
 import { AgentAvatar, StateChip } from "@/components/a2a/primitives";
 import { Pill } from "@/components/patterns/status";
-import { stateName, taskTitle, isActiveState } from "@/lib/task-view";
-import type { AssembledArtifact, NormalizedPart } from "@/lib/types";
-import type { ThreadMessage, TrackedTask } from "@/store/task-store";
+import { stateLabel, stateName, taskTitle, isActiveState } from "@/shared/task-view";
+import type { AssembledArtifact, NormalizedPart } from "@/shared/parts";
+import type { DecisionRequestView } from "@/shared/decision-types";
+import type { ThreadMessage, TrackedTask } from "@/shared/task-types";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { PartRenderer } from "@/components/PartRenderer";
@@ -17,49 +20,55 @@ import { ContentViewer } from "@/components/content-viewer";
 import { Clamp } from "@/components/long-content";
 import { cn } from "@/lib/utils";
 import { StructuredForm } from "@/components/chat/structured-form";
-import { formFromPart, type FormSubmission } from "@/lib/structured-form";
-import { isA2uiPart } from "@/lib/a2ui";
+import { formFromPart, type FormDefinition, type FormSubmission } from "@/shared/structured-form";
+import { isA2uiPart } from "@/shared/a2ui";
 import { Identifier } from "@/components/patterns/identifier";
-import { isReasoningPart, isToolPart, statusAuthor } from "@/lib/chat-activity";
+import { isReasoningPart, isToolPart, quickReplies, statusAuthor } from "@/lib/chat-activity";
 import { callNames, describeData, type DataKind, type DataSummary } from "@/lib/data-part";
 
 const enter = { initial: { opacity: 0, y: 8 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.2, ease: "easeOut" as const } };
 
-/** Says who is speaking. Shown when the sender changes, so a run of messages from one side carries one label. */
-export function SenderLabel({ who, name, id }: { who: "you" | "agent"; name: string; id: string }) {
-  return who === "you" ? (
-    <span className="-mb-2 self-end pr-1 text-xs font-medium text-muted-foreground">You</span>
+/** Who wrote a message. `agentId` is set for the agent, `approvalId` for a text that someone approved. */
+export interface Speaker { name: string; agentId?: string; approvalId?: string }
+export const YOU: Speaker = { name: "You" };
+
+/** The person a message came from. "You" is only the person looking at it; a message that Taskbay cannot link to anyone says so. */
+export function personOf(message: Pick<ThreadMessage, "sender">, viewerId: string | undefined): Speaker {
+  const { sender } = message;
+  if (!sender) return { name: "Unknown sender" };
+  return { name: sender.userId !== null && sender.userId === viewerId ? YOU.name : sender.name, approvalId: sender.approvalId };
+}
+
+/** Says who is speaking. Shown when the sender changes, so a run of messages from one sender carries one label. */
+export function SenderLabel({ speaker: { name, agentId, approvalId } }: { speaker: Speaker }) {
+  return agentId === undefined ? (
+    <span className="-mb-2 max-w-full self-end truncate pr-1 text-xs font-medium text-muted-foreground">
+      {name}{approvalId && <> · <Link href={`/approvals/${approvalId}` as Route} className="underline underline-offset-2 hover:text-foreground">by approval</Link></>}
+    </span>
   ) : (
     <span className="-mb-2 flex items-center gap-1.5 self-start pl-0.5 text-xs font-medium text-muted-foreground">
-      <AgentAvatar name={name} id={id} size="xs" />
+      <AgentAvatar name={name} id={agentId} size="xs" />
       {name}
     </span>
   );
 }
 
 /** `notSent` marks a message whose send failed: it stays on screen, dimmed, so the person can see what to retry. */
-export function UserBubble({ message, notSent }: { message: ThreadMessage; notSent?: boolean }) {
+export function UserBubble({ message, notSent, form }: {
+  message: ThreadMessage; notSent?: boolean;
+  /** The form this message answers, for the names of its fields. */
+  form?: FormDefinition;
+}) {
   return (
-    <motion.div {...enter} className={`bg-brand-soft text-foreground border-brand/15 min-w-0 max-w-[92%] sm:max-w-[82%] self-end rounded-2xl rounded-br-sm border px-3.5 py-2.5${notSent ? " border-dashed opacity-70" : ""}`}>
+    <motion.div {...enter} className={`bg-brand-soft text-foreground border-brand/15 min-w-0 max-w-[92%] sm:max-w-[82%] self-end rounded-2xl rounded-br-sm border px-3.5 py-2.5 text-sm leading-relaxed${notSent ? " border-dashed opacity-70" : ""}`}>
       <div className="flex flex-col gap-3">
         {message.parts.map((part, index) => (
-          <BubblePart key={index} part={part} onUser />
+          <BubblePart key={index} part={part} onUser form={form} />
         ))}
       </div>
       {notSent && <p className="text-muted-foreground mt-1.5 text-xs">Not sent</p>}
     </motion.div>
   );
-}
-
-/** Extracts `options` / `choices` string lists an agent may attach as a data part, rendered as quick replies. */
-function quickReplies(message: ThreadMessage): string[] {
-  for (const part of message.parts) {
-    if (part.kind !== "data" || !part.value || typeof part.value !== "object") continue;
-    const value = part.value as Record<string, unknown>;
-    const list = value.options ?? value.choices;
-    if (Array.isArray(list) && list.every((item) => typeof item === "string")) return list as string[];
-  }
-  return [];
 }
 
 export function AgentBubble({
@@ -70,6 +79,7 @@ export function AgentBubble({
   onSubmitForm,
   answered = false,
   a2ui = false,
+  locked = false,
 }: {
   message: ThreadMessage;
   /** State of the task this message belongs to; drives the amber / purple prompt styling. */
@@ -78,8 +88,10 @@ export function AgentBubble({
   /** Extension URIs the agent advertises; a structured form renders only when it opted in. */
   extensions?: readonly string[];
   onSubmitForm?: (submission: FormSubmission) => void | Promise<void>;
-  /** The form was already answered or the task no longer waits, so the form is shown read-only as data. */
+  /** The question was already answered or an answer is on its way, so a form is shown in words and the options cannot be pressed. */
   answered?: boolean;
+  /** Nothing can be sent now, for example while an approval is open: the form and the options are shown but cannot be used. */
+  locked?: boolean;
   /** The agent advertises A2UI: its interface parts render as surfaces, so the bubble only notes them. */
   a2ui?: boolean;
 }) {
@@ -94,11 +106,11 @@ export function AgentBubble({
     <motion.div
       {...enter}
       className={cn(
-        "bg-popover flex max-w-[92%] sm:max-w-[82%] flex-col gap-2.5 self-start rounded-2xl rounded-bl-sm border px-3.5 py-2.5",
+        "bg-popover flex max-w-[92%] sm:max-w-[82%] flex-col gap-2.5 self-start rounded-2xl rounded-bl-sm border px-3.5 py-2.5 text-sm leading-relaxed",
         prompt === "INPUT_REQUIRED" ? "border-warning" : prompt === "AUTH_REQUIRED" ? "border-info" : "border-border",
       )}
     >
-      {prompt && <span><Pill tone={prompt === "INPUT_REQUIRED" ? "warning" : "info"} dot>{prompt === "INPUT_REQUIRED" ? "Input required" : "Authorization required"}</Pill></span>}
+      {prompt && <span><Pill tone={prompt === "INPUT_REQUIRED" ? "warning" : "info"} dot>{stateLabel(prompt)}</Pill></span>}
       {message.parts.some(isReasoningPart) && (
         <details className="text-xs text-muted-foreground">
           <summary className="cursor-pointer font-medium">Reasoning</summary>
@@ -114,27 +126,19 @@ export function AgentBubble({
             ? <span key={index} className="text-muted-foreground mt-1 block font-mono text-[11px]">Interface update (shown below)</span>
             : <BubblePart key={index} part={part} />)}
       </div>
-      {formPart?.form && <StructuredForm form={formPart.form} onSubmit={onSubmitForm!} />}
+      {formPart?.form && <StructuredForm form={formPart.form} disabled={locked} onSubmit={onSubmitForm!} />}
       {options.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {options.map((option, index) => (
-            <button
-              key={option}
-              type="button"
-              onClick={() => onReply?.(option)}
-              className={cn(
-                "rounded-lg px-4 py-2 font-mono text-[13px] font-semibold transition-opacity hover:opacity-90",
-                index === 0 ? "bg-warning text-background" : "border-warning/60 text-warning border",
-              )}
-            >
+            <Button key={`${index}-${option}`} variant="outline" disabled={locked || answered} onClick={() => onReply?.(option)} className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal">
               {option}
-            </button>
+            </Button>
           ))}
         </div>
       )}
       {prompt === "AUTH_REQUIRED" && (
         <p className="text-muted-foreground text-xs">
-          Complete the authorization the agent asked for, then reply here to resume. In-app credential exchange is not built yet.
+          Give the agent the access it asks for, then reply here so it can go on. Taskbay cannot sign in for it or pass on a password.
         </p>
       )}
     </motion.div>
@@ -151,7 +155,7 @@ function stepsFor(task: TrackedTask): Array<{ label: string; status: "done" | "a
   order.push(end);
   const currentIndex = order.indexOf(current);
   return order.map((state, index) => {
-    const label = state.toLowerCase().replaceAll("_", " ");
+    const label = stateLabel(state);
     if (index === currentIndex) {
       if (state === "COMPLETED") return { label, status: "done" as const };
       if (["FAILED", "CANCELED", "REJECTED"].includes(state)) return { label, status: "failed" as const };
@@ -300,16 +304,26 @@ export function ActivityLog({ artifacts, messages = [], active }: { artifacts: A
   );
 }
 
-export function TaskCard({ task, canceling, onCancel }: { task: TrackedTask; canceling: boolean; onCancel: () => void }) {
+export function TaskCard({ task, approvals, onDecided, onCancel }: {
+  task: TrackedTask;
+  /** The open approvals of this task. */
+  approvals: DecisionRequestView[];
+  onDecided: () => void;
+  /** Left out for someone who may only read. */
+  onCancel?: () => void;
+}) {
   const state = stateName(task.state);
+  const card = useRef<HTMLElement>(null);
   return (
     <motion.section
+      ref={card}
+      tabIndex={-1}
       id={`task-${task.taskId}`}
       {...enter}
-      className="bg-card border-border flex w-full max-w-[560px] scroll-mt-16 flex-col gap-2.5 rounded-xl border p-3.5"
+      className="bg-card border-border focus-visible:ring-ring/50 flex w-full max-w-[560px] scroll-mt-16 outline-none focus-visible:ring-3 flex-col gap-2.5 rounded-xl border p-3.5"
     >
       <div className="flex flex-wrap items-center gap-2.5">
-        <h3 className="min-w-0 flex-1 truncate font-heading text-[15px] font-semibold">{taskTitle(task, 48)}</h3>
+        <h2 className="min-w-0 flex-1 truncate font-heading text-[15px] font-semibold">{taskTitle(task, 48)}</h2>
         <StateChip state={task.state} />
       </div>
       <div className="text-muted-foreground flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px]">
@@ -317,9 +331,9 @@ export function TaskCard({ task, canceling, onCancel }: { task: TrackedTask; can
           <Identifier kind="task" value={task.taskId} head={8} />
           {task.contextId ? <Identifier kind="context" value={task.contextId} head={8} /> : <span title="This task has no context ID">No context ID</span>}
         </span>
-        {isActiveState(task.state) && (
-          <Button variant="ghost" size="sm" className="text-muted-foreground h-6 px-2 text-[11px]" onClick={onCancel} disabled={canceling}>
-            {canceling ? <Loader2 className="animate-spin" /> : <Ban />} Cancel
+        {onCancel && isActiveState(task.state) && (
+          <Button variant="ghost" size="xs" className="text-muted-foreground" onClick={onCancel}>
+            <Ban /> Cancel
           </Button>
         )}
       </div>
@@ -339,11 +353,11 @@ export function TaskCard({ task, canceling, onCancel }: { task: TrackedTask; can
             <span className={cn("flex w-4 justify-center", step.status === "active" && "animate-pulse-soft")}>
               {step.status === "done" ? <Check className="size-3.5" /> : step.status === "failed" ? <X className="size-3.5" /> : step.status === "blocked" ? <span className="font-mono">!</span> : step.status === "active" ? <span className="text-[10px]">●</span> : <Circle className="size-3" />}
             </span>
-            <span className="capitalize">{step.label}</span>
+            <span>{step.label}</span>
           </li>
         ))}
       </ol>
-      {task.localId && isActiveState(task.state) && <ChatApprovals taskId={task.localId} refreshKey={`${task.state}:${task.updatedAt}`} />}
+      {isActiveState(task.state) && <ChatApprovals requests={approvals} onDecided={onDecided} onApproved={() => card.current?.focus()} />}
     </motion.section>
   );
 }
@@ -357,10 +371,10 @@ export function ArtifactCard({ artifact }: { artifact: AssembledArtifact }) {
   const otherParts = artifact.parts.filter((part) => part.kind !== "text");
   const title = artifact.name && artifact.name !== artifact.artifactId ? artifact.name : null;
   return (
-    <motion.section {...enter} aria-label="Result" className="flex w-full flex-col gap-3 rounded-2xl border border-brand/30 bg-card p-4 shadow-elevated">
+    <motion.section {...enter} className="flex w-full flex-col gap-3 rounded-2xl border border-brand/30 bg-card p-4 shadow-elevated">
       <div className="flex flex-wrap items-center gap-2">
         <Pill tone="brand">Result</Pill>
-        {title ? <h3 className="min-w-0 flex-1 truncate font-heading text-[15px] font-semibold">{title}</h3> : <span className="flex-1" />}
+        {title ? <h2 className="min-w-0 flex-1 truncate font-heading text-[15px] font-semibold">{title}</h2> : <span className="flex-1" />}
         <StateChip state={artifact.complete ? "COMPLETED" : "WORKING"} />
       </div>
       {artifact.description && <p className="text-muted-foreground -mt-1 text-xs">{artifact.description}</p>}

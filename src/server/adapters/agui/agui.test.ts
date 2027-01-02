@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DurableTaskView, ThreadMessage } from "@/shared/task-types";
-import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE } from "@/lib/structured-form";
+import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE } from "@/shared/structured-form";
 import { RunInputError, answerParts, interruptIdFor, planRun } from "./run-input";
 import { RunTranslator, type AgUiEvent } from "./translator";
 

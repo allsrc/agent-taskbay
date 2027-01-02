@@ -1,8 +1,8 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { AgentBubble } from "@/components/chat/timeline";
-import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE } from "@/lib/structured-form";
-import type { ThreadMessage } from "@/store/task-store";
+import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE } from "@/shared/structured-form";
+import type { ThreadMessage } from "@/shared/task-types";
 
 const form = { title: "Deploy <b>now</b>", schema: { type: "object", required: ["env"], properties: {
   env: { type: "string", title: "Environment", enum: ["staging", "prod"] }, replicas: { type: "integer", minimum: 1 } } } };
@@ -16,7 +16,7 @@ describe("structured form in an input-required message", () => {
   it("renders an accessible form with escaped text when the agent advertised the extension", () => {
     const html = render({ extensions: [STRUCTURED_FORM_EXTENSION_URI] });
     expect(html).toContain('data-testid="structured-form"');
-    expect(html).toMatch(/<label[^>]*>Environment/);
+    expect(html).toMatch(/<label[^>]*><bdi>Environment/);
     expect(html).toContain("<select");
     expect(html).toContain("Deploy &lt;b&gt;now&lt;/b&gt;");
     expect(html).not.toContain("<b>now</b>");

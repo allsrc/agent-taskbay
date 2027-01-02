@@ -1,5 +1,5 @@
 import { createArtifactCleaner, loadArtifactCleanup } from "../runtime/maintenance";
-import { endHeartbeat, heartbeat, reportRetry } from "./report";
+import { endHeartbeat, heartbeat, reportRetry } from "../runtime/worker-report";
 
 const INTERVAL_MS = 60 * 60_000;
 
@@ -24,10 +24,4 @@ export function startMaintenanceLoop() {
   };
   running = tick();
   return async () => { stopping.abort(); clearTimeout(timer); await running; endHeartbeat("maintenance"); };
-}
-
-type WorkerGlobal = typeof globalThis & { __a2aMaintenanceLoopStop?: () => Promise<void> };
-export function startEmbeddedMaintenanceLoop() {
-  const state = globalThis as WorkerGlobal;
-  state.__a2aMaintenanceLoopStop ??= startMaintenanceLoop();
 }

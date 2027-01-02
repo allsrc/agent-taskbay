@@ -102,18 +102,19 @@ Run from the repository root. Pass extra arguments after `--`.
 | `npm run build:worker` | `node scripts/build-worker.mjs` | Compiles the worker and the operator commands to `dist/worker/*.mjs` and copies only the installed files they load into `dist/worker/node_modules`. The worker container image runs these; see [Run in containers](../guides/container-deployment.md). |
 | `npm run start` | `next start -p 3002` | Serves the production build. Needs production configuration (see [Configuration](configuration.md)). |
 | `npm run lint` | `eslint` | |
-| `npm test` | `vitest run`, excluding `*.db.test.ts` | Unit and component tests. No database needed. |
-| `npm run test:db` | Vitest over the database test files, one worker, 30 s timeout | Runs against PGlite. When `A2A_TEST_POSTGRES_URL` is set the PostgreSQL contract also runs; the URL's database name must contain `test`. If the `CI` variable is set the URL is required. |
+| `npm run typecheck` | `tsc --noEmit` | Checks types in `src` and the TypeScript scripts. The plain `scripts/*.mjs` are not covered. |
+| `npm test` | `vitest run --project unit`: every test file except `*.db.test.ts` | Unit and component tests. No database needed. |
+| `npm run test:db` | `vitest run --project db`: every `src/**/*.db.test.ts`, one file at a time, 30 s timeout | Runs against PGlite. When `A2A_TEST_POSTGRES_URL` is set the PostgreSQL contract also runs; the URL's database name must contain `test`. If the `CI` variable is set the URL is required. |
 | `npm run test:http` | The `scripts/verify-*-http.mjs` chain | Starts real production servers against the build, so run `npm run build` first. Stops at the first failing script. |
 | `npm run test:load` | `tsx scripts/load-events.ts` | Measures the cost of one event at 100, 1,000 and 10,000 stored events. Drops and recreates the schema of the database in `A2A_TEST_POSTGRES_URL`, whose name must contain `test`; without it, uses a temporary PGlite directory. See [Development setup](../contributing/development.md#load-test). |
-| `npm run test:coverage` | `vitest run --coverage`, excluding database tests | |
+| `npm run test:coverage` | `vitest run --coverage --project unit` | |
 | `npm run db:migrate` | `mikro-orm migration:up` | Applies pending migrations to the configured database. |
 | `npm run db:migrate:down` | `mikro-orm migration:down` | Reverts the last migration. |
 | `npm run db:migration:create` | `mikro-orm migration:create` | For contributors; writes the next numbered file (`Migration<nnnn>_<name>`) in `src/server/adapters/db/migrations/`. Then raise `DB_SCHEMA_VERSION`. |
 | `npm run db:migration:list` | `mikro-orm migration:list` | Applied migrations. |
 | `npm run db:migration:pending` | `mikro-orm migration:pending` | Migrations not yet applied. |
 | `npm run db:schema:check` | `mikro-orm migration:check` | Fails if the entities and the migrations disagree. |
-| `npm run check` | lint, `test`, `test:db`, `db:migrate`, `db:schema:check`, `build`, `test:http`, in that order | The full pre-merge gate; the same command CI runs. |
+| `npm run check` | lint, `typecheck`, `test`, `test:db`, `db:migrate`, `db:schema:check`, `build`, `test:http`, in that order | The full pre-merge gate; the same command CI runs. |
 | `npm run worker:tasks` | `tsx scripts/command-worker.ts` | The separate background worker. [Details](#npm-run-workertasks). |
 | `npm run worker:commands` | Same script as `worker:tasks` | Older name for the same command. |
 | `npm run db:projections:rebuild` | `tsx scripts/rebuild-projections.ts` | [Details](#npm-run-dbprojectionsrebuild). |
@@ -121,7 +122,7 @@ Run from the repository root. Pass extra arguments after `--`.
 | `npm run artifacts:clean` | `tsx scripts/clean-artifacts.ts` | [Details](#npm-run-artifactsclean). |
 | `npm run auth:provision` | `tsx scripts/provision-identity.ts` | [Details](#npm-run-authprovision). |
 | `npm run security:credentials` | `tsx scripts/manage-credentials.ts` | [Details](#npm-run-securitycredentials). |
-| `npm run verify:package` | `node scripts/verify-package.mjs` | Packs the project, installs the tarball into an empty directory, launches it and drives the HTTP API. Needs network access to install dependencies. Set `A2A_PACKAGE_TARBALL` to reuse an existing tarball. Also run by CI. |
+| `npm run verify:package` | `node scripts/verify-package.mjs` | Packs the project, installs the tarball into an empty directory, launches it and drives the HTTP API. Needs network access to install dependencies. Set `A2A_PACKAGE_TARBALL` to reuse an existing tarball. Also run by CI. On Windows it does not check the secrets file permissions or that a stopped launcher removes its pid file. |
 | `npm run prepack` | `npm run build` | Runs automatically before `npm pack` and `npm publish`. |
 
 The `db:*` scripts read the database settings from the shell environment (`A2A_DATABASE_PROFILE`, `A2A_DATABASE_URL`, `A2A_PGLITE_DATA_DIR`) and do not
@@ -208,13 +209,15 @@ npm run auth:provision -- --issuer https://idp.example.com --subject 00u1abcd --
 | Flag | Required | Meaning |
 | --- | --- | --- |
 | `--issuer <url>` | yes | The provider's issuer, an `https://` URL without credentials, query or fragment. Must equal `A2A_OIDC_ISSUER` (trailing slash is normalized). |
-| `--subject <value>` | yes | The exact `sub` claim of the person. |
+| `--subject <value>` | yes | What identifies the person at the provider, exactly: the Object ID for Microsoft Entra ID, the `sub` claim for all others. |
 | `--organization <slug>` | yes | Organization slug; created if it does not exist. Must equal `A2A_AUTH_ORGANIZATION_SLUG`. |
 | `--name <text>` | yes | Display name. |
 | `--role <role>` | yes | `admin`, `operator` or `viewer`. See [HTTP API](http-api.md#authentication-and-roles) for what each can do. |
 | `--offline-pglite` | with PGlite | Acknowledges that the web server is stopped. Without it the script refuses on PGlite. |
 
-On success it prints `Identity membership provisioned.` On bad or missing flags it throws the usage line and exits non-zero. The script reads
+On success it prints `Identity membership provisioned.` On bad or missing flags it throws the usage line and exits non-zero. It also exits non-zero, and changes
+nobody, when the change would take away the last administrator who can sign in (`This is the last administrator who can sign in. Make someone else an
+administrator first.`) or when the person's account is disabled on the server. The first person of a new organization can have any role. The script reads
 `A2A_DATABASE_*` from the shell and does not check for pending migrations, so apply migrations first.
 
 ## `npm run security:credentials`

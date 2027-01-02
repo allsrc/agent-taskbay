@@ -1,0 +1,50 @@
+{
+  "realm": "taskbay",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "clients": [
+    {
+      "clientId": "taskbay-console",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "ci-only-client-secret",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["https://console.example.test/api/auth/callback"],
+      "webOrigins": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "id.token.signed.response.alg": "RS256",
+        "post.logout.redirect.uris": "https://console.example.test/"
+      }
+    },
+    {
+      "clientId": "taskbay-console-es256",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "ci-only-client-secret",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "redirectUris": ["https://console.example.test/api/auth/callback"],
+      "attributes": { "pkce.code.challenge.method": "S256", "id.token.signed.response.alg": "ES256" }
+    }
+  ],
+  "users": [
+    { "id": "10000000-0000-4000-8000-000000000001", "username": "ci-admin", "enabled": true, "email": "ci-admin@example.test", "emailVerified": true,
+      "firstName": "CI", "lastName": "Admin", "requiredActions": [], "credentials": [{ "type": "password", "value": "ci-only-password", "temporary": false }] },
+    { "id": "10000000-0000-4000-8000-000000000002", "username": "ci-operator", "enabled": true, "email": "ci-operator@example.test", "emailVerified": true,
+      "firstName": "CI", "lastName": "Operator", "requiredActions": [], "credentials": [{ "type": "password", "value": "ci-only-password", "temporary": false }] },
+    { "id": "10000000-0000-4000-8000-000000000003", "username": "ci-stranger", "enabled": true, "email": "ci-stranger@example.test", "emailVerified": true,
+      "firstName": "CI", "lastName": "Stranger", "requiredActions": [], "credentials": [{ "type": "password", "value": "ci-only-password", "temporary": false }] }
+  ]
+}

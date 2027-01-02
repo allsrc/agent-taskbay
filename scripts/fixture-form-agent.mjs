@@ -6,6 +6,7 @@
 // console does not know and sends form, A2UI and approval parts anyway, `approver` advertises the approval-request extension and asks a person to approve an
 // action (`rogue` sends the same request without advertising it),  `a2ui` advertises the A2UI v0.9 extension and asks for confirmation with a surface. Tests import startFormAgent() to run one in-process.
 import { createServer } from "node:http";
+import { pathToFileURL } from "node:url";
 
 export const FORM_EXTENSION_URI = "https://extensions.allsrc.dev/agent-taskbay/structured-form/v1";
 export const A2UI_EXTENSION_URI = "https://a2ui.org/a2a-extension/a2ui/v0.9";
@@ -150,12 +151,13 @@ export async function startFormAgent(port = 0) {
     }
     const message = rpc.params?.message;
     const taskId = message?.taskId ?? `form-task-${received.length}`;
-    const contextId = message?.contextId ?? "form-context";
+    // Each task gets a conversation of its own, as the protocol expects: an open approval holds every task in its conversation.
+    const contextId = message?.contextId ?? contexts.get(taskId) ?? `form-context-${received.length}`;
     const status = (state, text, parts) => ({ taskId, contextId, status: { state, timestamp: new Date().toISOString(),
       ...(parts || text ? { message: { messageId: `agent-${taskId}-${state}-${received.length}`, role: "ROLE_AGENT", parts: parts ?? [{ text }] } } : {}) } });
     if (rpc.method === "CancelTask") {
       cancelled.push(rpc.params.id);
-      response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { id: rpc.params.id, contextId: contexts.get(rpc.params.id) ?? "form-context", status: { state: "TASK_STATE_CANCELED", timestamp: new Date().toISOString() } } }));
+      response.end(JSON.stringify({ jsonrpc: "2.0", id: rpc.id, result: { id: rpc.params.id, contextId: contexts.get(rpc.params.id) ?? contextId, status: { state: "TASK_STATE_CANCELED", timestamp: new Date().toISOString() } } }));
       return;
     }
     if (!["SendMessage", "SendStreamingMessage"].includes(rpc.method)) {
@@ -244,7 +246,7 @@ export async function startFormAgent(port = 0) {
   return { origin, received, cancelled, cardUrl: (variant) => `${origin}/${variant}/card.json`, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const agent = await startFormAgent(Number(process.argv[2] ?? 4010));
   for (const variant of ["form", "plain", "invalid"]) console.log(agent.cardUrl(variant));
 }

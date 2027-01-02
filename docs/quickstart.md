@@ -95,11 +95,11 @@ This is a test fixture, not a real agent. One server serves several variants, ea
 
 ## 3. Connect the agent
 
-1. On **Home**, choose **Connect agent**. (Or open **Agents** and choose **Add agent**.) The dialog is titled "Connect agent".
+1. On **Home**, choose **Connect agent**. (Or open **Agents** and choose **Add agent**.) The dialog is titled "Connect an agent".
 2. Paste `http://127.0.0.1:4010/showcase/card.json` and choose **Fetch Agent Card**. You see the agent name, version, skill count, whether it streams, and its advertised security (the fixture advertises none).
 3. Choose **Continue**, then **Connect agent**. The console opens a new chat with the agent.
 
-On **Agents**, the agent appears in the list with a success-coloured dot ("Reachable" on hover). **Register URL** on the first step saves the URL without fetching the card; an unreachable URL then shows up in the list with a different dot ("Discovery failed" on hover) and an error instead of failing the dialog.
+On **Agents**, the agent appears in the list with a success-coloured dot ("Reachable" on hover). **Register URL only** on the first step saves the URL without a review; an agent that does not answer is then listed as **Unreachable** instead of failing the dialog.
 
 More detail, including protected agents, is in [Connect an agent](guides/connect-an-agent.md).
 
@@ -115,7 +115,7 @@ This exchange was checked against a running server through the HTTP API (`POST /
 
 1. Open **Home**. The default view, "Needs you", lists the approval once (the task waiting on it is not listed separately). The sidebar badge on Home shows how many items need you. You can also approve from the chat, on the **Needs your approval** card under the task. Notifications also appear under **Notifications**.
 2. Open the approval. It shows the proposed action, a content digest and revision number, and a note that the agent opened it and cannot decide it.
-3. Choose **Approve**. A confirmation shows the exact content that will be sent; choose **Approve and send**. A rationale is optional for approve and required for every other outcome.
+3. Choose **Approve…**. A confirmation shows the exact content that will be sent; choose **Approve and send**. A rationale is optional for approve and required for every other outcome.
 
 Approving sends exactly the displayed content to the agent, once. Against a running server, the approval becomes `approved`, an execution record reaches `succeeded`, and the task moves to `TASK_STATE_COMPLETED`. The approval page's **Result** card then reads "Delivered to the agent; task is now" followed by the state name.
 
@@ -146,14 +146,15 @@ How it works, who may do this and how to switch it off: [Find and steer tasks st
 | Symptom | Likely cause | What to do |
 | --- | --- | --- |
 | `npx`, `npm ci` or the dev server refuses to run | Node older than 22.19.0 | Check `node --version`; use `nvm use` in the checkout. |
-| The Agents list shows your agent with the "Discovery failed" dot and "Agent network request failed." | The card URL is unreachable, for example a card on a closed port. | Check the sample agent is running and the URL matches its output. |
+| The Agents list shows your agent as **Unreachable**, and its page says "Agent network request failed." after **Check now** | The card URL is unreachable, for example a card on a closed port. | Check the sample agent is running and the URL matches its output. |
 | The error says the target is not in the allowlist, or blocked | Production builds only reach exact origins in `A2A_ALLOWED_AGENT_ORIGINS`, and block private addresses unless `A2A_ALLOW_PRIVATE_NETWORKS=true`. The launcher sets the private-network option for you in local mode. | See [Connect an agent](guides/connect-an-agent.md#when-it-fails). |
 | `Agent Taskbay is already running for <dir> (pid ...)` | A second launcher on the same data directory. The embedded database allows one owner. | Stop the first process or pass `--data-dir`. |
 | "There is no production build." | The launcher was run from a checkout without a build. | Run `npm run build` first, or use `npx agent-taskbay`. |
 | `The embedded database in <dir> is already open in another process` when starting a second `npm run dev` or running a script against the same `.data` | PGlite has a single owner process, and Taskbay refuses a second one instead of sharing the folder. | Stop the other process. CLIs that touch the database need `--offline-pglite` while it is stopped. See [Development setup](contributing/development.md#where-the-database-is). |
 | **Browse tasks** is missing, or says task discovery is off | Your role cannot browse (viewers and skill-only grants cannot), or `A2A_TASK_DISCOVERY=off` | Local mode signs you in as an administrator, so check that variable. |
 | The approval never appears | The message did not contain "approve", so the showcase agent sent a form instead. | Use the exact message above, or open the task and choose **Request approval** to record one yourself. |
-| Approve is disabled or refused: "The requester cannot decide their own request." | Separation of duties is on by default. | Agent-opened requests have no requester, so this only hits approvals you created yourself. Ask another reviewer. |
+| Approve is refused: "You started this work, so someone else must decide it." | `A2A_APPROVAL_SELF_REVIEW=deny` is set, or you use real sign-in. | In local mode one person may approve their own work, so unset the variable. With real sign-in see [If you work alone](guides/approvals-and-ownership.md#if-you-work-alone). |
+| A chat message is refused: "This conversation is waiting for an approval." | The approval is still open. | Approve or reject it first. |
 
 ## Limits
 

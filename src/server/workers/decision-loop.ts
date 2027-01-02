@@ -1,6 +1,6 @@
 import { createDecisionService } from "../runtime/decisions";
 import { createWorkflowService } from "../runtime/workflow";
-import { endHeartbeat, heartbeat, reportRetry } from "./report";
+import { endHeartbeat, heartbeat, reportRetry } from "../runtime/worker-report";
 
 const interval = () => {
   const configured = Number(process.env.A2A_DECISION_SWEEP_MS);
@@ -25,10 +25,4 @@ export function startDecisionLoop() {
   };
   running = tick();
   return async () => { stopped = true; clearTimeout(timer); await running; endHeartbeat("decisions"); };
-}
-
-type WorkerGlobal = typeof globalThis & { __a2aDecisionLoopStop?: () => Promise<void> };
-export function startEmbeddedDecisionLoop() {
-  const state = globalThis as WorkerGlobal;
-  state.__a2aDecisionLoopStop ??= startDecisionLoop();
 }

@@ -7,16 +7,17 @@ import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity } from "./identity-repository";
-import { createGrant } from "./security-repository";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { createGrant } from "./grant-repository";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { SystemAccess } from "../../application/services/access-policy";
+import { personActor, type PersonActor, systemActor } from "../../application/ports/actor";
 import { SecurityAuditEntity, TaskEntity, TaskCommandEntity, DecisionExecutionEntity, DecisionEntity, DecisionRevisionEntity } from "./entities";
-import { withPrincipal } from "../auth/principal-context";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
-import { bootstrapDefaultLocalOrganization } from "../../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { DecisionService } from "../../application/services/decisions";
 import { decisionPorts, decisionUnitOfWork, listDecisions, readDecision } from "../../runtime/decisions";
-import type { Principal } from "../../application/ports/identity";
 import type { ProposedAction } from "../../domain/decision-model";
+import { STRUCTURED_FORM_MEDIA_TYPE } from "../../../shared/structured-form";
 
 const HOUR = 3_600_000;
 const action = (text: string): ProposedAction => ({ kind: "send_message", text });
@@ -31,7 +32,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const org = await bootstrapDefaultLocalOrganization(createPersistenceRepositories(orm.em.fork()).organizations);
     const foreign = await createPersistenceRepositories(orm.em.fork()).organizations.getOrCreate({ id: randomUUID(), slug: "foreign",
       name: "Foreign", createdAt: new Date(), updatedAt: new Date() });
-    const registry = new DatabaseAgentRegistry({ orm, environmentUrls: () => [], legacyFilePath: join(directory, "absent") });
+    const registry = new DatabaseAgentRegistry({ orm, environmentUrls: () => [], legacyFilePath: join(directory, "absent") }).as(systemActor("provisioning"));
     const agent = await registry.add("https://fixture.example.test/card");
     const otherAgent = await registry.add("https://other.example.test/card");
 
@@ -42,8 +43,8 @@ async function contract(config: DatabaseConfig, directory: string) {
         [id, org.id, agentId, `remote-${id}`, state]);
       return id;
     };
-    const person = (subject: string, role: "admin" | "operator" | "viewer", organizationId = org.id) =>
-      provisionIdentity(orm.em.fork(), { issuer: "https://idp.example.test", subject, displayName: subject, organizationId, role });
+    const person = async (subject: string, role: "admin" | "operator" | "viewer", organizationId = org.id) =>
+      personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.example.test", subject, displayName: subject, organizationId, role }), "web");
     const admin = await person("admin", "admin");
     const op1 = await person("op1", "operator");
     const op2 = await person("op2", "operator");
@@ -56,12 +57,11 @@ async function contract(config: DatabaseConfig, directory: string) {
     let now = new Date();
     const clock = { now: () => now };
     const service = new DecisionService(decisionUnitOfWork({ orm, store }), clock);
-    const as = <T>(principal: Principal, work: () => Promise<T>) => withPrincipal(principal, work);
-    const open = (principal: Principal, taskId: string, key: string, text = "Delete the staging cluster", extra: object = {}) =>
-      as(principal, () => service.open({ principal, taskId, requestKey: key, title: "Approve cleanup", summary: "Agent wants to proceed", risk: "high",
-        action: action(text), expiresAt: new Date(now.getTime() + HOUR), ...extra }));
-    const decide = (principal: Principal, requestId: string, input: Partial<Parameters<DecisionService["decide"]>[0]> & { key: string }) =>
-      as(principal, () => service.decide({ principal, requestId, outcome: "approve", rationale: "", expectedRevision: 1, idempotencyKey: input.key, ...input }));
+    const open = (principal: PersonActor, taskId: string, key: string, text = "Delete the staging cluster", extra: object = {}) =>
+      service.open({ principal, taskId, requestKey: key, title: "Approve cleanup", summary: "Agent wants to proceed", risk: "high",
+        action: action(text), expiresAt: new Date(now.getTime() + HOUR), ...extra });
+    const decide = (principal: PersonActor, requestId: string, input: Partial<Parameters<DecisionService["decide"]>[0]> & { key: string }) =>
+      service.decide({ principal, requestId, outcome: "approve", rationale: "", expectedRevision: 1, idempotencyKey: input.key, ...input });
     const commandCount = () => orm.em.fork().count(TaskCommandEntity, { idempotencyKey: { $like: "decision:%" } });
 
     // --- Opening is scoped, validated and idempotent.
@@ -109,7 +109,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await expect(decide(op1, r1.id, { key: "later" })).rejects.toMatchObject({ status: 409 });
 
     // The approved revision, decision, command and message identity are all the same exact content.
-    const stored = await as(admin, () => readDecision(r1.id, { orm, store }));
+    const stored = await readDecision(admin, r1.id, { orm, store });
     expect(stored!.request.status).toBe("approved");
     const rev1 = stored!.revisions[0]!;
     expect(stored!.decisions).toHaveLength(1);
@@ -126,7 +126,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const target = await orm.em.fork().findOneOrFail(DecisionExecutionEntity, { id: execution.id });
     await orm.em.fork().nativeUpdate(TaskCommandEntity, { id: command.id }, { status: "succeeded", resultJson: { localId: t1 } });
     await orm.em.fork().nativeUpdate(TaskEntity, { id: t1 }, { state: "TASK_STATE_WORKING" });
-    const observed = await as(admin, () => readDecision(r1.id, { orm, store }));
+    const observed = await readDecision(admin, r1.id, { orm, store });
     expect(observed!.executions[0]).toMatchObject({ id: target.id, status: "succeeded", observedTaskState: "TASK_STATE_WORKING", revisionDigest: rev1.digest });
 
     // --- Audit alone identifies who decided what, and when.
@@ -150,7 +150,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await expect(decide(op1, r2.id, { key: "noop-edit", outcome: "edit", rationale: "same", edit: action("Delete the staging cluster") })).rejects.toMatchObject({ status: 422 });
     const edited = await decide(op1, r2.id, { key: "edit", outcome: "edit", rationale: "Keep the data volume", edit: action("Delete the cluster but keep the volume") });
     if (edited.kind !== "decided") throw new Error("expected decision");
-    const editedDetail = (await as(op1, () => readDecision(r2.id, { orm, store })))!;
+    const editedDetail = (await readDecision(op1, r2.id, { orm, store }))!;
     expect(editedDetail.revisions.map((r) => [r.number, r.action.kind === "send_message" ? r.action.text : "", r.authorType])).toEqual([
       [1, "Delete the staging cluster", "user"], [2, "Delete the cluster but keep the volume", "user"]]);
     expect(editedDetail.revisions[1]!.authorUserId).toBe(op1.userId);
@@ -162,12 +162,12 @@ async function contract(config: DatabaseConfig, directory: string) {
     const t3 = await task();
     const r3 = (await open(admin, t3, "revise")).request;
     const dispatched = await commandCount();
-    expect((await as(admin, () => service.revise({ principal: admin, requestId: r3.id, expectedRevision: 1, action: action("Narrower action") }))).request.currentRevision).toBe(2);
+    expect((await service.revise({ principal: admin, requestId: r3.id, expectedRevision: 1, action: action("Narrower action") })).request.currentRevision).toBe(2);
     await expect(decide(op1, r3.id, { key: "old-view" })).rejects.toMatchObject({ status: 409 });
     const changes = await decide(op1, r3.id, { key: "changes", expectedRevision: 2, outcome: "request_changes", rationale: "Add a rollback plan" });
     expect(changes).toMatchObject({ kind: "decided", execution: null, request: { status: "changes_requested" } });
     await expect(decide(op2, r3.id, { key: "too-soon", expectedRevision: 2 })).rejects.toMatchObject({ status: 409 });
-    await as(admin, () => service.revise({ principal: admin, requestId: r3.id, expectedRevision: 2, action: action("Narrower action with rollback") }));
+    await service.revise({ principal: admin, requestId: r3.id, expectedRevision: 2, action: action("Narrower action with rollback") });
     const rejected = await decide(op2, r3.id, { key: "no", expectedRevision: 3, outcome: "reject", rationale: "Too risky" });
     expect(rejected).toMatchObject({ kind: "decided", execution: null, request: { status: "rejected" } });
     expect(await commandCount()).toBe(dispatched);
@@ -180,7 +180,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     await expect(decide(op1, r4.id, { key: "to-unscoped", outcome: "delegate", rationale: "x", delegateMembershipId: unscoped.membershipId })).rejects.toMatchObject({ status: 422 });
     const delegated = await decide(op1, r4.id, { key: "delegate", outcome: "delegate", rationale: "Needs the platform lead", delegateMembershipId: op2.membershipId });
     expect(delegated).toMatchObject({ kind: "decided", execution: null, request: { status: "pending", assignedMembershipId: op2.membershipId } });
-    expect((await as(op2, () => listDecisions({ mine: true }, { orm }))).map((r) => r.id)).toEqual([r4.id]);
+    expect((await listDecisions(op2, { mine: true }, { orm })).map((r) => r.id)).toEqual([r4.id]);
     await expect(decide(op1, r4.id, { key: "stale-owner" })).rejects.toMatchObject({ status: 403 });
     expect(await decide(op2, r4.id, { key: "delegate-approves" })).toMatchObject({ kind: "decided", request: { status: "approved" } });
 
@@ -197,12 +197,12 @@ async function contract(config: DatabaseConfig, directory: string) {
     const r6 = (await open(admin, t6, "sweep")).request;
     now = new Date(now.getTime() + 2 * HOUR);
     expect(await service.expireDue()).toBeGreaterThanOrEqual(1);
-    expect((await as(admin, () => readDecision(r6.id, { orm, store })))!.request.status).toBe("expired");
+    expect((await readDecision(admin, r6.id, { orm, store }))!.request.status).toBe("expired");
 
     const t7 = await task();
     const old = (await open(admin, t7, "old")).request;
     const replacement = (await open(admin, t7, "new", "Newer proposal")).request;
-    expect((await as(admin, () => readDecision(old.id, { orm, store })))!.request.status).toBe("superseded");
+    expect((await readDecision(admin, old.id, { orm, store }))!.request.status).toBe("superseded");
     await expect(decide(op1, old.id, { key: "on-old" })).rejects.toMatchObject({ status: 409 });
     const t8 = await task();
     const r8 = (await open(admin, t8, "task-ends")).request;
@@ -213,17 +213,17 @@ async function contract(config: DatabaseConfig, directory: string) {
     // --- Visibility follows agent grants and organization boundaries.
     const t9 = await task("TASK_STATE_INPUT_REQUIRED", otherAgent.id);
     const hidden = (await open(admin, t9, "hidden")).request;
-    expect(await as(op1, () => readDecision(hidden.id, { orm, store }))).toBeUndefined();
-    expect((await as(op1, () => listDecisions({}, { orm }))).map((r) => r.id)).not.toContain(hidden.id);
-    expect((await as(admin, () => listDecisions({}, { orm }))).map((r) => r.id)).toContain(hidden.id);
-    expect(await as(outsider, () => readDecision(r1.id, { orm, store }))).toBeUndefined();
-    expect(await as(outsider, () => listDecisions({}, { orm }))).toEqual([]);
+    expect(await readDecision(op1, hidden.id, { orm, store })).toBeUndefined();
+    expect((await listDecisions(op1, {}, { orm })).map((r) => r.id)).not.toContain(hidden.id);
+    expect((await listDecisions(admin, {}, { orm })).map((r) => r.id)).toContain(hidden.id);
+    expect(await readDecision(outsider, r1.id, { orm, store })).toBeUndefined();
+    expect(await listDecisions(outsider, {}, { orm })).toEqual([]);
     await expect(decide(op1, hidden.id, { key: "hidden" })).rejects.toMatchObject({ status: 404 });
     void replacement;
 
     // --- Workers: expiry, supersession and delivery refresh run without any reviewer acting, and announce themselves.
     const fresh = async () => Number((await sql("select count(*)::int as c from outbox_messages where topic = 'task.freshness'"))[0].c);
-    const status = async (id: string) => (await as(admin, () => readDecision(id, { orm, store })))!.request.status;
+    const status = async (id: string) => (await readDecision(admin, id, { orm, store }))!.request.status;
     const audits = (action: string, id: string) => orm.em.fork().count(SecurityAuditEntity, { action, targetId: id });
     const w1 = await task(); const w2 = await task(); const w3 = await task();
     const lapses = (await open(admin, w1, "lapses")).request;
@@ -284,16 +284,18 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect((await service.sweep()).refreshed).toBe(0); // Final outcome: no further refresh work or signals.
     expect(await fresh()).toBe(settled);
     // The decision itself never changes because of what the agent later does.
-    expect((await as(admin, () => readDecision(delivering.id, { orm, store })))!.request.status).toBe("approved");
+    expect((await readDecision(admin, delivering.id, { orm, store }))!.request.status).toBe("approved");
 
     // --- Structured replies (ADR 0015 addendum): validated values for a pinned form, sent as one JSON data part.
     const form = { title: "Deploy request", order: ["environment", "replicas"], schema: { type: "object", required: ["environment", "replicas"], properties: {
       environment: { type: "string", title: "Environment", enum: ["staging", "production"] }, replicas: { type: "integer", minimum: 1, maximum: 10 } } } };
     const dataAction = (values: object, pinned: object = form) => ({ kind: "send_data", form: pinned, values }) as unknown as ProposedAction;
-    const openData = (principal: Principal, taskId: string, key: string, values: object, pinned?: object) =>
-      as(principal, () => service.open({ principal, taskId, requestKey: key, title: "Approve deploy", summary: "", risk: "high",
-        action: dataAction(values, pinned), expiresAt: new Date(now.getTime() + HOUR) }));
+    const openData = (principal: PersonActor, taskId: string, key: string, values: object, pinned?: object) =>
+      service.open({ principal, taskId, requestKey: key, title: "Approve deploy", summary: "", risk: "high",
+        action: dataAction(values, pinned), expiresAt: new Date(now.getTime() + HOUR) });
     const w6 = await task();
+    await orm.em.getConnection().execute(`insert into message_projections (id, organization_id, task_id, projection_version, remote_message_id, position, content_json)
+      select ?, organization_id, id, projection_version, 'asks', 0, ?::jsonb from tasks where id = ?`, [randomUUID(), JSON.stringify({ id: "asks", role: "agent", fromStatus: true, parts: [{ id: "form", kind: "data", value: form, mediaType: STRUCTURED_FORM_MEDIA_TYPE }] }), w6]);
     await expect(openData(admin, w6, "bad-form", {}, { schema: { type: "object", properties: { n: { type: "object" } } } })).rejects.toMatchObject({ status: 400 });
     await expect(openData(admin, w6, "extra", { environment: "staging", replicas: 2, sneaky: true })).rejects.toMatchObject({ status: 400 });
     await expect(openData(admin, w6, "range", { environment: "staging", replicas: 99 })).rejects.toMatchObject({ status: 400 });
@@ -301,16 +303,16 @@ async function contract(config: DatabaseConfig, directory: string) {
     await expect(openData(admin, w6, "enum", { environment: "dev", replicas: 2 })).rejects.toMatchObject({ status: 400 });
     const structured = await openData(admin, w6, "structured", { environment: "staging", replicas: "2" });
     expect(structured.request.kind).toBe("send_data");
-    const sRev1 = (await as(admin, () => readDecision(structured.request.id, { orm, store })))!.revisions[0]!;
+    const sRev1 = (await readDecision(admin, structured.request.id, { orm, store }))!.revisions[0]!;
     expect(sRev1.action).toMatchObject({ kind: "send_data", form, values: { environment: "staging", replicas: 2 } }); // Coerced to the declared type.
     // A reviewer's edit may change values but never the form or the kind; a revision cannot change the kind either.
     await expect(decide(op1, structured.request.id, { key: "form-edit", outcome: "edit", rationale: "x", edit: dataAction({ environment: "staging", replicas: 3 }, { ...form, title: "Other" }) })).rejects.toMatchObject({ status: 422 });
     await expect(decide(op1, structured.request.id, { key: "kind-edit", outcome: "edit", rationale: "x", edit: action("text instead") })).rejects.toMatchObject({ status: 422 });
-    await expect(as(admin, () => service.revise({ principal: admin, requestId: structured.request.id, action: action("text"), expectedRevision: 1 }))).rejects.toMatchObject({ status: 422 });
+    await expect(service.revise({ principal: admin, requestId: structured.request.id, action: action("text"), expectedRevision: 1 })).rejects.toMatchObject({ status: 422 });
     await expect(decide(op1, structured.request.id, { key: "bad-edit", outcome: "edit", rationale: "x", edit: dataAction({ environment: "staging", replicas: 99 }) })).rejects.toMatchObject({ status: 400 });
     const dataEdit = await decide(op1, structured.request.id, { key: "values-edit", outcome: "edit", rationale: "Smaller production rollout", edit: dataAction({ environment: "production", replicas: 3 }) });
     if (dataEdit.kind !== "decided" || !dataEdit.execution) throw new Error("expected execution");
-    const sDetail = (await as(admin, () => readDecision(structured.request.id, { orm, store })))!;
+    const sDetail = (await readDecision(admin, structured.request.id, { orm, store }))!;
     expect(sDetail.revisions.map((r) => r.number)).toEqual([1, 2]);
     expect(sDetail.revisions[1]!.digest).not.toBe(sRev1.digest);
     expect(sDetail.executions[0]).toMatchObject({ revisionId: sDetail.revisions[1]!.id, revisionDigest: sDetail.revisions[1]!.digest });
@@ -326,7 +328,7 @@ async function contract(config: DatabaseConfig, directory: string) {
 
     // --- Agent-originated requests (ADR 0023): no requester, authored by the agent, validated before any write.
     const fromAgent = (taskId: string, key: string, extra: Record<string, unknown> = {}) => orm.em.fork().transactional((tx) =>
-      service.openFromAgent(decisionPorts(tx, store), { organizationId: org.id, taskId, requestKey: key, title: "Agent asks", summary: "Needs a person", risk: "high",
+      service.openFromAgent(decisionPorts(tx, new SystemAccess(systemActor("ingestion")), store), { organizationId: org.id, taskId, requestKey: key, title: "Agent asks", summary: "Needs a person", risk: "high",
         action: action("Proceed with the deletion"), lifetimeMs: HOUR, ...extra }));
     const w7 = await task();
     const operatorRequest = (await open(admin, w7, "operator-first", "Operator proposal")).request;
@@ -334,11 +336,11 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(agentRequest.created).toBe(true);
     expect(agentRequest.request).toMatchObject({ requesterUserId: null, kind: "send_message", status: "pending", assignedMembershipId: null, currentRevision: 1 });
     expect(agentRequest.request.expiresAt.getTime()).toBe(now.getTime() + HOUR);
-    const agentDetail = (await as(admin, () => readDecision(agentRequest.request.id, { orm, store })))!;
+    const agentDetail = (await readDecision(admin, agentRequest.request.id, { orm, store }))!;
     expect(agentDetail.revisions[0]).toMatchObject({ authorType: "agent", authorUserId: null });
     const requestedAudit = await orm.em.fork().findOneOrFail(SecurityAuditEntity, { eventKey: `decision-requested:${agentRequest.request.id}` });
     expect(requestedAudit).toMatchObject({ action: "decision.requested", actorUserId: null, actorType: "agent" });
-    expect((await as(admin, () => readDecision(operatorRequest.id, { orm, store })))!.request.status).toBe("superseded"); // One live approval per task.
+    expect((await readDecision(admin, operatorRequest.id, { orm, store }))!.request.status).toBe("superseded"); // One live approval per task.
     // Idempotent per key; the same key for different content is refused.
     expect((await fromAgent(w7, "agent:w7:m1"))).toMatchObject({ created: false, request: { id: agentRequest.request.id } });
     await expect(fromAgent(w7, "agent:w7:m1", { action: action("Something else") })).rejects.toMatchObject({ status: 409 });
@@ -365,7 +367,7 @@ async function contract(config: DatabaseConfig, directory: string) {
 
     // --- Everything survives a restart.
     await orm.close(true); orm = await createDatabaseOrm(config);
-    const reopened = await withPrincipal(admin, () => readDecision(r1.id, { orm, store }));
+    const reopened = await readDecision(admin, r1.id, { orm, store });
     expect(reopened!.decisions[0]!.id).toBe(winner.decision.id);
     expect(reopened!.executions[0]!.revisionDigest).toBe(rev1.digest);
 

@@ -1,18 +1,17 @@
 import type { EntityManager } from "@mikro-orm/core";
 import { AgentEntity, MembershipEntity, TaskEntity, UserEntity } from "../adapters/db/entities";
-import { DatabaseIdentityRepository } from "../adapters/db/identity-repository";
-import { DatabaseAccessPolicyRepository, requestAccessPolicy } from "../adapters/db/security-repository";
+import { DatabaseAccessPolicyRepository } from "../adapters/db/security-repository";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { AccessPolicy } from "../application/services/access-policy";
 import { enqueueTaskFreshness } from "../application/services/task-freshness";
 import { enqueueNotificationEvent } from "../application/services/notification-fanout";
 import type { NotificationEvent } from "../domain/notification-model";
+import type { Access } from "../application/ports/access";
 import type { Principal } from "../application/ports/identity";
 
-/** Access, audit and freshness behavior shared by the approval and workflow units of work. */
-export function sharedPorts(em: EntityManager) {
-  const base = createPersistenceRepositories(em);
-  const identity = new DatabaseIdentityRepository(em);
+/** Lookups, freshness and notices shared by the approval, audit, workflow and notification units of work. `access` decides which tasks are visible. */
+export function sharedPorts(em: EntityManager, access: Access) {
+  const base = createPersistenceRepositories(em, access);
   /** Whether a member (not necessarily the caller) currently holds a permission, using their own grants. */
   async function membershipCan(organizationId: string, membershipId: string, agentId: string, skillId: string | null, permission: "read" | "operate") {
     const membership = await em.findOne(MembershipEntity, { id: membershipId, organizationId, enabled: true }, { refresh: true });
@@ -23,14 +22,6 @@ export function sharedPorts(em: EntityManager) {
   }
   return {
     tasks: base.tasks, commands: base.commands, outbox: base.outbox,
-    requireOperate: async (principal: Principal, agentId: string, skillId: string | null) => {
-      const policy = await requestAccessPolicy(em);
-      (policy ?? new AccessPolicy(principal, [])).require(agentId, "operate", skillId);
-    },
-    canRead: async (principal: Principal, agentId: string, skillId: string | null) => {
-      const policy = await requestAccessPolicy(em);
-      return (policy ?? new AccessPolicy(principal, [])).allows(agentId, "read", skillId);
-    },
     canOperate: (organizationId: string, membershipId: string, agentId: string, skillId: string | null) => membershipCan(organizationId, membershipId, agentId, skillId, "operate"),
     membershipCan,
     reviewers: async (organizationId: string) => (await em.find(MembershipEntity, { organizationId, enabled: true, role: { $in: ["admin", "operator"] } }, { refresh: true, orderBy: { id: "asc" } })).map((membership) => membership.id),
@@ -60,17 +51,12 @@ export function sharedPorts(em: EntityManager) {
     },
     taskContext: async (organizationId: string, taskIds: string[]) => {
       const ids = [...new Set(taskIds)];
-      const tasks = ids.length ? await em.find(TaskEntity, { organizationId, id: { $in: ids } }, { fields: ["id", "agentId", "title", "state"] }) : [];
+      const tasks = ids.length ? await em.find(TaskEntity, { organizationId, id: { $in: ids } }, { fields: ["id", "agentId", "title", "state", "remoteTaskId"] }) : [];
       const agentIds = [...new Set(tasks.map((task) => task.agentId))];
       const agents = agentIds.length ? await em.find(AgentEntity, { organizationId, id: { $in: agentIds } }) : [];
-      return Object.fromEntries(tasks.map((task) => [task.id, { title: task.title ?? null, state: task.state,
+      return Object.fromEntries(tasks.map((task) => [task.id, { title: task.title ?? null, taskId: task.remoteTaskId ?? null, state: task.state,
         agentName: (() => { const agent = agents.find((candidate) => candidate.id === task.agentId); return agent?.nickname || agent?.displayName || agent?.cardUrl || "Agent"; })() }]));
     },
     freshen: async (organizationId: string, taskId: string) => { await enqueueTaskFreshness(base.outbox, organizationId, taskId, new Date()); },
-    audit: async (principal: Principal | null, organizationId: string, action: string, targetId: string, eventKey: string, actorType?: "agent") => {
-      if (principal) await identity.appendAudit(principal, action, targetId, eventKey);
-      else if (actorType === "agent") await identity.appendAgentAudit(organizationId, action, targetId, eventKey);
-      else await identity.appendSystemAudit(organizationId, action, targetId);
-    },
   };
 }

@@ -6,13 +6,13 @@ import { describe, expect, it } from "vitest";
 import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
-import { createGrant } from "./security-repository";
+import { createGrant } from "./grant-repository";
 import { AgentCardSnapshotEntity } from "./entities";
-import { withPrincipal } from "../auth/principal-context";
 import { FetchExtendedCardService } from "../../application/services/fetch-extended-card";
-import { SKILL_ROUTING_EXTENSION } from "../../application/services/access-policy";
+import { SKILL_ROUTING_EXTENSION } from "../../../shared/extensions/uris";
 import { readExtendedCard } from "../../runtime/extended-card";
 import { acceptCommand } from "../../runtime/commands";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
@@ -31,16 +31,16 @@ async function contract(config: DatabaseConfig, directory: string) {
     await orm.migrator.up();
     expect(await orm.em.fork().findOne(AgentCardSnapshotEntity, { id: oldId })).toMatchObject({ kind: "public" });
     expect(await orm.migrator.checkSchema()).toBe(false);
-    const registry = () => new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+    const registry = () => new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const repos = () => createPersistenceRepositories(orm.em.fork());
     await registry().recordDiscovery(agentId, { resolvedCardUrl: "https://agent.test/card.json", rawCardJson: {},
       normalizedCardJson: { skills: [{ id: "work", name: "Public" }], capabilities: { extendedAgentCard: true, extensions: [{ uri: SKILL_ROUTING_EXTENSION }] } },
       complianceJson: {}, digest: "public", displayName: "Public agent", description: "Public", protocolSnapshotVersion: "1" });
     const publicBefore = await repos().agents.findLatestCardSnapshot(agentId);
-    const admin = await provisionIdentity(orm.em.fork(), { issuer: "idp", subject: "admin", organizationId, displayName: "Admin", role: "admin" });
-    const member = await provisionIdentity(orm.em.fork(), { issuer: "idp", subject: "member", organizationId, displayName: "Member", role: "operator" });
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "idp", subject: "admin", organizationId, displayName: "Admin", role: "admin" }), "web");
+    const member = personActor(await provisionIdentity(orm.em.fork(), { issuer: "idp", subject: "member", organizationId, displayName: "Member", role: "operator" }), "web");
     const other = await repos().organizations.getOrCreate({ id: randomUUID(), slug: "other", name: "Other", createdAt: new Date(), updatedAt: new Date() });
-    const otherAdmin = await provisionIdentity(orm.em.fork(), { issuer: "idp", subject: "other", organizationId: other.id, displayName: "Other", role: "admin" });
+    const otherAdmin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "idp", subject: "other", organizationId: other.id, displayName: "Other", role: "admin" }), "web");
     let calls = 0;
     const extra: JsonValue = { skills: [{ id: "private", name: "Extra" }], capabilities: { streaming: false, extensions: [{ uri: "urn:unsupported", required: true }] }, secretMetadata: "not in display" };
     const service = () => new FetchExtendedCardService(repos().agents, { fetch: async () => { calls++; return { card: extra, signatureStatus: "unsigned" }; } });
@@ -51,20 +51,20 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await repos().agents.findLatestExtendedCardSnapshot(organizationId, agentId)).toMatchObject({ kind: "extended", normalizedCardJson: extra });
     expect(await repos().agents.findLatestExtendedCardSnapshot(other.id, agentId)).toBeUndefined();
     expect((await repos().agents.findById(organizationId, agentId))?.displayName).toBe("Public agent");
-    expect(await withPrincipal(otherAdmin, () => readExtendedCard(agentId, orm))).toBeUndefined();
-    expect(await withPrincipal(member, () => readExtendedCard(agentId, orm))).toBeUndefined();
-    const visible = await withPrincipal(admin, () => readExtendedCard(agentId, orm));
+    expect(await readExtendedCard(otherAdmin, agentId, orm)).toBeUndefined();
+    expect(await readExtendedCard(member, agentId, orm)).toBeUndefined();
+    const visible = await readExtendedCard(admin, agentId, orm);
     expect(visible?.skills.map((skill) => skill.id)).toEqual(["private"]);
     expect(JSON.stringify(visible)).not.toContain("secretMetadata");
     await orm.em.fork().transactional((tx) => createGrant(tx, admin, { subjectType: "membership", subjectId: member.membershipId, agentId, skillId: "work", permission: "operate" }));
-    expect(await withPrincipal(member, () => readExtendedCard(agentId, orm))).toBeUndefined();
+    expect(await readExtendedCard(member, agentId, orm)).toBeUndefined();
     await expect(orm.em.fork().transactional((tx) => createGrant(tx, admin, { subjectType: "membership", subjectId: member.membershipId, agentId, skillId: "private", permission: "operate" }))).rejects.toThrow("public Agent Card");
     const store = new FilesystemArtifactStore(join(directory, "objects"));
     // The extended required extension cannot block public routing, and it cannot authorize an extra skill.
-    expect(await withPrincipal(member, () => acceptCommand(agentId, { text: "Public", skillId: "work" }, "public-send", { orm, store }))).toMatchObject({ status: "pending" });
-    await expect(withPrincipal(admin, () => acceptCommand(agentId, { text: "Extra", skillId: "private" }, "extra-send", { orm, store }))).rejects.toMatchObject({ status: 403 });
+    expect(await acceptCommand(member, agentId, { text: "Public", skillId: "work" }, "public-send", { orm, store })).toMatchObject({ status: "pending" });
+    await expect(acceptCommand(admin, agentId, { text: "Extra", skillId: "private" }, "extra-send", { orm, store })).rejects.toMatchObject({ status: 403 });
     await orm.em.fork().transactional((tx) => createGrant(tx, admin, { subjectType: "membership", subjectId: member.membershipId, agentId, skillId: null, permission: "read" }));
-    expect(await withPrincipal(member, () => readExtendedCard(agentId, orm))).toEqual(visible);
+    expect(await readExtendedCard(member, agentId, orm)).toEqual(visible);
     // Fetching before the first public discovery cannot make an extended skill grantable.
     const unpublished = await registry().add("https://agent.test/unpublished.json");
     await service().fetch(organizationId, unpublished.id);

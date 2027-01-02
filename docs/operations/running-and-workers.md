@@ -29,7 +29,9 @@ Details:
   environment: `next start` sets it for web, but the worker runs under `tsx` and does not.
 - `worker:commands` is an alias for `worker:tasks`; both run `scripts/command-worker.ts`.
 
-Stop a worker with SIGTERM or SIGINT. It stops each loop, waits for the current step, closes the database connection and exits.
+Stop a worker with SIGTERM or SIGINT. It stops each loop, waits for the current step, closes the database connection and exits. Open task streams are handed back at once for the next worker, and a webhook request that was cut short does not count as a failed attempt.
+
+In embedded mode the loops end with the web server and hand nothing back. The next process takes over work that was under way when its lease runs out (see the table below): a send that was being delivered becomes `uncertain` and is not resent, and a webhook request that was cut short is sent again and counts as an attempt.
 
 ## Start the web server and a separate worker
 
@@ -67,17 +69,21 @@ All loops are idempotent and retry after a database error, logging a single line
 
 | Loop | Job | Timing |
 |---|---|---|
-| Command dispatch | Takes a saved send or cancel and delivers it to the agent with the same message ID. Retries agent discovery failures up to three attempts (1 s, then 2 s apart); after that the command is `failed`. A crash or lease expiry mid-delivery leaves it `uncertain` and it is **never resent automatically**. | Polls every 250 ms. Up to `A2A_COMMAND_CONCURRENCY` (default 8) at once per process; see [Command order](../concepts/durable-tasks.md#command-order). Lease 60 s. |
-| Subscriptions | Holds streaming connections to agents for active tasks, renews its lease, reconnects with backoff (1 s doubling to 30 s) and writes events. Stops at input-required, auth-required or a terminal state; a new reply re-arms it. | Up to 8 concurrent streams per worker process. Lease 15 s. |
+| Command dispatch | Takes a saved send or cancel and delivers it to the agent with the same message ID. Retries agent discovery failures, and any other failure before the request leaves, up to three attempts (1 s, then 2 s apart); after that the command is `failed`. A crash or lease expiry mid-delivery leaves it `uncertain` and it is **never resent automatically**. | Polls every 250 ms. Up to `A2A_COMMAND_CONCURRENCY` (default 8) at once per process; see [Command order](../concepts/durable-tasks.md#command-order). Lease 60 s. |
+| Subscriptions | Holds streaming connections to agents for active tasks, renews its lease, reconnects with backoff (1 s doubling to 30 s) and writes events. Stops at input-required, auth-required or a terminal state; a new reply re-arms it. | Looks every 250 to 500 ms. Up to `A2A_STREAM_CONCURRENCY` (default 8) open streams per process. Lease 15 s. |
 | Push | Registers webhook callbacks with agents that advertise push, and keeps them in step. When idle it also removes configurations it left behind for finished tasks (see [Leftover configurations](../guides/agent-push-callbacks.md#leftover-configurations)). Does nothing unless `A2A_PUSH_CALLBACK_ORIGIN` is set. | Idle poll 500 ms. Lease 15 s. Cleanup looks about once a minute, one agent per 5 minutes, 50 tasks at most. |
-| Reconciliation | Polls each known unfinished task with `GetTask` and lists tasks with `ListTasks` per agent, so missed events heal even without streaming or push. For an agent set to automatic task discovery it also stores tasks the agent has that Taskbay does not (see [Task discovery](../guides/connect-an-agent.md#task-discovery)); a sweep keeps its progress on the cursor, so any worker can continue it. | `GetTask` about every 15 s per task, `ListTasks` about every 60 s per scope. Two concurrent readers. Lease 15 s. Failures back off from 1 s to 60 s. |
+| Reconciliation | Polls each known unfinished task with `GetTask` and lists tasks with `ListTasks` per agent, so missed events heal even without streaming or push. For an agent set to automatic task discovery it also stores tasks the agent has that Taskbay does not (see [Task discovery](../guides/connect-an-agent.md#task-discovery)); a sweep keeps its progress on the cursor, so any worker can continue it. | `GetTask` about every 15 s per task, `ListTasks` about every 60 s per scope. Looks every 250 ms to 2 s. Two concurrent readers per process. Lease 15 s. Failures back off from 1 s to 60 s. |
 | Freshness | Publishes a content-free "something changed" signal that wakes open browsers. | Polls every 250 ms. |
 | Approvals and escalation | Expires overdue approval requests, marks requests superseded when their task finished, refreshes in-flight approved deliveries, and escalates overdue owned tasks. | Every `A2A_DECISION_SWEEP_MS` (default 15000; values below 100, or not a number, fall back to 15000). |
-| Notifications | Turns events into inbox rows, then sends each to the signed webhook if one is configured. Webhook delivery retries up to 8 times with backoff from 5 s to 10 min. | Polls every 250 ms. |
+| Notifications | Turns events into inbox rows. | Looks every 250 to 500 ms. |
+| Outside delivery | Sends each notification to the signed webhook, one after another. Separate from the loop above, so a slow receiver does not delay anyone's inbox. Retries up to 8 times with backoff from 5 s to 10 min. Does nothing unless a webhook is configured. | Looks every 250 ms to 2 s. Lease 30 s. |
 | Maintenance | Deletes [unused files](#unused-files), and delivery records that were processed more than 7 days ago or failed more than 30 days ago. | At start, then every hour. |
 
+Where a range is given, the wait grows to the longer value while there is nothing to do and is back at the shorter one after the next piece of work. Each loop looks for work once per wait, whatever its number of slots.
+With nothing to do, one process ran about 12 database transactions a second in our test on PGlite, with 8 stream slots or 64.
+
 The browser side: `GET /api/tasks/events` is a server-sent-events stream that sends `ready`, then `freshness` when something committed and `resync` about every 15 seconds. It closes itself after 40 to 55 seconds (randomized)
-and the browser reconnects. It carries no task content; the browser re-reads state from the API. With PostgreSQL, each web process polls the freshness token every 500 ms while a stream is open, so a change made by a worker on another host
+and the browser reconnects. While the stream is down or refused, for example after the session ended, an open page re-reads every 5 to 7.5 seconds and tries the stream again. It carries no task content; the browser re-reads state from the API. With PostgreSQL, each web process polls the freshness token every 500 ms while a stream is open, so a change made by a worker on another host
 shows up without a message broker. Open streams in a process share those reads: the database sees at most one token read per organization per 400 ms per web process, however many browsers are connected.
 
 ## Unused files
@@ -100,7 +106,8 @@ about three times per lease. If a worker dies, its leases expire and another wor
 and discards its result rather than writing it. The lease errors are not printed as such; the loop logs its generic `... could not access durable state; will retry.` line. For a command whose
 dispatch lease expired, the worker that takes it over marks it `uncertain` with `A previous dispatch lease expired. Remote outcome requires reconciliation.` instead of sending it again.
 
-The 8-stream cap is per process. If you track many simultaneously active tasks, add worker processes. Nothing in this repository measures throughput, so there are no capacity numbers.
+The number of open streams is limited per process by `A2A_STREAM_CONCURRENCY` (default 8). When `taskbay_streams_waiting` stays above 0, more tasks are active than there are slots: raise the limit or add worker processes. A task without a stream still updates, through
+reconciliation, about every 15 seconds. Slots that are free cost nothing; each open stream is one connection to the agent and one lease renewal every 5 seconds. Nothing in this repository measures throughput, so there are no capacity numbers.
 
 ## Health signals
 
@@ -117,7 +124,7 @@ Besides these checks, both processes export [Prometheus metrics](#metrics). What
 | A send is being processed | `GET /api/commands/<id>` using the ID returned by the send (`202`) | `status` moves from `pending` to `dispatching` to `succeeded`. `failed`, `uncertain` and `rejected` carry a `lastError` text; `rejected` also carries `errorKind`. |
 | Tasks keep updating | Open a working task and watch it; or leave a task open and stop the agent | Updates arrive; if the agent goes quiet, reconciliation polls it. |
 
-When a push cleanup pass deletes configurations the push worker prints one status line, for example `Push cleanup removed 2 leftover configurations.`, and the security audit gets a `push.cleanup.<count>` entry.
+When a push cleanup pass deletes configurations the push worker prints one status line, for example `Push cleanup removed 2 leftover configurations.`, and the security audit gets a `push.cleanup` entry with the count.
 
 ## Metrics
 
@@ -157,6 +164,7 @@ Each process collects at most once every 5 seconds; scrapes within that window s
 | `taskbay_decision_requests{status}`, `taskbay_decision_executions{status}` | gauge | Approval requests, and approved actions being carried out, by status |
 | `taskbay_oldest_pending_command_age_seconds` | gauge | Age of the oldest send or cancel not yet dispatched; 0 when none waits |
 | `taskbay_oldest_pending_outbox_age_seconds` | gauge | How long the oldest due outbox message has waited; 0 when none waits |
+| `taskbay_streams_waiting` | gauge | Task streams that are due and that no worker has opened. It may show a few for a moment; it stays above 0 while every stream slot is taken. |
 | `taskbay_database_scrape_ok` | gauge | 1 when the database gauges above were read; 0 when the database was not ready or did not answer within 3 seconds, and they are left out |
 
 The database gauges count the whole deployment, carry no organization, agent, task or person labels, and every process reports the same
@@ -167,6 +175,7 @@ drops to zero. Suggested alerts:
 | --- | --- |
 | A loop stopped | `max by (loop) (taskbay_worker_loop_stalled) == 1` |
 | Sends are not going out | `max(taskbay_oldest_pending_command_age_seconds) > 300` |
+| More active tasks than stream slots | `min_over_time(max(taskbay_streams_waiting)[10m:]) > 0` |
 | The database keeps failing | `sum by (loop) (rate(taskbay_worker_retries_total[5m])) > 0` for 10 minutes |
 | A process is not ready | `taskbay_ready == 0` for 5 minutes |
 
@@ -185,7 +194,7 @@ Notification fan-out could not access durable state; will retry.
 Notification delivery could not access durable state; will retry.
 ```
 
-The liveness check counts the command, freshness, decision, notification, push and reconciliation loops (`commands`, `freshness`, `decisions`, `notifications`, `push`, `reconciliation-1`, `reconciliation-2`). It does not count task streams: a stream can legitimately stay open for hours. The worker health listener answers only those two paths, `GET` and `HEAD`, with no error text; it listens on `127.0.0.1` unless `A2A_WORKER_HEALTH_HOST` says otherwise.
+The liveness check counts every loop: `commands`, `subscriptions`, `reconciliation`, `freshness`, `decisions`, `notifications` and `maintenance`, plus `push` and `delivery` when they are configured. For `commands`, `subscriptions` and `reconciliation` it counts the look for new work, not the work itself: a stream can legitimately stay open for hours. The worker health listener answers only those two paths and `/metrics`, `GET` and `HEAD`, with no error text; it listens on `127.0.0.1` unless `A2A_WORKER_HEALTH_HOST` says otherwise.
 
 A single line is noise. The same line repeating means the process cannot reach PostgreSQL or the schema is wrong; check [Troubleshooting](./troubleshooting.md).
 
@@ -194,9 +203,10 @@ A single line is noise. The same line repeating means the process cannot reach P
 | Variable | Effect |
 |---|---|
 | `A2A_COMMAND_WORKER_MODE` | `embedded` or `external`, above. |
+| `A2A_COMMAND_CONCURRENCY`, `A2A_COMMAND_CONCURRENCY_PER_AGENT`, `A2A_STREAM_CONCURRENCY` | How many deliveries and open task streams one process handles at once. With a bad value no loop starts: the separate worker exits, and a web server that runs the loops itself answers every request with an error. Both log a message that names the variable. |
 | `A2A_DECISION_SWEEP_MS` | Interval of the approval and escalation sweep. |
 | `A2A_PUSH_CALLBACK_ORIGIN`, `A2A_PUSH_SIGNING_KEY`, `A2A_PUSH_ALLOW_LOOPBACK_HTTP` | Turn on push. Web and worker need identical values. An invalid push key or origin stops the process at start with a named message. |
-| `A2A_NOTIFY_WEBHOOK_URL`, `A2A_NOTIFY_WEBHOOK_SECRET`, `A2A_NOTIFY_WEBHOOK_ORGANIZATION` | Signed webhook channel. If misconfigured the notification loop logs the reason and keeps creating in-app notifications without delivering externally. |
+| `A2A_NOTIFY_WEBHOOK_URL`, `A2A_NOTIFY_WEBHOOK_SECRET`, `A2A_NOTIFY_WEBHOOK_ORGANIZATION` | Signed webhook channel. If misconfigured, the reason is logged and people are notified in the app only. |
 | `A2A_ALLOWED_AGENT_ORIGINS`, `A2A_ALLOW_PRIVATE_NETWORKS`, `A2A_VAULT_KEYS`, `A2A_VAULT_ACTIVE_KEY` | Needed by the worker because it makes the outbound calls. |
 
 The complete list is in the [configuration reference](../reference/configuration.md).
@@ -214,6 +224,7 @@ The complete list is in the [configuration reference](../reference/configuration
 | Sends stay `pending` | `GET /api/commands/<id>` | External mode and no worker running, or the worker cannot reach the database. | Start `npm run worker:tasks`; check its log. |
 | `uncertain` with `A previous dispatch lease expired. Remote outcome requires reconciliation.` | `GET /api/commands/<id>` | The worker delivering the command died or stalled past the 60-second lease. | Check the task on the agent before sending again. Taskbay will not resend it. |
 | `uncertain` with `Remote outcome is uncertain. Automatic resend is disabled; check the task before submitting new work.` | `GET /api/commands/<id>` | Delivery failed after the request may have reached the agent. | Same as above. |
+| `failed` with `Taskbay could not prepare the command for dispatch after three attempts.` | `GET /api/commands/<id>` | The worker could not read the database or the artifact store. Nothing was sent. | Fix that, then send again with a new key. |
 | `failed` with `Agent discovery failed before dispatch after three attempts.` | `GET /api/commands/<id>` | The agent could not be reached before sending. | Check the agent and the network rules in [Agent credentials](../guides/agent-credentials.md#network-policy-for-outbound-calls). |
 | Outbound calls follow development rules (private addresses allowed, no allowlist required) | Worker | `NODE_ENV=production` is missing from the worker's environment. | Export it for the worker. |
 

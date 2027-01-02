@@ -140,7 +140,7 @@ A revision is a numbered, immutable version of an approval's proposed action; a 
 The baseline a membership may do: `admin` does everything in the organization, `operator` works on granted agents and skills, and `viewer` only reads. "Reviewer" is not a role: it means an enabled `operator` or `admin` who can decide an approval, and the escalation target must also be one. See [Sign in and roles](../guides/sign-in-and-roles.md#roles).
 
 **Separation of duties**\
-The approval rule that the person who opened a request cannot decide it. It is on by default; a request's policy can turn it off. See [Human in the loop](../concepts/human-in-the-loop.md#approvals).
+The approval rule that nobody approves work they caused: the person who opened the request, wrote its current version, started the task or sent messages that led to it can only reject it. `A2A_APPROVAL_SELF_REVIEW=allow` lifts it for people who work alone. See [Human in the loop](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused).
 
 **Steer**\
 Send more input to a task that is already working. A2A carries the message; the agent decides whether and how to use it. See [Sending more input to a running task](../guides/use-the-console.md#sending-more-input-to-a-running-task).
@@ -158,7 +158,7 @@ A task is a unit of A2A work that Taskbay keeps as a database record, keyed by i
 The per-agent choice **Browse only**, **Automatic** or **Off**, limited by `A2A_TASK_DISCOVERY` for the deployment. It controls finding tasks started elsewhere; existing stored tasks continue to refresh in every mode. See [Task discovery](../guides/connect-an-agent.md#task-discovery).
 
 **Team**\
-A named group of memberships that an administrator creates in **Administration** so one grant can cover several people. Teams cannot be renamed or deleted, cannot be escalation targets, and are not synced from identity-provider groups. See [Give people access to agents and skills](../guides/teams-and-grants.md).
+A named group of memberships that an administrator creates in **Administration** so one grant can cover several people. Teams can be disabled and enabled but not renamed or deleted, cannot be escalation targets, and are not synced from identity-provider groups. See [Give people access to agents and skills](../guides/teams-and-grants.md).
 
 **Tenancy**\
 How many organizations one deployment serves, set at deploy time with `A2A_TENANCY`. `single` (one organization) is the only mode built; `multi` is reserved and refused at start. Not the same as an A2A tenant. See [Deployment model](../concepts/deployment-model.md#tenancy).

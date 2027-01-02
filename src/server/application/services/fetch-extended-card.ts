@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
+import { storable } from "../../../shared/storable";
 import type { AgentRepository } from "../ports/persistence";
 import type { ExtendedCardGateway } from "../ports/extended-card";
 
@@ -17,7 +18,7 @@ export class FetchExtendedCardService {
     if (!(await this.agents.findById(organizationId, agentId))?.enabled) throw new ExtendedCardError("Unknown agent.", 404);
     return this.agents.appendCardSnapshot({
       id: randomUUID(), agentId, kind: "extended", fetchedAt: new Date(), resolvedCardUrl: null,
-      rawCardJson: result.card, normalizedCardJson: result.card, complianceJson: {}, signatureStatus: result.signatureStatus,
+      rawCardJson: storable(result.card), normalizedCardJson: storable(result.card), complianceJson: {}, signatureStatus: result.signatureStatus,
       digest: createHash("sha256").update(JSON.stringify(result.card)).digest("hex"),
     });
   }

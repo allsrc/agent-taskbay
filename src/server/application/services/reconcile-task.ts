@@ -1,25 +1,29 @@
 import type { Clock } from "../ports/clock";
 import type { A2AReconciliationGateway, DiscoveryPolicy, ReconciliationSink, ReconciliationUnitOfWork } from "../ports/reconciliation";
 import { AGENT_LIMIT, DISCOVERED_HISTORY_PAGE, FIRST_SWEEP_LIMIT, SWEEP_LIMIT, judgeDiscovered, planSweep } from "./discover-tasks";
-import { FINAL_READ_ATTEMPTS, ListTasksUnsupported, SYNC_LEASE_MS, terminalTask } from "../ports/reconciliation";
+import { FINAL_READ_ATTEMPTS, ListTasksUnsupported, SYNC_LEASE_MS } from "../ports/reconciliation";
+import { sameConversation } from "../../domain/conversation";
+import { terminalTask } from "../../domain/task-state";
 import type { JsonValue, SyncCursorRecord, TaskRecord } from "../../domain/persistence-model";
+import { storedId } from "./storable-event";
 import { eventSubject } from "./task-projection";
 
 export function validateReconciledTask(event: JsonValue, task: TaskRecord) {
   const { kind, subject, remoteTaskId } = eventSubject(event);
-  if (kind !== "task" || remoteTaskId !== task.remoteTaskId ||
+  if (kind !== "task" || storedId(remoteTaskId) !== task.remoteTaskId ||
     subject.tenant !== undefined && subject.tenant !== task.tenant ||
-    task.remoteContextId && subject.contextId !== task.remoteContextId) throw new Error("Unexpected reconciliation identity.");
+    task.remoteContextId && !sameConversation(storedId(String(subject.contextId ?? "")), task.remoteContextId)) throw new Error("Unexpected reconciliation identity.");
   if (!subject.status || typeof subject.status !== "object" || !('state' in subject.status)) throw new Error("Invalid task snapshot.");
 }
 
 export class ReconciliationWorker {
   constructor(private readonly work: ReconciliationUnitOfWork, private readonly gateway: A2AReconciliationGateway,
     private readonly sink: ReconciliationSink, private readonly clock: Clock = { now: () => new Date() }, private readonly discovery?: DiscoveryPolicy) {}
-  async runOne(owner: string, shutdown: AbortSignal): Promise<boolean> {
+  async runOne(owner: string, shutdown: AbortSignal, onClaim?: () => void): Promise<boolean> {
     const now = this.clock.now();
     const cursor = await this.work.run((ports) => ports.syncCursors.claim(owner, now, new Date(now.getTime() + SYNC_LEASE_MS)));
     if (!cursor) return false;
+    onClaim?.();
     const controller = new AbortController();
     const signal = AbortSignal.any([shutdown, controller.signal]);
     let renewing = false;
@@ -38,15 +42,17 @@ export class ReconciliationWorker {
       if (cursor.taskId) {
         const task = tasks.find((task) => task.id === cursor.taskId);
         if (!task?.remoteTaskId) { await this.finish(cursor, "stopped", null); return true; }
+        const readAt = this.clock.now();
         const event = await this.gateway.get(agent, task, signal);
         if (signal.aborted) throw new Error("Read aborted.");
         validateReconciledTask(event, task);
         const final = terminalTask(task.state);
         // An agent that does not yet report the finished state cannot be authoritative about the finished content.
         if (final && (event as { task: { status: { state?: unknown } } }).task.status.state !== task.state) throw new Error("Final read is behind.");
-        const applied = await this.sink.ingest(cursor, task, event);
-        if (final && !applied) throw new Error("Final read lost to a concurrent update.");
-        await this.finish(cursor, final ? "stopped" : "pending", null, 15_000, "", this.clock.now());
+        const outcome = await this.sink.ingest(cursor, task, event, readAt);
+        if (final && outcome !== "stored") throw new Error("Final read lost to a concurrent update.");
+        // What was learned is as old as the start of the read.
+        await this.finish(cursor, final ? "stopped" : "pending", null, 15_000, "", outcome === "outdated" ? cursor.lastSyncedAt : readAt);
       } else {
         const auto = this.discovery?.mode(agent) === "auto" && !agent.taskDiscoveryPausedReason;
         const now = this.clock.now();
@@ -69,7 +75,7 @@ export class ReconciliationWorker {
         });
         for (const { task, event } of observations) {
           if (signal.aborted) throw new Error("Read aborted.");
-          await this.sink.ingest(cursor, task, event);
+          await this.sink.ingest(cursor, task, event, now);
         }
         let found = starting ? 0 : cursor.sweepFound ?? 0;
         let foundHere = 0;

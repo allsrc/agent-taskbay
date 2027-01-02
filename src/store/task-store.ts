@@ -1,10 +1,7 @@
 "use client";
 
 import { create } from "zustand";
-import { MESSAGE_ONLY_STATE } from "../shared/task-types";
-import type { DurableTaskView, TaskBucket } from "../shared/task-types";
-export type { ThreadMessage, StatusTransition, SendConfig, TrackedKind, TaskBucket, TrackedTask } from "../shared/task-types";
-export { MESSAGE_ONLY_STATE } from "../shared/task-types";
+import type { DurableTaskView } from "../shared/task-types";
 
 interface TaskStoreState {
   tasks: Record<string, DurableTaskView>;
@@ -33,20 +30,3 @@ export const useTaskStore = create<TaskStoreState>()((set, get) => ({
   },
   fail: (error) => set({ error }),
 }));
-
-export function taskBucket(state: string): TaskBucket {
-  if (state === MESSAGE_ONLY_STATE) return "replies";
-  const normalized = state.replace("TASK_STATE_", "");
-  if (["INPUT_REQUIRED", "AUTH_REQUIRED"].includes(normalized)) return "needs-input";
-  if (normalized === "COMPLETED") return "completed";
-  if (["FAILED", "CANCELED", "REJECTED"].includes(normalized)) return "failed";
-  return "in-progress";
-}
-
-export const BUCKET_BADGE: Record<TaskBucket, "warning" | "default" | "success" | "destructive" | "muted"> = {
-  "needs-input": "warning",
-  "in-progress": "default",
-  completed: "success",
-  failed: "destructive",
-  replies: "muted",
-};

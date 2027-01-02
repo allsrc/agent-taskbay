@@ -7,13 +7,28 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import net from "node:net";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const work = mkdtempSync(join(tmpdir(), "taskbay-package-"));
 const children = new Set();
 const log = [];
+const windows = process.platform === "win32";
+
+/** On Windows npm is a .cmd file, which cannot be started without a shell, so its script is run with this Node.js. */
+function npm(args, options) {
+  if (!windows) return execFileSync("npm", args, options);
+  const cli = process.env.npm_execpath ?? join(dirname(process.execPath), "node_modules", "npm", "bin", "npm-cli.js");
+  return execFileSync(process.execPath, [cli, ...args], options);
+}
+
+/** Windows has no signals: ending only the launcher would leave its server running, so the whole tree is ended by force. */
+function kill(child, signal) {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (!windows) child.kill(signal);
+  else try { execFileSync("taskkill", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" }); } catch { /* already gone */ }
+}
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -33,9 +48,9 @@ function launch(args, { env = {}, cwd = work } = {}) {
 }
 
 async function stop(process_) {
-  if (process_.child.exitCode === null) process_.child.kill("SIGTERM");
+  kill(process_.child, "SIGTERM");
   await Promise.race([process_.exited, new Promise((resolve) => setTimeout(resolve, 20_000))]);
-  if (process_.child.exitCode === null) process_.child.kill("SIGKILL");
+  kill(process_.child, "SIGKILL");
   children.delete(process_.child);
 }
 
@@ -58,12 +73,12 @@ async function call(base, path, init = {}) {
 try {
   let tarball = process.env.A2A_PACKAGE_TARBALL;
   if (!tarball) {
-    execFileSync("npm", ["pack", "--pack-destination", work, "--silent"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
+    npm(["pack", "--pack-destination", work, "--silent"], { cwd: root, stdio: ["ignore", "ignore", "inherit"] });
     tarball = join(work, readdirSync(work).find((name) => name.endsWith(".tgz")));
   }
 
   // The tarball must hold the build and the launcher, and nothing that belongs to a developer machine.
-  const entries = execFileSync("tar", ["-tzf", tarball], { maxBuffer: 256 * 1024 * 1024 }).toString().split("\n").filter(Boolean);
+  const entries = execFileSync("tar", ["-tzf", basename(tarball)], { cwd: dirname(tarball), maxBuffer: 256 * 1024 * 1024 }).toString().split(/\r?\n/).filter(Boolean);
   for (const required of ["package/bin/agent-taskbay.mjs", "package/bin/launcher.mjs", "package/.next/BUILD_ID", "package/next.config.mjs",
     "package/scripts/fixture-form-agent.mjs", "package/LICENSE", "package/README.md"]) assert.ok(entries.includes(required), `tarball is missing ${required}`);
   assert.ok(entries.some((name) => name.startsWith("package/src/server/adapters/db/migrations/Migration")), "tarball has no migrations");
@@ -76,8 +91,8 @@ try {
   // Install as a user would, with production dependencies only.
   const installDir = join(work, "install");
   mkdirSync(installDir);
-  execFileSync("npm", ["init", "-y", "--silent"], { cwd: installDir, stdio: "ignore" });
-  execFileSync("npm", ["install", tarball, "--omit=dev", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: installDir, stdio: "inherit" });
+  npm(["init", "-y", "--silent"], { cwd: installDir, stdio: "ignore" });
+  npm(["install", tarball, "--omit=dev", "--no-audit", "--no-fund", "--loglevel=error"], { cwd: installDir, stdio: "inherit" });
   const bin = join(installDir, "node_modules", "agent-taskbay", "bin", "agent-taskbay.mjs");
   assert.ok(existsSync(bin), "the package did not install its launcher");
 
@@ -105,7 +120,7 @@ try {
   assert.notEqual(await second.exited, 0);
   assert.match(second.output.text, /already running/);
 
-  if (process.platform !== "win32") assert.equal(statSync(join(dataDir, "secrets.json")).mode & 0o777, 0o600);
+  if (!windows) assert.equal(statSync(join(dataDir, "secrets.json")).mode & 0o777, 0o600);
 
   // A sample agent, registered through the real API with no origin allowlist configured.
   const demoPort = await freePort();
@@ -147,7 +162,7 @@ try {
 
   // Restart: migrations are idempotent, the vault key is reused and nothing is lost.
   await stop(server);
-  assert.equal(existsSync(join(dataDir, "agent-taskbay.pid")), false, "the pid file was not released");
+  if (!windows) assert.equal(existsSync(join(dataDir, "agent-taskbay.pid")), false, "the pid file was not released");
   server = launch([bin, "--port", String(port), "--data-dir", dataDir, "--no-open"]);
   await until("the console after restart", async () => { try { return (await fetch(`${base}/api/auth/session`)).status < 500; } catch { return false; } });
   assert.ok((await call(base, "/api/agents")).body.agents.some((agent) => agent.id === agentId), "the agent did not survive a restart");
@@ -160,6 +175,6 @@ try {
   console.error(error);
   process.exitCode = 1;
 } finally {
-  for (const child of children) child.kill("SIGKILL");
-  rmSync(work, { recursive: true, force: true });
+  for (const child of children) kill(child, "SIGKILL");
+  rmSync(work, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 }); // Windows holds files for a moment after a process ends.
 }

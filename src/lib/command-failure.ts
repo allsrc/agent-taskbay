@@ -29,3 +29,11 @@ export async function failureFromResponse(response: Response, fallback = "The re
   const body = (await response.json().catch(() => ({}))) as { error?: { message?: string; kind?: string; details?: Record<string, unknown> } };
   return { kind: body.error?.kind, message: body.error?.message ?? fallback, status: response.status, details: body.error?.details };
 }
+
+/** The approval that a refused message ran into, when the server named one this person may read. */
+export function blockingApproval(failure: Pick<CommandFailure, "kind" | "details">): string | undefined {
+  if (failure.kind !== "approval_open" && failure.kind !== "approval_unanswered") return undefined;
+  const requests = failure.details?.requests;
+  const first: unknown = Array.isArray(requests) ? requests[0] : undefined;
+  return first && typeof first === "object" && "id" in first && typeof first.id === "string" ? first.id : undefined;
+}

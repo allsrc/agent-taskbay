@@ -3,26 +3,26 @@ import { createServer, type IncomingMessage } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import type { DatabaseConfig } from "./config";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { provisionIdentity } from "./identity-repository";
-import { createGrant } from "./security-repository";
-import { DatabaseAgentRegistry } from "./agent-registry";
-import { AccessGrantEntity, NotificationEntity, NotificationRecipientEntity, OutboxMessageEntity, TaskEntity } from "./entities";
-import { withPrincipal } from "../auth/principal-context";
+import { createGrant } from "./grant-repository";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { type PersonActor, personActor, systemActor } from "../../application/ports/actor";
+import { AccessGrantEntity, NotificationEntity, NotificationRecipientEntity, OutboxMessageEntity, SecurityAuditEntity, TaskEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { WebhookChannel, loadNotifyConfig } from "../notify/webhook-channel";
-import { bootstrapDefaultLocalOrganization } from "../../application/services/bootstrap-default-organization";
+import { bootstrapDefaultLocalOrganization } from "./default-organization";
 import { DecisionService } from "../../application/services/decisions";
 import { TaskWorkflowService } from "../../application/services/task-workflow";
 import { MAX_DELIVERY_ATTEMPTS, MAX_FANOUT_ATTEMPTS, enqueueNotificationEvent } from "../../application/services/notification-fanout";
 import { NOTIFICATION_TOPIC, WEBHOOK_TOPIC } from "../../application/ports/notifications";
 import { decisionUnitOfWork } from "../../runtime/decisions";
 import { workflowUnitOfWork } from "../../runtime/workflow";
-import { channelStatus, createNotificationDelivery, createNotificationFanout, listInbox, markRead, sendTestNotification } from "../../runtime/notifications";
-import type { Principal } from "../../application/ports/identity";
+import { channelStatus, listInbox, markRead, sendTestNotification } from "../../runtime/notifications";
+import { createNotificationDelivery, createNotificationFanout, resetNotificationChannelForTests } from "../../runtime/notification-delivery";
 
 const HOUR = 3_600_000;
 const SECRET = "s".repeat(40);
@@ -45,7 +45,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await orm.migrator.checkSchema()).toBe(false);
     const org = await bootstrapDefaultLocalOrganization(createPersistenceRepositories(orm.em.fork()).organizations);
     const foreign = await createPersistenceRepositories(orm.em.fork()).organizations.getOrCreate({ id: randomUUID(), slug: "foreign", name: "Foreign", createdAt: new Date(), updatedAt: new Date() });
-    const registry = new DatabaseAgentRegistry({ orm, environmentUrls: () => [], legacyFilePath: join(directory, "absent") });
+    const registry = new DatabaseAgentRegistry({ orm, environmentUrls: () => [], legacyFilePath: join(directory, "absent") }).as(systemActor("provisioning"));
     const agent = await registry.add("https://fixture.example.test/card");
     const task = async (state = "TASK_STATE_WORKING", title: string | null = "Clean up staging") => {
       const id = randomUUID();
@@ -54,8 +54,8 @@ async function contract(config: DatabaseConfig, directory: string) {
         [id, org.id, agent.id, `remote-${id}`, state, title]);
       return id;
     };
-    const person = (subject: string, role: "admin" | "operator" | "viewer", organizationId = org.id) =>
-      provisionIdentity(orm.em.fork(), { issuer: "https://idp.example.test", subject, displayName: subject, organizationId, role });
+    const person = async (subject: string, role: "admin" | "operator" | "viewer", organizationId = org.id) =>
+      personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.example.test", subject, displayName: subject, organizationId, role }), "web");
     const admin = await person("admin", "admin"); const op1 = await person("op1", "operator"); const op2 = await person("op2", "operator");
     const unscoped = await person("unscoped", "operator"); const viewer = await person("viewer", "viewer"); const outsider = await person("outsider", "operator", foreign.id);
     for (const [member, permission] of [[op1, "operate"], [op2, "operate"], [viewer, "read"]] as const)
@@ -67,17 +67,16 @@ async function contract(config: DatabaseConfig, directory: string) {
     const realFanout = createNotificationFanout({ orm, channel });
     const decisions = new DecisionService(decisionUnitOfWork({ orm, store }), clock);
     const workflow = new TaskWorkflowService(workflowUnitOfWork({ orm }), clock);
-    const as = <T>(principal: Principal, work: () => Promise<T>) => withPrincipal(principal, work);
     const drain = async () => { let ran = 0; while (await realFanout.runOne()) { ran += 1; if (ran > 60) throw new Error("fan-out did not settle: " + JSON.stringify(await orm.em.getConnection().execute("select id, status, attempts, last_error from outbox_messages where topic = 'notification.event' order by created_at desc limit 3"))); } return ran; };
     const delivery = createNotificationDelivery({ orm, channel })!;
     const sql = (text: string, args: unknown[] = []) => orm.em.getConnection().execute(text, args);
-    const inbox = (principal: Principal, query: { unreadOnly?: boolean; limit?: number; cursor?: string } = {}) =>
-      as(principal, () => listInbox({ unreadOnly: query.unreadOnly ?? false, limit: query.limit ?? 50, cursor: query.cursor }, { orm }));
-    const kindsFor = async (principal: Principal) => (await inbox(principal)).items.map((item) => item.kind);
-    const open = (taskId: string, key: string, text: string, extra: object = {}) => as(admin, () => decisions.open({ principal: admin, taskId, requestKey: key, title: `Approve ${key}`,
-      summary: "Needs sign-off", risk: "high", action: { kind: "send_message", text }, expiresAt: new Date(now.getTime() + HOUR), ...extra }));
-    const decide = (principal: Principal, requestId: string, key: string, input: object = {}) => as(principal, () => decisions.decide({ principal, requestId, outcome: "approve",
-      rationale: "", expectedRevision: 1, idempotencyKey: key, ...input } as Parameters<DecisionService["decide"]>[0]));
+    const inbox = (principal: PersonActor, query: { unreadOnly?: boolean; limit?: number; cursor?: string } = {}) =>
+      listInbox(principal, { unreadOnly: query.unreadOnly ?? false, limit: query.limit ?? 50, cursor: query.cursor }, { orm });
+    const kindsFor = async (principal: PersonActor) => (await inbox(principal)).items.map((item) => item.kind);
+    const open = (taskId: string, key: string, text: string, extra: object = {}) => decisions.open({ principal: admin, taskId, requestKey: key, title: `Approve ${key}`,
+      summary: "Needs sign-off", risk: "high", action: { kind: "send_message", text }, expiresAt: new Date(now.getTime() + HOUR), ...extra });
+    const decide = (principal: PersonActor, requestId: string, key: string, input: object = {}) => decisions.decide({ principal, requestId, outcome: "approve",
+      rationale: "", expectedRevision: 1, idempotencyKey: key, ...input } as Parameters<DecisionService["decide"]>[0]);
     const events = () => orm.em.fork().count(OutboxMessageEntity, { topic: NOTIFICATION_TOPIC });
 
     // --- Raising an event is part of the change, and fan-out tells exactly the right people.
@@ -114,7 +113,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const revisable = (await open(t4, "revises", "Scale down")).request; await drain();
     await decide(op1, revisable.id, "changes-1", { outcome: "request_changes", rationale: "Add rollback" }); await drain();
     expect((await inbox(admin)).items[0]).toMatchObject({ title: "Your request was sent back for changes" });
-    await as(admin, () => decisions.revise({ principal: admin, requestId: revisable.id, expectedRevision: 1, action: { kind: "send_message", text: "Scale down with rollback" } })); await drain();
+    await decisions.revise({ principal: admin, requestId: revisable.id, expectedRevision: 1, action: { kind: "send_message", text: "Scale down with rollback" } }); await drain();
     expect(await kindsFor(op1)).toContain("approval.revised");
 
     // --- Expiry warning once, expiry and supersession tell the requester.
@@ -123,7 +122,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     const short = (await open(t6, "short", "Too short to warn", { expiresAt: new Date(now.getTime() + 20 * 60_000) })).request; await drain();
     const old = (await open(t7, "old", "Old")).request;
     // Someone else opening a newer request supersedes it, and the requester is told (the actor never is).
-    await as(op1, () => decisions.open({ principal: op1, taskId: t7, requestKey: "new", title: "Approve new", summary: "", risk: "low", action: { kind: "send_message", text: "Newer" }, expiresAt: new Date(now.getTime() + HOUR) }));
+    await decisions.open({ principal: op1, taskId: t7, requestKey: "new", title: "Approve new", summary: "", risk: "low", action: { kind: "send_message", text: "Newer" }, expiresAt: new Date(now.getTime() + HOUR) });
     await drain();
     expect((await inbox(admin)).items.some((item) => item.kind === "approval.superseded" && item.link === `/approvals/${old.id}`)).toBe(true);
     now = new Date(now.getTime() + 50 * 60_000);
@@ -143,12 +142,12 @@ async function contract(config: DatabaseConfig, directory: string) {
 
     // --- Task ownership events.
     const o1 = await task();
-    await as(op1, () => workflow.claim(op1, o1));
+    await workflow.claim(op1, o1);
     expect((await inbox(op2)).items.some((item) => item.kind === "task.assigned")).toBe(false); // Claiming for yourself tells no one.
-    await as(op1, () => workflow.assign(op1, o1, op2.membershipId)); await drain();
+    await workflow.assign(op1, o1, op2.membershipId); await drain();
     expect((await inbox(op2)).items.find((item) => item.kind === "task.assigned")).toMatchObject({ title: "Task assigned to you", link: `/tasks/${o1}` });
-    await as(admin, () => workflow.setPolicy(admin, { agentId: null, targetMembershipId: op1.membershipId, enabled: true }));
-    await as(op2, () => workflow.setDue(op2, o1, new Date(now.getTime() + HOUR)));
+    await workflow.setPolicy(admin, { agentId: null, targetMembershipId: op1.membershipId, enabled: true });
+    await workflow.setDue(op2, o1, new Date(now.getTime() + HOUR));
     now = new Date(now.getTime() + 2 * HOUR);
     await workflow.sweepEscalations(); await drain();
     const escalated = (await inbox(op1)).items.find((item) => item.kind === "task.escalated")!;
@@ -158,7 +157,7 @@ async function contract(config: DatabaseConfig, directory: string) {
 
     // --- Input needed, finished and failed: the owner, otherwise eligible reviewers (never ineligible people).
     const owned = await task(); const unowned = await task();
-    await as(op1, () => workflow.claim(op1, owned));
+    await workflow.claim(op1, owned);
     await orm.em.fork().transactional((tx) => enqueueNotificationEvent(createPersistenceRepositories(tx).outbox, org.id, { kind: "task.needs_input", taskId: owned, detail: "input" }, new Date())); await drain();
     await orm.em.fork().transactional((tx) => enqueueNotificationEvent(createPersistenceRepositories(tx).outbox, org.id, { kind: "task.needs_input", taskId: unowned, detail: "auth" }, new Date())); await drain();
     await orm.em.fork().transactional((tx) => enqueueNotificationEvent(createPersistenceRepositories(tx).outbox, org.id, { kind: "task.finished", taskId: unowned }, new Date())); await drain();
@@ -170,24 +169,30 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(op1Items.find((item) => item.link === `/tasks/${unowned}`)?.title).toBe("Authorization needed");
     expect(op1Items.some((item) => item.title === "Task finished")).toBe(false); // No owner, so no finished notice.
     for (const quiet of [unscoped, viewer, outsider]) expect((await inbox(quiet)).items.some((item) => item.link === `/tasks/${unowned}`)).toBe(false);
+    // A task without a title is named by the agent's ID for it, as on every screen, and not after the agent.
+    const untitled = await task("TASK_STATE_INPUT_REQUIRED", null);
+    await sql("update tasks set remote_task_id = '7f3a9c21-5b1e' where id = ?", [untitled]);
+    await workflow.claim(op1, untitled);
+    await orm.em.fork().transactional((tx) => enqueueNotificationEvent(createPersistenceRepositories(tx).outbox, org.id, { kind: "task.needs_input", taskId: untitled, detail: "input" }, new Date())); await drain();
+    expect((await inbox(op1)).items.find((item) => item.link === `/tasks/${untitled}`)?.body).toMatch(/: “Task 7f3a9c21”$/);
 
     // --- Read state is durable, private and per person.
     const before = await inbox(op1);
     expect(before.unread).toBe(before.items.length);
     const target = before.items[0]!;
-    expect(await as(op2, () => markRead({ ids: [target.id] }, { orm }))).toBe(0); // Another member cannot mark it.
+    expect(await markRead(op2, { ids: [target.id] }, { orm })).toBe(0); // Another member cannot mark it.
     expect((await inbox(op1)).items[0]!.readAt).toBeNull();
-    expect(await as(op1, () => markRead({ ids: [target.id] }, { orm }))).toBe(1);
-    expect(await as(op1, () => markRead({ ids: [target.id] }, { orm }))).toBe(0);
+    expect(await markRead(op1, { ids: [target.id] }, { orm })).toBe(1);
+    expect(await markRead(op1, { ids: [target.id] }, { orm })).toBe(0);
     expect((await inbox(op1)).items[0]!.readAt).not.toBeNull();
     expect((await inbox(op1)).unread).toBe(before.unread - 1);
     expect((await inbox(op1, { unreadOnly: true })).items.every((item) => item.readAt === null)).toBe(true);
-    expect(await as(outsider, () => markRead({ ids: before.items.map((item) => item.id) }, { orm }))).toBe(0);
+    expect(await markRead(outsider, { ids: before.items.map((item) => item.id) }, { orm })).toBe(0);
     const allPaged: string[] = []; let cursor: string | undefined;
     do { const page = await inbox(op1, { limit: 4, cursor }); allPaged.push(...page.items.map((item) => item.id)); cursor = page.next ?? undefined; } while (cursor);
     expect(allPaged).toEqual((await inbox(op1, { limit: 100 })).items.map((item) => item.id));
     await expect(inbox(op1, { cursor: "garbage" })).rejects.toMatchObject({ status: 400 });
-    expect(await as(op2, () => markRead({ all: true }, { orm }))).toBeGreaterThan(0);
+    expect(await markRead(op2, { all: true }, { orm })).toBeGreaterThan(0);
     expect((await inbox(op2)).unread).toBe(0);
     expect((await inbox(op1)).unread).toBeGreaterThan(0); // Marking all is also personal.
 
@@ -222,7 +227,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     row = await orm.em.fork().findOneOrFail(OutboxMessageEntity, { id: poison.id }, { refresh: true });
     expect(row).toMatchObject({ status: "failed", lastError: "Notification could not be created after several attempts." });
     const unrelated = await task();
-    await as(op1, () => workflow.claim(op1, unrelated)); await as(op1, () => workflow.assign(op1, unrelated, op2.membershipId)); await drain();
+    await workflow.claim(op1, unrelated); await workflow.assign(op1, unrelated, op2.membershipId); await drain();
     expect((await inbox(op2)).items[0]).toMatchObject({ link: `/tasks/${unrelated}` });
 
     // --- The external channel: signed, deduplicable, retried, redacted, and only for its organization.
@@ -266,16 +271,36 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(stuck[0]!.lastError).toBe("Delivery failed after repeated attempts.");
     expect((await inbox(admin)).items[0]).toMatchObject({ kind: "test" });
     // Status for administrators, and a test notification through the whole pipeline.
-    expect(await as(op1, () => channelStatus({ orm })).catch((error) => error.status)).toBe(403);
-    const reported = await as(admin, () => channelStatus({ orm }));
+    expect(await channelStatus(op1, { orm }).catch((error) => error.status)).toBe(403);
+    const reported = await channelStatus(admin, { orm });
     expect(reported).toMatchObject({ configured: false, host: null }); // The runtime channel comes from the environment, not this test's.
     expect(reported.counts.failed).toBe(1);
     expect(reported.lastFailure?.message).toBe("Delivery failed after repeated attempts.");
-    await as(admin, () => sendTestNotification({ orm })); await drain();
+    await sendTestNotification(admin, { orm }); await drain();
     expect((await inbox(admin)).items[0]).toMatchObject({ title: "Test notification", link: "/notifications" });
-    await expect(as(viewer, () => sendTestNotification({ orm }))).rejects.toMatchObject({ status: 403 });
+    await expect(sendTestNotification(viewer, { orm })).rejects.toMatchObject({ status: 403 });
+    expect(await orm.em.fork().find(SecurityAuditEntity, { action: "notification.test_sent" })).toMatchObject([{ actorUserId: admin.userId, surface: "web" }]);
     // Another organization never uses this organization's channel.
     expect(channel.enabledFor(foreign.id, "foreign")).toBe(false);
+
+    // --- One question, one notice: while a task's approval is open, the approval alone announces it.
+    const needsInput = (taskId: string) => orm.em.fork().transactional((tx) => enqueueNotificationEvent(createPersistenceRepositories(tx).outbox, org.id, { kind: "task.needs_input", taskId, detail: "input" }, new Date()));
+    const told = async (taskId: string) => (await inbox(op1)).items.filter((item) => item.taskId === taskId).map((item) => item.kind).sort();
+    const asked = await task("TASK_STATE_INPUT_REQUIRED");
+    await open(asked, "asked", "Restart the queue"); await needsInput(asked); await drain();
+    expect(await told(asked)).toEqual(["approval.requested"]);
+    // One that was sent back for changes waits for a new version, not for a decision, so the question is open to everyone again.
+    const returned = await task("TASK_STATE_INPUT_REQUIRED");
+    const sentBack = (await open(returned, "returned", "Restart everything")).request;
+    await decide(op2, sentBack.id, "changes-returned", { outcome: "request_changes", rationale: "Only the queue" }); await needsInput(returned); await drain();
+    expect(await told(returned)).toEqual(["approval.requested", "task.needs_input"]);
+    // An approval that ran out answers nothing, even before the sweep has marked it, so people hear about the question again.
+    const lapsed = await task("TASK_STATE_INPUT_REQUIRED");
+    const earlier = new DecisionService(decisionUnitOfWork({ orm, store }), { now: () => new Date(Date.now() - HOUR) });
+    await earlier.open({ principal: admin, taskId: lapsed, requestKey: "lapsed", title: "Approve lapsed", summary: "", risk: "low",
+      action: { kind: "send_message", text: "Too late" }, expiresAt: new Date(Date.now() - 1000) });
+    await needsInput(lapsed); await drain();
+    expect(await told(lapsed)).toEqual(["approval.requested", "task.needs_input"]);
 
     // --- Configuration is validated before anything is sent.
     expect(loadNotifyConfig({})).toEqual({});
@@ -283,6 +308,16 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(() => loadNotifyConfig({ A2A_NOTIFY_WEBHOOK_URL: "ftp://example.test/x", A2A_NOTIFY_WEBHOOK_SECRET: SECRET })).toThrow();
     expect(() => loadNotifyConfig({ A2A_NOTIFY_WEBHOOK_URL: `${url}?token=x`, A2A_NOTIFY_WEBHOOK_SECRET: SECRET })).toThrow();
     expect(loadNotifyConfig({ A2A_NOTIFY_WEBHOOK_URL: url, A2A_NOTIFY_WEBHOOK_SECRET: SECRET }).webhook).toMatchObject({ organizationSlug: "local" });
+    // A channel that is set up wrongly is named once in the log, and people are still told in the app.
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.stubEnv("A2A_NOTIFY_WEBHOOK_URL", url); vi.stubEnv("A2A_NOTIFY_WEBHOOK_SECRET", "short"); resetNotificationChannelForTests();
+    try {
+      expect(createNotificationDelivery({ orm })).toBeUndefined();
+      await sendTestNotification(admin, { orm });
+      expect(await createNotificationFanout({ orm }).runOne()).toBe(true);
+      expect((await channelStatus(admin, { orm })).configured).toBe(false);
+      expect(logged.mock.calls).toEqual([["A2A_NOTIFY_WEBHOOK_SECRET must be at least 32 characters when A2A_NOTIFY_WEBHOOK_URL is set."]]);
+    } finally { vi.unstubAllEnvs(); resetNotificationChannelForTests(); logged.mockRestore(); }
 
     // --- Records are tamper-resistant; only the read mark moves.
     const notification = (await orm.em.fork().find(NotificationEntity, {}, { limit: 1 }))[0]!;
@@ -297,7 +332,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     // --- Durable across restart; rollback and reapply restore the schema.
     const kept = (await inbox(op1)).items.length;
     await orm.close(true); orm = await createDatabaseOrm(config);
-    expect((await as(op1, () => listInbox({ unreadOnly: false, limit: 100 }, { orm }))).items.length).toBe(kept);
+    expect((await listInbox(op1, { unreadOnly: false, limit: 100 }, { orm })).items.length).toBe(kept);
     await orm.migrator.down(); await orm.migrator.up();
     expect(await orm.migrator.checkSchema()).toBe(false);
   } finally { await new Promise<void>((resolve) => receiver.close(() => resolve())); await orm.close(true); }

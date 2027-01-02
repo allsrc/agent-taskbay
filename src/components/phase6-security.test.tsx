@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { A2uiSurfaces } from "@/components/a2ui/surface";
 import { ProposedActionView } from "@/components/approvals/proposed-action";
 import { StructuredForm } from "@/components/chat/structured-form";
-import { A2UI_BASIC_CATALOG_ID, A2UI_LIMITS, surfacesFromParts } from "@/lib/a2ui";
-import { parseFormDefinition } from "@/lib/structured-form";
-import type { NormalizedPart } from "@/lib/types";
+import { A2UI_BASIC_CATALOG_ID, A2UI_LIMITS, surfacesFromParts } from "@/shared/a2ui";
+import { parseFormDefinition } from "@/shared/structured-form";
+import type { NormalizedPart } from "@/shared/parts";
 
 /**
  * Phase 6 exit criterion: generated UI cannot run code. Hostile agent content goes through every Phase 6 renderer; the markup must

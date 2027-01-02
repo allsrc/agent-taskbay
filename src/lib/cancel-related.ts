@@ -1,5 +1,6 @@
 import type { DurableTaskView, RelatedTask } from "@/shared/task-types";
-import { CommandFailureError, failureFromError, failureFromResponse, type CommandFailure } from "./command-failure";
+import { apiFetch } from "./api-fetch";
+import { CommandFailureError, failureFromError, type CommandFailure } from "./command-failure";
 
 export type CancelCandidate = RelatedTask & { current?: boolean };
 export type CancelResult = { status: "running" | "canceled" | "refused" | "failed"; failure?: CommandFailure };
@@ -26,13 +27,8 @@ export async function runRelatedCancels(tasks: CancelCandidate[], selected: Set<
     results[task.localId] = { status: "running" }; onProgress({ ...results });
     try {
       onWire?.("out", "CancelTask", { method: "CancelTask", params: { id: task.taskId, tenant: task.tenant } });
-      const response = await fetch(`/api/agents/${encodeURIComponent(task.agentId)}/tasks/${encodeURIComponent(task.taskId)}/cancel?tenant=${encodeURIComponent(task.tenant)}`,
-        { method: "POST", headers: { "Idempotency-Key": `cancel-related:${runId}:${task.localId}` } });
-      if (!response.ok) {
-        const failure = await failureFromResponse(response, "Failed to cancel the task.");
-        throw new CommandFailureError(failure.message, failure);
-      }
-      const body = await response.json();
+      const body = await apiFetch<{ result?: { status?: { state?: string } } }>(`/api/agents/${encodeURIComponent(task.agentId)}/tasks/${encodeURIComponent(task.taskId)}/cancel?tenant=${encodeURIComponent(task.tenant)}`,
+        { method: "POST", idempotencyKey: `cancel-related:${runId}:${task.localId}` });
       onWire?.("in", "task", body.result);
       if (body?.result?.status?.state?.replace("TASK_STATE_", "") !== "CANCELED")
         throw new CommandFailureError("The agent accepted the request, but did not return a canceled task. Check its state before trying again.", { kind: "uncertain" });
@@ -46,9 +42,7 @@ export async function runRelatedCancels(tasks: CancelCandidate[], selected: Set<
     }
     onProgress({ ...results });
     // Read committed state after success or refusal. A failed refresh does not change the command's outcome.
-    await fetch(`/api/tasks/${encodeURIComponent(task.localId)}`, { cache: "no-store" }).then(async (response) => {
-      if (response.ok) { const body = await response.json(); if (body.task) onUpdated(body.task); }
-    }).catch(() => {});
+    await apiFetch<{ task?: DurableTaskView }>(`/api/tasks/${encodeURIComponent(task.localId)}`).then(({ task: read }) => { if (read) onUpdated(read); }).catch(() => {});
   }
   return counts;
 }
@@ -56,8 +50,5 @@ export async function runRelatedCancels(tasks: CancelCandidate[], selected: Set<
 /** Retrying this summary uses the same run ID; it never repeats any cancel. */
 export async function auditRelatedCancels(taskId: string, runId: string, counts: CancelCounts) {
   const message = "Could not record the cancel summary. Retry saving the summary; completed cancels will not be repeated.";
-  const response = await fetch(`/api/tasks/${encodeURIComponent(taskId)}/workflow/cancel-related/audit`, {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ runId, ...counts }),
-  }).catch(() => { throw new Error(message); });
-  if (!response.ok) throw new Error(message);
+  await apiFetch(`/api/tasks/${encodeURIComponent(taskId)}/workflow/cancel-related/audit`, { json: { runId, ...counts } }).catch(() => { throw new Error(message); });
 }

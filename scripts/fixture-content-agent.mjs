@@ -12,6 +12,7 @@
 // Tests import startContentAgent() to run one in-process.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { pathToFileURL } from "node:url";
 
 export const MISLABELED = JSON.parse(readFileSync(new URL("./fixtures/mislabeled-content.json", import.meta.url), "utf8"));
 
@@ -139,7 +140,7 @@ export async function startContentAgent(port = 0, { delayMs = 150 } = {}) {
   return { origin, cardUrl: `${origin}/card.json`, close: () => new Promise((resolve) => server.close(resolve)) };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const agent = await startContentAgent(Number(process.argv[2] ?? 4011));
   console.log(agent.cardUrl);
 }

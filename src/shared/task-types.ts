@@ -1,4 +1,5 @@
-import type { AssembledArtifact, NormalizedPart } from "../lib/types";
+import type { AssembledArtifact, NormalizedPart } from "./parts";
+import type { WorkflowSummary } from "./workflow-types";
 
 export interface ThreadMessage {
   /** A2A `messageId` when the wire message carried one; otherwise a UI-local id. */
@@ -9,12 +10,16 @@ export interface ThreadMessage {
   contextId?: string;
   taskId?: string;
   metadata?: Record<string, unknown>;
+  /** Who sent it from Taskbay. For an approved text, the approver, with the approval it came from. */
+  sender?: { userId: string | null; name: string; approvalId?: string };
   /** Tasks this message referenced via `referenceTaskIds`. */
   referenceTaskIds?: string[];
   /** True when the message arrived as a task status message (`status.message`), whatever the state. */
   fromStatus?: boolean;
   /** The task state of the status that carried this message, when it came from one. */
   statusState?: string;
+  /** The task also showed a message of a person with this ID, which gave way to this one of the agent. Whoever sent it still had a part in the work. */
+  alsoUser?: true;
   /** `agent-history` when the message reached Taskbay only because a person loaded the agent's own history for the task. Absent for everything Taskbay received itself. */
   origin?: "agent-history";
 }
@@ -83,10 +88,12 @@ export interface SteeringEntry {
   commandId: string;
   sentAt: string;
   outcome: SteeringOutcome;
-  /** Why the agent refused (see `RemoteErrorKind`); only when `outcome` is `refused`. */
+  /** Why the agent refused (see `RemoteErrorKind`), or why Taskbay kept the message back (`approval_open`, `approval_unknown`, `sender_not_permitted`); only when `outcome` is `refused`. */
   errorKind?: string;
   /** The text of a message that never reached the task (refused, waiting, unknown), so it can still be shown. */
   text?: string;
+  /** Who sent that message. A message that reached the task has its sender there. */
+  sender?: ThreadMessage["sender"];
 }
 
 export interface RelatedTask {
@@ -111,6 +118,8 @@ export interface DurableTaskView extends TrackedTask {
   related?: RelatedTasks;
   /** Messages sent to this task while it was submitted or working, newest last. Only on a task's detail, never on list rows. */
   steering?: SteeringEntry[];
+  /** The ID of the message with the agent's newest question. It need not be the last one: some agents use an ID again, and a message keeps its place. Only on a task's detail. */
+  promptId?: string;
   /** Other tasks in this task's context the caller may read, newest first, at most 20. Only on a task's detail. */
   contextSiblings?: ContextSibling[];
   /** Optimistic database version; fences delayed committed snapshots in the UI. */
@@ -119,7 +128,7 @@ export interface DurableTaskView extends TrackedTask {
   tenant: string;
   referenceLinks: Record<string, string>;
   /** Ownership and due time, present on Tasks list rows. */
-  workflow?: import("./workflow-types").WorkflowSummary | null;
+  workflow?: WorkflowSummary | null;
 }
 
 export function taskStorageKey(task: TrackedTask): string {

@@ -5,19 +5,22 @@ import Link from "next/link";
 import type { Route } from "next";
 import { ArrowRight, MessageSquare, Workflow } from "lucide-react";
 import { useShallow } from "zustand/react/shallow";
-import { Chip, EmptyState, StateChip } from "@/components/a2a/primitives";
+import { EmptyState, StateChip } from "@/components/a2a/primitives";
 import { Page, PageMessage } from "@/components/console/page";
+import { Identifier } from "@/components/patterns/identifier";
 import { cardSurface } from "@/components/patterns/card-surface";
-import { FilterChips } from "@/components/patterns/filter-chips";
 import { Panel } from "@/components/patterns/layout";
 import { Eyebrow } from "@/components/patterns/status";
 import { buttonVariants } from "@/components/ui/button";
+import { NativeSelect } from "@/components/ui/native-select";
 import { groupConversations } from "@/lib/conversations";
-import { referencesOf, taskTitle } from "@/lib/task-view";
-import { useTaskStore, type TrackedTask } from "@/store/task-store";
+import { relativeTime } from "@/lib/format-time";
+import { referencesOf, taskTitle } from "@/shared/task-view";
+import { useTaskStore } from "@/store/task-store";
+import type { TrackedTask } from "@/shared/task-types";
 import { cn } from "@/lib/utils";
 
-function TaskNode({ task, accent, refs }: { task: TrackedTask; accent?: "brand"; refs?: string[] }) {
+function TaskNode({ task, accent, refs }: { task: TrackedTask; accent?: "brand"; /** The titles of the tasks this one builds on. */ refs?: string[] }) {
   return (
     <Link
       href={(task.localId ? `/tasks/${task.localId}` : "/tasks") as Route}
@@ -27,72 +30,79 @@ function TaskNode({ task, accent, refs }: { task: TrackedTask; accent?: "brand";
         <span className="min-w-0 flex-1 truncate text-sm font-medium">{taskTitle(task, 40)}</span>
         <StateChip state={task.state} />
       </div>
-      <span className="font-mono text-[11px] text-muted-foreground">Task {task.taskId.slice(0, 8)} · {task.agentName}</span>
+      <span className="text-xs text-muted-foreground">{task.agentName} · {relativeTime(task.updatedAt)}</span>
       {refs && refs.length > 0 && (
         <div className="mt-2 space-y-1.5">
-          <Eyebrow>Builds on <span className="font-mono normal-case">referenceTaskIds</span></Eyebrow>
-          <div className="flex flex-wrap gap-1.5">{refs.map((id) => <Chip key={id}>Task {id.slice(0, 8)}</Chip>)}</div>
+          <Eyebrow>Builds on</Eyebrow>
+          <ul className="space-y-0.5 text-xs text-muted-foreground">{refs.map((title, index) => <li key={index} className="truncate">{title}</li>)}</ul>
         </div>
       )}
     </Link>
   );
 }
 
+/** The tasks of a conversation without the direct replies. */
+const tasksOf = ({ tasks }: { tasks: TrackedTask[] }) => tasks.filter((task) => task.kind !== "message");
+
+const TITLE = "How tasks connect";
+const DESCRIPTION = "The tasks of one conversation, with an arrow from the earlier tasks to the ones that build on them.";
+
 export default function FlowsPage() {
   const tasks = useTaskStore(useShallow((state) => Object.values(state.tasks)));
   const conversations = useMemo(
-    () => groupConversations(tasks).filter((conversation) => conversation.tasks.some((task) => task.kind !== "message")),
+    () => groupConversations(tasks).filter((conversation) => tasksOf(conversation).length > 0),
     [tasks],
   );
   const loaded = useTaskStore((state) => state.loaded);
   const [picked, setPicked] = useState<string | null>(null);
   const conversation = conversations.find((item) => item.key === picked) ?? [...conversations].sort((a, b) => b.tasks.length - a.tasks.length)[0];
 
-  if (!loaded) return <PageMessage>Loading orchestration…</PageMessage>;
+  if (!loaded) return <PageMessage>Loading your tasks…</PageMessage>;
 
   if (!conversation) {
     return (
-      <EmptyState icon={Workflow} title="No orchestration yet">
-        Tasks that share a contextId show up here, with later tasks pointing at earlier ones through referenceTaskIds.
-      </EmptyState>
+      <Page title={TITLE} size="wide" description={DESCRIPTION}>
+        <EmptyState icon={Workflow} title="No tasks to connect yet" action={<Link href={"/chat" as Route} className={buttonVariants({ variant: "outline" })}><MessageSquare /> New chat</Link>}>
+          Once an agent works on tasks in a conversation, they show up here with the links between them.
+        </EmptyState>
+      </Page>
     );
   }
 
-  const real = conversation.tasks.filter((task) => task.kind !== "message");
-  const ids = new Set(real.map((task) => task.taskId));
-  const refsOf = (task: TrackedTask) => referencesOf(task).filter((id) => ids.has(id));
+  const contextId = conversation.tasks.find((task) => task.contextId)?.contextId;
+  const real = tasksOf(conversation);
+  const titles = new Map(real.map((task) => [task.taskId, taskTitle(task, 60)]));
+  const refsOf = (task: TrackedTask) => referencesOf(task).flatMap((id) => titles.get(id) ?? []);
   const dependents = real.filter((task) => refsOf(task).length > 0);
   const sources = real.filter((task) => !dependents.includes(task));
-  const arrow = <div className="hidden items-center text-muted-foreground lg:flex"><ArrowRight className="size-4" /></div>;
+  const arrow = <div className="hidden pt-6 text-muted-foreground lg:block"><ArrowRight className="size-4" /></div>;
 
   return (
     <Page
-      title="Orchestration"
+      title={TITLE}
       size="wide"
-      description="One context, several tasks. Later tasks point at earlier ones through referenceTaskIds."
+      description={DESCRIPTION}
       actions={<Link href={`/chat/${conversation.key}` as Route} className={buttonVariants({ variant: "outline" })}><MessageSquare /> Open chat</Link>}
       headerChildren={
         conversations.length > 1 ? (
-          <FilterChips
-            label="Conversation"
-            className="pt-1"
-            options={conversations.map((item) => ({ value: item.key, label: item.title }))}
-            value={[conversation.key]}
-            onValueChange={(next) => next[0] && setPicked(next[0])}
-          />
+          <label className="flex max-w-xl flex-col gap-1 pt-1 text-xs text-muted-foreground">Conversation
+            <NativeSelect value={conversation.key} onChange={(event) => setPicked(event.target.value)} className="text-foreground">
+              {([["With several tasks", (count: number) => count > 1], ["With one task", (count: number) => count === 1]] as const).map(([label, fits]) => {
+                const some = conversations.filter((item) => fits(tasksOf(item).length));
+                return some.length > 0 && <optgroup key={label} label={label}>{some.map((item) => <option key={item.key} value={item.key}>{item.title} · {item.agentName}</option>)}</optgroup>;
+              })}
+            </NativeSelect>
+          </label>
         ) : undefined
       }
     >
-      <div className="mb-4 flex flex-wrap items-center gap-2.5">
-        <Chip>contextId</Chip>
-        <span className="font-mono text-sm break-all">{conversation.tasks.find((task) => task.contextId)?.contextId ?? conversation.key}</span>
-      </div>
+      {contextId && <Identifier kind="context" value={contextId} full className="mb-4" />}
 
       <div className="flex flex-col items-stretch gap-4 lg:flex-row">
-        <Panel title="Conversation agent" className="border-brand/50 lg:flex-1" bodyClassName="space-y-1">
+        <Panel title="Conversation agent" className="border-brand/50 lg:flex-1 lg:self-start" bodyClassName="space-y-1">
           <div className="text-sm font-medium">{conversation.agentName}</div>
           <p className="text-sm text-muted-foreground">
-            Sends SendMessage for each task in this context{dependents.length ? " and links results through referenceTaskIds." : "."}
+            Works on every task in this conversation{dependents.length ? ". Later tasks name the ones they build on." : "."}
           </p>
         </Panel>
         {arrow}

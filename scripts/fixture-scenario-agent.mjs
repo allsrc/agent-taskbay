@@ -8,6 +8,7 @@
 //   { noList: true }  { tenants: ["acme"] }  { reset: true }
 // GET /__state returns the tasks and the request log so tests can assert what a client sent.
 import { createServer } from "node:http";
+import { pathToFileURL } from "node:url";
 
 export const SCENARIO_EXTENSION_URI = "https://example.test/extensions/scenario/v1";
 const TERMINAL = ["TASK_STATE_COMPLETED", "TASK_STATE_FAILED", "TASK_STATE_CANCELED", "TASK_STATE_REJECTED"];
@@ -219,7 +220,7 @@ export async function startScenarioAgent({ port = 0, behaviors = {} } = {}) {
   };
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const agent = await startScenarioAgent({ port: Number(process.argv[2] ?? 4012) });
   console.log(agent.cardUrl);
 }

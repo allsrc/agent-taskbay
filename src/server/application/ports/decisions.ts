@@ -2,15 +2,20 @@ import type {
   DecisionExecutionRecord, DecisionRecord, DecisionRequestRecord, DecisionRequestStatus, DecisionRevisionRecord,
 } from "../../domain/decision-model";
 import type { TaskCommandRecord, TaskRecord } from "../../domain/persistence-model";
-import type { Principal } from "./identity";
+import type { Actor } from "./actor";
+import type { ApprovalGate } from "./approval-gate";
+import type { AuditLog } from "./audit-log";
+import type { OrganizationRole } from "./identity";
 import type { NotificationEvent } from "../../domain/notification-model";
+import type { TaskEventRepository, TaskRepository } from "./persistence";
 
 export interface DecisionRequestFilter {
   status?: DecisionRequestStatus;
   taskId?: string;
+  ids?: readonly string[];
   assignedMembershipId?: string;
   /** Agent/skill visibility applied in the query before the page limit; omitted means unrestricted. */
-  scope?: Array<{ agentId: string; skillId: string | null }>;
+  scope?: ReadonlyArray<{ agentId: string; skillId: string | null }>;
 }
 
 /** Repository methods run inside the unit-of-work transaction supplied by the caller. */
@@ -23,6 +28,8 @@ export interface DecisionRepository {
   /** Persists status, assignment and current revision; revisions and decisions are never updated. */
   updateRequest(request: DecisionRequestRecord): Promise<DecisionRequestRecord>;
   listRequests(organizationId: string, filter: DecisionRequestFilter, limit: number): Promise<DecisionRequestRecord[]>;
+  /** The last request that the agent of this task opened, whatever became of it. */
+  newestFromAgent(organizationId: string, taskId: string): Promise<DecisionRequestRecord | undefined>;
   /** Open (pending or changes-requested) requests for a task, locked in id order. */
   lockActiveForTask(organizationId: string, taskId: string): Promise<DecisionRequestRecord[]>;
   dueForExpiry(now: Date, limit: number): Promise<DecisionRequestRecord[]>;
@@ -34,6 +41,8 @@ export interface DecisionRepository {
   /** Executions whose delivery or observed task outcome may still change, oldest first. */
   unsettledExecutions(since: Date, limit: number): Promise<DecisionExecutionRecord[]>;
   decisionById(organizationId: string, id: string): Promise<DecisionRecord | undefined>;
+  /** The person who wrote the current version of each request, by request ID. A version the agent wrote is left out. */
+  currentAuthors(organizationId: string, requestIds: readonly string[]): Promise<Map<string, string>>;
   revisions(organizationId: string, requestId: string): Promise<DecisionRevisionRecord[]>;
   appendRevision(revision: DecisionRevisionRecord): Promise<DecisionRevisionRecord>;
   decisions(organizationId: string, requestId: string): Promise<DecisionRecord[]>;
@@ -61,25 +70,37 @@ export interface DecisionCommandInput {
   approval: { requestId: string; decisionId: string; revision: number; revisionDigest: string };
 }
 
+/** Bound to one actor. Nothing here takes a person as an argument, so no two of them can disagree. */
 export interface DecisionPorts {
+  /** Who is acting, with the role they hold now rather than the one they came in with. */
+  actor: Actor;
   decisions: DecisionRepository;
+  /** Only the tasks the actor may read. */
   tasks: { findById(organizationId: string, id: string): Promise<TaskRecord | undefined> };
+  /** The task of a request the actor was already allowed to act on, whether or not they may read the task itself. */
+  facts: { task(organizationId: string, id: string): Promise<TaskRecord | undefined> };
+  /** What the agent of such a task asks, now and at an earlier moment. */
+  questions: { tasks: Pick<TaskRepository, "findById" | "latestPrompt">; taskEvents: Pick<TaskEventRepository, "reportedAfter" | "findReportedUntil"> };
   commands: { findById(organizationId: string, id: string): Promise<TaskCommandRecord | undefined> };
-  /** Throws an authorization error unless the principal may operate the agent/skill. */
-  requireOperate(principal: Principal, agentId: string, skillId: string | null): Promise<void>;
-  canRead(principal: Principal, agentId: string, skillId: string | null): Promise<boolean>;
-  /** True when the membership is currently enabled, operator-capable and granted the agent/skill. */
-  canOperate(organizationId: string, membershipId: string, agentId: string, skillId: string | null): Promise<boolean>;
-  /** Command intent and outbox row commit with the surrounding transaction. */
+  /** Throws an authorization error unless the actor may operate the agent/skill. */
+  requireOperate(agentId: string, skillId: string | null): void;
+  canRead(agentId: string, skillId: string | null): boolean;
+  mayOperate(agentId: string, skillId: string | null): boolean;
+  /** The enabled members who may operate the agent (or skill) now; with `only`, just those of them. */
+  operators(organizationId: string, target: { agentId: string; skillId: string | null }, only?: readonly string[]): Promise<Array<{ membershipId: string; userId: string; role: OrganizationRole }>>;
+  /** The name of a member, also of one who lost access. */
+  nameOf(organizationId: string, membershipId: string): Promise<string | undefined>;
+  gate: ApprovalGate;
+  /** Command intent and outbox row commit with the surrounding transaction. Refused when Taskbay itself is acting. */
   acceptCommand(input: DecisionCommandInput): Promise<TaskCommandRecord>;
   /** Queues a content-free freshness signal in the surrounding transaction so open views re-query. */
   freshen(organizationId: string, taskId: string): Promise<void>;
   /** Queues a notification event in the surrounding transaction; people and wording are decided by the fan-out worker. */
   notify(organizationId: string, event: NotificationEvent): Promise<void>;
-  /** Without a principal the fact is a system fact, or an agent fact when `actorType` says the agent caused it. */
-  audit(principal: Principal | null, organizationId: string, action: string, targetId: string, eventKey: string, actorType?: "agent"): Promise<void>;
+  audit: AuditLog;
 }
 
 export interface DecisionUnitOfWork {
-  run<T>(work: (ports: DecisionPorts) => Promise<T>): Promise<T>;
+  /** One transaction. What the actor may do is read inside it. */
+  run<T>(actor: Actor, work: (ports: DecisionPorts) => Promise<T>): Promise<T>;
 }

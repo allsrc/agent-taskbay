@@ -111,7 +111,7 @@ A crash between creating a callback on the agent and recording it, or a task tha
 - It asks the agent for the task's push configurations (`ListTaskPushNotificationConfigs`, up to 5 pages of 100) and deletes a configuration only if its ID is the registration ID Taskbay issued for that task, or its URL starts with `<A2A_PUSH_CALLBACK_ORIGIN>/api/webhooks/a2a/`. Any other configuration, including ones other systems registered for the same task, is never touched.
 - An agent that does not support push or listing, or no longer knows the task, is skipped without an error. An agent that is unreachable is tried again at the next interval.
 - Any number of workers can run; a database claim lets one of them check an agent per interval, and a second pass finds nothing left to do.
-- Each pass that deletes something writes a `push.cleanup.<count>` entry to the security audit, with the agent as target. Only the count is recorded.
+- Each pass that deletes something writes a `push.cleanup` entry to the security audit, with the agent and the number deleted (`removed`). Entries from before this version carry the number in their name: `push.cleanup.<count>`.
 
 There is no separate switch: cleanup runs whenever push is turned on.
 

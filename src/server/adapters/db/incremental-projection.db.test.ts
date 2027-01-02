@@ -9,11 +9,16 @@ import { reduceTaskLedger } from "../../application/services/versioned-task-proj
 import { createProjectionRebuilder } from "../../runtime/projection-rebuild";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { systemActor } from "../../application/ports/actor";
 import type { DatabaseConfig } from "./config";
 import { ProjectionMarkEntity, TaskProjectionEntity } from "./entities";
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories, MikroOrmTaskEventRepository } from "./repositories";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const said = (id: string, text = id, role = "ROLE_AGENT"): JsonValue =>
   ({ statusUpdate: { taskId: "remote", contextId: "context", status: { state: "TASK_STATE_WORKING", message: { messageId: id, role, parts: [{ text }] } } } });
@@ -29,8 +34,8 @@ async function contract(config: DatabaseConfig, directory: string) {
   try {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
-    const agent = await new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).add("https://incremental.example.test/card");
-    const ports = () => createPersistenceRepositories(orm.em.fork());
+    const agent = await new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning")).add("https://incremental.example.test/card");
+    const ports = () => createPersistenceRepositories(orm.em.fork(), everything);
     const org = (await ports().organizations.findBySlug("local"))!;
     const observe = createTaskObserver({ organizationId: org.id, agentId: agent.id, tenant: "", sessionId: randomUUID(), requestId: randomUUID(), source: "stream" }, { orm, store });
     const { localId } = await observe(said("m1"));
@@ -53,12 +58,12 @@ async function contract(config: DatabaseConfig, directory: string) {
       "select remote_message_id as id, xmin::text as version from message_projections where task_id = ?", [localId])).map((row: { id: string; version: string }) => [row.id, row.version]));
 
     // Ordinary events never read the ledger again, and leave the rows they do not name alone.
-    for (const event of [said("m2"), said("m3", "Plan the trip", "ROLE_USER"), chunk("a"), chunk("a"), chunk("b")]) expect(await replays(event)).toBe(false);
+    for (const event of [said("m2"), said("m0", " ", "ROLE_USER"), said("m3", "Plan the trip", "ROLE_USER"), chunk("a"), chunk("a"), chunk("b")]) expect(await replays(event)).toBe(false);
     const before = await versions();
     expect(await replays(said("m2", "corrected"))).toBe(false);
     expect(await replays(said("m4"))).toBe(false);
     const after = await versions();
-    expect(Object.keys(after).sort()).toEqual(["m1", "m2", "m3", "m4"]);
+    expect(Object.keys(after).sort()).toEqual(["m0", "m1", "m2", "m3", "m4"]);
     expect(after).toMatchObject({ m1: before.m1, m3: before.m3 });
     expect(after.m2).not.toBe(before.m2);
     expect((await stored()).title).toBe("Plan the trip");

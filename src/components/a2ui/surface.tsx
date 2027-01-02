@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 import {
   A2UI_LIMITS, asText, buildActionMessage, effectiveModel, isBinding, readEvent, resolveValue,
   type A2uiState, type A2uiSurface, type Edits,
-} from "@/lib/a2ui";
+} from "@/shared/a2ui";
 
 const JUSTIFY: Record<string, string> = { start: "justify-start", center: "justify-center", end: "justify-end", spaceBetween: "justify-between", spaceAround: "justify-around", spaceEvenly: "justify-evenly", stretch: "justify-stretch" };
 const ALIGN: Record<string, string> = { start: "items-start", center: "items-center", end: "items-end", stretch: "items-stretch" };
@@ -120,7 +120,7 @@ function Node({ ctx, id, depth, trail }: { ctx: Ctx; id: string; depth: number; 
 }
 
 /**
- * The task's A2UI surfaces. `interactive` is false once the task is finished, and the viewer's own input is kept
+ * The task's A2UI surfaces. `interactive` is false once the task is finished or while nothing can be sent, and the viewer's own input is kept
  * separately from the agent's data model so an agent update never loses what was typed.
  */
 export function A2uiSurfaces({ state, interactive, onAction }: { state: A2uiState; interactive: boolean; onAction: (message: unknown) => void }) {
@@ -136,11 +136,11 @@ export function A2uiSurfaces({ state, interactive, onAction }: { state: A2uiStat
           setValue: (pointer, value) => setEdits((current) => ({ ...current, [surface.id]: [...(current[surface.id] ?? []).filter(([existing]) => existing !== pointer), [pointer, value]] })),
         };
         return (
-          <section key={surface.id} aria-label={`Agent interface ${surface.id}`} data-testid="a2ui-surface" className="border-border bg-popover max-w-[560px] rounded-[14px] border p-3">
+          <div key={surface.id} role="group" aria-label={`Agent interface ${surface.id}`} data-testid="a2ui-surface" className="border-border bg-popover max-w-[560px] rounded-xl border p-3">
             {!surface.supported ? <Placeholder>This agent chose a catalog this console does not render.</Placeholder>
               : surface.components.has("root") ? <Node ctx={ctx} id="root" depth={0} trail={[]} /> : <Placeholder>Waiting for the agent…</Placeholder>}
             <p className="text-muted-foreground mt-2 font-mono text-[10px]">Interface described by the agent · rendered by the console</p>
-          </section>
+          </div>
         );
       })}
       {state.rejected > 0 && <p className="text-muted-foreground font-mono text-[11px]">{state.rejected} invalid interface update{state.rejected === 1 ? "" : "s"} ignored.</p>}

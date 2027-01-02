@@ -1,7 +1,7 @@
 import type { EntityManager } from "@mikro-orm/core";
 import type { InboxQuery, InboxRepository, InboxRow } from "../../application/ports/inbox";
+import { TERMINAL_STATES_SQL } from "./task-state-sql";
 
-const TERMINAL = "('TASK_STATE_COMPLETED', 'TASK_STATE_FAILED', 'TASK_STATE_CANCELED', 'TASK_STATE_REJECTED')";
 const NEEDS_INPUT = "('TASK_STATE_INPUT_REQUIRED', 'TASK_STATE_AUTH_REQUIRED')";
 const OPEN_APPROVAL = "('pending', 'changes_requested')";
 
@@ -21,7 +21,7 @@ function scopeFragment(scope: InboxQuery["scope"], agent: string, skill: string)
 function taskBranch(query: InboxQuery): Fragment | undefined {
   if (query.kind === "approval" || query.risk) return undefined;
   const parts: Fragment[] = [{ sql: "t.organization_id = ?", args: [query.organizationId] }, { sql: "t.kind = 'task'", args: [] }, scopeFragment(query.scope, "t.agent_id", "t.skill_id")];
-  const live = { sql: `t.terminal_at is null and t.state not in ${TERMINAL}`, args: [] };
+  const live = { sql: `t.terminal_at is null and t.state not in ${TERMINAL_STATES_SQL}`, args: [] };
   switch (query.view) {
     case "active": parts.push(live); break;
     case "needs-input":
@@ -31,7 +31,7 @@ function taskBranch(query: InboxQuery): Fragment | undefined {
       break;
     case "assigned": parts.push(live, { sql: "a.assignee_membership_id = ?", args: [query.membershipId] }); break;
     case "overdue": parts.push(live, { sql: "a.due_at <= ?", args: [query.now] }); break;
-    case "done": parts.push({ sql: `(t.terminal_at is not null or t.state in ${TERMINAL})`, args: [] }); break;
+    case "done": parts.push({ sql: `(t.terminal_at is not null or t.state in ${TERMINAL_STATES_SQL})`, args: [] }); break;
     case "all": break;
   }
   if (query.agentId) parts.push({ sql: "t.agent_id = ?", args: [query.agentId] });
@@ -67,11 +67,11 @@ export class MikroOrmInboxRepository implements InboxRepository {
   async page(query: InboxQuery): Promise<InboxRow[]> {
     const branches: Fragment[] = [];
     const tasks = taskBranch(query);
-    if (tasks) branches.push({ sql: `select 'task' as kind, t.id, t.id as task_id, t.agent_id, t.skill_id, t.state as status, t.title, null::text as risk,
+    if (tasks) branches.push({ sql: `select 'task' as kind, t.id, t.id as task_id, t.agent_id, t.skill_id, t.state as status, t.title, t.remote_task_id, null::text as risk,
         a.assignee_membership_id, a.due_at, null::timestamptz as expires_at, coalesce(a.escalation_level, 0) as escalation_level, t.updated_at
       from tasks t left join task_assignments a on a.task_id = t.id where true${tasks.sql}`, args: tasks.args });
     const approvals = approvalBranch(query);
-    if (approvals) branches.push({ sql: `select 'approval' as kind, r.id, r.task_id, r.agent_id, r.skill_id, r.status, r.title, r.risk,
+    if (approvals) branches.push({ sql: `select 'approval' as kind, r.id, r.task_id, r.agent_id, r.skill_id, r.status, r.title, null::text as remote_task_id, r.risk,
         r.assigned_membership_id as assignee_membership_id, null::timestamptz as due_at, r.expires_at, 0 as escalation_level, r.updated_at
       from decision_requests r where true${approvals.sql}`, args: approvals.args });
     if (!branches.length) return [];
@@ -81,7 +81,7 @@ export class MikroOrmInboxRepository implements InboxRepository {
       [...branches.flatMap((branch) => branch.args), ...after.args, query.limit], "all", this.em.getTransactionContext()) as Array<Record<string, unknown>>;
     return rows.map((row) => ({
       kind: row.kind as InboxRow["kind"], id: String(row.id), taskId: String(row.task_id), agentId: String(row.agent_id),
-      skillId: (row.skill_id as string | null) ?? null, status: String(row.status), title: (row.title as string | null) ?? null,
+      skillId: (row.skill_id as string | null) ?? null, status: String(row.status), title: (row.title as string | null) ?? null, remoteTaskId: (row.remote_task_id as string | null) ?? null,
       risk: (row.risk as InboxRow["risk"]) ?? null, assigneeMembershipId: (row.assignee_membership_id as string | null) ?? null,
       dueAt: row.due_at ? new Date(row.due_at as string | Date) : null, expiresAt: row.expires_at ? new Date(row.expires_at as string | Date) : null,
       escalationLevel: Number(row.escalation_level), updatedAt: new Date(row.updated_at as string | Date),

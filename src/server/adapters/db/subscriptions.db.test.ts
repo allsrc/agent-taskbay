@@ -8,13 +8,19 @@ import type { A2ASubscriptionGateway } from "../../application/ports/subscriptio
 import { SubscriptionUnsupported } from "../../application/ports/subscriptions";
 import type { JsonValue } from "../../domain/persistence-model";
 import { createDatabaseOrm } from "./orm";
+import { provisionIdentity } from "./identity-repository";
 import { createPersistenceRepositories } from "./repositories";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { personActor, systemActor } from "../../application/ports/actor";
 import { SubscriptionEntity, TaskEventEntity, TaskEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { createSubscriptionWorker } from "../../runtime/subscriptions";
 import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const snapshot = (id: string, state = "TASK_STATE_WORKING"): JsonValue => ({ task: { id, status: { state } } });
 const session = (events: JsonValue[]) => ({ events: (async function* () { yield* events; })(),
@@ -26,21 +32,22 @@ async function contract(config: DatabaseConfig, directory: string) {
   try {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
-    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://subscription.example.test/card");
-    const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
+    const org = (await createPersistenceRepositories(orm.em.fork(), everything).organizations.findBySlug("local"))!;
+    const admin = personActor(await provisionIdentity(orm.em.fork(), { issuer: "https://idp.test", subject: "admin", organizationId: org.id, displayName: "Admin", role: "admin" }), "web");
     // This peer sends earlier chunks again on every reopened stream.
-    await createPersistenceRepositories(orm.em.fork()).agents.setStreamReplaysChunks(org.id, agent.id, true, new Date());
-    const ports = () => createPersistenceRepositories(orm.em.fork());
+    await createPersistenceRepositories(orm.em.fork(), everything).agents.setStreamReplaysChunks(org.id, agent.id, true, new Date());
+    const ports = () => createPersistenceRepositories(orm.em.fork(), everything);
     const observe = (remoteId: string, tenant = "") => createTaskObserver({ organizationId: org.id, agentId: agent.id,
       tenant, sessionId: randomUUID(), requestId: randomUUID() }, { orm, store })(snapshot(remoteId));
     // Command response, projection and subscription intent commit atomically.
-    const command = await acceptCommand(agent.id, { text: "Start durable observation" }, "observe", { orm, store });
+    const command = await acceptCommand(admin, agent.id, { text: "Start durable observation" }, "observe", { orm, store });
     await createCommandDispatcher({ orm, store, gateway: { dispatch: async () => snapshot("shared") } }).runOne();
     const result = (await ports().commands.findById(org.id, command.id))!.resultJson as { localId: string };
     const localId = result.localId;
     expect(await ports().subscriptions.findByTaskId(org.id, localId)).toMatchObject({ status: "pending", attempts: 0 });
-    await expect(createTaskObserver({ agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID() }, {
+    await expect(createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID() }, {
       orm, store, onObserved: async () => { throw new Error("Rollback"); },
     })(snapshot("rollback"))).rejects.toThrow("Rollback");
     expect(await orm.em.fork().count(TaskEntity, { remoteTaskId: "rollback" })).toBe(0);
@@ -70,7 +77,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     // A worker crash releases only through expiry; safe resubscription replays
     // the same chunks without duplicating content after database owner restart.
     await orm.em.fork().nativeUpdate(SubscriptionEntity, { taskId: localId }, { availableAt: new Date(0) });
-    const crashLease = await orm.em.fork().transactional((em) => createPersistenceRepositories(em).subscriptions.claim("crashed", new Date(), new Date(Date.now() + 15_000)));
+    const crashLease = await orm.em.fork().transactional((em) => createPersistenceRepositories(em, everything).subscriptions.claim("crashed", new Date(), new Date(Date.now() + 15_000)));
     await orm.em.fork().nativeUpdate(SubscriptionEntity, { taskId: localId }, { leaseUntil: new Date(0) });
     await orm.close(true); orm = await createDatabaseOrm(config);
     expect(await ports().subscriptions.renew(crashLease!, new Date(), new Date(Date.now() + 15_000))).toBe(false);
@@ -92,7 +99,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(JSON.stringify(next)).not.toContain("aGVsbG8=");
     expect(next.some((event) => (event.payloadJson as { streamMetadata?: unknown }).streamMetadata)).toBe(true);
     // A reply re-arms observation in the command completion transaction.
-    const reply = await acceptCommand(agent.id, { text: "Proceed", taskId: "shared" }, "reply", { orm, store });
+    const reply = await acceptCommand(admin, agent.id, { text: "Proceed", taskId: "shared" }, "reply", { orm, store });
     await createCommandDispatcher({ orm, store, gateway: { dispatch: async () => snapshot("shared") } }).runOne();
     expect((await ports().commands.findById(org.id, reply.id))!.status).toBe("succeeded");
     expect(await ports().subscriptions.findByTaskId(org.id, localId)).toMatchObject({ status: "pending", attempts: 0 });
@@ -101,10 +108,10 @@ async function contract(config: DatabaseConfig, directory: string) {
     await createSubscriptionWorker({ orm, store, gateway: { subscribe: async () => session([prompt, prompt]) } }).runOne("re-prompt", shutdown.signal);
     expect((await ports().tasks.findById(org.id, localId))!.state).toBe("TASK_STATE_INPUT_REQUIRED");
     expect(((await ports().tasks.findById(org.id, localId))!.contentJson as { messages: { id: string }[] }).messages.filter((item) => item.id === "prompt")).toHaveLength(1);
-    await acceptCommand(agent.id, { text: "Proceed again", taskId: "shared" }, "reply-again", { orm, store });
+    await acceptCommand(admin, agent.id, { text: "Proceed again", taskId: "shared" }, "reply-again", { orm, store });
     await createCommandDispatcher({ orm, store, gateway: { dispatch: async () => snapshot("shared") } }).runOne();
     const lateWorker = createSubscriptionWorker({ orm, store, gateway: { subscribe: async () => {
-      await createTaskObserver({ agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID(), source: "command_response" }, { orm, store })(snapshot("shared", "TASK_STATE_CANCELED"));
+      await createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID(), source: "command_response" }, { orm, store })(snapshot("shared", "TASK_STATE_CANCELED"));
       return session([{ artifactUpdate: { taskId: "shared", artifact: { artifactId: "late", parts: [{ text: "Must roll back" }] } } }]);
     } } });
     await lateWorker.runOne("late", shutdown.signal);

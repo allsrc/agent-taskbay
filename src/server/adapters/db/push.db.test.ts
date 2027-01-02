@@ -10,12 +10,18 @@ import type { JsonValue, PushRegistrationRecord } from "../../domain/persistence
 import { createDatabaseOrm } from "./orm";
 import { createPersistenceRepositories } from "./repositories";
 import { MikroOrmPushRepository } from "./push-repository";
-import { DatabaseAgentRegistry } from "./agent-registry";
+import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
+import { systemActor } from "../../application/ports/actor";
 import { PushRegistrationEntity, TaskEntity, TaskEventEntity } from "./entities";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { createPushWorker, receivePush } from "../../runtime/push";
 import { loadPushCredentials } from "../../runtime/push-config";
+import { readJsonRequest } from "../../http/request-guard";
+import { SystemAccess } from "../../application/services/access-policy";
+
+/** What Taskbay itself sees: every task. */
+const everything = new SystemAccess(systemActor("ingestion"));
 
 const snapshot = (id: string, state = "TASK_STATE_WORKING"): JsonValue => ({ task: { id, contextId: "context", status: { state } } });
 const credentials = loadPushCredentials({ A2A_PUSH_CALLBACK_ORIGIN: "https://console.example.test", A2A_PUSH_SIGNING_KEY: "ab".repeat(32) })!;
@@ -25,16 +31,16 @@ async function contract(config: DatabaseConfig, directory: string) {
   try {
     if ((await orm.migrator.getExecuted()).length) await orm.migrator.down({ to: 0 });
     await orm.migrator.up();
-    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] });
+    const registry = new DatabaseAgentRegistry({ orm, legacyFilePath: join(directory, "absent"), environmentUrls: () => [] }).as(systemActor("provisioning"));
     const agent = await registry.add("https://push.example.test/card");
-    const org = (await createPersistenceRepositories(orm.em.fork()).organizations.findBySlug("local"))!;
-    const ports = () => createPersistenceRepositories(orm.em.fork());
+    const org = (await createPersistenceRepositories(orm.em.fork(), everything).organizations.findBySlug("local"))!;
+    const ports = () => createPersistenceRepositories(orm.em.fork(), everything);
     const observe = (event: JsonValue, tenant = "", enabled = true, agentId = agent.id, organizationId = org.id) =>
       createTaskObserver({ organizationId, agentId, tenant, sessionId: randomUUID(), requestId: randomUUID() }, { orm, store, managePush: enabled })(event);
     const firstTask = await observe(snapshot("shared"));
     let registration = (await ports().push.findByTaskId(org.id, firstTask.localId))!;
     expect(registration).toMatchObject({ status: "pending", desired: true });
-    await expect(createTaskObserver({ agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID() }, {
+    await expect(createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID() }, {
       orm, store, managePush: true, onObserved: async () => { throw new Error("Rollback"); },
     })(snapshot("rollback"))).rejects.toThrow("Rollback");
     expect(await orm.em.fork().count(TaskEntity, { remoteTaskId: "rollback" })).toBe(0);
@@ -62,11 +68,15 @@ async function contract(config: DatabaseConfig, directory: string) {
     registration = (await ports().push.findByTaskId(org.id, firstTask.localId))!;
     expect(registration).toMatchObject({ status: "active", leaseOwner: null });
     expect(calls).toHaveLength(1);
-    const send = (reg: PushRegistrationRecord, event: unknown, headers: Record<string, string> = {}) => receivePush(reg.id,
-      new Request(credentials.callbackUrl(reg), { method: "POST", headers: { "Content-Type": "application/a2a+json",
-        Authorization: `Bearer ${credentials.token(reg)}`, ...headers }, body: JSON.stringify(event) }), { orm, store, credentials });
+    let bodiesRead = 0;
+    const send = (reg: PushRegistrationRecord, event: unknown, headers: Record<string, string> = {}) => {
+      const request = new Request(credentials.callbackUrl(reg), { method: "POST", headers: { "Content-Type": "application/a2a+json",
+        Authorization: `Bearer ${credentials.token(reg)}`, ...headers }, body: JSON.stringify(event) });
+      return receivePush(reg.id, { headers: request.headers, readBody: () => { bodiesRead++; return readJsonRequest(request); } }, { orm, store, credentials });
+    };
     // Authenticate before parsing; neither malformed nor malicious bodies reach ingestion.
     await expect(send(registration, "not an event", { Authorization: "Bearer invalid" })).rejects.toMatchObject({ status: 401 });
+    expect(bodiesRead).toBe(0);
     await expect(send(registration, snapshot("foreign"))).rejects.toMatchObject({ status: 409 });
     await expect(send(registration, { statusUpdate: { taskId: "shared", tenant: "other", status: { state: "TASK_STATE_WORKING" } } })).rejects.toMatchObject({ status: 409 });
     await expect(send(registration, { task: {}, message: {} })).rejects.toMatchObject({ status: 400 });
@@ -133,11 +143,11 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect(await ports().push.findByTaskId(org.id, existing.localId)).toBeUndefined();
     await worker().adopt(); await worker().adopt();
     const adopted = (await ports().push.findByTaskId(org.id, existing.localId))!;
-    const crash = await orm.em.fork().transactional((em) => createPersistenceRepositories(em).push.claim("crashed", new Date(), new Date(Date.now() + 15_000)));
+    const crash = await orm.em.fork().transactional((em) => createPersistenceRepositories(em, everything).push.claim("crashed", new Date(), new Date(Date.now() + 15_000)));
     expect(crash!.id).toBe(adopted.id);
     await orm.em.fork().nativeUpdate(PushRegistrationEntity, { id: adopted.id }, { leaseUntil: new Date(0) });
     await orm.close(true); orm = await createDatabaseOrm(config);
-    expect(await orm.em.fork().transactional((em) => createPersistenceRepositories(em).push.finish(crash!, new Date(),
+    expect(await orm.em.fork().transactional((em) => createPersistenceRepositories(em, everything).push.finish(crash!, new Date(),
       { status: "active", availableAt: new Date(), lastError: null }))).toBe(false);
     let recoveredId: string | undefined;
     await createPushWorker({ orm, store, credentials, gateway: {
@@ -180,7 +190,7 @@ async function temporary(run: (directory: string) => Promise<void>) {
 describe("TSK-003 REL-001 SEC-003 authenticated push on PGlite", () => {
   it("registers, authenticates, deduplicates, isolates scope and recovers lifecycle across restart", async () => {
     await temporary((directory) => contract({ profile: "pglite", dataDir: join(directory, "db") }, directory));
-  }, 20_000);
+  });
 });
 const postgresUrl = process.env.A2A_TEST_POSTGRES_URL;
 if (process.env.CI === "true" && !postgresUrl) throw new Error("CI must set A2A_TEST_POSTGRES_URL");
@@ -188,5 +198,5 @@ if (postgresUrl && !decodeURIComponent(new URL(postgresUrl).pathname).includes("
 (postgresUrl ? describe : describe.skip)("TST-001 PostgreSQL authenticated push", () => {
   it("passes the same authenticated push and lifecycle contract", async () => {
     await temporary((directory) => contract({ profile: "postgresql", url: postgresUrl! }, directory));
-  }, 20_000);
+  });
 });

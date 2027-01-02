@@ -34,7 +34,8 @@ const fixture = createServer(async (request, response) => {
   if (request.method === "GET") {
     response.setHeader("Content-Type", "application/json");
     response.end(JSON.stringify({ name: `Fixture ${agent}`, description: "Durable task fixture", version: "1.0.0",
-      supportedInterfaces: [{ url: `http://127.0.0.1:${fixturePort}/${agent}/a2a`, protocolBinding: "JSONRPC", protocolVersion: "1.0" }],
+      // Agent one has a task of its own for each tenant, under one and the same ID. Its card says so: tenants it does not name are taken for the same.
+      supportedInterfaces: ["", ...(agent === "one" ? ["tenant-b", "tenant-command"] : [])].map((tenant) => ({ url: `http://127.0.0.1:${fixturePort}/${agent}/a2a`, protocolBinding: "JSONRPC", protocolVersion: "1.0", ...(tenant ? { tenant } : {}) })),
       capabilities: { streaming: !["push", "poll"].includes(agent), pushNotifications: agent === "push",
         extensions: agent === "extreq" ? [{ uri: "https://example.test/extensions/needed/v1", required: true }] : [] }, defaultInputModes: ["text/plain"], defaultOutputModes: ["text/plain"], skills: [] }));
     return;
@@ -370,8 +371,8 @@ try {
   assert.deepEqual(await json(`/api/commands/${accepted.command.id}`), completed);
   const cleanOne = await json(`/api/tasks/${ids[0]}`, { headers: { Cookie: "clean-session=one" } });
   const cleanTwo = await json(`/api/tasks/${ids[0]}`, { headers: { Cookie: "clean-session=two" } });
-  // Compare durable content separately from the detail-only sibling, steering, relationship and caller-permission fields.
-  const withoutSiblings = ({ task }) => ({ task: Object.fromEntries(Object.entries(task).filter(([key]) => !["contextSiblings", "steering", "related", "canOperate", "cancelable"].includes(key))) });
+  // Compare durable content separately from the detail-only fields: siblings, steering, relationships, the newest question and the caller's permissions.
+  const withoutSiblings = ({ task }) => ({ task: Object.fromEntries(Object.entries(task).filter(([key]) => !["contextSiblings", "steering", "related", "canOperate", "cancelable", "promptId"].includes(key))) });
   assert.deepEqual(withoutSiblings(cleanOne), withoutSiblings(initial)); assert.deepEqual(withoutSiblings(cleanTwo), withoutSiblings(initial));
   assert.deepEqual(cleanOne, cleanTwo);
   assert.equal((await json("/api/tasks")).tasks.length, 7);

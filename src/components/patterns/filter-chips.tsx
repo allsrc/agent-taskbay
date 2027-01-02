@@ -5,7 +5,8 @@ import { cn } from "@/lib/utils"
 
 /**
  * Horizontally scrolling chip row for filters and tags.
- * Single or multi-select; never wraps on mobile, so it reads like a native filter bar.
+ * With `multiple` a click adds or removes a chip. Without it exactly one stays chosen, so a click on the active chip does nothing.
+ * Never wraps on mobile, so it reads like a native filter bar.
  */
 export function FilterChips({
   options,
@@ -13,6 +14,7 @@ export function FilterChips({
   onValueChange,
   multiple = false,
   label,
+  size = "default",
   className,
 }: {
   options: { value: string; label: string; count?: number }[]
@@ -20,12 +22,14 @@ export function FilterChips({
   onValueChange: (value: string[]) => void
   multiple?: boolean
   label: string
+  /** `sm` from `md` up, for a narrow pane. A finger keeps the full size. */
+  size?: "default" | "sm"
   className?: string
 }) {
   const toggle = (option: string) => {
     const selected = value.includes(option)
     if (multiple) onValueChange(selected ? value.filter((v) => v !== option) : [...value, option])
-    else onValueChange(selected ? [] : [option])
+    else if (!selected) onValueChange([option])
   }
 
   return (
@@ -45,6 +49,7 @@ export function FilterChips({
             onClick={() => toggle(option.value)}
             className={cn(
               "pressable inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border px-3 text-xs whitespace-nowrap text-muted-foreground outline-none hover:border-border-strong hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring/50",
+              size === "sm" && "md:h-7 md:px-2",
               active && "border-brand/50 bg-brand-soft text-brand-text hover:border-brand/60 hover:text-brand-text"
             )}
           >

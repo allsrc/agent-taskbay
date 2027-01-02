@@ -20,6 +20,12 @@ describe("steering outcome chip", () => {
     expect(steeringChip(entry("refused", "something_new"), at).text).toBe("Agent refused: no reason given");
   });
 
+  it("says that Taskbay held a message back, which the agent never saw", () => {
+    expect(steeringChip(entry("refused", "approval_open"), at)).toEqual({ tone: "warning", text: "Not sent: an approval opened first" });
+    expect(steeringChip({ ...entry("refused", "approval_open"), messageId: "decision-d" }, at).text, "an approved text").toBe("Not sent: something else was asked first");
+    expect(steeringChip(entry("refused", "sender_not_permitted"), at).text).toBe("Not sent: the sender lost access to this agent");
+  });
+
   it("changes waiting to no response after 60 seconds, and only that", () => {
     expect(steeringChip(entry("waiting"), at + NO_RESPONSE_AFTER_MS - 1).text).toBe("Waiting for a response");
     expect(steeringChip(entry("waiting"), at + NO_RESPONSE_AFTER_MS).text).toBe("No response yet");

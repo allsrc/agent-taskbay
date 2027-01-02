@@ -1,9 +1,12 @@
 import { randomUUID } from "node:crypto";
 import type { NotificationEvent, NotificationKind, NotificationRecord } from "../../domain/notification-model";
 import type { TaskRecord } from "../../domain/persistence-model";
+import { cut } from "../../../shared/storable";
+import { untitledTask } from "../../../shared/task-view";
 import type { OutboxRepository } from "../ports/persistence";
 import { NOTIFICATION_TOPIC, WEBHOOK_TOPIC, type DeliveryUnitOfWork, type FanoutPorts, type FanoutUnitOfWork, type NotificationChannel } from "../ports/notifications";
 import type { Clock } from "../ports/clock";
+import { barFor, loadInvolvement } from "./approval-gate";
 
 export const MAX_FANOUT_ATTEMPTS = 5;
 export const MAX_DELIVERY_ATTEMPTS = 8;
@@ -17,7 +20,8 @@ export function enqueueNotificationEvent(outbox: OutboxRepository, organizationI
 }
 
 const quote = (text: string) => `“${text}”`;
-const taskLabel = (task: TaskRecord | undefined, agent: string) => (task?.title?.trim() ? task.title.trim().slice(0, 120) : agent);
+/** The stored title is what a person first asked for. Without one the task is named by its ID, never after the agent. */
+const taskLabel = (task: TaskRecord) => cut(task.title?.trim() ?? "", 120) || untitledTask(task.remoteTaskId ?? task.id);
 
 interface Resolved { title: string; body: string; link: string; recipients: string[] }
 
@@ -25,7 +29,7 @@ interface Resolved { title: string; body: string; link: string; recipients: stri
  * Decides who is told, and what they read, from the event and the current state. Wording never includes the content
  * of proposals, rationales or notes: only titles the console already shows to anyone who can open the task.
  */
-async function resolve(ports: FanoutPorts, organizationId: string, event: NotificationEvent): Promise<Resolved | undefined> {
+async function resolve(ports: FanoutPorts, organizationId: string, event: NotificationEvent, now: Date, selfReview: boolean): Promise<Resolved | undefined> {
   // An administrator's own check that the pipeline and channel work end to end; it names no task or approval.
   if (event.kind === "test") return { title: "Test notification", body: "If you can read this, notifications are working.", link: "/notifications", recipients: event.toMembershipId ? [event.toMembershipId] : [] };
   const task = event.taskId ? await ports.tasks.findById(organizationId, event.taskId) : undefined;
@@ -35,32 +39,32 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
   const agentName = subject ? await ports.agentName(organizationId, subject.agentId) : "Agent";
   const actorMembership = event.actorUserId ? await ports.membershipOfUser(organizationId, event.actorUserId) : undefined;
 
-  const eligibleReviewers = async (target: { agentId: string; skillId: string | null }, exclude: Array<string | undefined>) => {
-    const out: string[] = [];
-    for (const membership of await ports.reviewers(organizationId))
-      if (!exclude.includes(membership) && await ports.membershipCan(organizationId, membership, target.agentId, target.skillId, "operate")) out.push(membership);
-    return out;
-  };
-  const filterReadable = async (membershipIds: Array<string | null | undefined>, target: { agentId: string; skillId: string | null }) => {
-    const out: string[] = [];
-    for (const id of new Set(membershipIds.filter((candidate): candidate is string => Boolean(candidate) && candidate !== actorMembership)))
-      if (await ports.membershipCan(organizationId, id, target.agentId, target.skillId, "read")) out.push(id);
-    return out;
-  };
+  const filterReadable = async (membershipIds: Array<string | null | undefined>, target: { agentId: string; skillId: string | null }) =>
+    (await ports.eligibleMembers(organizationId, target, "read", membershipIds.filter((id): id is string => Boolean(id) && id !== actorMembership))).map((member) => member.membershipId);
 
   if (request) {
     const link = `/approvals/${request.id}`;
     const requester = request.requesterUserId ? await ports.membershipOfUser(organizationId, request.requesterUserId) : undefined;
     const target = { agentId: request.agentId, skillId: request.skillId };
     const open = OPEN.includes(request.status);
+    /** Tells the people who may decide. When a part in the work bars every one of them, tells the administrators, who can change that. */
+    const reviewers = async (title: string, body: string): Promise<Resolved> => {
+      const operators = await ports.eligibleMembers(organizationId, target, "operate");
+      const involved = await loadInvolvement(ports, organizationId, [request]);
+      const able = operators.filter((member) => !barFor(request, involved.part(request, member.userId), selfReview));
+      const assigned = able.filter((member) => member.membershipId === request.assignedMembershipId);
+      // An administrator may decide a request that is assigned to someone else, so they hear about it when that person cannot.
+      const deciders = !request.assignedMembershipId ? able : assigned.length ? assigned : able.filter((member) => member.role === "admin");
+      if (deciders.length) return { title, body, link, recipients: deciders.map((member) => member.membershipId).filter((id) => id !== actorMembership) };
+      return { title: "Approval needs another reviewer", body: `${body}. No one else can review this. Add a reviewer, reject it, or cancel the task.`, link,
+        recipients: operators.filter((member) => member.role === "admin").map((member) => member.membershipId) };
+    };
     switch (event.kind) {
       case "approval.requested":
       case "approval.revised": {
         if (!open) return undefined;
-        const exclude = [actorMembership, ...(request.policy.separationOfDuties ? [requester] : [])];
-        const recipients = request.assignedMembershipId ? await filterReadable([request.assignedMembershipId], target) : await eligibleReviewers(target, exclude);
-        return { title: event.kind === "approval.requested" ? "Approval needed" : "Revised proposal to review", link, recipients,
-          body: `${quote(request.title)} from ${agentName}${request.risk === "high" ? " (high risk)" : ""}` };
+        return reviewers(event.kind === "approval.requested" ? "Approval needed" : "Revised proposal to review",
+          `${quote(request.title)} from ${agentName}${request.risk === "high" ? " (high risk)" : ""}`);
       }
       case "approval.assigned":
         return { title: "Approval assigned to you", link, body: `${quote(request.title)} from ${agentName}`, recipients: await filterReadable([event.toMembershipId], target) };
@@ -72,14 +76,16 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
       }
       case "approval.expiring": {
         if (!open) return undefined;
-        const exclude = [requester && request.policy.separationOfDuties ? requester : undefined];
-        const recipients = request.assignedMembershipId ? await filterReadable([request.assignedMembershipId], target) : await eligibleReviewers(target, exclude);
-        return { title: "Approval expiring soon", link, body: `${quote(request.title)} expires within 15 minutes`, recipients };
+        return reviewers("Approval expiring soon", `${quote(request.title)} expires within 15 minutes`);
       }
       case "approval.expired":
         return { title: "Approval expired", link, body: `${quote(request.title)} expired without a decision`, recipients: await filterReadable([requester, request.assignedMembershipId], target) };
       case "approval.superseded":
         return { title: "Approval superseded", link, body: `${quote(request.title)} can no longer authorize anything`, recipients: await filterReadable([requester, request.assignedMembershipId], target) };
+      case "approval.not_sent": {
+        const now = (await ports.requests.listRequests(organizationId, { status: "pending", taskId: request.taskId }, 1))[0];
+        return { title: "Approved text was not sent", link: now ? `/approvals/${now.id}` : link, body: `${quote(request.title)}: ${event.detail === "approval_unknown" ? `${agentName}'s answer to your last message was lost` : `${agentName} asked for something else first`}`, recipients: await filterReadable([event.toMembershipId], target) };
+      }
       default: return undefined;
     }
   }
@@ -87,7 +93,7 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
   if (!task) return undefined;
   const link = `/tasks/${task.id}`;
   const target = { agentId: task.agentId, skillId: task.skillId ?? null };
-  const label = taskLabel(task, agentName);
+  const label = taskLabel(task);
   const assignment = await ports.assignments.findAssignment(organizationId, task.id);
   switch (event.kind) {
     case "task.assigned":
@@ -99,8 +105,12 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
         body: to ? `${quote(label)} moved from ${from} to ${to}` : `${quote(label)} is overdue; ${from} keeps it` };
     }
     case "task.needs_input": {
+      // The task's question is with whoever decides the approval, and that has its own notice. Being told twice about one question teaches people
+      // to skip both. An approval that was sent back for changes or ran out holds nothing, so then people hear about the question.
+      if ((await ports.requests.listRequests(organizationId, { status: "pending", taskId: task.id }, 20)).some((open) => open.expiresAt > now)) return undefined;
       const owner = assignment?.assigneeMembershipId;
-      const recipients = owner ? await filterReadable([owner], target) : (await eligibleReviewers(target, [actorMembership])).slice(0, MAX_NEEDS_INPUT_RECIPIENTS);
+      const recipients = owner ? await filterReadable([owner], target) : (await ports.eligibleMembers(organizationId, target, "operate")).map((member) => member.membershipId)
+        .filter((id) => id !== actorMembership).slice(0, MAX_NEEDS_INPUT_RECIPIENTS);
       const outside = task?.origin === "discovered" ? "A task started outside Taskbay needs" : undefined;
       return { title: event.detail === "auth" ? (outside ? `${outside} authorization` : "Authorization needed") : (outside ? `${outside} input` : "Input needed"), link, body: `${agentName}: ${quote(label)}`, recipients };
     }
@@ -115,7 +125,8 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
 
 /** Turns queued events into inbox rows (and, when configured, one external delivery) exactly once each. */
 export class NotificationFanout {
-  constructor(private readonly work: FanoutUnitOfWork, private readonly channel?: NotificationChannel, private readonly clock: Clock = { now: () => new Date() }) {}
+  constructor(private readonly work: FanoutUnitOfWork, private readonly channel?: NotificationChannel, private readonly clock: Clock = { now: () => new Date() },
+    private readonly selfReview = false) {}
 
   async runOne() {
     const owner = randomUUID();
@@ -126,11 +137,11 @@ export class NotificationFanout {
     const event = message.payloadJson as unknown as NotificationEvent;
     try {
       await this.work.run(async (ports) => {
-        const resolved = await resolve(ports, message.organizationId, event);
+        const resolved = await resolve(ports, message.organizationId, event, this.clock.now(), this.selfReview);
         const finishedAt = this.clock.now();
         if (resolved && resolved.recipients.length > 0) {
           const record: NotificationRecord = { id: message.id, organizationId: message.organizationId, kind: event.kind as NotificationKind, taskId: event.taskId ?? null,
-            subjectId: event.subjectId ?? null, actorUserId: event.actorUserId ?? null, title: resolved.title.slice(0, 200), body: resolved.body, link: resolved.link, createdAt: finishedAt };
+            subjectId: event.subjectId ?? null, actorUserId: event.actorUserId ?? null, title: cut(resolved.title, 200), body: resolved.body, link: resolved.link, createdAt: finishedAt };
           const created = await ports.notifications.insert(record, resolved.recipients, finishedAt);
           if (created) {
             await ports.freshen(message.organizationId, message.id);
@@ -166,6 +177,11 @@ export class NotificationDelivery {
     const { message } = claimed;
     const outcome = await this.send(message.organizationId, (message.payloadJson as { notificationId: string }).notificationId, signal).then(() => undefined, (error: unknown) => error);
     const at = this.clock.now();
+    // Stopping the process says nothing about the receiver, so the message goes back as it was.
+    if (outcome !== undefined && signal.aborted) {
+      await this.work.run((ports) => ports.outbox.release(message.id, message.organizationId, owner, at));
+      return true;
+    }
     await this.work.run((ports) => ports.outbox.finish(message.id, message.organizationId, owner, at, outcome === undefined
       ? { status: "processed", availableAt: at, processedAt: at, lastError: null }
       : message.attempts >= MAX_DELIVERY_ATTEMPTS

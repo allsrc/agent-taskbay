@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils"
 
 import { Logo } from "@/components/brand/logo"
 
-import { useScreenTitle, useScrolledPast } from "./screen-title"
+import { useBarTitle, useScrolledPast } from "./screen-title"
 
 /**
  * Persistent top bar for phones.
@@ -72,11 +72,12 @@ function Leading({ homeHref, parent }: { homeHref: Route; parent: Route | null }
 }
 
 function CenterTitle() {
-  const title = useScreenTitle()
+  const title = useBarTitle()
   const scrolled = useScrolledPast()
   return (
     <span
       aria-hidden="true"
+      dir="auto"
       className={cn(
         "pointer-events-none absolute inset-x-24 truncate text-center text-sm font-semibold transition-[opacity,transform] duration-200",
         scrolled && title ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0"

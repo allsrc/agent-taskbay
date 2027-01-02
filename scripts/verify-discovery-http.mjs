@@ -63,6 +63,9 @@ try {
   assert.deepEqual({ ...(await entry()).connection, interfaceUrl: undefined }, { binding: "JSONRPC", interfaceUrl: undefined, protocolVersion: "1.0", tenant: "", tenants: [], pinned: false,
     negotiated: [], ignored: [], required: [], unsupportedRequired: [] });
   await agent.control({ tenants: ["acme", "beta"] });
+  // The list shows the stored card. Asking for the agent itself checks it now.
+  assert.deepEqual((await entry()).connection.tenants, []);
+  assert.equal((await call(`/api/agents/${registered.id}`)).status, 200);
   const several = (await entry()).connection;
   assert.deepEqual(several.tenants, ["acme", "beta"]);
   assert.equal(several.tenant, "beta");
@@ -166,7 +169,9 @@ try {
     { id: "shared-id", tenant: "beta", contextId: "ctx-beta", state: "input-required" },
     { id: "ask", tenant: "beta", contextId: "ctx-ask", state: "completed" },
   ] });
-  await entry();
+  // Tracking stored the card without tenants, so the new one has to be asked for. The list would do it only when the last answer is a minute old.
+  assert.equal((await call(`/api/agents/${registered.id}`)).status, 200);
+  assert.deepEqual((await entry()).connection.tenants, ["acme", "beta"]);
   const tenantLogStart = (await agent.state()).log.length;
   assert.equal((await settings({ taskDiscovery: "auto" })).status, 200);
   await until(async () => (await tasks()).filter((task) => task.taskId === "shared-id").length === 2, "one discovered task per canonical tenant", 600);

@@ -1,7 +1,8 @@
 import type { InboxItem, NotificationEvent, NotificationRecord } from "../../domain/notification-model";
-import type { DecisionRequestRecord } from "../../domain/decision-model";
 import type { OutboxMessageRecord, TaskRecord } from "../../domain/persistence-model";
 import type { TaskAssignmentRecord } from "../../domain/workflow-model";
+import type { ApprovalGate } from "./approval-gate";
+import type { DecisionRepository } from "./decisions";
 import type { OutboxRepository } from "./persistence";
 
 export const NOTIFICATION_TOPIC = "notification.event";
@@ -23,14 +24,14 @@ export interface NotificationRepository {
 export interface FanoutPorts {
   notifications: NotificationRepository;
   outbox: OutboxRepository;
-  requests: { findRequest(organizationId: string, id: string): Promise<DecisionRequestRecord | undefined> };
+  requests: Pick<DecisionRepository, "findRequest" | "listRequests" | "currentAuthors">;
+  gate: Pick<ApprovalGate, "contributors">;
   tasks: { findById(organizationId: string, id: string): Promise<TaskRecord | undefined> };
   assignments: { findAssignment(organizationId: string, taskId: string): Promise<TaskAssignmentRecord | undefined> };
   agentName(organizationId: string, agentId: string): Promise<string>;
   membershipOfUser(organizationId: string, userId: string): Promise<string | undefined>;
-  /** Enabled administrators and operators of the organization. */
-  reviewers(organizationId: string): Promise<string[]>;
-  membershipCan(organizationId: string, membershipId: string, agentId: string, skillId: string | null, permission: "read" | "operate"): Promise<boolean>;
+  /** The enabled members who hold the permission now, ordered by ID; with `only`, just those of them. */
+  eligibleMembers(organizationId: string, target: { agentId: string; skillId: string | null }, permission: "read" | "operate", only?: readonly string[]): Promise<Array<{ membershipId: string; userId: string; role: string }>>;
   displayName(organizationId: string, membershipId: string): Promise<string>;
   organizationSlug(organizationId: string): Promise<string | undefined>;
   freshen(organizationId: string, notificationId: string): Promise<void>;
@@ -49,9 +50,14 @@ export interface NotificationChannel {
   send(delivery: { notification: NotificationRecord; organizationSlug: string; recipients: string[]; signal: AbortSignal }): Promise<void>;
 }
 
+/** The queue as the delivery worker uses it. */
+export interface DeliveryQueue extends OutboxRepository {
+  /** Hands back a message whose delivery was cut short through no fault of the receiver: it keeps its place, and the attempt does not count. */
+  release(id: string, organizationId: string, owner: string, now: Date): Promise<boolean>;
+}
 export interface DeliveryPorts {
   notifications: NotificationRepository;
-  outbox: OutboxRepository;
+  outbox: DeliveryQueue;
   organizationSlug(organizationId: string): Promise<string | undefined>;
 }
 export interface DeliveryUnitOfWork { run<T>(work: (ports: DeliveryPorts) => Promise<T>): Promise<T>; }

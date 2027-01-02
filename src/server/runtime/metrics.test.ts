@@ -1,6 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { endHeartbeat, heartbeat, reportRetry } from "../workers/report";
+import { endHeartbeat, heartbeat, reportRetry } from "./worker-report";
 import { cachedMetrics, collectMetrics, databaseFamilies, loopFamilies, metricsAccess, renderPrometheus } from "./metrics";
 
 const TOKEN = "t".repeat(40);
@@ -54,6 +54,16 @@ describe("loop metrics", () => {
   });
 });
 
+describe("a web process that runs the loops itself", () => {
+  it("reports them although the metrics route has its own copy of the module", async () => {
+    vi.resetModules();
+    const loops = await import("./worker-report");
+    expect(loops.heartbeat).not.toBe(heartbeat);
+    loops.heartbeat("metrics-test", 1000, 10_000);
+    expect(loopFamilies(10_500)[0]!.samples).toContainEqual({ labels: { loop: "metrics-test" }, value: 0.5 });
+  });
+});
+
 describe("database gauges", () => {
   it("reports every known status, zero included, and the oldest waiting work", async () => {
     const now = Date.parse("2026-01-01T00:01:40Z");
@@ -61,6 +71,7 @@ describe("database gauges", () => {
       if (sql.includes("from task_commands group by")) return [{ status: "pending", n: 3 }, { status: "succeeded", n: 7 }];
       if (sql.includes("min(created_at)")) return [{ at: "2026-01-01T00:00:00Z" }];
       if (sql.includes("min(available_at)")) return [{ at: null }];
+      if (sql.includes("from task_subscriptions")) return [{ n: 5 }];
       return [];
     }, now);
     const byName = Object.fromEntries(families.map((family) => [family.name, family.samples]));
@@ -68,6 +79,7 @@ describe("database gauges", () => {
     expect(byName.taskbay_commands).toContainEqual({ labels: { status: "uncertain" }, value: 0 });
     expect(byName.taskbay_decision_requests).toHaveLength(6);
     expect(byName.taskbay_oldest_pending_command_age_seconds).toEqual([{ value: 100 }]);
+    expect(byName.taskbay_streams_waiting).toEqual([{ value: 5 }]);
     expect(byName.taskbay_oldest_pending_outbox_age_seconds).toEqual([{ value: 0 }]);
   });
 });
