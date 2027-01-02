@@ -1,5 +1,5 @@
 import { createHmac, hkdfSync } from "node:crypto";
-import { CompactEncrypt, compactDecrypt } from "jose";
+import { CompactEncrypt, compactDecrypt, decodeProtectedHeader } from "jose";
 import type { SecretBox } from "../../application/ports/secret-box";
 import type { Sealed } from "../../domain/channel-model";
 import { ExplainedError } from "../../domain/explained-error";
@@ -31,6 +31,12 @@ export async function openSealed(type: string, { ciphertext, keyId }: Sealed): P
   const { plaintext, protectedHeader } = await compactDecrypt(ciphertext, Buffer.from(keys[keyId], "hex"), { keyManagementAlgorithms: ["dir"], contentEncryptionAlgorithms: ["A256GCM"] });
   if (protectedHeader.kid !== keyId || protectedHeader.typ !== type) throw new ExplainedError(UNAVAILABLE);
   return JSON.parse(new TextDecoder().decode(plaintext));
+}
+
+/** The same value of the same type, sealed with the active key. */
+export async function resealValue(sealed: Sealed): Promise<Sealed> {
+  const type = String(decodeProtectedHeader(sealed.ciphertext).typ);
+  return sealValue(type, await openSealed(type, sealed));
 }
 
 const SECRET = "taskbay-secret";

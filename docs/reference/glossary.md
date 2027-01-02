@@ -96,7 +96,7 @@ A feature listed in the code's catalog of features that a license may unlock in 
 An in-app message to a person, such as an approval waiting or a task assigned or escalated, raised in the same transaction as the event. Read state is per person, and revoking access hides what a notification said. See [Notifications](../guides/notifications.md).
 
 **Notification webhook**\
-An optional signed HTTP POST that Taskbay sends out for each notification to one URL per deployment (`A2A_NOTIFY_WEBHOOK_URL`, signed with HMAC-SHA256). It is outgoing, and is not the same as a push callback. See [Notifications](../guides/notifications.md#set-up-the-webhook).
+An optional signed HTTP POST that Taskbay sends out for each notification to one URL, signed with HMAC-SHA256. The operator sets it with `A2A_NOTIFY_WEBHOOK_URL`, or an administrator in the browser. It is outgoing, and is not the same as a push callback. See [Notifications](../guides/notifications.md#set-up-the-webhook).
 
 **OIDC**\
 OpenID Connect, the production sign-in mode and the default when `NODE_ENV=production`. A person signs in through your identity provider, and Taskbay admits them only if that exact issuer and subject already has an enabled membership; there is no just-in-time account creation. See [Sign in and roles](../guides/sign-in-and-roles.md#set-up-oidc).

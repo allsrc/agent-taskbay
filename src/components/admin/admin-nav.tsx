@@ -21,7 +21,7 @@ export const ADMIN_GROUPS: AdminGroup[] = [
     { href: "/admin/policies" as Route, label: "Policies", icon: TimerReset },
     { href: "/admin/audit" as Route, label: "Audit trail", icon: ScrollText },
   ] },
-  { label: "Notifications", links: [{ href: "/admin/channels" as Route, label: "Channel", icon: BellRing }] },
+  { label: "Notifications", links: [{ href: "/admin/channels" as Route, label: "Channels", icon: BellRing }] },
 ];
 
 /** The entry a path belongs to, so a page below one keeps it marked. */

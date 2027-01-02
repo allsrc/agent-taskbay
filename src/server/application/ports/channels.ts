@@ -228,7 +228,8 @@ export interface ChannelRepository {
   /** Turning off: wakes every card that is out so it loses its buttons, and gives up what never was sent. Returns how many cards have to change. */
   withdraw(id: string, now: Date): Promise<number>;
   /**
-   * The step from `closing` to `off`. `ChannelHealth` takes it, and there is no other. A webhook has no cards and no checks, so it is never
+   * The step from `closing` to `off`. `ChannelHealth` takes it, and `ChannelSettings` for a channel that the operator does not allow any more,
+   * because no worker looks at it. There is no other. A webhook has no cards and no checks, so it is never
    * `closing`: `save` turns it `off` in one step, and refuses `closing` for it. What never was sent is given up, except what a worker is
    * sending right now: `settle` gives that up, or keeps the message that arrived. False when the channel is not closing, or its settings changed.
    */
@@ -261,7 +262,11 @@ export interface ChannelRepository {
   /** Linked accounts of these people on channels that are `on`, `waiting`, `checking` or `broken`, email ones with a problem left out. One query. */
   destinations(organizationId: string, membershipIds: readonly string[]): Promise<Destination[]>;
 
-  /** Adds messages; an existing one that never was sent and does not wait any more is woken up again. Adds nothing for a channel that is `closing` or `off` by now. Returns the accounts that had one already. */
+  /**
+   * Adds messages; an existing one that never was sent and does not wait any more is woken up again, unless it may have arrived. Adds nothing for
+   * a channel that is `closing` or `off` by now. Returns the accounts that have it already, or are being sent it. One that still waits is not among
+   * them: when it goes out it says what is true then, so nobody needs a second message about it.
+   */
   plan(deliveries: readonly NewDelivery[], now: Date): Promise<ReadonlySet<string>>;
   /** For each account, when its card number `MAX_CARDS_PER_HOUR` for this agent, counted backwards, was or will be sent. Accounts with fewer are left out. */
   busyWith(agentId: string, accountIds: readonly string[]): Promise<ReadonlyMap<string, Date>>;
@@ -277,7 +282,8 @@ export interface ChannelRepository {
    */
   lookAgain(before: Date, limit: number, now: Date): Promise<DeliveryRecord[]>;
   /**
-   * The next message of a kind that is due, for one worker until `leaseUntil`. More than one only for notices to the same person, up to
+   * The next message of a kind that is due, for one worker until `leaseUntil`. A new one whose last worker went away may have arrived: its
+   * `errorCode` is `unclear` then, and `gave_up` when it was unclear before. More than one only for notices to the same person, up to
    * `notices`. The updates of a channel are `pace.updateMs` apart. Only the card of a person who pressed may go one
    * such step early, and the next of these cards not before that step has passed. All updates together keep the pace, and the others go on meanwhile.
    */
@@ -296,6 +302,12 @@ export interface ChannelRepository {
   answered(deliveryId: string, reply: ClickRefusal | null, copy: MessageRef | null, now: Date): Promise<void>;
   /** Who was written to about a request: every card, and for a person who has none on a channel one line for all notices about it. */
   told(organizationId: string, requestId: string): Promise<ToldRow[]>;
+  /**
+   * The new messages that the platform refused for a reason the adapter does not know, since it last took one and since somebody last saved the
+   * settings: to how many people, and about how many things. One thing that is refused to everybody says something about its text, and nothing
+   * about the channel.
+   */
+  refusedInARow(channelId: string): Promise<{ people: number; things: number }>;
   /** What was given up, newest first. */
   notSent(channelId: string, limit: number): Promise<NotSentRow[]>;
   deleteOld(before: Date, limit: number): Promise<number>;
@@ -308,8 +320,11 @@ export interface ChannelPorts {
   outbox: OutboxRepository & { enqueueOnce(message: OutboxMessageRecord): Promise<boolean> };
   /** Read now, with this person's access loaded now. Undefined when the approval is gone. */
   cardFacts(delivery: DeliveryRecord, now: Date): Promise<CardFacts | undefined>;
-  /** `stillUseful`: this person may read what it is about, and what it asks for is not done. `agent` and `approval` are null for a notice that is about none, and for somebody who may not read it. */
-  notice(delivery: DeliveryRecord): Promise<(NotificationRecord & { stillUseful: boolean; agent: { name: string; shareAction: ShareAction } | null; approval: { risk: DecisionRisk; expiresAt: Date } | null }) | undefined>;
+  /**
+   * `stillUseful`: this person may read what it is about, and what it asks for is not done. `agent`, `approval` and `about` are null for a notice that
+   * is about none, and for somebody who may not read it. `about` is the title of the approval, or else of the task, as somebody wrote it.
+   */
+  notice(delivery: DeliveryRecord): Promise<(NotificationRecord & { stillUseful: boolean; agent: { name: string; shareAction: ShareAction } | null; approval: { risk: DecisionRisk; expiresAt: Date } | null; about: string | null }) | undefined>;
   /** A member as they are now. Undefined when the membership or the user is off. */
   person(organizationId: string, membershipId: string, surface: Surface): Promise<PersonActor | undefined>;
   decisionByKey(organizationId: string, idempotencyKey: string): Promise<{ requestId: string; reviewerMembershipId: string; outcome: DecisionOutcome } | undefined>;

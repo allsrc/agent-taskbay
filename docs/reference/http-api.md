@@ -13,11 +13,12 @@ console uses as plain request/response APIs; **Console** routes are UI plumbing 
 **On this page:** [Authentication and roles](#authentication-and-roles) · [Conventions](#conventions) · [Route index](#route-index) ·
 [Sign-in routes](#sign-in-routes) · [Health routes](#health-routes) · [Agents](#agents) · [Sending messages and commands](#sending-messages-and-commands) · [Tasks](#tasks) ·
 [Task workflow](#task-workflow) · [Inbox](#inbox) · [Approvals](#approvals) · [Notifications](#notifications) · [Audit](#audit) ·
-[Access management](#access-management) · [Artifacts](#artifacts) · [Push webhook](#push-webhook-agents-only) · [Limits](#limits)
+[Access management](#access-management) · [Artifacts](#artifacts) · [Push webhook](#push-webhook-agents-only) ·
+[Buttons in Slack and Teams](#buttons-in-slack-and-teams) · [Limits](#limits)
 
 ## Authentication and roles
 
-Every route except the three sign-in routes and the push webhook requires a signed-in person.
+Every route except the three sign-in routes, the health and metrics routes, the push webhook and the address for buttons in Slack and Teams requires a signed-in person.
 
 - **Session cookie only.** There is no API key, bearer token or service-token authentication for these routes. In `oidc` mode the session cookie
   (`__Host-a2a-session`, `HttpOnly`, `Secure`, `SameSite=Lax`) is issued after browser sign-in. In `development` mode every request is the local
@@ -69,6 +70,7 @@ Errors use one of these shapes. Messages are written for people and may be rewor
 | `{"error":{"name":"Error","message":"..."}}` | Errors raised by services and caught by the route helper. |
 | `{"error":{"name","message","kind"}}` and optionally `"details"` | Failed commands and the browse and track routes. `kind` tells a client why (`rejected` kinds, `uncertain`, `task_terminal`, `extension_required`, `whole_agent_required`, `discovery_disabled`, …); match on it rather than on `message`. |
 | `{"error":"..."}` | The push webhook only. |
+| No body | `POST /api/webhooks/channels/{channelId}`: only the status says something. |
 | Plain text `Not found` | `GET /api/artifacts/{digest}`. |
 
 Common statuses:
@@ -98,6 +100,7 @@ Fixed 60-second windows in the database, so they hold across web replicas.
 | Per person, `administer` routes | 60 |
 | `GET /api/auth/login` and `/api/auth/callback`, all callers together | 240 each |
 | `POST /api/webhooks/a2a/{id}`, all callers together | 1200 |
+| `POST /api/webhooks/channels/{channelId}`, for each Slack or Teams account of a channel, counted only after the platform proved the request | 30 |
 | Extended card refreshes, all callers together | 30 |
 
 When a limit is hit the route answers `429`, and `Retry-After` says how many seconds are left until the window ends. Only `/api/auth/login` and `/api/auth/callback` send the browser to the sign-in page instead. The limits are not configurable.
@@ -151,7 +154,7 @@ When a limit is hit the route answers `429`, and `Retry-After` says how many sec
 | `PUT /api/escalation-policies` | administer | Console | Set an escalation target |
 | `GET /api/notifications` | read | Integration | The caller's in-app notifications |
 | `POST /api/notifications/read` | read | Console | Mark notifications read |
-| `GET /api/notifications/channel` | administer | Console | Webhook channel status |
+| `GET /api/notifications/channel` | administer | Console | Webhook status |
 | `POST /api/notifications/test` | administer | Console | Queue a test notification |
 | `GET /api/notifications/settings` | read | Console | The caller's links to Slack and email, choices and quiet hours |
 | `PUT /api/notifications/settings` | read | Console | Change one choice, or the quiet hours |
@@ -159,12 +162,19 @@ When a limit is hit the route answers `429`, and `Retry-After` says how many sec
 | `POST /api/notifications/links/{accountId}/confirm` | read | Console | Link it with the code |
 | `POST /api/notifications/links/{accountId}/test` | read | Console | Send a test to one's own link |
 | `DELETE /api/notifications/links/{accountId}` | read | Console | End one's own link; for administrators anybody's |
+| `GET /api/channels` | administer | Console | States, settings and numbers of the channels |
+| `PUT /api/channels/{kind}` | administer | Console | Save the settings of a channel |
+| `DELETE /api/channels/{kind}` | administer | Console | Forget a channel that is off |
+| `POST /api/channels/{kind}/check` | administer | Console | Check a channel now, or turn it on |
+| `POST /api/channels/{kind}/off` | administer | Console | Turn a channel off |
+| `GET /api/channels/{kind}/not-sent` | administer | Console | Messages that were given up |
 | `GET /api/audit` | read | Integration | Audit trail |
 | `GET /api/audit/export` | administer | Integration | One CSV page of the audit trail |
 | `GET /api/admin/security` | administer | Console | Teams, grants, credential metadata |
 | `POST /api/admin/security` | administer | Console | Create teams, grant and revoke access, add people, change roles, deactivate and reactivate |
 | `GET /api/artifacts/{digest}` | read | Integration | Download a stored artifact |
 | `POST /api/webhooks/a2a/{registrationId}` | push credential | Agents only | A2A push notification receiver |
+| `POST /api/webhooks/channels/{channelId}` | signature or token of the platform | Slack and Teams only | Receives the buttons that people press on a card |
 
 Route handlers run on the Node.js runtime. Task and event content shown here is what Agent Taskbay has stored, not a live read from the agent.
 
@@ -746,9 +756,10 @@ different decision is `409`. An outcome that needs a rationale and has none is `
 `read`. The caller's own notifications. Query `unread` (`true`/`false`, default `false`), `limit` (1 to 100, default 30), `cursor`. Response
 `{ "items": [ { id, kind, title, body, link, taskId, createdAt, readAt, resolved } ], "next", "unread" }`. Items about tasks the person can no longer read are hidden. Kinds:
 `approval.requested`, `approval.revised`, `approval.assigned`, `approval.decided`, `approval.expiring`, `approval.expired`, `approval.superseded`, `approval.not_sent`, `task.assigned`, `task.escalated`,
-`task.needs_input`, `task.finished`, `task.failed`, `test`. Unknown query keys are `400`.
+`task.needs_input`, `task.finished`, `task.failed`, `test`, and these, which the webhook never gets: `approval.unanswered` (the team that is told first has not decided yet), `approval.not_received` (the agent may not have the approved text),
+`approval.recorded` (a decision in the reader's name from a chat; it arrives as read), `channel.linked`, `channel.unreachable` (the reader cannot be reached there) and `channel.broken` (for administrators). Unknown query keys are `400`.
 
-`resolved` is `true` when nothing is left to do: the approval request is closed or ran out, or the agent no longer waits for input or authorization (also for `approval.not_sent`). A notification about a task that was assigned or escalated is resolved when the task is finished or is no longer assigned to the reader, and a `test` never is.
+`resolved` is `true` when nothing is left to do: the approval request is closed or ran out, or the agent no longer waits for input or authorization (also for `approval.not_sent` and `approval.not_received`). A notification about a task that was assigned or escalated is resolved when the task is finished or is no longer assigned to the reader. A `test` and the `channel.` kinds never are.
 
 ### `POST /api/notifications/read`
 
@@ -756,7 +767,7 @@ different decision is `409`. An outcome that needs a rationale and has none is `
 
 ### `GET /api/notifications/channel`
 
-`administer`. Webhook status: `{ configured, enabledForOrganization, host, counts: { pending, processing, delivered, failed }, lastFailure: { at, message } | null }`. Finished deliveries are kept for a limited time, so `delivered` covers the last 7 days and `failed` the last 30. Observed with no webhook set: `configured: false`.
+`administer`. Webhook status, whether it was set up with environment variables or in the browser: `{ configured, enabledForOrganization, host, counts: { pending, processing, delivered, failed }, lastFailure: { at, message } | null }`. Finished deliveries are kept for a limited time, so `delivered` covers the last 7 days and `failed` the last 30. Observed with no webhook set: `configured: false`.
 
 ### `POST /api/notifications/test`
 
@@ -793,6 +804,52 @@ One account gets at most three codes an hour, whoever asks. After that `problem`
 ### `DELETE /api/notifications/links/{accountId}`
 
 `read`. Ends one's own link, or one that waits for its code. An administrator may end anybody's. `404` for everyone else. Ending one that ended already changes nothing. Audit action: `channel.unlinked`.
+
+### `GET /api/channels`
+
+`administer`. `{ "channels": [ … ], "anyAllowed", "unattended", "largeAudiences": [ { agentId, name, people } ] }`. `channels` always has one entry each for `slack`, `teams`, `email` and `webhook`, also for a kind that the operator does not allow:
+`{ kind, id, allowed, state, source, config, receivesAt, hasSecret, problem, savedAt, stateSince, heardAt, checkedAt, connection, linked, waiting, notSent, openCards, version, emailHosts }`.
+
+- `state` is one of the [states of a channel](data-model.md#channels), or `not_set_up`. `problem` is a short code.
+- `config` is what an administrator typed and what the check found. **A secret is never in an answer.** `hasSecret` says that every secret these settings need is stored.
+- `source` is `environment` for a webhook that is set up with variables. Then `config` holds only its `host`, and no change is possible (`409`).
+- `receivesAt` is the address that Slack or Azure has to call, where one of them does.
+- `version` rises with each change. Send it back with the next one.
+- `unattended` lists kinds with work that no worker has picked up for a minute. `largeAudiences` lists agents whose approvals are announced in Taskbay only, because more than 25 people would get each message.
+
+### `PUT /api/channels/{kind}`
+
+`administer`. Body `{ "config": { … }, "secret": { … }, "version": <number or null> }`; `version` is `null` for a channel that was never saved. An empty or missing secret keeps the stored one. Answers like `GET /api/channels`, with the state after the change, and so do the next three.
+
+| Kind | `config` | `secret` |
+| --- | --- | --- |
+| `webhook` | `url` | `key` |
+| `slack` | `publicOrigin` (optional), `receive` (`address` or `connection`) | `botToken`, `signingSecret`, `appToken` (only for `connection`) |
+| `email` | `host` (one of `emailHosts`), `port` (465 or 587), `user` (optional), `from`, `fromName`, `domains` | `password` (only with `user`) |
+
+A webhook is on at once. Every other channel is `checking` until a worker has tried the settings. As long as a secret was never entered it stays `off`, so that the address for Slack is known before the app exists.
+
+| Status | When |
+| --- | --- |
+| `400` | A field is wrong or missing. The message names it and never repeats what was sent. Also when `url`, or `host`, `port` or `user` changed and the secret was not sent again: a stored secret is never used for another place |
+| `404` | There is no such kind |
+| `409` | Somebody else changed the channel since `version`, it is still being turned off, the operator does not allow it, or environment variables set it |
+
+### `POST /api/channels/{kind}/check`
+
+`administer`. Asks a worker to check the channel at once. One that is off is turned on again. `409` if a secret is missing or cannot be opened.
+
+### `POST /api/channels/{kind}/off`
+
+`administer`. A webhook is `off` at once. Every other channel is `closing` until the cards that are out have lost their buttons, ten minutes at most. Turning off what is off changes nothing.
+
+### `DELETE /api/channels/{kind}`
+
+`administer`. Removes the settings, the secrets and all links. `409 Turn it off first.` unless the channel is off.
+
+### `GET /api/channels/{kind}/not-sent`
+
+`administer`. `{ "items": [ { id, person, what, errorCode, at } ] }`, the newest 50 messages that were given up. `404` for `webhook`, which writes to a program; `GET /api/notifications/channel` has its numbers.
 
 ## Audit
 
@@ -876,6 +933,45 @@ optional `X-A2A-Delivery-Id` header (printable ASCII, at most 255 characters) de
 | `415` | `Push requires a JSON content type.` |
 | `429` | Rate limited. `Retry-After` says how many seconds to wait: until the window of the whole route ends, or 60 when one registration sent more than 120 callbacks in a minute. |
 | `503` | `Push delivery is not configured.` (observed when `A2A_PUSH_CALLBACK_ORIGIN` is unset) or `Push receipt unavailable; retry later.` |
+
+## Buttons in Slack and Teams
+
+### `POST /api/webhooks/channels/{channelId}`
+
+Not for people or scripts. Slack or Teams calls it when somebody presses a button on a card. It is the address that an administrator enters there, and the only one that has to be reachable from the internet for it. It uses no session and reads no cookie.
+Until the operator allows a chat with [`A2A_CHANNELS`](configuration.md#notifications) it answers `404` and asks the database nothing.
+
+A request counts only if the platform provably sent it: with its signature or token, for the app and the workspace of this channel, and not from a group. Until that is proven nothing is stored or locked. Then the press is saved, and the
+platform hears that it arrived. That says nothing about the approval. A worker decides a moment later whether the press counts, with the same rules as the page, and the card shows what became of it.
+
+| Status | Meaning |
+| --- | --- |
+| `200` | The press was saved, or there was nothing to do. The same press again is saved once. |
+| `400` | The body is larger than 1 MB, broke off or cannot be read. |
+| `401` | The signature or token does not fit. After a new secret was saved in Taskbay this can last up to 10 seconds. |
+| `403` | It is for another app or workspace, it comes from a group, or the channel takes no presses here: it is off, does not work, or receives over an outbound connection. |
+| `404` | There is no such channel. |
+| `429` | This account pressed more than 30 times in a minute. `Retry-After` says how many seconds to wait. |
+| `503` | The press could not be saved, for example without a database. The person sees an error and can press again. |
+
+No answer has a body that says why. The metric [`taskbay_channel_requests_refused_total`](../operations/running-and-workers.md#metrics) counts the refused requests to a channel that exists.
+
+What a press needs to count, in this order: it was not decided already, it is not older than 5 minutes, the channel works, the card belongs to this channel and lies in the conversation it was pressed in, the account that pressed is linked to the
+person of that card, this person is active, the version on the card is the current one, and the card would still show the buttons. After that the decision itself [checks who may decide and what](../concepts/human-in-the-loop.md) once more. Each press that
+does not count is in the audit trail as `channel.click_refused`, with `data.refusal`:
+
+| `refusal` | Meaning |
+| --- | --- |
+| `late` | Older than 5 minutes, because no worker ran or the database could not be reached. |
+| `outdated` | There is a newer version. |
+| `already_decided` | The approval is closed, or was sent back for changes. |
+| `expired` | The approval ran out. |
+| `not_allowed` | This person may not decide it: no access, a part in the work, assigned to somebody else, or no sign-in to Taskbay for 14 days. |
+| `console_only` | It has to be decided in Taskbay. |
+| `not_linked` | The link of the card has ended, or another account pressed. |
+| `unknown_card` | There is no such card on this channel, or it was pressed somewhere else, such as on a copy that somebody forwarded. |
+| `channel_off` | The channel was off or did not work when the worker looked. |
+| `failed` | The approved text could not be accepted for sending. Nothing was decided. |
 
 ## Limits
 

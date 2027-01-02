@@ -413,7 +413,7 @@ Administrators also see a link to **Administration** at the bottom of the page.
 | **Agent access** | **Grant access** (to everyone, a person or a team, for a whole agent or one skill, with Read or Read and operate), **Revoke** a grant (the page asks first), see which grants are paused and why, and see whether each agent has a credential and its kind ("configured", "revoked" or "none"). Secrets are set with a CLI on the server and never shown. See [Agent credentials](agent-credentials.md). |
 | **Policies** | **Escalation**: add a rule (**Applies to**, **Escalate to**, **Save rule**) and **Turn off** or **Turn on** a rule; see [Approvals and ownership](approvals-and-ownership.md#escalation). |
 | **Audit trail** | The organization-wide [audit trail](#audit). |
-| **Channel** | Whether the notification webhook is configured, how many deliveries succeeded, are waiting or gave up, the last failure, and **Send test notification**; see [Notifications](notifications.md). |
+| **Channels** | One line for each way to tell people outside Taskbay that the operator allows, with its state. Each has a page to set it up, **Check now**, **Turn off** and **Forget**, with what waits and what was not sent. Secrets are typed here and never shown again. See [Look after a channel](notifications.md#look-after-a-channel). |
 
 ## When it fails
 

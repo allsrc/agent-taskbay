@@ -44,6 +44,7 @@ export type ProblemCode =
   | "no_answer" // An adapter: the platform was asked and gave no answer, or only said that it has a fault. For a channel: it has been so for minutes.
   | "not_connected" // An adapter: the platform was not reached, or the connection broke. Nothing was sent.
   | "stopped" // An adapter: `listen` ended because it was told to.
+  | "messages_refused" // The delivery loop: the platform refused messages to several people in a row, for a reason that the adapter does not know.
   // About a person.
   | "nobody_found" // `locate`: nobody there has what was typed.
   | "not_a_member" // `locate`: a guest, a bot, or somebody from another company.
@@ -132,6 +133,8 @@ export type LastSignIn = Date | null | "development";
 /** Whether somebody has to open Taskbay before they may decide in a chat. Whoever was blocked at the sign-in provider keeps the chat account for longer. */
 export const signInTooOld = (last: LastSignIn, now: Date): boolean => last !== "development" && (last === null || now.getTime() - last.getTime() > CHAT_SIGN_IN_MAX_AGE_MS);
 export const SIGN_IN_TEXT = "You have not signed in to Agent Taskbay for two weeks. Open it to decide this.";
+/** On the card of somebody who could decide if the request were not assigned. They have nothing to do, so a card that would say it is not sent as a new message. */
+export const ASSIGNED_TEXT = "This is assigned to someone else.";
 
 const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
 /** When a message due at `at` may be sent: `at` itself, or the end of the person's quiet hours. A time zone this process does not know means no quiet hours. */

@@ -3,7 +3,7 @@ import { z } from "zod";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { withJobEntityManager } from "../adapters/db/orm";
 import { MikroOrmNotificationRepository } from "../adapters/db/notification-repository";
-import { OrganizationEntity, OutboxMessageEntity } from "../adapters/db/entities";
+import { OutboxMessageEntity } from "../adapters/db/entities";
 import { WEBHOOK_TOPIC } from "../application/ports/notifications";
 import type { NotificationView } from "../../shared/notification-types";
 import { notificationResolved, type InboxItem } from "../domain/notification-model";
@@ -12,7 +12,7 @@ import type { PersonActor } from "../application/ports/actor";
 import { authorize } from "../application/services/authorization";
 import { enqueueNotificationEvent } from "../application/services/notification-fanout";
 import { accessFor } from "./access";
-import { notificationChannel } from "./notification-delivery";
+import { webhookCounts, webhookTarget } from "./channels/webhook";
 import { sharedPorts } from "./shared-ports";
 
 export const inboxQuerySchema = z.object({ unread: z.enum(["true", "false"]).default("false"), limit: z.coerce.number().int().min(1).max(100).default(30), cursor: z.string().max(300).optional() }).strict();
@@ -76,18 +76,13 @@ export async function markRead(actor: PersonActor, input: { ids?: string[]; all?
   }), options.orm);
 }
 
-/** Administrator view of the external channel: whether it is on, where it goes (host only) and how deliveries are faring. */
+/** Administrator view of the webhook: whether it is on, where it goes (host only) and how deliveries are faring. */
 export async function channelStatus(actor: PersonActor, options: { orm?: MikroORM } = {}) {
-  const external = notificationChannel();
   return withJobEntityManager(async (em) => {
     authorize((await accessFor(em, actor)).actor, "administer");
-    const rows = await em.getConnection().execute(
-      "select status, count(*)::int as count from outbox_messages where organization_id = ? and topic = ? group by status", [actor.organizationId, WEBHOOK_TOPIC]) as Array<{ status: string; count: number }>;
-    const counts = Object.fromEntries(rows.map((row) => [row.status, row.count]));
-    const failed = await em.findOne(OutboxMessageEntity, { organizationId: actor.organizationId, topic: WEBHOOK_TOPIC, status: "failed" }, { orderBy: { createdAt: "desc" } });
-    const slug = (await em.findOne(OrganizationEntity, { id: actor.organizationId }))?.slug;
-    return { configured: Boolean(external), enabledForOrganization: Boolean(external && slug && external.enabledFor(actor.organizationId, slug)), host: external?.host ?? null,
-      counts: { pending: counts.pending ?? 0, processing: counts.processing ?? 0, delivered: counts.processed ?? 0, failed: counts.failed ?? 0 },
+    const { organizationId } = actor, { on, host } = await webhookTarget(em, organizationId);
+    const failed = await em.findOne(OutboxMessageEntity, { organizationId, topic: WEBHOOK_TOPIC, status: "failed" }, { orderBy: { createdAt: "desc" } });
+    return { configured: host !== null, enabledForOrganization: on, host, counts: await webhookCounts(em, organizationId),
       lastFailure: failed ? { at: failed.createdAt.toISOString(), message: failed.lastError } : null };
   }, options.orm);
 }

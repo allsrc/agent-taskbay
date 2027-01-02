@@ -254,9 +254,11 @@ export class DatabaseChannelRepository implements ChannelRepository {
         values (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', 1, '[]'::jsonb, ?, ?, ?, ?, ?)
         on conflict (${next.kind === "card" ? "account_id, request_id, revision" : next.kind === "notice" ? "account_id, notification_id" : "id"}) do update set status = 'pending', priority = 1, attempts = 0, reply = null,
           error_code = excluded.error_code, available_at = excluded.available_at, give_up_at = excluded.give_up_at, updated_at = excluded.updated_at
-          where d.status in ('skipped', 'failed') and d.${UNSENT} returning id`,
+          where (d.status = 'skipped' or (d.status = 'failed' and d.error_code is distinct from 'unclear')) and d.${UNSENT} returning id`,
       [randomUUID(), next.organizationId, next.channelId, next.accountId, next.kind, next.notificationId, next.requestId, next.revision, randomUUID(), next.availableAt, next.giveUpAt, next.waits ?? null, now, now]);
-      if (!written.length) known.add(next.accountId);
+      // One that still waits says what is true when it goes out.
+      if (!written.length && (await this.query(`select id from channel_deliveries where account_id = ? and ${next.kind === "card" ? "request_id = ? and revision = ?" : "notification_id = ?"} and not (status = 'pending' and ${UNSENT})`,
+        [next.accountId, ...(next.kind === "card" ? [next.requestId, next.revision] : [next.notificationId])])).length) known.add(next.accountId);
     }
     return known;
   }
@@ -332,7 +334,9 @@ export class DatabaseChannelRepository implements ChannelRepository {
     else await this.query(`update channels set update_after = greatest(update_after, ?::timestamptz) + ? * interval '1 millisecond'${next.priority === 0 ? ", early_after = ?" : ""} where id = ?`,
       [now, pace.updateMs, ...(next.priority === 0 ? [after(now, pace.updateMs)] : []), next.channel_id]);
     const ids = [next.id, ...more.map(({ id }) => id)];
-    return this.deliveries(await this.query(`update channel_deliveries set status = 'sending', lease_owner = ?, lease_until = ?, attempts = attempts + 1 where id in (${marks(ids)}) returning id`, [owner, leaseUntil, ...ids]));
+    // Nobody knows what became of a new message whose worker went away. So it counts like a call without an answer, and nobody gets a third copy.
+    return this.deliveries(await this.query(`update channel_deliveries set status = 'sending', lease_owner = ?, lease_until = ?, attempts = attempts + 1,
+      error_code = case when status = 'sending' and ${UNSENT} then case when error_code = 'unclear' then 'gave_up' else 'unclear' end else error_code end where id in (${marks(ids)}) returning id`, [owner, leaseUntil, ...ids]));
   }
 
   async settle(owner: string, delivery: DeliveryRecord, { row, channel, account }: Settlement, now: Date) {
@@ -393,6 +397,12 @@ export class DatabaseChannelRepository implements ChannelRepository {
         join channels c on c.id = d.channel_id join memberships m on m.id = d.membership_id join users u on u.id = m.user_id
       where d.organization_id = ? order by d.revision nulls last, d.created_at, u.display_name, d.id`, [requestId, organizationId, requestId, organizationId]);
     return rows.map((row) => ({ ...row, sentAt: date(row.sentAt), dueAt: date(row.dueAt) }));
+  }
+  async refusedInARow(channelId: string) {
+    const [found] = await this.query<{ people: number; things: number }>(`select count(distinct d.account_id)::int as people, count(distinct coalesce(d.request_id, d.notification_id))::int as things
+      from channel_deliveries d join channels c on c.id = d.channel_id where d.channel_id = ? and d.status = 'failed' and d.error_code = 'message_refused' and d.${UNSENT} and d.updated_at >= c.updated_at
+        and d.updated_at > coalesce((select max(sent_at) from channel_deliveries where channel_id = ?), '-infinity')`, [channelId, channelId]);
+    return found!;
   }
   async notSent(channelId: string, limit: number) {
     const rows = await this.query<Omit<NotSentRow, "at"> & { at: string | Date }>(`select d.id, u.display_name as name, coalesce(r.title, n.title, 'Link code') as what, d.error_code as "errorCode", d.updated_at as at

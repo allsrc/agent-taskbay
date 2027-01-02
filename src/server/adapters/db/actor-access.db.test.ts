@@ -15,9 +15,13 @@ import * as agentExtensions from "../../runtime/agent-extensions";
 import * as agUi from "../../runtime/ag-ui";
 import * as artifacts from "../../runtime/artifacts";
 import * as audit from "../../runtime/audit";
+import * as channelsDelivery from "../../runtime/channels/delivery";
+import * as channelsHealth from "../../runtime/channels/health";
 import * as channelsInbox from "../../runtime/channels/inbox";
 import * as channelsMine from "../../runtime/channels/my-channels";
 import * as channelsPorts from "../../runtime/channels/ports";
+import * as channelsSettings from "../../runtime/channels/settings";
+import * as channelsWebhook from "../../runtime/channels/webhook";
 import * as channelsWiring from "../../runtime/channels/wiring";
 import * as commands from "../../runtime/commands";
 import * as decisions from "../../runtime/decisions";
@@ -111,7 +115,8 @@ function suite(open: (directory: string) => DatabaseConfig) {
   describe("every runtime function", () => {
     const remote = { get: async () => working("shared") };
     const agent = { list: async () => ({ tasks: [], nextPageToken: "" }), get: async (_agent: unknown, _tenant: string, id: string) => working(id) };
-    const myChannels = () => channelsMine.createMyChannels({ orm, allowed: { webhook: false, slack: true, teams: false, emailHosts: [], testOrigin: null } });
+    const allowed = { webhook: true, slack: true, teams: false, emailHosts: [], testOrigin: null }, channelSettings = () => channelsSettings.createChannelSettings({ orm, allowed });
+    const myChannels = () => channelsMine.createMyChannels({ orm, allowed });
     const body = (key: string) => ({ threadId: "thread", runId: key, messages: [{ id: "m", role: "user", content: "Hi" }] });
     const send = (input: object) => (who: PersonActor) => commands.acceptCommand(who, agentId, input, randomUUID(), options());
     /** What a person gets with no grant, with a read grant, with an operate grant, and as administrator of another organization. */
@@ -158,6 +163,13 @@ function suite(open: (directory: string) => DatabaseConfig) {
       ["createWorkflowService: release", (who) => work().release(who, task.localId), [404, 403, "answered", 404]],
       ["createWorkflowService: setPolicy", (who) => work().setPolicy(who, { agentId: null, targetMembershipId: who.membershipId, enabled: false }), [403, 403, 403, "answered"]], // Their own organization's.
       ["listPolicies", (who) => workflow.listPolicies(who, { orm }), [403, 403, 403, "answered"]],
+      // Channels belong to an organization, so a foreign administrator finds their own, and there are none yet.
+      ["readChannels", (who) => channelsSettings.readChannels(who, { orm, allowed }).then(() => true), [403, 403, 403, "answered"]],
+      ["readNotSent", (who) => channelsSettings.readNotSent(who, "slack", { orm }), [403, 403, 403, "nothing"]],
+      ["createChannelSettings: check", (who) => channelSettings().check(who, "slack"), [403, 403, 403, 409]],
+      ["createChannelSettings: turnOff", (who) => channelSettings().turnOff(who, "slack"), [403, 403, 403, "nothing"]],
+      ["createChannelSettings: forget", (who) => channelSettings().forget(who, "slack"), [403, 403, 403, "nothing"]],
+      ["createChannelSettings: save", (who) => channelSettings().save(who, "slack", { config: {}, version: null }), [403, 403, 403, "answered"]],
       // One's own, so it needs no grant. Nothing is connected yet, and nobody has a link; what one may do with those of others is in the tests of the function.
       ["createMyChannels: read", (who) => myChannels().read(who), ["answered", "answered", "answered", "answered"]],
       ["createMyChannels: choose", (who) => myChannels().choose(who, { quietHours: null }).then(() => true), ["answered", "answered", "answered", "answered"]],
@@ -179,7 +191,7 @@ function suite(open: (directory: string) => DatabaseConfig) {
       await membership(former, { enabled: true });
     });
 
-    const COVERED = { "ag-ui": agUi, "agent-extensions": agentExtensions, artifacts, audit, "channels/inbox": channelsInbox, "channels/my-channels": channelsMine, "channels/ports": channelsPorts, "channels/wiring": channelsWiring, commands, decisions, discovery, "discovery-cursors": discoveryCursors, freshness, inbox, "notification-delivery": notificationDelivery,
+    const COVERED = { "ag-ui": agUi, "agent-extensions": agentExtensions, artifacts, audit, "channels/delivery": channelsDelivery, "channels/health": channelsHealth, "channels/inbox": channelsInbox, "channels/my-channels": channelsMine, "channels/ports": channelsPorts, "channels/settings": channelsSettings, "channels/webhook": channelsWebhook, "channels/wiring": channelsWiring, commands, decisions, discovery, "discovery-cursors": discoveryCursors, freshness, inbox, "notification-delivery": notificationDelivery,
       notifications, "projection-rebuild": projectionRebuild, push, reconciliation, subscriptions, "task-history": taskHistory, "task-persistence": taskPersistence, workflow };
     const ELSEWHERE = [
       // Covered by their own tests: people and agents under administration.
@@ -195,13 +207,14 @@ function suite(open: (directory: string) => DatabaseConfig) {
 
     it("is in the table above, or acts for Taskbay itself, or touches no data", () => {
       const ITSELF = ["createCommandDispatcher", "createSubscriptionWorker", "createTaskObserver", "createPushWorker", "receivePush", "createReconciliationWorker", "createProjectionRebuilder", "createFreshnessDispatcher",
-        "startAutomaticDiscovery", "ensureDiscoveryCursorsFor", "ensureAutomaticDiscoveryCursors", "createNotificationFanout", "createNotificationDelivery", "channelWiring", "channelInbox", "receiveChannelRequest"];
+        "startAutomaticDiscovery", "ensureDiscoveryCursorsFor", "ensureAutomaticDiscoveryCursors", "createNotificationFanout", "createNotificationDelivery", "channelWiring", "channelInbox", "receiveChannelRequest", "createChannelDelivery", "createChannelHealth", "deleteOldMessages"];
       // Act for the person a link belongs to; see the test below.
       const BY_LINK = ["channelPorts", "channelUnitOfWork"];
       // Units of work and ports are covered through the services built on them; the rest are pure.
       const PARTS = ["decisionPorts", "decisionUnitOfWork", "auditUnitOfWork", "compatibilityCommandKey", "agUiEnabled", "understoodExtensions", "sidebandExtensionUris",
         "parseBody", "toAction", "requestView", "revisionView", "decisionView", "executionView", "detailView", "parseAuditQuery", "auditView", "auditCsv", "csvCell", "inboxView", "TaskHistoryError",
-        "workflowUnitOfWork", "parseWorkflowBody", "assignmentView", "eventView", "noteView", "policyView", "discoveryPolicy", "runtimeFreshness", "notificationChannel", "resetNotificationChannelForTests", "channelAdapters", "parseLinkId"];
+        "workflowUnitOfWork", "parseWorkflowBody", "assignmentView", "eventView", "noteView", "policyView", "discoveryPolicy", "runtimeFreshness", "resetNotificationChannelForTests", "channelAdapters",
+        "parseChannelKind", "operatorWebhook", "mayCall", "hasWebhook", "webhookOf", "webhookTarget", "webhookWatch", "webhookCounts", "parseLinkId"];
       const exported = Object.values(COVERED).flatMap((module) => Object.entries(module).filter(([, value]) => typeof value === "function").map(([name]) => name));
       const known = new Set([...CALLS.map(([name]) => name.split(":")[0]), ...ITSELF, ...BY_LINK, ...PARTS]);
       expect([...new Set(exported)].filter((name) => !known.has(name))).toEqual([]);

@@ -1,3 +1,4 @@
+import { startChannelLoops } from "./channel-loops";
 import { startCommandLoop } from "./command-loop";
 import { startDecisionLoop } from "./decision-loop";
 import { startDeliveryLoop } from "./delivery-loop";
@@ -13,7 +14,7 @@ type Stop = () => Promise<void>;
 /** Every background loop. The web process and the separate worker both start exactly this list. */
 const LOOPS: ReadonlyArray<() => Stop> = [
   startCommandLoop, startSubscriptionLoop, startPushLoop, startReconciliationLoop, startFreshnessLoop,
-  startDecisionLoop, startNotificationLoop, startDeliveryLoop, startMaintenanceLoop,
+  startDecisionLoop, startNotificationLoop, startDeliveryLoop, startChannelLoops, startMaintenanceLoop,
 ];
 
 type WorkerGlobal = typeof globalThis & { __a2aStopWorkerLoops?: Stop };
