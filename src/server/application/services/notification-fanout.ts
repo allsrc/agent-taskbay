@@ -4,7 +4,7 @@ import type { TaskRecord } from "../../domain/persistence-model";
 import { cut } from "../../../shared/storable";
 import { untitledTask } from "../../../shared/task-view";
 import type { OutboxRepository } from "../ports/persistence";
-import { NOTIFICATION_TOPIC, WEBHOOK_TOPIC, type DeliveryUnitOfWork, type FanoutPorts, type FanoutUnitOfWork, type NotificationChannel } from "../ports/notifications";
+import { NOTIFICATION_TOPIC, WEBHOOK_TOPIC, type DeliveryUnitOfWork, type FanoutPorts, type FanoutUnitOfWork } from "../ports/notifications";
 import type { Clock } from "../ports/clock";
 import { barFor, loadInvolvement } from "./approval-gate";
 
@@ -125,8 +125,7 @@ async function resolve(ports: FanoutPorts, organizationId: string, event: Notifi
 
 /** Turns queued events into inbox rows (and, when configured, one external delivery) exactly once each. */
 export class NotificationFanout {
-  constructor(private readonly work: FanoutUnitOfWork, private readonly channel?: NotificationChannel, private readonly clock: Clock = { now: () => new Date() },
-    private readonly selfReview = false) {}
+  constructor(private readonly work: FanoutUnitOfWork, private readonly clock: Clock = { now: () => new Date() }, private readonly selfReview = false) {}
 
   async runOne() {
     const owner = randomUUID();
@@ -145,8 +144,7 @@ export class NotificationFanout {
           const created = await ports.notifications.insert(record, resolved.recipients, finishedAt);
           if (created) {
             await ports.freshen(message.organizationId, message.id);
-            const slug = this.channel ? await ports.organizationSlug(message.organizationId) : undefined;
-            if (this.channel && slug && this.channel.enabledFor(message.organizationId, slug))
+            if (await ports.hasWebhook(message.organizationId))
               await ports.outbox.enqueue({ id: randomUUID(), organizationId: message.organizationId, topic: WEBHOOK_TOPIC, aggregateType: "notification", aggregateId: message.id,
                 payloadJson: { notificationId: message.id }, status: "pending", availableAt: finishedAt, attempts: 0, leaseOwner: null, leaseUntil: null, lastError: null, createdAt: finishedAt, processedAt: null });
           }
@@ -165,9 +163,9 @@ export class NotificationFanout {
   }
 }
 
-/** Sends each notification through the external channel with bounded retries; a failure never affects the inbox. */
+/** Sends each notification through the external channel with bounded retries; a failure never affects the inbox. The settings are read for each message. */
 export class NotificationDelivery {
-  constructor(private readonly work: DeliveryUnitOfWork, private readonly channel: NotificationChannel, private readonly clock: Clock = { now: () => new Date() }) {}
+  constructor(private readonly work: DeliveryUnitOfWork, private readonly clock: Clock = { now: () => new Date() }) {}
 
   async runOne(signal: AbortSignal = new AbortController().signal) {
     const owner = randomUUID();
@@ -175,26 +173,28 @@ export class NotificationDelivery {
     const claimed = await this.work.run((ports) => ports.outbox.claim(WEBHOOK_TOPIC, owner, now, new Date(now.getTime() + 30_000)));
     if (!claimed) return false;
     const { message } = claimed;
-    const outcome = await this.send(message.organizationId, (message.payloadJson as { notificationId: string }).notificationId, signal).then(() => undefined, (error: unknown) => error);
+    const outcome = await this.send(message.organizationId, (message.payloadJson as { notificationId: string }).notificationId, signal).catch(() => "failed" as const);
     const at = this.clock.now();
     // Stopping the process says nothing about the receiver, so the message goes back as it was.
-    if (outcome !== undefined && signal.aborted) {
+    if (outcome === "failed" && signal.aborted) {
       await this.work.run((ports) => ports.outbox.release(message.id, message.organizationId, owner, at));
       return true;
     }
-    await this.work.run((ports) => ports.outbox.finish(message.id, message.organizationId, owner, at, outcome === undefined
+    await this.work.run((ports) => ports.outbox.finish(message.id, message.organizationId, owner, at, outcome === "sent"
       ? { status: "processed", availableAt: at, processedAt: at, lastError: null }
+      : outcome === "off" ? { status: "failed", availableAt: at, processedAt: null, lastError: "The webhook was turned off before this was sent." }
       : message.attempts >= MAX_DELIVERY_ATTEMPTS
         ? { status: "failed", availableAt: at, processedAt: null, lastError: "Delivery failed after repeated attempts." }
         : { status: "pending", availableAt: new Date(at.getTime() + Math.min(600_000, 5000 * 2 ** (message.attempts - 1))), processedAt: null, lastError: "Delivery failed; retry scheduled." }));
     return true;
   }
 
-  private async send(organizationId: string, notificationId: string, signal: AbortSignal) {
-    const loaded = await this.work.run(async (ports) => ({ notification: await ports.notifications.find(organizationId, notificationId),
+  private async send(organizationId: string, notificationId: string, signal: AbortSignal): Promise<"sent" | "off"> {
+    const loaded = await this.work.run(async (ports) => ({ channel: await ports.webhook(organizationId), notification: await ports.notifications.find(organizationId, notificationId),
       slug: await ports.organizationSlug(organizationId), recipients: await ports.notifications.recipientNames(organizationId, notificationId) }));
-    // A notification that no longer exists or whose organization left the channel is simply not sent.
-    if (!loaded.notification || !loaded.slug || !this.channel.enabledFor(organizationId, loaded.slug)) return;
-    await this.channel.send({ notification: loaded.notification, organizationSlug: loaded.slug, recipients: loaded.recipients, signal });
+    if (!loaded.channel) return "off";
+    // One that no longer exists is simply not sent.
+    if (loaded.notification && loaded.slug) await loaded.channel.send({ notification: loaded.notification, organizationSlug: loaded.slug, recipients: loaded.recipients, signal });
+    return "sent";
   }
 }
