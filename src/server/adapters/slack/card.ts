@@ -15,7 +15,7 @@ export type ActionId = "approve" | "reject" | "open" | "probe";
 const plain = (text: string) => ({ type: "plain_text" as const, text: text.trim() ? text : "(empty)", emoji: false });
 /** `&`, `<` and `>` are the only characters that mean something to Slack in a text with formatting and are not just a look. */
 const escaped = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-/** Our own words, in bold. Somebody else's text is never in a text with formatting, so it cannot look like this. */
+/** Our own words, in bold. Somebody else's text is never in a text with formatting, and `shows` refuses letters that are bold without any. */
 const label = (text: string) => ({ type: "mrkdwn" as const, text: `*${escaped(text)}*`, verbatim: true });
 /** Always in full: otherwise Slack may hide the end of a long text behind "See more", above two buttons that are about all of it. */
 const section = (text: ReturnType<typeof plain | typeof label>) => ({ type: "section", text, expand: true });
@@ -63,19 +63,25 @@ export function noticeMessage({ title, detail, facts, url, probe }: Notice): Mes
  * such as 10:20:30 is fine. If a look at a real card shows that they stay, this line can go.
  */
 const UNPROVEN = /:(?!(?<=\d:)\d\d:\d)[\p{L}\p{M}\p{N}_+'-]+:|&(?:#\w+|\w+);/u;
+/** The letters and digits that Unicode has for formulas: bold, italic and others by themselves. With them anybody could draw a label like ours. */
+const STYLED = /[\u{1D400}-\u{1D7FF}]/u;
 const LETTER = /\p{L}/u;
-/** A sign of arithmetic after the last letter and the last number of a line, as the minus in "40-". */
-const LOOSE = /[-+~*/=<>^\u00D7\u00F7\u2010-\u2015\u2212\u2248\u2260\u2264\u2265][^\p{L}\p{N}]*$/u;
+/**
+ * After its last letter or digit a line has only what means the same at its other end: common punctuation, a percent sign or a currency. Most of
+ * those that are Hebrew or Arabic do not move at all. Every other sign is refused, as the minus in "40-", or the cross behind the second of two
+ * names, which would stand before the first. A list of what may not stand there would never be complete.
+ */
+const SETTLED = /[\p{L}\p{Nd}]\p{M}*[\s.,!?:;%'"\u2019\u201D\u00BB)\]\u2026\p{Sc}\u05BE\u05C3\u05F3\u05F4\u060C\u061B\u061F\u066A\u06D4]*$/u;
 /**
  * Slack does not support writing from right to left, so a paragraph may run from left to right whatever it holds. In the wrong direction a
  * line of such a text is read from another end when it starts with a bracket, a sign or a number, and what stands after its last word and
- * number moves to the other side. Between a first letter and the last number nothing moves: random lines were compared in a browser, in both
- * directions.
+ * number moves to the other side. Between a first letter and the last letter or digit nothing moves: random lines were compared in a browser,
+ * in both directions.
  */
 function keepsDirection(text: string): boolean {
   // The marks around a name only keep it apart. Whether Slack heeds them is not known either.
   const bare = text.replace(/[\u2068\u2069]/g, ""), turns = (part: string) => orderMayMislead("our words", part);
-  return !turns(bare) || bare.split("\n").every((part) => { const letter = LETTER.exec(part); return !part.trim() || (letter !== null && (letter.index === 0 || !turns(letter[0])) && !LOOSE.test(part)); });
+  return !turns(bare) || bare.split("\n").every((part) => { const letter = LETTER.exec(part); return !part.trim() || (letter !== null && (letter.index === 0 || !turns(letter[0])) && SETTLED.test(part)); });
 }
 /** Whether a text fits in one block and is drawn unchanged, as far as anybody knows. */
-export const shows = (text: string): boolean => text.trim() !== "" && text.length <= SECTION && !UNPROVEN.test(text) && keepsDirection(text);
+export const shows = (text: string): boolean => text.trim() !== "" && text.length <= SECTION && !UNPROVEN.test(text) && !STYLED.test(text) && keepsDirection(text);

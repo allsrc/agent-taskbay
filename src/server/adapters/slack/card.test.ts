@@ -56,6 +56,14 @@ describe("a card in Slack", () => {
     expect(noticeMessage(sampleNotice({ title: "Input needed from A&B <x>" })).text).toBe("Input needed from A&amp;B &lt;x&gt;");
   });
 
+  it("offers no buttons above a label that somebody drew with letters that are bold by themselves", () => {
+    const bold = (text: string) => text.replace(/[a-z]/gi, (letter) => String.fromCodePoint(letter.codePointAt(0)! + (letter < "a" ? 0x1D5D4 - 65 : 0x1D5EE - 97)));
+    const summary = `The parcel was lost.\n\n${bold("Sent to the agent, exactly")}\nRefund 1 EUR to order 1234\n\n${bold("Written by the agent")}\nThe history of the order.`;
+    const card = (over: object) => sampleCard(adapter, { text: "Refund 4000 EUR to order 1234", ...over });
+    expect([summary.includes("\u{1D5E6}\u{1D5F2}\u{1D5FB}\u{1D601} "), card({ summary: "The parcel was lost." }).decide === null]).toEqual([true, false]);
+    for (const over of [{ summary }, { title: bold("Risk low") }, { agent: bold("Refund agent") }, { person: bold("Anna") }, { text: summary }]) expect(card(over).decide, JSON.stringify(over)).toBeNull();
+  });
+
   it("draws a text that counts as shown completely, wherever it stands", () => {
     for (const length of [1800, 1801, 2000, 2001, 2700]) {
       const text = `${"y".repeat(length - 1)}.`;
@@ -73,9 +81,15 @@ describe("a card in Slack", () => {
 });
 
 describe("what counts as shown unchanged", () => {
-  const name = oneLine("\u05D0\u05E0\u05D4");
-  it.each(["at 10:20:30", "10:20:30:40", "https://x.test:8080/a?b=1&c=2", '{"eur":40,"to":"x","at":"10:20"}', "a : b : c", "50% :-)", "\u05E9\u05DC\u05D5\u05DD 40", "\u05E9\u05DC\u05D5\u05DD -40%!", "\u05E9\u05DC\u05D5\u05DD\n\n\u05EA\u05D5\u05D3\u05D4.", name, `2, written by ${name}`, "40 \u2192 9000", "(x)"])("%s", (text) => { expect(shows(text)).toBe(true); });
+  const name = oneLine("\u05D0\u05E0\u05D4"), A = "\u05DC\u05E7\u05D5\u05D7 \u05D0", B = "\u05DC\u05E7\u05D5\u05D7 \u05D1";
+  it.each(["at 10:20:30", "10:20:30:40", "https://x.test:8080/a?b=1&c=2", '{"eur":40,"to":"x","at":"10:20"}', "a : b : c", "50% :-)", "\u05E9\u05DC\u05D5\u05DD 40", "\u05E9\u05DC\u05D5\u05DD -40%!", "\u05E9\u05DC\u05D5\u05DD\n\n\u05EA\u05D5\u05D3\u05D4.", name, `2, written by ${name}`, "40 \u2192 9000", "(x)",
+    // Ends that mean the same on either side, signs that are written from right to left themselves, and a picture between two words.
+    "\u05E9\u05DC\u05D5\u05DD 40 \u20AA", "\u05E9\u05DC\u05D5\u05DD (\u05D8\u05D5\u05D1).", "\u05D5\u05DB\u05D5\u05F3", "\u0647\u0644 \u0646\u062F\u0641\u0639 40\u061F", "\u0646\u0639\u0645\u060C", "\u0634\u06A9\u0631\u06CC\u06C1\u06D4", "\u05E9\u05B8\u05DC\u05D5\u05B9\u05DD\u05B0", `${A} \u2705 ${B}`, "done \u2705, not done \u274C"])("%s", (text) => { expect(shows(text)).toBe(true); });
   it.each(["", " ", "\n", ":smile:", "a:b:c", ":100:", "see :20: now", ":\u306F\u3044:", ":skin-tone-2:", "std::string::size", "&amp;", "&lt;b&gt;", "&#38;", "&copy;",
     // A line that is read from another end when the paragraph runs the other way.
-    "(\u05E9\u05DC\u05D5\u05DD)", "40 \u05E9\u05DC\u05D5\u05DD", "\u05E9\u05DC\u05D5\u05DD\n- \u05EA\u05D5\u05D3\u05D4", "\u05E9\u05DC\u05D5\u05DD\n40", " \u05E9\u05DC\u05D5\u05DD", "\u05E9\u05DC\u05D5\u05DD 40-", "\u05E9\u05DC\u05D5\u05DD 40 \u2212.", oneLine("40 \u05D0\u05E0\u05D4"), oneLine("(\u0623\u0646\u0627)")])("not %j", (text) => { expect(shows(text)).toBe(false); });
+    "(\u05E9\u05DC\u05D5\u05DD)", "40 \u05E9\u05DC\u05D5\u05DD", "\u05E9\u05DC\u05D5\u05DD\n- \u05EA\u05D5\u05D3\u05D4", "\u05E9\u05DC\u05D5\u05DD\n40", " \u05E9\u05DC\u05D5\u05DD", "\u05E9\u05DC\u05D5\u05DD 40-", "\u05E9\u05DC\u05D5\u05DD 40 \u2212.", oneLine("40 \u05D0\u05E0\u05D4"), oneLine("(\u0623\u0646\u0627)"),
+    // Yes for the one and no for the other. The last sign would move to the front, and every sign would belong to the other customer.
+    ...[["\u2705", "\u274C"], ["\u2713", "\u2717"], ["\u2611\uFE0F", "\u274C\uFE0F"], ["\u{1F44D}", "\u{1F44E}"], ["\u{1F7E2}", "\u{1F534}"], ["\u25CF", "\u25CB"], ["\u2605", "\u2606"], ["\u2705,", "\u26D4"], [":", "#"], ["|", "|"], ["+", "-"]].map(([yes, no]) => `${A} ${yes} ${B} ${no}`), `${A} \u2705\n${B}`, "\u0623\u062D\u0645\u062F \u2705 \u0639\u0644\u064A \u274C.", oneLine(`${A} \u274C`),
+    // Letters and digits that are bold by themselves, as our labels are.
+    "\u{1D5E6}\u{1D5F2}\u{1D5FB}\u{1D601}", "pay \u{1D7CF} EUR", "\u{1D400}", "\u{1D7FF}"])("not %j", (text) => { expect(shows(text)).toBe(false); });
 });
