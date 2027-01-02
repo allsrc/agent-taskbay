@@ -30,7 +30,7 @@ export async function startMailServer({ received, ...options }: SMTPServerOption
       const parts: Buffer[] = [];
       stream.on("data", (part: Buffer) => parts.push(part));
       stream.on("end", () => {
-        mails.push({ raw: Buffer.concat(parts).toString("utf8"), from: envelope.mailFrom ? envelope.mailFrom.address : "", to: envelope.rcptTo.map(({ address }) => address), secure, user: user as string ?? null, helo: String(hostNameAppearsAs || clientHostname) });
+        mails.push({ raw: Buffer.concat(parts).toString("utf8"), from: envelope.mailFrom ? envelope.mailFrom.address : "", to: envelope.rcptTo.map(({ address }) => address), secure, user: typeof user === "string" ? user : null, helo: String(hostNameAppearsAs || clientHostname) });
         if (received) received(done); else done(null, "queued");
       });
     }, ...options });
