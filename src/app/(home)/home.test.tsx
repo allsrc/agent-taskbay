@@ -3,7 +3,7 @@ import { act, Suspense, type ComponentProps, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionProvider } from "@/components/session-context";
-import { BAR_TEXT } from "@/shared/bar-text";
+import { BAR_TEXT, OTHER_FORM_TEXT } from "@/shared/bar-text";
 import type { AgentQuestion, DecisionDetail, ReviewerOption, ReviewerStanding } from "@/shared/decision-types";
 import type { InboxBlock, InboxItem } from "@/shared/inbox-types";
 import { useAgentStore } from "@/store/agent-store";
@@ -283,6 +283,43 @@ describe("the approval page", () => {
       approval = asks(null, { waiting: false });
       await act(async () => { window.dispatchEvent(new Event("focus")); });
       expect(asked()).toBeUndefined();
+    });
+    it("keeps a long address in the question within the window", async () => {
+      await show(asks(`Is https://files.test/${"report".repeat(30)} all right?`));
+      expect(document.querySelector("[data-testid=agent-question]")!.closest(".grid")!.className).toContain("grid-cols-[minmax(0,1fr)]");
+    });
+    it("names the form of the question, and says when there is more to it than the page shows", async () => {
+      for (const [question, expected] of [
+        [asks("Delete this database?", { more: true }), "Delete this database?It also sent data or a file. Look at the task before you decide."],
+        [asks("What shall I delete?", { form: "Clean up" }), "What shall I delete?It asks to fill in the form “Clean up”."],
+        [asks(null, { form: "Clean up", more: true }), "It asks to fill in the form “Clean up”.It also sent data or a file. Look at the task before you decide."],
+        [asks(null, { more: true }), "It sent data or a file. Look at the task before you decide."],
+        [asks(null), "Its question has no text. Look at the task."],
+      ] as const) {
+        await show(question);
+        expect(asked()).toBe(`The agent asks now${expected}`);
+        expect(document.querySelector("[data-testid=agent-question] a")?.getAttribute("href")).toBe(expected.includes("Look at the task") ? "/tasks/t" : undefined);
+        await act(async () => root.unmount()); root = createRoot(container);
+      }
+    });
+    it("offers no change of a form that the agent does not ask for any more, also when that happens while it is edited", async () => {
+      const values = { kind: "send_data" as const, form: { title: "Where to deploy", schema: { type: "object", properties: { target: { type: "string", title: "Target" } } } }, values: { target: "production" } };
+      const filled = (extra: Partial<AgentQuestion>) => { const next = asks("Please fill this in", extra); next.request.kind = "send_data"; next.revisions[0].action = values; return next; };
+      await show(filled({ form: "Where to deploy" }));
+      await press("Edit…");
+      expect(button("Approve edited version")).toBeDefined();
+      approval = filled({ form: "What to delete", other: true, otherForm: true });
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      for (const label of ["Edit…", "Approve edited version"]) expect(button(label), label).toBeUndefined();
+      expect(button("Reject")).toBeDefined();
+      expect(asked()).toMatch(new RegExp(`The proposal was not written for this question\\. Approved as it is, it is not sent\\. ${OTHER_FORM_TEXT}$`));
+      await press("Approve…");
+      expect(asked("[role=dialog]")).toContain(OTHER_FORM_TEXT);
+      await press("Cancel");
+      approval = filled({ form: "What to delete", other: true, otherForm: true }); approval.request.status = "changes_requested"; approval.viewer.mayDecide = false;
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(button("Submit revised proposal"), "a new version keeps the form").toBeUndefined();
+      expect(asked()).toMatch(new RegExp(`question\\. ${OTHER_FORM_TEXT}$`));
     });
     it("sends an edited text as the answer to the question that was read, and to no later one before it was read too", async () => {
       await show(asks("Delete the staging copy?"));

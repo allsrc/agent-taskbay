@@ -72,6 +72,8 @@ export class TaskQueryService {
       });
       view.contextSiblings = siblings.map((sibling) => ({ localId: sibling.id, taskId: sibling.remoteTaskId ?? sibling.id, state: sibling.state, title: sibling.title ?? undefined, updatedAt: sibling.updatedAt.toISOString() }));
     } else view.contextSiblings = [];
+    const prompt = await this.tasks.latestPrompt(task);
+    if (prompt) view.promptId = prompt.id;
     if (steering) view.steering = await readSteering(task, { ...steering, people });
     if (links) view.related = await links.findRelated(organizationId, task.id);
     return view;

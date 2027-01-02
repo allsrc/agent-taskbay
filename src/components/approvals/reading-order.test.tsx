@@ -1,9 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { ProposedAction } from "@/shared/decision-types";
+import type { AgentQuestion, ProposedAction } from "@/shared/decision-types";
 import { ActionInOrder } from "./proposed-action";
 
-const note = (action: ProposedAction, { title = "Change the limit", summary = "" } = {}) => renderToStaticMarkup(<ActionInOrder action={action} request={{ title, summary }} />).split('data-testid="reading-order"')[1];
+const note = (action: ProposedAction, { title = "Change the limit", summary = "", question }: { title?: string; summary?: string; question?: AgentQuestion } = {}) => renderToStaticMarkup(<ActionInOrder action={action} request={{ title, summary }} question={question} />).split('data-testid="reading-order"')[1];
 /** The texts that are shown once more, in the order of their characters, and the words in them that are drawn in a direction of their own. */
 const pieces = (...args: Parameters<typeof note>) => [...(note(...args) ?? "").matchAll(/<p class="text-xs">([^<]*)<\/p><bdo dir="ltr"[^>]*>([^]*?)<\/bdo>/g)]
   .map(([, label, text]) => ({ label, text: text.replace(/<\/?bdi>/g, ""), words: [...text.matchAll(/<bdi>([^<]*)<\/bdi>/g)].map(([, word]) => word) }));
@@ -26,6 +26,10 @@ describe("a text that a person may read in another order than it is sent in", ()
   it("is found in the title and the summary, which are read together with it", () => {
     expect(inOrder(message("Yes"), { title: "From \u05C340 → 9000" })).toEqual([["Title", "From \u05C340 → 9000"]]);
     expect(inOrder(message("\u05D040 → 9000"), { summary: "As we said" }), "a Hebrew letter among Latin words").toEqual([["Reply", "\u05D040 → 9000"]]);
+  });
+  it("is found in the agent's question and in the name of the form that it asks for", () => {
+    const question = { mark: "m", waiting: true, text: "Which limit?", form: "From \u05C340 → 9000", other: false };
+    expect(inOrder(message("Yes"), { question })).toEqual([["The agent asks now", "Which limit?\nFrom \u05C340 → 9000"]]);
   });
   it("keeps each word from right to left readable, and leaves numbers and signs in the order in which they are sent", () => {
     const words = (text: string) => pieces(message(`${text} a`))[0].words;

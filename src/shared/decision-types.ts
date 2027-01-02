@@ -53,8 +53,14 @@ export interface AgentQuestion {
   waiting: boolean;
   /** The question in words. `null` when it has none. */
   text: string | null;
+  /** The title of the form that it asks to fill in. */
+  form?: string;
+  /** It has more than its text and that form: data, a file or a link. Only the task shows that, and the mark counts for it too. */
+  more?: boolean;
   /** The current version was not written for this question, so it is not sent when it is approved as it is. */
   other: boolean;
+  /** The proposal fills in a form that this question does not ask for, so that no change of its values makes it an answer. */
+  otherForm?: boolean;
 }
 export interface DecisionDetail { request: DecisionRequestView; revisions: DecisionRevisionView[]; decisions: DecisionView[]; executions: DecisionExecutionView[];
   /** Display names keyed by user ID and membership ID, for people in this organization only. */

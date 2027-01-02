@@ -3,8 +3,6 @@ import type { DecisionRepository, DecisionRequestFilter } from "../../applicatio
 import type {
   DecisionExecutionRecord, DecisionRecord, DecisionRequestRecord, DecisionRevisionRecord,
 } from "../../domain/decision-model";
-import type { JsonValue, TaskRecord } from "../../domain/persistence-model";
-import { STRUCTURED_FORM_MEDIA_TYPE } from "../../../shared/structured-form";
 import { DecisionEntity, DecisionExecutionEntity, DecisionRequestEntity, DecisionRevisionEntity } from "./entities";
 import { TERMINAL_STATES_SQL } from "./task-state-sql";
 import { TERMINAL_TASK_STATES } from "../../domain/task-state";
@@ -134,14 +132,6 @@ export class MikroOrmDecisionRepository implements DecisionRepository {
   }
   async revisions(organizationId: string, requestId: string) {
     return (await this.em.find(DecisionRevisionEntity, { organizationId, requestId }, { orderBy: { number: "asc" }, refresh: true })).map(revisionRecord);
-  }
-  async askedForms(task: Pick<TaskRecord, "id" | "organizationId" | "projectionVersion">) {
-    const rows = await this.em.getConnection().execute(
-      `select p.part->'value' as form from message_projections m cross join lateral jsonb_array_elements(m.content_json->'parts') p(part)
-       where m.task_id = ? and m.organization_id = ? and m.projection_version = ? and m.content_json->>'role' = 'agent' and m.content_json->>'fromStatus' = 'true'
-         and p.part->>'mediaType' = ? and jsonb_typeof(p.part->'value') = 'object'`,
-      [task.id, task.organizationId, task.projectionVersion ?? 1, STRUCTURED_FORM_MEDIA_TYPE], "all", this.em.getTransactionContext()) as Array<{ form: Record<string, JsonValue> }>;
-    return rows.map((row) => row.form);
   }
   async appendRevision(revision: DecisionRevisionRecord) {
     this.em.create(DecisionRevisionEntity, { id: revision.id, organizationId: revision.organizationId, requestId: revision.requestId,

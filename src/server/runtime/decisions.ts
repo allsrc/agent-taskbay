@@ -207,7 +207,7 @@ export async function readDecision(actor: PersonActor, id: string, options: { or
 async function questionFor({ request, revisions }: { request: DecisionRequestRecord; revisions: DecisionRevisionRecord[] }, actor: PersonActor, options: { orm?: MikroORM; store?: ArtifactStore }) {
   const written = revisions.find((revision) => revision.number === request.currentRevision);
   if (!written || request.requesterUserId === null || !openRequest(request, new Date())) return undefined;
-  return decisionUnitOfWork(options).run(actor, ({ questions }) => shownQuestion(questions, request.organizationId, { taskId: request.taskId, askedAt: written.createdAt }));
+  return decisionUnitOfWork(options).run(actor, ({ questions }) => shownQuestion(questions, request.organizationId, { taskId: request.taskId, askedAt: written.createdAt }, written.action));
 }
 
 /** Display names for the people named in a request, keyed by user ID and membership ID (same organization only). */
