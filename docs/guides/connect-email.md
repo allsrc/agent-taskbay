@@ -62,7 +62,7 @@ What the providers write about their limits and prices changes. Follow the links
 | Way | Server | Login | Set up |
 | --- | --- | --- | --- |
 | [SMTP relay](https://knowledge.workspace.google.com/admin/gmail/advanced/route-outgoing-smtp-relay-messages-through-google) | `smtp-relay.gmail.com`, port 587 | None | In the Admin console, allow only addresses in your domains, only the network address of the worker, and require TLS. A change can take 24 hours |
-| [App password](https://support.google.com/accounts/answer/185833) | `smtp.gmail.com`, port 587 or 465 | The account and an app password | The account needs 2-Step Verification. A new account password ends the app password. 2,000 mails a day |
+| [App password](https://support.google.com/accounts/answer/185833) | `smtp.gmail.com`, port 587 or 465 | The account and an app password | The account needs 2-Step Verification. In a work account the option may be missing all the same; then use the SMTP relay. A new account password ends the app password. 2,000 mails a day |
 
 ### Any other relay
 
