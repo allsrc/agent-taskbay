@@ -59,7 +59,8 @@ describe("the list of channels", () => {
   it("says only what could be added while the operator allows nothing", async () => {
     put("webhook", { allowed: false }); server = { ...server, anyAllowed: false }; await list();
     expect(container.querySelector("ul[aria-label=Channels]")).toBeNull();
-    expect(text()).toContain("A webhook can be added to this installation. How to");
+    // Which others there are depends on the forms of this release.
+    expect(text()).toMatch(/a webhook can be added to this installation\. How to$/i);
   });
   it("names agents that are announced in Taskbay only", async () => {
     server = { ...server, largeAudiences: [{ agentId: "a1", name: "Deployer", people: 40 }] }; await list();
