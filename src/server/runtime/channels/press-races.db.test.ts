@@ -1,5 +1,6 @@
 import { expect, it } from "vitest";
-import { onEachDatabase } from "../../adapters/db/approvals.test.support";
+import { onEachDatabase, pause } from "../../adapters/db/approvals.test.support";
+import { createDecisionService } from "../decisions";
 import { createNotificationFanout } from "../notification-delivery";
 import { pressSuite } from "./presses.test.support";
 
@@ -8,7 +9,7 @@ onEachDatabase("presses at the same moment", (open, postgres) => {
   /** PGlite has one connection, so there only the order of the statements differs. */
   const ROUNDS = postgres ? 50 : 10;
   /** Three workers look until nothing waits. Whoever throws fails the test: a fault here would be a deadlock, or a press that two of them noted. */
-  const workers = async () => { const acted = await Promise.all([s.act(), s.act(), s.act()]); return acted[0] + acted[1] + acted[2] + await s.act(); };
+  const workers = async (inbox?: ReturnType<typeof s.inbox>) => { const acted = await Promise.all([s.act(inbox), s.act(inbox), s.act(inbox)]); return acted[0] + acted[1] + acted[2] + await s.act(); };
   const round = async () => { await s.store.sql("delete from security_rate_buckets"); const request = await s.asked(); await s.send(request.id, [s.w.bob, s.w.carol]); return request; };
 
   it("end as one decision, when two people press and a third decides on the page", async () => {
@@ -30,10 +31,12 @@ onEachDatabase("presses at the same moment", (open, postgres) => {
 
   it("are acted on in their order, when one person presses both buttons", async () => {
     await s.link(s.w.bob); await s.link(s.w.carol);
+    const real = createDecisionService(s.w.options);
     for (let n = 0; n < ROUNDS / 2; n++) {
       const request = await round(), on = s.card("U-BOB"), [first, second] = n % 2 ? ["approve", "reject"] as const : ["reject", "approve"] as const;
       await s.press(on, first); await s.press(on, second); await s.press(on, second);
-      expect(await workers()).toBe(3);
+      // The first one is slow, so another worker has every chance to take the second.
+      expect(await workers(s.inbox({ decisions: { decide: async (input) => { if (input.outcome === first) await pause(30); return real.decide(input); } } }))).toBe(3);
       expect(await s.became(request.id), `round ${n}`).toMatchObject({ decisions: [first], refusals: ["already_decided", "already_decided"], recorded: [`slack:${first}`], waiting: 0 });
       await s.w.tidy();
     }
