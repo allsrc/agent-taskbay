@@ -53,7 +53,7 @@ export function login(options: SMTPTransport.Options, signal: AbortSignal): Prom
 
 // ---- what went wrong
 
-interface SmtpError { code?: string; command?: string; originalCode?: string; timeoutType?: string; responseCode?: number; response?: string }
+interface SmtpError { name: string; code?: string; command?: string; originalCode?: string; timeoutType?: string; responseCode?: number; response?: string }
 const MINUTE = 60_000, HOUR = 60 * MINUTE;
 /** As in "550 5.1.1". Microsoft also writes "550.5.2.241". */
 const STATUS = /^\d{3}[ .-](\d\.\d{1,3}\.\d{1,3})\b/;
@@ -70,19 +70,19 @@ const TOO_FAST = /^4\.7\.28$/, TOO_FAST_TEXT = /Peak SMTP relay limit exceeded/i
 /**
  * Refusals that the next mail would get too. 5.7.57 not signed in, 5.7.60 not allowed to send as this sender, 5.1.8 sender blocked, 5.7.240 and
  * 5.2.240 to 241 High Volume Email is not set up, 5.2.251 to 255 Exchange holds the mailbox back after many errors. For a full mailbox of the
- * sender and for a relay of Google that does not know us only the text tells it.
+ * sender and for a relay that does not know us only the text tells it: Google, Postfix, Exchange and sendmail, in this order.
  */
-const SENDER = /^5\.7\.(57|60|240)$|^5\.2\.(24[01]|25[1-5])$|^5\.1\.8$/, SENDER_TEXT = /STOREDRV\.Submission|Invalid credentials for relay|Email relay denied/i;
+const SENDER = /^5\.7\.(57|60|240)$|^5\.2\.(24[01]|25[1-5])$|^5\.1\.8$/, SENDER_TEXT = /STOREDRV\.Submission|Invalid credentials for relay|Email relay denied|Relay access denied|Unable to relay|Relaying denied/i;
 
 /** The numbers of an error, for the log. Never its text: a mail server repeats the address in it. */
 export function errorNumbers(error: unknown): string {
-  const { code, command, originalCode, timeoutType, responseCode, response = "" } = error as SmtpError;
-  return [code ?? "unknown", command, originalCode, timeoutType, responseCode, STATUS.exec(response)?.[1]].filter(Boolean).join(" ");
+  const { code, name, command, originalCode, timeoutType, responseCode, response = "" } = error as SmtpError;
+  return [code ?? name, command, originalCode, timeoutType, responseCode, STATUS.exec(response)?.[1]].filter(Boolean).join(" ");
 }
 
 /**
  * What a failed call means. Only an error that came before the content, and a refusal, say for certain that nothing arrived. `checkShows` is true
- * only where `login` fails as well.
+ * only where `login` fails as well. What is neither the server nor the way to it is a fault of our own, and thrown again: a refusal would be final.
  */
 export function failureOf(error: unknown): Failed {
   const { code, command, originalCode = "", timeoutType = "", responseCode: reply = 0, response = "" } = error as SmtpError, status = STATUS.exec(response)?.[1] ?? "";
@@ -108,6 +108,7 @@ export function failureOf(error: unknown): Failed {
       if (command === "API") return addressRefused;
       if (command === "MAIL FROM" || SENDER.test(status) || SENDER_TEXT.test(response)) return broken("posting_forbidden", false);
       return BAD_ADDRESS.test(status) || reply === 556 ? addressRefused : messageRefused;
-    default: return SENDER.test(status) || SENDER_TEXT.test(response) ? broken("posting_forbidden", false) : messageRefused;
+    case "EMESSAGE": return SENDER.test(status) || SENDER_TEXT.test(response) ? broken("posting_forbidden", false) : messageRefused;
+    default: throw error;
   }
 }

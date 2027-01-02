@@ -154,7 +154,7 @@ These are for the repository's tests and verification scripts, so they are not i
 | `src/components/ui/`, `patterns/`, `theme/`, `navigation/`, `brand/`, `src/styles/globals.css` | The http2xx design system (see [User interface](#user-interface)) |
 | `src/server/domain/` | Domain models and rules; no framework or database imports |
 | `src/server/application/` | Use cases and services behind ports |
-| `src/server/adapters/` | Implementations: `db` (MikroORM, migrations), `a2a` (gateway, card checks), `outbound-http` (safe fetch, URL checks), `auth`, `blob`, `live`, `notify`, `agui` |
+| `src/server/adapters/` | Implementations: `db` (MikroORM, migrations), `a2a` (gateway, card checks), `outbound-http` (safe fetch, URL checks), `auth`, `blob`, `live`, `notify`, `email`, `agui` |
 | `src/server/runtime/` | Wiring of use cases to adapters per request |
 | `src/server/http/` | Helpers for route handlers: sign-in and who is acting (`authenticated-route.ts`), reading JSON, error and conditional responses |
 | `src/server/workers/` | Background loops (commands, subscriptions, push, reconciliation, decisions, notifications, freshness, maintenance) |

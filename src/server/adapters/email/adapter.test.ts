@@ -59,6 +59,9 @@ describe("what the mail server says", () => {
     ["High Volume Email without billing", "content", 550, "5.2.241 Billing is not set up", SENDER_REFUSED],
     ["an unknown network, at Google", "recipient", 550, "5.7.1 Invalid credentials for relay [192.0.2.1].", SENDER_REFUSED],
     ["a relay that is closed for us, at Google", "recipient", 550, "5.7.0 Email relay denied [192.0.2.1].", SENDER_REFUSED],
+    ["an unknown network, at Postfix", "recipient", 554, "5.7.1 <dana@example.com>: Relay access denied", SENDER_REFUSED],
+    ["an unknown network, at Exchange", "recipient", 550, "5.7.54 SMTP; Unable to relay recipient in non-accepted domain", SENDER_REFUSED],
+    ["an unknown network, at sendmail", "recipient", 550, "5.7.1 Relaying denied. Proper authentication required.", SENDER_REFUSED],
     ["today's limit of Exchange", "content", 554, "5.2.0 STOREDRV.Submission.Exception:SubmissionQuotaExceededException", { kind: "later", afterMs: 60 * MINUTE }],
     ["the same in other words", "content", 550, "5.2.2 Submission quota exceeded", { kind: "later", afterMs: 60 * MINUTE }],
     ["today's recipients, at Exchange", "content", 550, "5.1.90 Your message can't be sent because you've reached your daily limit", { kind: "later", afterMs: 60 * MINUTE }],
@@ -101,6 +104,12 @@ describe("what the mail server says", () => {
   });
   it("has a name that nobody knows", () => {
     expect(failureOf(Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "EDNS", originalCode: "ENOTFOUND", command: "CONN" }))).toEqual(NOT_CONNECTED);
+  });
+});
+
+describe("a fault of our own", () => {
+  it("is thrown, because a refusal would be final", () => {
+    for (const error of [new TypeError("x is not a function"), Object.assign(new Error("Invalid configuration"), { code: "ECONFIG" })]) expect(() => failureOf(error)).toThrow(error);
   });
 });
 
@@ -147,6 +156,11 @@ describe("the login", () => {
 });
 
 describe("the mail", () => {
+  it("leaves no faster than every provider allows, and is given up before a worker loses its turn", () => {
+    expect(emailAdapter({ testOrigin: null })).toMatchObject({ kind: "email", noticesPerMessage: 20, pace: { postMs: MINUTE / 25 } });
+    const { greetingTimeout, connectionTimeout, socketTimeout } = smtpOptions(channel(), null), times = [greetingTimeout!, connectionTimeout!, socketTimeout!, 180_000 - 15_000];
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+  });
   it("goes to one person, from the sender, and says that a program wrote it", async () => {
     const server = await mailServer();
     await notify(server, { channel: channel({ fromName: "Müller, Approvals" }) });

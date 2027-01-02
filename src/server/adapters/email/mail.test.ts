@@ -56,7 +56,11 @@ Nobody reads replies to this mail, and a reply decides nothing.
   });
   it("closes what it opened around a name from right to left, also when it replaces or shortens it", () => {
     for (const name of ["\u05E1\u05D5\u05DB\u05DF 40", "\u05E1\u05D5\u05DB\u05DF https://evil.test", "\u05D0".repeat(400)]) for (const part of Object.values(mail(notice(name)))) expect([...part].filter((sign) => sign === "\u2068").length, name).toBe([...part].filter((sign) => sign === "\u2069").length);
-    expect(mail(notice("\u05E1\u05D5\u05DB\u05DF 40")).html).toContain('<h2 dir="auto"'); expect(mail(notice("\u05E1\u05D5\u05DB\u05DF 40")).html).toContain("\u2068\u05E1\u05D5\u05DB\u05DF 40\u2069</td>");
+    expect(mail(notice("\u05E1\u05D5\u05DB\u05DF 40")).html).toContain("\u2068\u05E1\u05D5\u05DB\u05DF 40\u2069</td>");
+  });
+  it("gives each text the direction that it has itself, and keeps it beside its label", () => {
+    const { html } = mail(notice("Refund agent"));
+    for (const open of html.match(/<(?:h2|td)[^>]*>/g)!) expect(open).toMatch(/ dir="auto" style="[^"]*text-align:left"/);
   });
   it("carries a link code as it is, with our own address and the reader's", () => {
     const title = `Code 4829 1302 links ${to} to Dana Lee in Agent Taskbay at taskbay.example.com. If you did not ask for this, ignore it.`, { subject, text, html } = mail(notice("", { title, facts: [], url: `${origin}/settings` }));

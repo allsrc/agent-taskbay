@@ -5,7 +5,7 @@ import type { ChannelsAllowed } from "../../domain/channel-model";
 import { compose } from "./mail";
 import { configOf, domainOf, errorNumbers, failureOf, login, send, smtpOptions } from "./smtp";
 
-/** Plain letters only, and no longer than a mail server has to take. */
+/** ASCII only, and no longer than every mail server takes. */
 const ADDRESS = z.email().max(254).refine((address) => address.lastIndexOf("@") <= 64);
 const WRONG_DOMAIN: Failed = { kind: "unreachable", code: "wrong_domain" };
 const mayReceive = (channel: OpenChannel, address: string) => configOf(channel).domains.includes(domainOf(address));
@@ -27,7 +27,7 @@ export function emailAdapter({ testOrigin }: Pick<ChannelsAllowed, "testOrigin">
   return {
     // 25 mails a minute stay under every limit that Microsoft and Google name.
     kind: "email", noticesPerMessage: 20, pace: { postMs: 2400, updateMs: 2400 },
-    check: (channel, signal) => call(signal, async () => { await login(smtpOptions(channel, testOrigin), signal); return { kind: "ok" as const, config: {} }; }),
+    async check(channel, signal) { const options = smtpOptions(channel, testOrigin); return call(signal, async () => { await login(options, signal); return { kind: "ok" as const, config: {} }; }); },
     async locate(channel, who) {
       const typed = who.trim(), address = typed.toLowerCase();
       if (!ADDRESS.safeParse(typed).success || !mayReceive(channel, address)) return WRONG_DOMAIN;
@@ -36,11 +36,8 @@ export function emailAdapter({ testOrigin }: Pick<ChannelsAllowed, "testOrigin">
     async notify(channel, { conversation: to }, notices, signal) {
       // An administrator may have taken the domain out since somebody linked the address.
       if (!mayReceive(channel, to)) return WRONG_DOMAIN;
-      const { from, fromName } = configOf(channel);
-      return call(signal, async () => {
-        await send(smtpOptions(channel, testOrigin), { id: idOf(notices), from: { name: fromName, address: from }, to, ...compose(notices, { origin: channel.origin, to }) }, signal);
-        return { kind: "sent" as const, message: null };
-      });
+      const { from, fromName } = configOf(channel), options = smtpOptions(channel, testOrigin), mail = { id: idOf(notices), from: { name: fromName, address: from }, to, ...compose(notices, { origin: channel.origin, to }) };
+      return call(signal, async () => { await send(options, mail, signal); return { kind: "sent" as const, message: null }; });
     },
   };
 }

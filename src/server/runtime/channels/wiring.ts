@@ -1,5 +1,6 @@
 import type { MikroORM } from "@mikro-orm/core";
 import { VaultSecretBox } from "../../adapters/db/secret-box";
+import { emailAdapter } from "../../adapters/email/adapter";
 import { systemActor, type SystemReason } from "../../application/ports/actor";
 import type { Adapters, ChannelAdapter } from "../../application/ports/channels";
 import type { ChannelWiring } from "../../application/services/channels/wiring";
@@ -12,7 +13,7 @@ import { channelUnitOfWork } from "./ports";
 const ADAPTERS: Readonly<Record<PersonalChannelKind, ((allowed: ChannelsAllowed) => ChannelAdapter) | undefined>> = {
   slack: undefined,
   teams: undefined,
-  email: undefined,
+  email: emailAdapter,
 };
 
 /** The adapters of the kinds that the operator opened. */
