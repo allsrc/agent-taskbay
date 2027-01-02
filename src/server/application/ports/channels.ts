@@ -250,6 +250,8 @@ export interface ChannelRepository {
   accountsOf(organizationId: string, membershipIds: readonly string[]): Promise<AccountRecord[]>;
   /** What a member chose the last time they were linked here, undefined if never. */
   lastChoice(channelId: string, membershipId: string): Promise<NotifyChoice | undefined>;
+  /** How often a member asked for a code here since then, and typed a wrong one, over all their links: whoever starts again gets no more tries. `lastCodeAt`: when the last code went out. */
+  triesToLink(channelId: string, membershipId: string, since: Date): Promise<{ count: number; lastCodeAt: Date | null }>;
   saveAccount(account: AccountRecord): Promise<void>;
   /** Ends the person's present link and makes the pending one the link. "taken": the outside account is linked to somebody else. */
   link(pendingId: string, found: { externalId: string; address: Address | null; label: string }, now: Date): Promise<"linked" | "taken" | "gone">;

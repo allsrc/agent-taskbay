@@ -1,7 +1,8 @@
 import type { MikroORM } from "@mikro-orm/core";
 import { loadAuthConfig } from "../adapters/auth/config";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
-import { AccessGrantEntity, AgentCredentialEntity, MembershipEntity, TeamEntity, TeamMembershipEntity, UserEntity } from "../adapters/db/entities";
+import { DatabaseChannelRepository } from "../adapters/db/channel-repository";
+import { AccessGrantEntity, AgentCredentialEntity, ChannelAccountEntity, ChannelEntity, MembershipEntity, TeamEntity, TeamMembershipEntity, UserEntity } from "../adapters/db/entities";
 import { DatabaseGrantRepository } from "../adapters/db/grant-repository";
 import { withJobEntityManager } from "../adapters/db/orm";
 import { DatabasePeopleRepository, DatabaseTeamRepository, lockOrganization } from "../adapters/db/people-repository";
@@ -22,7 +23,7 @@ function unitOfWork({ orm }: Options): AccessAdministrationUnitOfWork {
     // Read after the lock, so an administrator who was demoted a moment ago no longer counts as one.
     const { actor: current } = await accessFor(tx, actor);
     return work({ actor: current, administrators, people: new DatabasePeopleRepository(tx), teams: new DatabaseTeamRepository(tx),
-      grants: new DatabaseGrantRepository(tx), audit: new DatabaseAuditLog(tx) });
+      grants: new DatabaseGrantRepository(tx), audit: new DatabaseAuditLog(tx), channels: new DatabaseChannelRepository(tx) });
   }), orm) };
 }
 
@@ -52,12 +53,16 @@ export async function readAccessAdministration(actor: PersonActor, { orm }: Opti
     const auth = loadAuthConfig();
     const grants = await em.find(AccessGrantEntity, { organizationId });
     const credentials = await em.find(AgentCredentialEntity, { organizationId }, { fields: ["agentId", "kind", "enabled", "updatedAt"] });
+    const channels = new Map((await em.find(ChannelEntity, { organizationId }, { fields: ["kind"] })).map(({ id, kind }) => [id, kind]));
+    const links = channels.size ? await em.find(ChannelAccountEntity, { organizationId, state: "linked" }, { orderBy: { createdAt: "asc", id: "asc" } }) : [];
     const teamMembers = teams.length ? await em.find(TeamMembershipEntity, { teamId: { $in: teams.map((team) => team.id) } }) : [];
     return {
       organizationId, identity: { mode: auth.mode, issuer: auth.mode === "oidc" ? auth.issuer : null, selfMembershipId: current.membershipId },
       inactiveMemberships: people(false), memberships: people(true),
       teams: teams.map(({ id, name, enabled }) => ({ id, name, enabled })),
       teamMembers: teamMembers.map(({ id, teamId, membershipId }) => ({ id, teamId, membershipId })),
+      // Accounts outside Taskbay that people linked themselves. An administrator can end a link, and never make one.
+      links: links.map(({ id, membershipId, channelId, label, externalId }) => ({ id, membershipId, channel: channels.get(channelId)!, label: label ?? externalId! })),
       grants: grants.map(({ id, agentId, skillId, subjectType, subjectId, permission, enabled }) => ({ id, agentId, skillId, subjectType, subjectId, permission, enabled })),
       credentials: credentials.map(({ agentId, kind, enabled, updatedAt }) => ({ agentId, kind, enabled, updatedAt })),
     };

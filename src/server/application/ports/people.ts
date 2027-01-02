@@ -1,5 +1,6 @@
 import type { Actor } from "./actor";
 import type { AuditLog } from "./audit-log";
+import type { ChannelRepository } from "./channels";
 import type { OrganizationRole } from "./identity";
 import type { AccessGrant } from "./security";
 
@@ -55,6 +56,8 @@ export interface AccessAdministrationPorts {
   /** Memberships that can administer the organization: enabled, with the role `admin` and an enabled account. */
   administrators: readonly string[];
   people: PeopleRepository; teams: TeamRepository; grants: GrantRepository; audit: AuditLog;
+  /** For the links of somebody who leaves. */
+  channels: ChannelRepository;
 }
 /** Runs one change in a transaction that locks the organization, so changes to one organization follow each other. */
 export interface AccessAdministrationUnitOfWork {

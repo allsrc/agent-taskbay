@@ -16,7 +16,7 @@ const view: SecurityView = {
     { id: "g5", subjectType: "membership", subjectId: "m2", agentId: "a5", skillId: null, permission: "read", enabled: true },
     { id: "g6", subjectType: "organization", subjectId: "org", agentId: "a6", skillId: null, permission: "read", enabled: false },
   ],
-  credentials: [{ agentId: "a1", kind: "bearer", enabled: true, updatedAt: "" }, { agentId: "a2", kind: "bearer", enabled: false, updatedAt: "" }],
+  credentials: [{ agentId: "a1", kind: "bearer", enabled: true, updatedAt: "" }, { agentId: "a2", kind: "bearer", enabled: false, updatedAt: "" }], links: [],
 };
 
 describe("admin access reading", () => {

@@ -20,6 +20,10 @@ export const pressRateLimit = (channelId: string, externalId: string, orm?: Mikr
 export const linkCodeRateLimit = (channelId: string, externalId: string, orm?: MikroORM) =>
   withRequestEntityManager((em) => takeRateLimit(em, `code:${channelId}:${short(externalId)}`, 3, undefined, 3_600_000), orm);
 
+/** One test message a minute for each link, by its own person. */
+export const linkTestRateLimit = (membershipId: string, accountId: string, orm?: MikroORM) =>
+  withRequestEntityManager((em) => takeRateLimit(em, `link-test:${membershipId}:${accountId}`, 1), orm);
+
 /** One budget per entry point for callers that have no identity yet. */
 export async function publicSecurityRateLimit(scope: "login" | "callback" | "webhook" | "extended-card") {
   return withRequestEntityManager((em) => takeRateLimit(em, `public:${scope}`, scope === "webhook" ? 1200 : scope === "extended-card" ? 30 : 240));

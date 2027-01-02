@@ -387,7 +387,9 @@ Anyone who can read a task can see that task's trail through **View the full tra
 
 ## Settings
 
-**Settings** holds only your own defaults. Organization-wide settings are under [Administration](#administration-administrators-only).
+**Settings** holds only your own choices. Organization-wide settings are under [Administration](#administration-administrators-only).
+
+**Notifications** is there when the operator allows Slack or email. You link your own account or address with a code, choose what you get there, and set quiet hours. These choices are stored on the server, so they hold in every browser. See [Get them in Slack or by email](notifications.md#get-them-in-slack-or-by-email).
 
 **Request defaults** and **Extensions** are stored in your browser's local storage (key `agent-taskbay.settings`). They apply only to chats you open in this browser. They are not saved on the server, not shared with other people, and not recorded in the audit trail. Every role can change them. Push from agents into Taskbay is not a personal setting: an administrator sets it on the server; see [Receive push callbacks from agents](agent-push-callbacks.md).
 
@@ -407,7 +409,7 @@ Administrators also see a link to **Administration** at the bottom of the page.
 | Page | What an administrator can do |
 | --- | --- |
 | **Overview** | See the number of people, enabled teams, grants in effect and agents, each leading to its page, and what each role means. |
-| **People** | See everyone with their role, their teams and the agents they can reach, and why (through everyone, a team or a direct grant; more than four fold behind **Show all**). With OIDC sign-in you can also **Add person** (name, their ID at the sign-in provider, role), change a role (the page asks first), **Deactivate** (they are signed out now; history stays) and **Reactivate**. You cannot add, change or deactivate yourself, and nobody can take away the last administrator who can sign in. In local development mode there is only the built-in administrator, so the page says so and offers no controls. See [Sign in and roles](sign-in-and-roles.md). |
+| **People** | See everyone with their role, their teams and the agents they can reach, and why (through everyone, a team or a direct grant; more than four fold behind **Show all**). If somebody [linked an account in Slack or an address](notifications.md#get-them-in-slack-or-by-email), it stands there too, and you can **Remove** it. With OIDC sign-in you can also **Add person** (name, their ID at the sign-in provider, role), change a role (the page asks first), **Deactivate** (they are signed out now, and their linked accounts are removed; history stays) and **Reactivate**. You cannot add, change or deactivate yourself, and nobody can take away the last administrator who can sign in. In local development mode there is only the built-in administrator, so the page says so and offers no controls. See [Sign in and roles](sign-in-and-roles.md). |
 | **Teams** | **Create team**, **Add** or remove a member (the page asks first), **Disable** a team, and **Enable** it again from the list of disabled teams. See [Give people access to agents and skills](teams-and-grants.md). |
 | **Agent access** | **Grant access** (to everyone, a person or a team, for a whole agent or one skill, with Read or Read and operate), **Revoke** a grant (the page asks first), see which grants are paused and why, and see whether each agent has a credential and its kind ("configured", "revoked" or "none"). Secrets are set with a CLI on the server and never shown. See [Agent credentials](agent-credentials.md). |
 | **Policies** | **Escalation**: add a rule (**Applies to**, **Escalate to**, **Save rule**) and **Turn off** or **Turn on** a rule; see [Approvals and ownership](approvals-and-ownership.md#escalation). |

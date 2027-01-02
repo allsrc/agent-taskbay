@@ -6,6 +6,7 @@ import type { Route } from "next";
 import { ArrowRight, ShieldCheck, Trash2 } from "lucide-react";
 import { InfoCard } from "@/components/a2a/primitives";
 import { Page } from "@/components/console/page";
+import { NotificationSettings } from "@/components/settings/notifications/notification-settings";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -36,9 +37,11 @@ export default function SettingsPage() {
     <Page
       title="Settings"
       size="default"
-      description="Your own defaults for the requests you send. They are saved in this browser and affect only you."
+      description="Your own choices. They affect only you."
     >
-      <section className="space-y-4">
+      <NotificationSettings />
+      <section className="space-y-4" aria-label="Requests you send">
+        <p className="text-sm text-muted-foreground">Defaults for the requests you send. They are saved in this browser.</p>
         <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
           <InfoCard label="Request defaults">
             <p className="mb-3 text-xs text-muted-foreground">The kinds of answer you accept, used when an agent&apos;s card does not declare its own (<span className="font-mono">acceptedOutputModes</span>).</p>

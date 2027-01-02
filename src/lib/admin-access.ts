@@ -1,3 +1,5 @@
+import type { ChannelKind } from "@/shared/channel-types";
+
 /** Shapes returned by `GET /api/admin/security`, and the pure reading of them the Admin screens share. */
 export interface SecurityView {
   organizationId: string;
@@ -10,6 +12,8 @@ export interface SecurityView {
   teamMembers: Array<{ id: string; teamId: string; membershipId: string }>;
   grants: Array<{ id: string; subjectType: string; subjectId: string; agentId: string; skillId: string | null; permission: string; enabled: boolean }>;
   credentials: Array<{ agentId: string; kind: string; enabled: boolean; updatedAt: string }>;
+  /** Accounts in Slack and the like, and addresses, that people linked themselves. */
+  links: Array<{ id: string; membershipId: string; channel: ChannelKind; label: string }>;
 }
 
 export type Grant = SecurityView["grants"][number];

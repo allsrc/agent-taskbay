@@ -119,6 +119,20 @@ A disabled team keeps its people and grants and is listed under **Disabled teams
 
 Revocation applies to the person's next request. A revoked grant is disabled, not deleted, and the change is audited as `access.revoked`. Work Taskbay has already accepted into the worker continues.
 
+## When somebody leaves
+
+Deactivate them under **Administration → People**. From that moment:
+
+- they are signed out and cannot sign in, and their grants and teams do not count;
+- their links to Slack and to an email address end, so they get no more messages, and a button they press in Slack does nothing. Approvals that are already in Slack lose their text and buttons as soon as a worker has updated them;
+- messages that they sent and that still wait are not sent to the agent.
+
+Do it also when your sign-in provider has blocked them. Until you do, somebody who can no longer sign in may still decide in Slack for up to 14 days after their last sign-in.
+
+If they come back, **Reactivate** gives them their role, teams and grants again. Their links do not come back: they link their account again in **Settings**.
+
+To end only a link, choose **Remove** beside it under **People**. The person can link the account again.
+
 ## When it fails
 
 Errors from **Administration** appear as a red message above the forms.

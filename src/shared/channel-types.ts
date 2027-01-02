@@ -74,8 +74,14 @@ export interface MyChannelView {
   how: "code_from_us" | "code_to_bot" | "connect";
   /** What an address has to end in. Empty where no address is typed. */
   domains: string[];
+  /** False while the channel is off, checked or broken, or its platform does not answer: then nothing is sent, and nobody can link. */
+  working: boolean;
 }
-export interface MyNotificationSettingsView { channels: MyChannelView[]; quietHours: QuietHours | null }
+export interface MyNotificationSettingsView {
+  /** The operator opened a way to reach people outside Taskbay. Without one there is nothing to choose. */
+  anyAllowed: boolean;
+  channels: MyChannelView[]; quietHours: QuietHours | null;
+}
 
 // ---- an approval, and the agent page
 
