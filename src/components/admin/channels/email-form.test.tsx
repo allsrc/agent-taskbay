@@ -59,6 +59,10 @@ describe("the email form", () => {
     await fill("Password", "a password"); await submit();
     expect(saved).toMatchObject([{ secret: { password: "a password" } }]);
   });
+  it("asks for the password of a setup that was not finished, as the first time", async () => {
+    await show({ ...stored, state: "off", hasSecret: false }); await submit();
+    expect([saved, help("Password")]).toEqual([[], "Stored encrypted, and never shown again."]);
+  });
   it("asks for no password without a user name", async () => {
     await show(nothing);
     expect(field("Password")).toBeNull();

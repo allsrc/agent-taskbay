@@ -4,6 +4,7 @@ import type { SMTPServerOptions } from "smtp-server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Failed, Notice, OpenChannel } from "../../application/ports/channels";
 import type { Json } from "../../domain/channel-model";
+import { channelAdapters } from "../../runtime/channels/wiring";
 import { emailAdapter } from "./adapter";
 import { certificateFor, readMail, refuse, startMailServer } from "./mail-server.test.support";
 import { failureOf, login, send, smtpOptions } from "./smtp";
@@ -156,6 +157,10 @@ describe("the login", () => {
 });
 
 describe("the mail", () => {
+  it("can leave only where the operator allowed a mail server", () => {
+    const adapters = (emailHosts: string[]) => channelAdapters({ webhook: true, slack: false, teams: false, emailHosts, testOrigin: null });
+    expect([adapters([]).email, adapters([HOST]).email?.kind]).toEqual([undefined, "email"]);
+  });
   it("leaves no faster than every provider allows, and is given up before a worker loses its turn", () => {
     expect(emailAdapter({ testOrigin: null })).toMatchObject({ kind: "email", noticesPerMessage: 20, pace: { postMs: MINUTE / 25 } });
     const { greetingTimeout, connectionTimeout, socketTimeout } = smtpOptions(channel(), null), times = [greetingTimeout!, connectionTimeout!, socketTimeout!, 180_000 - 15_000];
