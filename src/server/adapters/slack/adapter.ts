@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { SLACK_SCOPES } from "../../../shared/slack-app";
 import { cut, storable } from "../../../shared/storable";
-import { InboundRefused, type ChannelAdapter, type Failed, type OpenChannel, type Sent } from "../../application/ports/channels";
+import { InboundRefused, type Changed, type ChannelAdapter, type Failed, type OpenChannel, type Sent } from "../../application/ports/channels";
 import type { MessageRef } from "../../domain/channel-model";
 import { cardMessage, noticeMessage, shows, type Message } from "./card";
 import { LOGIN_REFUSED, slackClient, type Answer, type Call } from "./client";
@@ -61,10 +61,12 @@ export function slackAdapter(testOrigin: string | null = null): ChannelAdapter {
     return answer.kind === "ok" ? sent(answer) : answer;
   };
   const sent = ({ data }: Answer): Sent => { const { data: posted } = POSTED.safeParse(data); return posted ? { kind: "sent", message: { conversation: posted.channel, message: posted.ts } } : UNCLEAR; };
-  const update = async (channel: OpenChannel, ref: MessageRef, message: Message, signal: AbortSignal): Promise<Sent> => {
+  const update = async (channel: OpenChannel, ref: MessageRef, message: Message, signal: AbortSignal): Promise<Changed> => {
     // Both the line and the blocks: what is left out stays as it was, and so would the buttons.
     const answer = await call(channel, "chat.update", { channel: ref.conversation, ts: ref.message, ...message, parse: "none" }, signal);
-    return answer.kind === "ok" ? { kind: "sent", message: ref } : answer;
+    if (answer.kind === "ok") return { kind: "sent", message: ref };
+    // Whatever became of the conversation or the person, this message cannot be reached any more. Only a new one tells where they are now.
+    return answer.kind === "moved" || answer.kind === "unreachable" ? { kind: "refused", code: "message_gone" } : answer;
   };
   return {
     kind: "slack", noticesPerMessage: 1,

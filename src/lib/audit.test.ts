@@ -100,7 +100,8 @@ describe("audit descriptions", () => {
     expect(say("task.send.accepted", heldBack), "the agent never saw it, so it did not refuse it").toBe("Alice sent a message to Deployer (held back)");
     expect(say("task.send.accepted", { ...heldBack, decisionId: "d" })).toBe("Text sent to Deployer by Alice's approval (held back)");
     expect(say("task.send.held", { ...heldBack, decisionId: "d", senderUserId: "u-alice" }, bySystem), "who approved a text did not write it")
-      .toBe("Taskbay held back the text for Deployer that Alice approved: an approval opened first");
+      .toBe("Taskbay held back the text for Deployer that Alice approved: something else was asked first");
+    expect(describeAs({ ...bySystem, kind: "task.send.held", data: { ...heldBack, decisionId: "d", senderUserId: "u-alice" } }).facts[0]).toEqual(["Delivery", "Held back by Taskbay: something else was asked first"]);
     expect(describeAs({ kind: "task.send.accepted", data: { delivery: "rejected", errorKind: "task_not_found" } }).facts).toEqual([["Delivery", "Refused by the agent (task not found)"]]);
   });
   it("has a sentence for every action, also when the entry holds nothing else", () => {

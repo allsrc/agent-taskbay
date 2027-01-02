@@ -23,7 +23,7 @@ it("names approvals that share a title by their task", () => {
   expect(names).toEqual(["Approval: Delete it, for “Clean up staging”", "Approval: Delete it, for “Clean up preview”"]);
 });
 it("tells everyone else why, and never offers Approve", () => {
-  for (const viewer of [{ mayDecide: false, mayReject: true, barred: "starter" as const }, { mayDecide: false, mayReject: false, barred: null }, undefined]) {
+  for (const viewer of [{ mayDecide: false, mayEdit: false, mayReject: true, barred: "starter" as const }, { mayDecide: false, mayEdit: false, mayReject: false, barred: null }, undefined]) {
     const shown = html([request("a", { viewer })]);
     expect(shown).not.toContain("Approve…"); expect(shown).not.toContain("Needs your approval"); expect(shown).toContain("Open approval");
     expect(shown).toContain(viewer?.barred ? BAR_TEXT[viewer.barred] : "Someone else must decide it.");

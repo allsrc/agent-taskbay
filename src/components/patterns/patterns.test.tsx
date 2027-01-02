@@ -93,6 +93,14 @@ describe("ResponsiveDialog", () => {
     return <><button type="button" onClick={() => setOpen(true)}>Add</button>
       <ResponsiveDialog open={open} onOpenChange={setOpen} title="Add" initialFocus={field}><a href="/help">Help</a><input ref={field} aria-label="Name" /></ResponsiveDialog></>;
   }
+  it.each([true, false])("keeps its title and its buttons out of the part that scrolls, desktop: %s", async (wide) => {
+    desktop = wide;
+    await act(async () => root.render(<ResponsiveDialog open onOpenChange={() => undefined} title="Title" footer={<button type="button">Go</button>}><p id="long">Long</p></ResponsiveDialog>));
+    const scrolls = document.getElementById("long")!.parentElement!, dialog = document.querySelector("[role=dialog]")!;
+    expect(scrolls.className).toMatch(/\bmin-h-0\b.*\boverflow-y-auto\b/);
+    expect([dialog.contains(scrolls), dialog.textContent, scrolls.textContent]).toEqual([true, expect.stringMatching(/Title.*Long.*Go/), "Long"]);
+    await act(async () => root.render(null));
+  });
   it("starts in the given field and returns the focus to the button that opened it", async () => {
     await act(async () => root.render(<Form />));
     const opener = container.querySelector("button")!; opener.focus();

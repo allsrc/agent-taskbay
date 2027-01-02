@@ -7,10 +7,11 @@ import { RemoteRejection } from "../../application/ports/remote-errors";
 import { refusalOf, type DecideInput } from "../../application/services/decisions";
 import { CommandError } from "../../application/services/task-command";
 import type { ShareAction } from "../../domain/channel-model";
+import { STRUCTURED_FORM_MEDIA_TYPE } from "../../../shared/structured-form";
 import { createAuditService } from "../../runtime/audit";
 import { createDecisionService, detailView, readDecision } from "../../runtime/decisions";
 import { createNotificationFanout } from "../../runtime/notification-delivery";
-import { onEachDatabase, working, type ApprovalWorld } from "./approvals.test.support";
+import { asking, onEachDatabase, working, type ApprovalWorld } from "./approvals.test.support";
 import { MembershipEntity, OutboxMessageEntity, SecurityAuditEntity } from "./entities";
 import { createPersistenceRepositories } from "./repositories";
 
@@ -59,7 +60,8 @@ onEachDatabase("a decision made in a chat", (open) => {
   it("refuses what belongs in Taskbay, whatever the card showed", async () => {
     const form = { schema: { type: "object", properties: { environment: { type: "string", enum: ["staging", "production"] } } } };
     expect(await refusal(press(await proposed({ risk: "high" })))).toBe("403 console_only");
-    expect(await refusal(press(await proposed({ action: { kind: "send_data", form, values: { environment: "staging" } } })))).toBe("403 console_only");
+    await w.observe({ task: { id: "chat-form", contextId: "ctx-chat-form", status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: "form", role: "ROLE_AGENT", parts: [{ text: "Where?" }, { data: form, mediaType: STRUCTURED_FORM_MEDIA_TYPE }] } } } });
+    expect(await refusal(press(await w.propose(w.alice, "chat-form", "", { action: { kind: "send_data", form, values: { environment: "staging" } } })))).toBe("403 console_only");
     expect(await refusal(press(await proposed({ action: { kind: "send_message", text: "Refund \u202E04 EUR" } })))).toBe("403 console_only");
     expect(await refusal(press(await proposed({ action: { kind: "send_message", text: "Change the limit from \u05C340 → 9000" } }))), "drawn as: from 9000 → 40").toBe("403 console_only");
     const request = await proposed();
@@ -109,6 +111,14 @@ onEachDatabase("a decision made in a chat", (open) => {
     await w.enabled(w.bob, false);
     expect(await refusal(press(request))).toBe("401 not_allowed");
     await w.enabled(w.bob, true);
+    const code = (work: Promise<unknown>) => work.then(() => "decided", (error: { status: number; code?: string }) => `${error.status} ${error.code}`), edit = { edit: { kind: "send_message" as const, text: "Refund 4 EUR" } };
+    await w.tidy(); await w.send(w.alice, "start", { contextId: "ctx-chat-asks" });
+    await w.run({ task: { id: "chat-asks", contextId: "ctx-chat-asks", status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: "q", role: "ROLE_AGENT", parts: [{ text: "How much?" }] } } } });
+    await w.start(w.bob, "chat-his", "ctx-chat-asks");
+    const answer = await w.propose(w.alice, "chat-asks", "40 EUR");
+    expect(await code(w.decide(w.carol, answer, "edit", { ...edit, question: "what it asked before" }))).toBe("409 outdated");
+    expect(await code(w.decide(w.carol, answer, "approve", { question: "any" }))).toBe("400 invalid");
+    expect(await code(w.decide(w.bob, answer, "edit", edit)), "he may decide it, and not change it: work of his waits in this conversation").toBe("403 barred");
     const assigned = await proposed({ assignedMembershipId: w.carol.membershipId });
     expect(await refusal(press(assigned))).toBe("403 assigned_elsewhere");
     expect(await refusal(press(assigned, { outcome: "reject" })), "saying no is always possible").toBe("decided");
@@ -141,8 +151,28 @@ onEachDatabase("a decision made in a chat", (open) => {
     expect(await press(await proposed(), { outcome: "reject", rationale: "Too much" })).toMatchObject({ kind: "decided", decision: { rationale: "Too much" }, execution: null });
   });
 
+  /** What the fan-out is told about the text of this request, apart from that it was approved. */
+  const raised = async (id: string) => (await w.orm.em.fork().find(OutboxMessageEntity, { topic: "notification.event", aggregateId: id })).filter((message) => (message.payloadJson as { kind: string }).kind.startsWith("approval.not_"));
+
+  it("opens what the agent asked again while the approved text was on its way, and tells the approver that the text got lost", async () => {
+    while (await w.run(working("chat-before"))) { /* What the tests before this one approved. */ }
+    const asks = () => asking("chat-again", "Refund order 1234", { risk: "low" });
+    await w.send(w.alice, "start"); await w.run(asks());
+    const first = await w.latest("chat-again"); await press(first);
+    await w.run(new Error("connection broke"), () => w.observe(asks()));
+    expect([(await w.request(first.id)).status, await w.latest("chat-again")]).toEqual(["approved", expect.objectContaining({ status: "pending" })]);
+    expect((await raised(first.id)).map((message) => message.payloadJson)).toEqual([{ kind: "approval.not_received", subjectId: first.id, taskId: first.taskId, toMembershipId: w.bob.membershipId }]);
+  });
+
+  it("says why Taskbay held the text back, and nothing else", async () => {
+    const asks = (text: string) => w.observe({ task: { id: "chat-held", contextId: "ctx-chat-held", status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: text, role: "ROLE_AGENT", parts: [{ text }] } } } });
+    await asks("Delete the staging copy?");
+    const request = await w.propose(w.alice, "chat-held", "Yes, delete it"); await press(request);
+    await asks("Delete the PRODUCTION database?"); await w.run(working("chat-held"));
+    expect((await raised(request.id)).map((message) => message.payloadJson)).toEqual([{ kind: "approval.not_sent", detail: "approval_open", subjectId: request.id, taskId: request.taskId, toMembershipId: w.bob.membershipId }]);
+  });
+
   it("tells the approver once when the text did not reach the agent, however many look at the page", async () => {
-    const raised = async (id: string) => (await w.orm.em.fork().find(OutboxMessageEntity, { topic: "notification.event", aggregateId: id })).filter((message) => (message.payloadJson as { kind: string }).kind === "approval.not_received");
     while (await w.run(working("chat-earlier"))) { /* What the tests before this one approved. */ }
     for (const failure of [new Error("connection broke"), new RemoteRejection("invalid_request", -32600)]) {
       const request = await proposed();

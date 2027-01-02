@@ -11,13 +11,14 @@ import { personActor, type Surface } from "../../application/ports/actor";
 import type { ChannelPorts, ChannelUnitOfWork } from "../../application/ports/channels";
 import type { DecisionPorts } from "../../application/ports/decisions";
 import { loadDecisionDetail } from "../../application/services/decisions";
+import { shownQuestion } from "../../application/services/shown-question";
 import { unansweredId } from "../../application/services/event-identity";
 import { enqueueNotificationEvent } from "../../application/services/notification-fanout";
 import type { CardFacts } from "../../domain/card-view";
-import { PRESSES_COUNT, SIGN_IN_TEXT, signInTooOld, type DeliveryRecord, type PersonalChannelKind } from "../../domain/channel-model";
+import { PRESSES_COUNT, SIGN_IN_TEXT, sharesText, signInTooOld, type DeliveryRecord, type PersonalChannelKind } from "../../domain/channel-model";
 import { executionStatus, type DecisionRequestRecord } from "../../domain/decision-model";
 import { asksToAct, notificationResolved } from "../../domain/notification-model";
-import { BAR_TEXT } from "../../../shared/bar-text";
+import { barText, stuckText } from "../../../shared/bar-text";
 import { accessFor } from "../access";
 import { decisionPorts, standings } from "../decisions";
 import { sharedPorts } from "../shared-ports";
@@ -45,10 +46,12 @@ export function channelPorts(em: EntityManager): ChannelPorts {
     return { channel, reader: actor && access && { actor, ports: decisionPorts(em, access), shared: sharedPorts(em, access) } };
   };
   type Reader = NonNullable<NonNullable<Awaited<ReturnType<typeof open>>>["reader"]>;
-  /** Why this person may not decide it in a chat, in one sentence. The first that applies, by the rule that the approval page uses too. */
-  const whyNot = async ({ actor, ports }: Reader, request: DecisionRequestRecord, signedInAt: Awaited<ReturnType<DecisionPorts["chat"]>>["signedInAt"], now: Date) => {
-    const standing = (await standings(ports, [request])).of(request);
-    if (standing.barred) return BAR_TEXT[standing.barred];
+  /** Why this person may not decide it in a chat. The first that applies, by the rule that the approval page uses too, and in its words. */
+  const whyNot = async ({ actor, ports }: Reader, request: DecisionRequestRecord, { agent, signedInAt }: Awaited<ReturnType<DecisionPorts["chat"]>>, now: Date) => {
+    const { barred, assignedTo, ...standing } = (await standings(ports, [request])).of(request);
+    const stuck = { ...standing, ...(assignedTo ? { assignedTo: sharesText(agent.shareAction) ? assignedTo : "someone" } : {}) };
+    if (barred) return barText({ ...stuck, barred });
+    if (standing.nobodyLeft) return stuckText(stuck);
     if (standing.mayDecide) return signInTooOld(signedInAt, now) ? SIGN_IN_TEXT : null;
     return request.assignedMembershipId && request.assignedMembershipId !== actor.membershipId && actor.role !== "admin" ? "This is assigned to someone else." : "You can read this, but not decide it.";
   };
@@ -67,16 +70,16 @@ export function channelPorts(em: EntityManager): ChannelPorts {
       const revision = detail?.revisions.find((candidate) => candidate.number === delivery.revision);
       if (!found || !detail || !revision) return undefined;
       const { request, decisions, executions } = detail, { channel, reader } = found;
-      const facts: CardFacts = { clickKey: delivery.clickKey, revision: revision.number, edition: delivery.wanted, request, action: revision.action, agent: { name: "", shareAction: "never" },
+      const facts: CardFacts = { clickKey: delivery.clickKey, revision: revision.number, edition: delivery.wanted, request, action: revision.action, agent: { name: "", shareAction: "never" }, question: null,
         person: null, decided: null, delivery: null, askedBefore: null, requestedBy: null, writtenBy: null, reply: delivery.reply as CardFacts["reply"], channel: { takesPresses: PRESSES_COUNT.has(channel.state), heard: channel.heardAt !== null } };
       if (!reader?.ports.canRead(request.agentId, request.skillId)) return facts;
-      const { agent, signedInAt } = await reader.ports.chat(request.organizationId, request.agentId, reader.actor.membershipId);
+      const chat = await reader.ports.chat(request.organizationId, request.agentId, reader.actor.membershipId);
       // Handing it to somebody settles nothing, and an older "send it back" is not why a request ran out.
       const settled = ["approved", "rejected", "changes_requested"].includes(request.status) ? decisions.filter((decision) => decision.outcome !== "delegate").at(-1) : undefined;
       const sent = executions.at(-1), command = sent && await reader.ports.commands.findById(sent.organizationId, sent.commandId);
       const people = await reader.shared.names(request.organizationId, [request.requesterUserId, revision.authorUserId].filter((id) => id !== null), []);
       const name = (userId: string | null) => userId && (people[userId] ?? "Unknown user");
-      return { ...facts, agent, person: { why: await whyNot(reader, request, signedInAt, now) }, requestedBy: name(request.requesterUserId), writtenBy: name(revision.authorUserId),
+      return { ...facts, agent: chat.agent, question: await shownQuestion(reader.ports.questions, request, revision, now) ?? null, person: { why: await whyNot(reader, request, chat, now) }, requestedBy: name(request.requesterUserId), writtenBy: name(revision.authorUserId),
         decided: settled ? { outcome: settled.outcome, by: await reader.shared.displayName(request.organizationId, settled.reviewerMembershipId) } : null,
         // From the message itself: the stored execution follows it only when somebody looks at the approval.
         delivery: command ? executionStatus(command.status) : null };

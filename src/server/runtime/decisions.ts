@@ -12,15 +12,16 @@ import { AuthorizationError } from "../application/ports/identity";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { AcceptCommandService } from "../application/services/accept-command";
-import { barFor, loadInvolvement, reviewerStanding, sendBlock } from "../application/services/approval-gate";
+import { barFor, loadEditBlocks, loadInvolvement, loadStuck, reviewerStanding, sendBlock } from "../application/services/approval-gate";
 import { SystemAccess, personAccess } from "../application/services/access-policy";
 import { accessFor } from "./access";
 import { understoodExtensions } from "./agent-extensions";
 import { developmentSignIn, selfReviewAllowed } from "./approval-policy";
 import { artifactStore } from "./artifact-store";
+import { shownQuestion } from "../application/services/shown-question";
 import { DecisionError, DecisionService, loadDecisionDetail, withRejection } from "../application/services/decisions";
 import type { DecisionPorts, DecisionUnitOfWork } from "../application/ports/decisions";
-import type { ProposedAction, DecisionExecutionRecord, DecisionRecord, DecisionRequestRecord, DecisionRevisionRecord } from "../domain/decision-model";
+import { openRequest, type ProposedAction, type DecisionExecutionRecord, type DecisionRecord, type DecisionRequestRecord, type DecisionRevisionRecord } from "../domain/decision-model";
 import { barReason, involvement } from "../domain/review-rule";
 import type { ArtifactStore } from "../application/ports/artifact-store";
 import type { JsonValue } from "../domain/persistence-model";
@@ -43,7 +44,7 @@ export const openDecisionSchema = z.object({
 }).strict();
 export const reviseDecisionSchema = z.object({ action: actionSchema, expectedRevision: z.number().int().min(1) }).strict();
 export const decideSchema = z.object({ outcome, rationale: z.string().max(4000).default(""), expectedRevision: z.number().int().min(1),
-  edit: actionSchema.optional(), delegateMembershipId: uuid.optional() }).strict();
+  edit: actionSchema.optional(), question: z.string().min(1).max(255).optional(), delegateMembershipId: uuid.optional() }).strict();
 
 /** The schema already bounds the action; this only narrows the parsed JSON for the domain type. */
 export const toAction = (action: z.infer<typeof actionSchema>): ProposedAction => action.kind === "send_data"
@@ -66,20 +67,23 @@ export function decisionPorts(em: EntityManagerLike, access: Access, store: Arti
   const shared = sharedPorts(em, access);
   const audit = new DatabaseAuditLog(em);
   const gate = new DatabaseApprovalGate(em);
+  const facts = createPersistenceRepositories(em, FACTS);
+  const operators: DecisionPorts["operators"] = (organizationId, { agentId, skillId }, only) => eligibleMembers(em, organizationId, { agentId, skillId }, "operate", only);
   return {
     actor: access.actor, decisions: new MikroOrmDecisionRepository(em), tasks: repositories.tasks, commands: repositories.commands,
-    facts: { task: (organizationId, id) => createPersistenceRepositories(em, FACTS).tasks.findById(organizationId, id, false) },
+    facts: { task: (organizationId, id) => facts.tasks.findById(organizationId, id, false) }, questions: facts,
     requireOperate: (agentId, skillId) => access.require(agentId, "operate", skillId), canRead: (agentId, skillId) => access.allows(agentId, "read", skillId),
     mayOperate: (agentId, skillId) => access.allows(agentId, "operate", skillId),
-    operators: (organizationId, { agentId, skillId }, only) => eligibleMembers(em, organizationId, { agentId, skillId }, "operate", only), gate,
+    operators, gate,
+    nameOf: async (organizationId, id) => (await shared.names(organizationId, [], [id]))[id],
     chat: async (organizationId, agentId, membershipId) => {
       const agent = await repositories.agents.findById(organizationId, agentId);
       return { agent: { name: await shared.agentName(organizationId, agentId), shareAction: (agent?.enabled ? agent.shareAction : undefined) ?? "never" },
         signedInAt: developmentSignIn() ? "development" : (await em.findOne(MembershipEntity, { id: membershipId, organizationId }, { refresh: true }))?.signedInAt ?? null };
     },
     freshen: shared.freshen, notify: shared.notify, audit,
-    acceptCommand: (input) => new AcceptCommandService({ store, understoodExtensions: understoodExtensions() }).acceptWithin(
-      { ...repositories, access: personAccess(access), audit, gate },
+    acceptCommand: (input) => new AcceptCommandService({ store, understoodExtensions: understoodExtensions(), selfReview: selfReviewAllowed() }).acceptWithin(
+      { ...repositories, access: personAccess(access), audit, gate, operators },
       { agentId: input.agentId, tenant: input.tenant, action: "send", skillId: input.skillId ?? undefined, ...(input.parts ? { parts: input.parts } : { text: input.text }),
         taskId: input.taskRemoteId, contextId: input.contextId || undefined, messageId: input.messageId,
         // The approved revision's identity travels with the message so a cooperating agent can verify what it was approved to do.
@@ -127,14 +131,21 @@ export const executionView = (execution: DecisionExecutionRecord) => ({ id: exec
   status: execution.status, observedTaskState: execution.observedTaskState, observedAt: execution.observedAt?.toISOString() ?? null,
   error: execution.lastError, updatedAt: execution.updatedAt.toISOString() });
 
-/** What the person these ports are bound to may do with each request of their own organization, and who caused the work. Two queries for a whole page. */
-export async function standings({ actor, gate, decisions, mayOperate }: DecisionPorts, requests: readonly DecisionRequestRecord[]) {
+/** What the person these ports are bound to may do with each request of their own organization, and who caused the work. The number of queries does not grow with the page. */
+export async function standings({ actor, gate, decisions, mayOperate, operators, nameOf }: DecisionPorts, requests: readonly DecisionRequestRecord[]) {
   // An administrator needs no grant, so nothing below would notice a request of another organization.
   if (actor.kind !== "person" || requests.some((request) => request.organizationId !== actor.organizationId)) throw new AuthorizationError();
-  const involved = await loadInvolvement({ gate, requests: decisions }, actor.organizationId, requests);
+  const { organizationId } = actor;
+  const involved = await loadInvolvement({ gate, requests: decisions }, organizationId, requests);
   const selfReview = selfReviewAllowed(), now = new Date();
-  return { contributors: involved.contributors, of: (request: DecisionRequestRecord) => reviewerStanding(request,
-    { actor, now, selfReview, mayOperate: mayOperate(request.agentId, request.skillId), part: involved.part(request, actor.userId) }) };
+  const pending = [...new Set(requests.filter((request) => request.status === "pending").map((request) => request.taskId))];
+  const notEditable = selfReview ? undefined : await loadEditBlocks(gate, organizationId, pending, actor.userId, now);
+  const standing = (request: DecisionRequestRecord) => reviewerStanding(request, { actor, now, selfReview, mayOperate: mayOperate(request.agentId, request.skillId),
+    part: involved.part(request, actor.userId), likely: involved.likely(request.taskId, actor.userId), editable: !notEditable?.has(request.taskId) });
+  // Where this person may not decide, somebody else should be able to.
+  const waiting = requests.filter((request) => openRequest(request, now) && !standing(request).mayDecide);
+  const stuck = await loadStuck({ operators, nameOf }, organizationId, waiting, involved, selfReview);
+  return { contributors: involved.contributors, of: (request: DecisionRequestRecord): ReviewerStanding => ({ ...standing(request), ...stuck.get(request.id) }) };
 }
 
 /** Visibility mirrors task access: administrators see all, others need a read grant for the request's agent/skill. With `taskId`, each says what the person may do. */
@@ -163,7 +174,7 @@ export async function readConversationApprovals(actor: PersonActor, taskId: stri
     const task = await ports.tasks.findById(actor.organizationId, taskId);
     if (!task) return undefined;
     const target = { taskId: task.remoteTaskId ?? null, contextId: task.remoteContextId ?? null, referenceTaskIds: [] };
-    const block = await sendBlock({ gate: ports.gate, access }, selfReviewAllowed(), task.agentId, target, new Date());
+    const block = await sendBlock({ ...ports, access }, selfReviewAllowed(), task.agentId, target, new Date());
     const open = block?.kind === "approval_open" ? await ports.decisions.listRequests(actor.organizationId, { ids: block.requests.map((request) => request.id) }, 100) : [];
     const context = await contextFor(em, actor.organizationId, open);
     const viewer = await standings(ports, open);
@@ -179,9 +190,9 @@ export async function readDecision(actor: PersonActor, id: string, options: { or
     if (!found || !ports.canRead(found.request.agentId, found.request.skillId)) return undefined;
     const viewer = await standings(ports, [found.request]);
     const contributors = viewer.contributors(found.request.taskId);
-    const startedByUserId = contributors.find((contributor) => contributor.started)?.userId ?? null;
-    const task = await ports.facts.task(actor.organizationId, found.request.taskId);
-    return { ...found, viewer: viewer.of(found.request), origin: { startedByUserId, outside: !contributors.length && task?.origin === "discovered" } };
+    const starter = contributors.find((contributor) => contributor.started);
+    const task = await ports.facts.task(actor.organizationId, found.request.taskId), written = found.revisions.find((revision) => revision.number === found.request.currentRevision);
+    return { ...found, viewer: viewer.of(found.request), question: written && await shownQuestion(ports.questions, found.request, written, new Date()), origin: { startedByUserId: starter?.userId ?? null, ...(starter?.likely ? { likely: true } : {}), outside: !contributors.length && task?.origin === "discovered" } };
   });
   const detail = await load();
   if (!detail) return undefined;
@@ -220,17 +231,16 @@ async function peopleFor(detail: { origin: { startedByUserId: string | null }; r
 
 /**
  * Enabled operator-capable members who could review this task's agent/skill, for assignment and delegation, with the reason someone may
- * not. It is about the request that is open on the task, or else about one that the person asking would open.
+ * not. It is about the request that is open on the task, or else, and with `forProposal` always, about one that the person asking would open.
  */
-export async function listEligibleReviewers(actor: PersonActor, taskId: string, options: { orm?: MikroORM } = {}): Promise<ReviewerOption[] | undefined> {
+export async function listEligibleReviewers(actor: PersonActor, taskId: string, options: { orm?: MikroORM; forProposal?: boolean } = {}): Promise<ReviewerOption[] | undefined> {
   if (!UUID.test(taskId)) return undefined;
   return withJobEntityManager(async (em) => {
     const p = decisionPorts(em, await accessFor(em, actor));
     const task = await p.tasks.findById(actor.organizationId, taskId);
     if (!task) return undefined;
     const now = new Date(), selfReview = selfReviewAllowed();
-    const open = (await p.decisions.listRequests(actor.organizationId, { taskId: task.id }, 20))
-      .find((request) => ["pending", "changes_requested"].includes(request.status) && request.expiresAt > now);
+    const open = options.forProposal ? undefined : (await p.decisions.listRequests(actor.organizationId, { taskId: task.id }, 20)).find((request) => openRequest(request, now));
     const involved = open && await loadInvolvement({ gate: p.gate, requests: p.decisions }, actor.organizationId, [open]);
     const contributors = open ? [] : (await p.gate.contributors(actor.organizationId, [task.id])).get(task.id) ?? [];
     const barred = (userId: string) => open && involved ? barFor(open, involved.part(open, userId), selfReview)
@@ -244,5 +254,5 @@ export async function listEligibleReviewers(actor: PersonActor, taskId: string, 
 export function detailView(detail: NonNullable<Awaited<ReturnType<typeof readDecision>>>, { userId, membershipId, role }: PersonActor): DecisionDetail {
   return { request: requestView(detail.request, detail.context), revisions: detail.revisions.map(revisionView),
     decisions: detail.decisions.map((decision) => decisionView(decision, detail.via.get(decision.id))), executions: detail.executions.map(executionView), people: detail.people,
-    viewer: { userId, membershipId, role, ...detail.viewer }, origin: detail.origin };
+    viewer: { userId, membershipId, role, ...detail.viewer }, origin: detail.origin, ...(detail.question ? { question: detail.question } : {}) };
 }

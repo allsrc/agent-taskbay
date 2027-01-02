@@ -66,6 +66,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
   const active = task.kind !== "message" && isActiveState(task.state);
   const references = referencesOf(task);
   const attention = attentionOf(task, conversation.approvals, last);
+  const nobodyLeft = conversation.approvals?.block?.requests.some((request) => request.taskId === task.localId && request.nobodyLeft);
   const approvalsChanged = () => { requests.refresh(); conversation.refresh(); };
 
   async function subscribe() {
@@ -183,7 +184,7 @@ export default function TaskDetailPage({ params }: { params: Promise<{ taskId: s
               ))}
             </ol>
           </InfoCard>
-          {task.kind !== "message" && <TaskApprovals taskId={task.localId} requests={requests.data?.decisions} error={requests.error} canRequest={active && task.canOperate === true} onChanged={approvalsChanged} />}
+          {task.kind !== "message" && <TaskApprovals taskId={task.localId} requests={requests.data?.decisions} error={requests.error} canRequest={active && task.canOperate === true && !nobodyLeft} onChanged={approvalsChanged} />}
           {task.kind !== "message" && <TaskNotes taskId={task.localId} canOperate={task.canOperate === true} />}
           <InfoCard label="Identifiers">
             <p className="text-muted-foreground mb-3 text-xs">

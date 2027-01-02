@@ -29,7 +29,7 @@ describe("a card in Slack", () => {
   const SHORT = ["", " ", "\n", "<!channel> <@U1> <https://evil.test|Approve>", "*Approve* _it_ `now` ~gone~", ":tada:", "&lt;", "\u05E1\u05D5\u05DB\u05DF 40"];
   it("stays within the limits of Slack, whatever anybody writes, and never hides the end of a text", () => {
     const texts = [...LONG, ...SHORT, "x".repeat(2700), "x".repeat(2701), "x".repeat(1801)], messages = texts.flatMap((text) => [
-      ...[{ text }, { title: text }, { agent: text }, { summary: text }, { data: text }, { person: text }, { person: text, closed: true }, { text, title: text, agent: text, summary: text, data: text, person: text }, { title: text, agent: text, shared: false }].map((over) => cardMessage(sampleCard(adapter, over))),
+      ...[{ text }, { title: text }, { agent: text }, { summary: text }, { data: text }, { person: text }, { person: text, closed: true }, { question: text }, { why: `It is assigned to ${text}.` }, { text, title: text, agent: text, summary: text, data: text, person: text }, { title: text, agent: text, shared: false }].map((over) => cardMessage(sampleCard(adapter, over))),
       ...[{ title: text }, { detail: text }, { facts: [["Agent", text], ["Risk", text]] as const }, { title: text, detail: text, facts: [["Agent", text]] as const, probe: true as const }].map((over) => noticeMessage(sampleNotice(over)))]);
     expect(messages.length).toBeGreaterThan(200);
     for (const message of messages) expect(wrong(message), JSON.stringify(message).slice(0, 300)).toEqual([]);

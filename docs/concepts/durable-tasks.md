@@ -62,6 +62,7 @@ The one dangerous moment is a failure after the request has left the console. Th
 | The agent answers with a definite A2A error (task not found, not cancelable, unsupported operation, unsupported content type, required extension, unsupported version, malformed request) | Marks the command `rejected` with the kind of error. The agent said it did not act, so sending again with a new idempotency key is safe. Nothing is resent automatically. |
 | Anything else after the request was dispatched (timeout, connection drop, an error that does not say the agent refused, such as an internal error or an invalid response) | Marks the command `uncertain`. Does not resend. |
 | The worker dies mid-dispatch and its lease expires | Marks the command `uncertain`. |
+| The worker stands still, as on a paused machine, and its lease expires before the request leaves | Another worker marks the command `uncertain`. The first one does not send it any more when it goes on. |
 
 What an agent sends is always stored. Taskbay replaces characters that a database cannot hold (NUL, half of a surrogate pair) with "�", shortens IDs of more than 512 characters, and puts a line of text in place of a file that is damaged or larger than 16 MB. The same input from a person is refused with `400` before anything is sent, because the answer to it could not be stored beside it.
 
@@ -118,11 +119,17 @@ Known gaps: identical append chunks pushed without `X-A2A-Delivery-ID` are still
 
 If every stream and webhook fails, reconciliation still converges the state. A reconciliation read that arrives after a concurrent update loses to it, and a terminal task is never reopened by a late response.
 
+Otherwise the agent's own time decides which report is newer. Some agents give none, or whole seconds. Without a time, another question counts at once, and any other state only once until somebody writes, because events can arrive twice or late. Where the time cannot tell, what a `GetTask` shows counts, if nothing was stored since it began. So the stored state is right again after the next read, about 15 seconds later.
+
 ## Projections and freshness
 
 Raw events live in an append-only ledger. What the screens read is a projection: a task header with typed, indexed columns (state, owner, due time, timestamps), ordered message rows and assembled artifact rows. Inbox queries use the indexed columns and do not scan event payloads.
 
 One event costs about the same for a task with ten stored events as for one with ten thousand. The projector keeps a small working state beside the projection, loads only the messages and artifacts the event names, and writes only those rows. The ledger is replayed in full when that state is missing or was saved by a different projector release (a task from before an upgrade, or just after a rebuild), when more than 100 stored events are still unapplied, or when a message changes its author. A replay saves a fresh state, so it happens once. Cost still follows the size of what an event touches: each chunk rewrites the artifact it extends.
+
+A message in the thread is known by its ID, and agents and clients can use one ID twice. If a person's message has the ID of a question of the agent, the thread shows the question, whatever the clocks say, so nobody can hide what the agent asks. The person's text is then no longer shown, in the thread or anywhere else. An operator can find it in the archived input of the command that sent it: the file in the artifact store that `task_commands.payload_object_key` names ([data model](../reference/data-model.md)). Its sender still counts for the task. A message that changes its author gets a new place at the end.
+
+An agent that uses one of its own IDs again changes the words of that message, which stays where it is and is still taken for what the agent asks now. If a read shows the question that waits under a new ID, the thread does not show it again, unless a message was sent in between.
 
 The projection is derived by a deterministic reducer, so it can be rebuilt from retained events. Replay and live processing run the same step for each event, and a test compares them after every event. Rebuild prepares the new generation outside the task lock, verifies archived binary digests, then swaps it in only if the task has not changed in the meantime. A failed rebuild keeps the old generation readable. Rebuild never sends anything to an agent. It cannot restore history that retention has deleted. See [Upgrading and backups](../guides/upgrading-and-backups.md) for the command.
 
@@ -130,7 +137,7 @@ To tell browsers something changed, every accepted projection write queues a `ta
 
 ## Identity of remote IDs
 
-Agents issue task, context and message IDs, and two agents can issue the same string. The console therefore keys remote tasks by `(agentId, tenant, remoteTaskId)` and uses its own UUIDs for every URL and permission check. Remote IDs are shown for diagnosis only. A direct `Message` reply (no task) is kept as a message and is never turned into a fake task.
+Agents issue task, context and message IDs, and two agents can issue the same string. The console therefore keys remote tasks by `(agentId, tenant, remoteTaskId)` and uses its own UUIDs for every URL and permission check. Two tenants are told apart for certain only if the agent's card names both. Otherwise the same task in the same conversation keeps its first row, whichever tenant a message, a person who tracks it or automatic discovery names. The same number in another conversation is another task. An agent that has several tenants should name them on its card. Remote IDs are shown for diagnosis only. A direct `Message` reply (no task) is kept as a message and is never turned into a fake task.
 
 Known `referenceTaskIds` on user and agent messages create durable local links within the same organization, agent and tenant. Each linked task requires its own read permission; unknown IDs are not fetched. Context siblings share a context, while related tasks carry explicit message references. Neither implies a parent-child hierarchy, dependency order or automatic cancellation. See [Related work](human-in-the-loop.md#related-work).
 

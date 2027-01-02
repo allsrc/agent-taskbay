@@ -96,7 +96,7 @@ function ContentBody({ text, view, profile, streaming }: { text: string; view: V
   if (view === "html") return <div className="markdown-content break-words" dangerouslySetInnerHTML={{ __html: sanitizeHtml(text) }} />;
   // HTML shown as text is source code: keep it contained instead of letting markup fill the conversation.
   if (profile.html) return <pre className="bg-muted/40 overflow-auto rounded-lg p-3 font-mono text-xs leading-relaxed break-all whitespace-pre-wrap">{text}{caret}</pre>;
-  return <div className="break-words whitespace-pre-wrap">{text}{caret}</div>;
+  return <div dir="auto" className="break-words whitespace-pre-wrap [unicode-bidi:plaintext]">{text}{caret}</div>;
 }
 
 /**

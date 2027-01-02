@@ -42,15 +42,17 @@ export class ReconciliationWorker {
       if (cursor.taskId) {
         const task = tasks.find((task) => task.id === cursor.taskId);
         if (!task?.remoteTaskId) { await this.finish(cursor, "stopped", null); return true; }
+        const readAt = this.clock.now();
         const event = await this.gateway.get(agent, task, signal);
         if (signal.aborted) throw new Error("Read aborted.");
         validateReconciledTask(event, task);
         const final = terminalTask(task.state);
         // An agent that does not yet report the finished state cannot be authoritative about the finished content.
         if (final && (event as { task: { status: { state?: unknown } } }).task.status.state !== task.state) throw new Error("Final read is behind.");
-        const applied = await this.sink.ingest(cursor, task, event);
-        if (final && !applied) throw new Error("Final read lost to a concurrent update.");
-        await this.finish(cursor, final ? "stopped" : "pending", null, 15_000, "", this.clock.now());
+        const outcome = await this.sink.ingest(cursor, task, event, readAt);
+        if (final && outcome !== "stored") throw new Error("Final read lost to a concurrent update.");
+        // What was learned is as old as the start of the read.
+        await this.finish(cursor, final ? "stopped" : "pending", null, 15_000, "", outcome === "outdated" ? cursor.lastSyncedAt : readAt);
       } else {
         const auto = this.discovery?.mode(agent) === "auto" && !agent.taskDiscoveryPausedReason;
         const now = this.clock.now();
@@ -73,7 +75,7 @@ export class ReconciliationWorker {
         });
         for (const { task, event } of observations) {
           if (signal.aborted) throw new Error("Read aborted.");
-          await this.sink.ingest(cursor, task, event);
+          await this.sink.ingest(cursor, task, event, now);
         }
         let found = starting ? 0 : cursor.sweepFound ?? 0;
         let foundHere = 0;

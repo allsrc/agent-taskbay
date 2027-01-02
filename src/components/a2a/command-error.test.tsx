@@ -14,6 +14,22 @@ describe("CommandError", () => {
     expect(html).not.toContain("Remote said");
   });
 
+  it("says to try again after a lost answer only when the server reads the task again, and otherwise what helps", () => {
+    const lost = (details?: Record<string, unknown>) => render({ failure: { kind: "approval_unknown", message: hostile, details } });
+    expect(lost({ readAgain: true })).toContain("Try again in a minute");
+    for (const html of [lost({ readAgain: false }), lost()]) {
+      expect(html).toContain("Start a new conversation, or ask someone else who can work with the agent to write here.");
+      expect(html).not.toContain("minute");
+    }
+  });
+
+  it("says when nobody is left who may answer, instead of sending the person to someone else", () => {
+    const html = (request: Record<string, unknown>) => render({ failure: { kind: "approval_unanswered", message: hostile, details: { requests: [{ id: "a" }, { id: "b", ...request }] } } });
+    expect(html({ nobodyLeft: true })).toContain("and nobody was left who may answer. Cancel the task and start a new conversation, or have an administrator give somebody else access to the agent.");
+    expect(html({})).toContain("so someone else had to answer.");
+    for (const details of [undefined, { requests: "none" }, { requests: [null] }]) expect(render({ failure: { kind: "approval_unanswered", message: "m", details } })).toContain("so someone else had to answer.");
+  });
+
   it("covers every kind the API can return", () => {
     for (const kind of ["task_not_found", "task_not_cancelable", "push_not_supported", "unsupported_operation", "content_type_not_supported", "extended_card_not_configured",
       "extension_required", "version_not_supported", "invalid_request", "task_terminal", "uncertain", "whole_agent_required", "discovery_disabled", "listing_unsupported",

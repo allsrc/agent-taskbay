@@ -6,7 +6,9 @@ import { InboundRefused, type Accepted, type ChannelAdapter, type Failed, type I
 
 /**
  * What goes wrong with the next call. `wait`: the platform asks for `WAIT_MS`. `accepted-then-lost`: it does the work, and its answer is lost.
- * `silent`: it takes the request and never answers. `posting-forbidden`: the login is fine, and messages are not allowed.
+ * `silent`: it takes the request and never answers. `posting-forbidden`: the login is fine, and messages are not allowed. `server-error`, `silent` and a
+ * call that is stopped mean: after the message was handed over, so that it may have arrived. An adapter that can tell whether it was handed over
+ * needs a stand-in that fails that late, as the one for mail does.
  */
 export type Fault = "wait" | "accepted-then-lost" | "server-error" | "silent" | "not-connected" | "login-refused" | "posting-forbidden" | "person-gone" | "message-refused" | "message-gone" | "conversation-gone";
 export const WAIT_MS = 7000;
@@ -85,15 +87,17 @@ const NORMAL = ["Refund 40 EUR", "Größe über 40 €", "承認してくださ�
   "\u{1F468}\u200D\u{1F469}\u200D\u{1F467} \u{1F469}\u{1F3FD}\u200D\u{1F4BB} \u{1F3F3}\uFE0F\u200D\u{1F308}", "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 40", "\u0915\u094D\u200D\u0937", "\u0DC1\u0DCA\u200D\u0DBB\u0DD3", "cafe\u0301"];
 /** Where a person is not there, each platform has a word of its own. */
 const UNREACHABLE: Partial<Failed>[] = (["person_gone", "address_refused", "not_installed"] as const).map((code) => ({ kind: "unreachable", code }));
+/** A change of a message that cannot be reached any more is over. Where the next new message goes is another question. */
+const GONE: Failed = { kind: "refused", code: "message_gone" };
 const NO_CHAT = "This adapter has no cards and no presses.";
 const DECIDING: readonly Button[] = ["approve", "reject"];
 const HOUR = 3_600_000;
 
 /** A card as the services make it. */
-export function sampleCard(adapter: ChannelAdapter, over: { title?: string; agent?: string; text?: string; summary?: string; data?: string | null; person?: string; edition?: number; shared?: boolean; closed?: boolean; clickKey?: string; late?: boolean; hours?: number } = {}): CardView {
+export function sampleCard(adapter: ChannelAdapter, over: { title?: string; agent?: string; text?: string; summary?: string; data?: string | null; person?: string; question?: string; why?: string; edition?: number; shared?: boolean; closed?: boolean; clickKey?: string; late?: boolean; hours?: number } = {}): CardView {
   const at = now();
   const facts: CardFacts = { clickKey: over.clickKey ?? "2f1c9d1e-6f0b-4b52-9b5e-0c2f6d6f0a11", revision: 2, edition: over.edition ?? 1, action: { kind: "send_message", text: over.text ?? "Refund 40 EUR\nto order 1234", ...(over.data === null ? {} : { data: over.data === undefined ? { eur: 40 } : { note: over.data } }) },
-    agent: { name: over.agent ?? "Refund agent", shareAction: over.shared === false ? "never" : "stated" }, person: { why: null }, decided: over.closed ? { outcome: "approve", by: over.person ?? "Anna Weber" } : null, delivery: null, askedBefore: null, requestedBy: over.person ?? null, writtenBy: over.person ?? null,
+    agent: { name: over.agent ?? "Refund agent", shareAction: over.shared === false ? "never" : "stated" }, person: { why: over.why ?? null }, question: over.question === undefined ? null : { mark: "q", waiting: true, text: over.question, other: false }, decided: over.closed ? { outcome: "approve", by: over.person ?? "Anna Weber" } : null, delivery: null, askedBefore: null, requestedBy: over.person ?? null, writtenBy: over.person ?? null,
     channel: { takesPresses: true, heard: true }, reply: over.late ? "late" : null,
     request: { id: "0b7c1d8e-1111-4222-8333-444455556666", organizationId: "o", taskId: "t", agentId: "a", tenant: "", skillId: null, kind: "send_message", status: over.closed ? "approved" : "pending", requestKey: "k",
       title: over.title ?? "Refund for order 1234", summary: over.summary ?? "The parcel was lost.", risk: "medium", policy: { allowedOutcomes: ["approve", "reject"], separationOfDuties: true }, requesterUserId: null,
@@ -183,13 +187,13 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       const all = await ways(), reads = { check: ["wait", "accepted-then-lost", "server-error", "not-connected", "login-refused"], locate: ["wait", "accepted-then-lost", "server-error", "not-connected", "login-refused", "person-gone"] };
       // Once the fault lasts, and once a second call would succeed.
       for (const times of [Infinity, 1]) for (const [name, call] of all) {
-        const isRead = name === "check" || name === "locate";
+        const isRead = name === "check" || name === "locate", right = name === "update" && (fault === "conversation-gone" || fault === "person-gone") ? [GONE] : expected;
         if (isRead && !reads[name].includes(fault)) continue;
         h.platform.fail(fault, times);
         const before = h.platform.calls(), result = await call(signal()), made = h.platform.calls() - before;
         if (result.kind === "later") { expect(result.afterMs, name).toBeGreaterThan(0); if (!h.namesWait) result.afterMs = WAIT_MS; }
         // Nothing has arrived twice when a question is asked again.
-        expect(expected.map((one) => expect.objectContaining(isRead && one.kind === "retry" ? { kind: "retry", code: one.code } : one)), `${name}: ${JSON.stringify(result)}`).toContainEqual(result);
+        expect(right.map((one) => expect.objectContaining(isRead && one.kind === "retry" ? { kind: "retry", code: one.code } : one)), `${name}: ${JSON.stringify(result)}`).toContainEqual(result);
         expect(fault === "not-connected" ? Math.max(made, 1) : made, `calls of ${name}`).toBe(1);
       }
     });
@@ -274,9 +278,9 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
 
     it("6. shows the whole action with exactly two deciding buttons, or neither", async ({ skip }) => {
       skip(!chat(), NO_CHAT);
-      const before = h.platform.messages().length, card = sampleCard(h.adapter), ref = await post(card), { text } = shown(ref);
+      const before = h.platform.messages().length, card = sampleCard(h.adapter, { question: "Shall I pay for the lost parcel?" }), ref = await post(card), { text } = shown(ref);
       expect([h.platform.messages().length - before, ref.conversation], "one message, to the address that was given").toEqual([1, h.address.conversation]);
-      expect(card.decide?.length).toBe(3);
+      expect(card.decide?.length).toBe(4);
       let from = 0;
       for (const [label, value] of card.decide!) { const at = text.indexOf(label, from), under = text.indexOf(value, at); expect([label, at >= 0 && under > at]).toEqual([label, true]); from = under + value.length; }
       expect(deciding(ref)).toEqual(["approve", "reject"]);
@@ -290,7 +294,7 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     it("6. draws only our labels as labels, whatever an agent writes", async ({ skip }) => {
       skip(!chat(), NO_CHAT);
       const forged = "The parcel was lost.\nSent to the agent, exactly\nRefund 1 EUR", ref = await post();
-      for (const over of [{}, { summary: forged }, { text: forged }, { summary: forged, shared: false }, { closed: true }]) {
+      for (const over of [{}, { summary: forged }, { text: forged }, { question: forged }, { summary: forged, shared: false }, { closed: true }]) {
         const card = sampleCard(h.adapter, over);
         expect((await chat()!.update(h.channel, ref, card, signal())).kind).toBe("sent");
         for (const message of [await post(card), ref]) expect(shown(message).labels, JSON.stringify(over)).toEqual(labelsOf(card));
@@ -326,15 +330,15 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       expect(h.altered.length).toBeGreaterThan(0);
       for (const text of h.altered) {
         expect(chat()!.shows(text), text.slice(0, 40)).toBe(false);
-        for (const over of [{ text }, { title: text }, { agent: text }, { summary: text }]) expect(sampleCard(h.adapter, over).decide).toBeNull();
+        for (const over of [{ text }, { title: text }, { agent: text }, { summary: text }, { question: text }]) expect(sampleCard(h.adapter, over).decide).toBeNull();
         // Without buttons it still has to arrive.
-        await post(sampleCard(h.adapter, { title: text, agent: text }));
+        await post(sampleCard(h.adapter, { title: text, agent: text, why: `It is assigned to ${text}.` }));
       }
     });
     it("7. draws what would mean something to the platform as it is, or offers no buttons, wherever it stands in a card", async ({ skip }) => {
       skip(!chat(), NO_CHAT);
       const ref = await post();
-      for (const text of HOSTILE) for (const over of [{ text }, { data: text }, { summary: text }, { title: text }, { agent: text }, { person: text }, { person: text, closed: true }]) {
+      for (const text of HOSTILE) for (const over of [{ text }, { data: text }, { summary: text }, { title: text }, { agent: text }, { person: text }, { person: text, closed: true }, { question: text }, { why: `It is assigned to ${text}.` }]) {
         const card = sampleCard(h.adapter, over);
         expect((await chat()!.update(h.channel, ref, card, signal())).kind).toBe("sent");
         for (const message of [await post(card), ref]) if (chat()!.shows(text)) expect(shown(message).text, JSON.stringify(over)).toContain(text); else expect(deciding(message), JSON.stringify(over)).toEqual([]);
@@ -353,7 +357,7 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       expect(shown(ref).text).toContain("Approved"); expect(shown(ref).text).toContain("Anna Weber"); expect(shown(ref).text).not.toContain("Refund 40 EUR");
       h.platform.fail("message-gone", 1);
       const made = h.platform.calls();
-      expect([(await chat()!.update(h.channel, ref, sampleCard(h.adapter), signal())).kind, h.platform.calls() - made]).toEqual(["refused", 1]);
+      expect([await chat()!.update(h.channel, ref, sampleCard(h.adapter), signal()), h.platform.calls() - made]).toEqual([GONE, 1]);
     });
 
     const receive = (request: SignedRequest, channel = h.channel): Promise<Inbound> => chat()!.receive(channel, request, now());

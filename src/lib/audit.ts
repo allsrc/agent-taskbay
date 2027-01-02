@@ -4,6 +4,7 @@ import { stateLabel } from "@/shared/task-view";
 import { shortDigest } from "./approvals";
 import { DISCOVERY_MODES } from "./browse-tasks";
 import { formatDateTime } from "./format-time";
+import { heldReason } from "./held-reason";
 
 export const GROUP_LABEL: Record<AuditGroup, string> = { all: "All", approvals: "Approvals", ownership: "Ownership & notes", commands: "Messages sent", access: "Access & identity" };
 
@@ -44,10 +45,11 @@ const grantee = (w: Words) => w.text("subjectType") === "organization" ? "everyo
   : w.text("subjectType") === "team" ? (w.has("teamName") ? w.team : "a team") : w.whom("subjectId");
 const access = (w: Words) => `${w.text("permission") === "operate" ? "read and operate" : "read"} access to ${w.agent}${w.has("skillId") ? ` for the skill “${w.text("skillId")}”` : ""}`;
 
-const HELD: Record<string, string> = { approval_open: "an approval opened first", approval_unknown: "the answer to the message before it was lost", sender_not_permitted: "the sender no longer had access" };
+/** Why Taskbay held back what the entry is about. Only the text of an approval has a decision. */
+const held = (w: Words) => heldReason(w.text("errorKind"), w.has("decisionId"));
 /** Added to what was sent while it did not arrive. An older entry says nothing about it. */
 const NOT_THERE: Record<string, string> = { pending: " (still queued)", dispatching: " (on its way)", failed: " (not delivered)", rejected: " (not accepted)", uncertain: " (delivery unknown)" };
-const arrived = (w: Words) => (HELD[w.text("errorKind") ?? ""] ? " (held back)" : NOT_THERE[w.text("delivery") ?? ""] ?? "");
+const arrived = (w: Words) => (held(w) ? " (held back)" : NOT_THERE[w.text("delivery") ?? ""] ?? "");
 /** Whose role it is. */
 const theRole = ({ member }: Words) => (member === "yourself" ? "your own role" : member === "you" ? "your role" : `the role of ${member}`);
 const was = (w: Words) => (w.has("fromMembershipId") ? ` (was ${w.person("fromMembershipId")})` : "");
@@ -99,7 +101,7 @@ const SENTENCE: Record<AuditAction, (words: Words) => string> = {
   "task.discovery.paused": ({ actor, agent }) => `${actor} paused task discovery for ${agent}`,
   // An approval's text was written by the agent or a proposer. Whoever approved it did not type it.
   "task.send.accepted": (w) => (w.has("decisionId") ? `Text sent to ${w.agent} by ${w.actor === "You" ? "your" : `${w.actor}'s`} approval${arrived(w)}` : `${w.actor} sent a message to ${w.agent}${arrived(w)}`),
-  "task.send.held": (w) => `${w.actor} held back ${w.has("decisionId") ? `the text for ${w.agent} that ${w.person("senderUserId")} approved` : `a message from ${w.person("senderUserId")} to ${w.agent}`}${HELD[w.text("errorKind") ?? ""] ? `: ${HELD[w.text("errorKind")!]}` : ""}`,
+  "task.send.held": (w) => `${w.actor} held back ${w.has("decisionId") ? `the text for ${w.agent} that ${w.person("senderUserId")} approved` : `a message from ${w.person("senderUserId")} to ${w.agent}`}${held(w) ? `: ${held(w)}` : ""}`,
   "task.cancel.accepted": (w) => `${w.actor} asked ${w.agent} to cancel the task${arrived(w)}`,
   "task.cancel.related": (w) => `${w.actor} canceled ${w.number("canceled")} of ${count(w.number("requested"), "task")} in one go`,
   "task.claimed": ({ actor }) => `${actor} claimed the task`,
@@ -161,8 +163,8 @@ function factsOf(entry: AuditEntryView): AuditDescription["facts"] {
   if (entry.kind === "task.cancel.related")
     for (const key of ["requested", "canceled", "refused", "failed"]) add(key[0].toUpperCase() + key.slice(1), String(typeof entry.data[key] === "number" ? entry.data[key] : 0));
   const delivery = text("delivery"), problem = text("errorKind"), observed = text("observedTaskState");
-  const held = problem ? HELD[problem] : undefined;
-  if (delivery || held) add("Delivery", `${held ? `Held back by Taskbay: ${held}` : DELIVERY[delivery!] ?? delivery}${problem && !held ? ` (${humanized(problem)})` : ""}${observed ? ` · task ${stateLabel(observed).toLowerCase()}` : ""}`);
+  const heldFor = heldReason(problem, text("decisionId") !== undefined);
+  if (delivery || heldFor) add("Delivery", `${heldFor ? `Held back by Taskbay: ${heldFor}` : DELIVERY[delivery!] ?? delivery}${problem && !heldFor ? ` (${humanized(problem)})` : ""}${observed ? ` · task ${stateLabel(observed).toLowerCase()}` : ""}`);
   add("Message ID", text("messageId"));
   add("Command ID", text("commandId"));
   add("Via", entry.surface ? VIA[entry.surface] ?? entry.surface : undefined);

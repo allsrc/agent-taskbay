@@ -54,7 +54,7 @@ export type ProblemCode =
   | "too_many_codes" // `sendCode`: this account got as many link codes as it may in an hour, whoever asked for them.
   // About one message.
   | "message_refused" // An adapter: the platform does not take this message.
-  | "message_gone" // An adapter: the message that should change is not there any more, or cannot be changed.
+  | "message_gone" // An adapter: the message that should change is not there any more, alone or with its conversation, or cannot be changed.
   | "too_large" // An adapter: the message is larger than the platform takes.
   | "unclear" // The delivery loop: nobody knows whether it arrived. After the second time it is given up.
   | "gave_up" // The delivery loop: its time was over before it could be sent.

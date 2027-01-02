@@ -32,16 +32,18 @@ export type Failed =
   | { kind: "later"; afterMs: number }
   /** No answer, or a fault that passes. */
   | { kind: "retry"; code: ProblemCode; mayHaveArrived: boolean }
-  /** This person cannot be reached here, or gets no more codes for now. */
+  /** This person cannot be reached here, or gets no more codes for now. Only for a new message or a `locate`. */
   | { kind: "unreachable"; code: ProblemCode }
   /** Nobody can: the token, the app or the server. `checkShows`: `check` fails as well while it lasts. */
   | { kind: "broken"; code: ProblemCode; checkShows: boolean }
-  /** The conversation is gone: forget the address and ask `locate` again. */
+  /** The conversation is gone: forget the address and ask `locate` again. Only for a new message. */
   | { kind: "moved" }
   /** This one message, for good. */
   | { kind: "refused"; code: ProblemCode };
 /** `message` is null where a message cannot be changed later, as with email. */
 export type Sent = { kind: "sent"; message: MessageRef | null } | Failed;
+/** The answer to a change. A message whose conversation is gone is gone with it: that says nothing about where the next new message goes, so the address stays. */
+export type Changed = Exclude<Sent, { kind: "moved" } | { kind: "unreachable" }>;
 
 /**
  * Everything of a person or an agent in `title`, `detail` and the values of `facts` has been through `oneLine` already, so each of them may hold
@@ -97,8 +99,11 @@ export interface ChatAdapter {
   shows(text: string): boolean;
   /** Draws every text in a paragraph of its own, whose direction comes from the text, as with dir="auto", and never from the page or the interface. */
   post(channel: OpenChannel, address: Address, card: CardView, signal: AbortSignal): Promise<Sent>;
-  /** Answers with the same reference. Draws every text as `post` does, in the direction of the text. */
-  update(channel: OpenChannel, message: MessageRef, card: CardView, signal: AbortSignal): Promise<Sent>;
+  /**
+   * Answers with the same reference. Draws every text as `post` does, in the direction of the text. When the message, its conversation or the person
+   * in it is gone, the change is over: `refused`, code `message_gone`.
+   */
+  update(channel: OpenChannel, message: MessageRef, card: CardView, signal: AbortSignal): Promise<Changed>;
   /**
    * Proves where a request came from and reads it. Throws `InboundRefused`, also when a value it compares with is empty. A press in a group, where
    * others read along, is refused or `ignored`. Every other proven press is passed on, whoever pressed and whatever the message: whether it counts

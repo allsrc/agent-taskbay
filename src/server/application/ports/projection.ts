@@ -3,7 +3,14 @@ import type { DurableTaskView, ThreadMessage } from "../../../shared/task-types"
 import type { JsonValue, TaskEventRecord } from "../../domain/persistence-model";
 
 /** Raise when the meaning of the saved state changes; tasks saved with another version replay their ledger once. */
-export const PROJECTION_STATE_VERSION = 1;
+export const PROJECTION_STATE_VERSION = 2;
+
+/**
+ * What a read of a task says beside what is stored, where nothing else was stored since it began. It is kept with the event, so a replay decides the same.
+ * - `news`: the agent says something else now, though neither its time nor its words show that this is later.
+ * - `repeat`: it still waits for the answer to the stored question, now under another message ID, and was sent nothing since.
+ */
+export type ReadVerdict = "news" | "repeat";
 
 /** What the projector must remember between events and cannot read back from the projected content. Its size does not follow the event count. */
 export interface ProjectionState {
@@ -14,6 +21,8 @@ export interface ProjectionState {
   watermark: number | null;
   turn: string;
   lastUser: string | null;
+  /** The message with what the agent said last in a status, so its newest question. The last one in the thread can be another: agents use an ID again. */
+  prompt: string | null;
   remoteUpdatedAt: string | null;
   nextMessage: number;
   nextArtifact: number;
@@ -50,7 +59,7 @@ export class ProjectionWork {
   private constructor(public head: TaskHead, public readonly state: ProjectionState, public readonly complete: boolean) {}
 
   static empty(head: TaskHead) {
-    return new ProjectionWork(head, { v: PROJECTION_STATE_VERSION, sequence: 0, watermark: null, turn: "no-user", lastUser: null,
+    return new ProjectionWork(head, { v: PROJECTION_STATE_VERSION, sequence: 0, watermark: null, turn: "no-user", lastUser: null, prompt: null,
       remoteUpdatedAt: null, nextMessage: 0, nextArtifact: 0, references: [] }, true);
   }
   static resume(head: TaskHead, state: ProjectionState) { return new ProjectionWork(head, plain(state), false); }
@@ -86,10 +95,10 @@ export class ProjectionWork {
   }
 
   message(id: string) { this.require(this.loaded.messages, id); return this.messages.get(id)?.value; }
-  /** Records when a message was said. False when a newer copy is already known. */
-  tick(id: string, clock: number) {
+  /** Records when a message was said. False when a newer copy is already known, unless this one counts `anyway`. */
+  tick(id: string, clock: number, anyway = false) {
     this.require(this.loaded.messages, id);
-    if (clock < (this.clocks.get(id) ?? -Infinity)) return false;
+    if (!anyway && clock < (this.clocks.get(id) ?? -Infinity)) return false;
     this.clocks.set(id, clock);
     return true;
   }
@@ -98,10 +107,11 @@ export class ProjectionWork {
     // Which message is the last from a user depends on every message, so only a full replay can answer again.
     const recast = known !== undefined && known.value.role !== value.role;
     if (recast && !this.complete) throw new ReplayRequired("A message changed its role.");
-    this.messages.set(value.id, { value, position: known?.position ?? this.state.nextMessage++, clock: this.clocks.get(value.id)! });
+    // By another author it is another message, said now and not where the first one stood: the newest question must stand last.
+    this.messages.set(value.id, { value, position: known && !recast ? known.position : this.state.nextMessage++, clock: this.clocks.get(value.id)! });
     this.changed.messages.add(value.id);
     if (recast) {
-      const users = [...this.messages.values()].filter((row) => row.value.role === "user");
+      const users = [...this.messages.values()].filter((row) => row.value.role === "user").sort((a, b) => a.position - b.position);
       this.state.lastUser = users.at(-1)?.value.id ?? null;
     } else if (!known && value.role === "user") {
       this.state.lastUser = value.id;

@@ -45,6 +45,14 @@ describe("Slack", () => {
     expect(await notify()).toEqual(expected);
     expect(logged).toEqual([`[agent-taskbay] Slack refused chat.postMessage: 200 ${name}`]);
   });
+  it("gives a change up when the message cannot be reached any more, whatever became of the conversation or the person", async () => {
+    const sent = await h.adapter.chat!.post(h.channel, h.address, sampleCard(h.adapter), signal()), ref = sent.kind === "sent" ? sent.message! : undefined;
+    const change = async (name: string) => { h.slack.next(200, JSON.stringify({ ok: false, error: name })); return h.adapter.chat!.update(h.channel, ref!, sampleCard(h.adapter, { edition: 2 }), signal()); };
+    const before = asked().length, names = ["channel_not_found", "is_archived", "user_disabled", "message_not_found"];
+    for (const name of names) expect(await change(name), name).toEqual({ kind: "refused", code: "message_gone" });
+    expect(asked().slice(before), "nobody is looked for").toEqual(names.map(() => "chat.update"));
+    for (const [name, answer] of [["token_revoked", LOGIN], ["internal_error", FAULT], ["restricted_action", { kind: "broken", code: "posting_forbidden", checkShows: false }], ["invalid_blocks", { kind: "refused", code: "message_refused" }]] as const) expect(await change(name), name).toEqual(answer);
+  });
   it("leaves a sentence out of the log, also where the name of an error belongs", async () => {
     for (const error of [`${PLATFORM_TEXT} D0DANA`, "D0DANA", 7, null, undefined, "x".repeat(61)]) { h.slack.next(200, JSON.stringify({ ok: false, error })); expect(await notify()).toEqual({ kind: "refused", code: "message_refused" }); }
     expect(new Set(logged)).toEqual(new Set(["[agent-taskbay] Slack refused chat.postMessage: 200 (no name)"]));

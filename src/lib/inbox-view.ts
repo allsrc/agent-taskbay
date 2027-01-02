@@ -18,6 +18,7 @@ const BLOCK_NOTE: Record<InboxBlock, string> = {
   approval_open: "An approval must be decided first", approval_unanswered: "Someone else must answer", approval_unknown: "The agent's last answer was lost",
 };
 /** Why an item that waits for a person is listed but not counted as needing you. */
-export const blockNote = ({ blocked }: Pick<InboxItem, "blocked">) => blocked && BLOCK_NOTE[blocked];
+export const blockNote = ({ blocked, readAgain }: Pick<InboxItem, "blocked" | "readAgain">) =>
+  blocked && (blocked === "approval_unknown" && !readAgain ? `${BLOCK_NOTE[blocked]}. Ask someone else to reply` : BLOCK_NOTE[blocked]);
 /** What an item needs from this person when its kind and status do not say it. */
 export const askNote = ({ needsYou, status }: Pick<InboxItem, "needsYou" | "status">) => (needsYou && status === "changes_requested" ? "Needs a new version" : undefined);

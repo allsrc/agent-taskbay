@@ -1,5 +1,6 @@
-import { BAR_TEXT } from "@/shared/bar-text";
-import type { DecisionDetail, DecisionExecutionView, DecisionOutcome, DecisionRequestView, DecisionRisk, DecisionStatus, DecisionView, ExecutionStatus, ReviewerOption, ReviewerStanding } from "@/shared/decision-types";
+import { barText, stuckRevisionText, stuckText } from "@/shared/bar-text";
+import type { DecisionDetail, DecisionExecutionView, DecisionOutcome, DecisionRequestView, DecisionRisk, DecisionStatus, DecisionView, ExecutionStatus, ReviewerOption } from "@/shared/decision-types";
+import { isolate } from "../shared/isolate";
 import type { Tone } from "../shared/tone";
 import { stateLabel } from "../shared/task-view";
 
@@ -28,16 +29,19 @@ export const currentRevision = ({ request, revisions }: Pick<DecisionDetail, "re
  * Why the signed-in person may not decide an open request, or null when they may. It words what the server answered in `viewer`.
  * `assignee` is the name of the person it is assigned to, for a screen that knows it and knows that it is someone else.
  */
-export function whyNotYou({ status, viewer }: { status: DecisionStatus; viewer?: ReviewerStanding }, assignee?: string): string | null {
+export function whyNotYou({ status, viewer, requesterUserId }: Pick<DecisionRequestView, "status" | "viewer" | "requesterUserId">, assignee?: string): string | null {
   if (viewer?.mayDecide) return null;
-  if (status === "changes_requested") return "A reviewer asked for changes. It can be decided once there is a new version.";
-  if (viewer?.barred) return BAR_TEXT[viewer.barred];
-  if (assignee) return `This approval is assigned to ${assignee}.`;
+  // Only whoever opened it can close a request that was sent back.
+  if (status === "changes_requested") return viewer?.nobodyLeft ? stuckRevisionText({ ...viewer, fromPerson: Boolean(requesterUserId) })
+    : "A reviewer asked for changes. It can be decided once there is a new version.";
+  if (viewer?.barred) return barText({ ...viewer, barred: viewer.barred });
+  if (viewer?.nobodyLeft) return stuckText(viewer);
+  if (assignee) return `This approval is assigned to ${isolate(assignee)}.`;
   return viewer?.mayReject ? "Someone else must decide it." : "Someone else must decide it. You can read it.";
 }
 
 /** A person in a list of reviewers. Someone who had a part in the work is listed, so nobody wonders where they are, but cannot be chosen. */
-export const reviewerLabel = ({ displayName, role, self, barred }: ReviewerOption) => `${displayName}${self ? " (you)" : ""} · ${barred ? "had a part in this work" : role}`;
+export const reviewerLabel = ({ displayName, role, self, barred }: ReviewerOption) => `${isolate(displayName)}${self ? " (you)" : ""} · ${barred ? "had a part in this work" : role}`;
 
 /** What a decision was. Whoever rejects a request they opened withdraws it. */
 export const outcomeLabel = (decision: Pick<DecisionView, "outcome" | "reviewerUserId">, request: Pick<DecisionRequestView, "requesterUserId">) =>

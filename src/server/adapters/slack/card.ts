@@ -36,8 +36,7 @@ export function cardMessage(view: CardView): Message {
   const value = `v1.${view.clickKey}.${view.revision}`;
   const blocks: object[] = [
     { type: "header", text: plain(view.heading) },
-    ...(view.note ? [section(plain(view.note))] : []),
-    ...[view.agentName, view.title].filter(Boolean).map(line),
+    ...[view.note ?? "", view.agentName, view.title].filter(Boolean).map(line),
     ...view.facts.flatMap(fact),
     ...(view.expiresAt ? [expires(view.expiresAt)] : []),
     ...(view.decide ? [...view.decide.flatMap(under),

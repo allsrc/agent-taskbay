@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
-import type { JsonValue, TaskRecord, TaskEventSource } from "../../domain/persistence-model";
+import type { JsonValue, TaskRecord, TaskEventRecord, TaskEventSource } from "../../domain/persistence-model";
 import type { TaskOrigin } from "../../domain/discovery-mode";
+import { conversationKey } from "../../domain/conversation";
 import { terminalTask } from "../../domain/task-state";
 import type { AgentRepository, TaskRepository, TaskEventRepository, OutboxRepository } from "../ports/persistence";
 import { enqueueTaskFreshness } from "./task-freshness";
@@ -13,7 +14,7 @@ import { eventDigest } from "./event-identity";
 import type { TaskLinkRepository } from "../ports/task-links";
 import { recordTaskLinks } from "./task-links";
 export { canonicalJson, eventDigest } from "./event-identity";
-import { ReplayRequired, type ProjectionWork, type TaskHead } from "../ports/projection";
+import { ReplayRequired, type ProjectionWork, type ReadVerdict, type TaskHead } from "../ports/projection";
 import { applyTaskEvent, replayTaskLedger, TASK_PROJECTOR_VERSION, touchedKeys } from "./versioned-task-projection";
 
 /** More unapplied rows than this are replayed from the start instead of applied one by one. */
@@ -42,9 +43,17 @@ export interface TaskObservation {
   historyRefresh?: boolean;
   /** The event is the one-time read of a finished task: its artifacts supersede what was assembled from chunks. */
   finalRead?: boolean;
+  /** The event is a read of a known task: what that is worth beside what is stored. */
+  read?: ReadVerdict;
   userMessagePayloadDigest?: string;
   userMessageOriginalObjectKey?: string;
   streamMetadata?: StreamMetadata;
+}
+
+/** A local ID made of what identifies a row, so the same row is found when it is observed again. */
+function stableId(identity: string[]) {
+  const hex = createHash("sha256").update(JSON.stringify(identity)).digest("hex");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
 /** A task a person chose to track is not news. One found by automatic discovery notifies only when it is waiting on a person and the agent said so recently. */
@@ -73,20 +82,19 @@ export class ObserveTaskService {
     if (!agent) throw new Error("Unknown agent in organization.");
     const { subject, kind, remoteTaskId } = eventSubject(input.event);
     if (kind !== "message" && !remoteTaskId) throw new Error("Task observation requires a remote task ID.");
-    const now = this.clock.now();
-    // Stable local UUID for a direct Message; it remains a nullable-remote-ID row.
-    const messageIdentity = !remoteTaskId && typeof subject.messageId === "string" && subject.messageId;
-    const identityHex = messageIdentity ? createHash("sha256").update(JSON.stringify([agent.id, input.tenant, messageIdentity])).digest("hex") : undefined;
-    const directId = identityHex ? `${identityHex.slice(0, 8)}-${identityHex.slice(8, 12)}-8${identityHex.slice(13, 16)}-a${identityHex.slice(17, 20)}-${identityHex.slice(20, 32)}` : input.directThreadId;
+    const found = this.clock.now();
+    const contextId = String(subject.contextId || object(input.userMessage).contextId || "");
     const task = await this.tasks.getOrCreate({
-      id: remoteTaskId ? randomUUID() : directId,
+      id: remoteTaskId ? randomUUID() : typeof subject.messageId === "string" && subject.messageId ? await this.directId(input, subject.messageId, contextId) : input.directThreadId,
       organizationId: input.organizationId, agentId: input.agentId, tenant: input.tenant,
-      remoteTaskId: remoteTaskId || null, remoteContextId: String(subject.contextId || object(input.userMessage).contextId || "") || null,
+      remoteTaskId: remoteTaskId || null, remoteContextId: contextId || null,
       kind: remoteTaskId ? "task" : "message", state: remoteTaskId ? "TASK_STATE_UNSPECIFIED" : "MESSAGE_ONLY",
-      title: null, skillId: input.skillId ?? null, ownerUserId: null, ownerTeamId: null, createdAt: now, remoteCreatedAt: null,
-      updatedAt: now, remoteUpdatedAt: null, terminalAt: null, version: 1, contentJson: {},
-      ...(input.origin === "discovered" ? { origin: "discovered" as const, discoveredAt: now, trackedByUserId: input.trackedByUserId ?? null } : {}),
+      title: null, skillId: input.skillId ?? null, ownerUserId: null, ownerTeamId: null, createdAt: found, remoteCreatedAt: null,
+      updatedAt: found, remoteUpdatedAt: null, terminalAt: null, version: 1, contentJson: {},
+      ...(input.origin === "discovered" ? { origin: "discovered" as const, discoveredAt: found, trackedByUserId: input.trackedByUserId ?? null } : {}),
     }, false);
+    // Events of one task wait for each other up to here. So what is stored later has the later time too, and whoever asks what the agent said until a moment gets all of it.
+    const now = this.clock.now();
     // A message without a skill needs access to the whole agent, so an answer about a task of one skill crosses nothing.
     if (input.source === "command_response" && input.skillId && input.skillId !== task.skillId)
       throw new Error("Agent response crossed a task skill boundary.");
@@ -117,16 +125,19 @@ export class ObserveTaskService {
       const deduplicationKey = turnScoped && !input.stableSourceIdentity
         ? `${sourceKey}:turn:${createHash("sha256").update(lastUser).digest("hex")}`
         : sourceKey;
-      const inserted = await this.events.appendIfAbsent({
+      const row: TaskEventRecord = {
         id: randomUUID(), organizationId: input.organizationId, agentId: agent.id, taskId: task.id,
         source, sourceKey: deduplicationKey, eventKind: current.kind, receivedAt: now, remoteTimestamp,
         payloadDigest: digest, payloadJson: {
           event, ...(originalEventObjectKey ? { originalEventObjectKey } : {}),
           ...(input.streamMetadata ? { streamMetadata: { ...input.streamMetadata } } : {}),
-          projectionContext: { turnId: lastUser, stableSourceIdentity: Boolean(input.stableSourceIdentity), projectorKey: sourceKey, ...(input.historyRefresh ? { historyRefresh: true } : {}), ...(input.finalRead ? { finalRead: true } : {}) },
+          projectionContext: { turnId: lastUser, stableSourceIdentity: Boolean(input.stableSourceIdentity), projectorKey: sourceKey, ...(input.historyRefresh ? { historyRefresh: true } : {}), ...(input.finalRead ? { finalRead: true } : {}), ...(input.read ? { read: input.read } : {}) },
         },
         sessionId: input.sessionId, requestId: input.requestId, traceId: null, projectionVersion: TASK_PROJECTOR_VERSION,
-      });
+      };
+      // An agent that goes back to what it said earlier may say it in the same bytes. Then that is another event.
+      const inserted = await this.events.appendIfAbsent(row) ||
+        input.read === "news" && await this.events.appendIfAbsent({ ...row, sourceKey: `${deduplicationKey}:again:${now.toISOString()}` });
       if (!inserted) return;
       if (current.kind === "message" && ["ROLE_USER", "user"].includes(String(current.subject.role)))
         lastUser = String(current.subject.messageId ?? sourceKey);
@@ -162,6 +173,18 @@ export class ObserveTaskService {
         await enqueueNotificationEvent(this.outbox, input.organizationId, { ...NOTIFY[next], taskId: task.id }, now);
     }
     return head;
+  }
+
+  /**
+   * The row of a direct message, which has no remote task ID to be known by. Agents may number their messages in each conversation, so the
+   * conversation is a part of what identifies one. A row that an older release stored without it is used again for the same conversation.
+   * If nobody named one, each message that is answered begins its own, and the command says which that is: senders choose their message IDs too.
+   */
+  private async directId({ organizationId, agentId, tenant, userMessage, requestId }: TaskObservation, messageId: string, contextId: string): Promise<string> {
+    const conversation = conversationKey(contextId);
+    if (!conversation && userMessage) return stableId([agentId, tenant, messageId, conversation, requestId]);
+    const older = await this.tasks.findById(organizationId, stableId([agentId, tenant, messageId]), false);
+    return older && conversationKey(older.remoteContextId) === conversation ? older.id : stableId([agentId, tenant, messageId, conversation]);
   }
 
   /** Applies the ledger rows the saved state has not seen, normally just the new one. Undefined when only a full replay can. */

@@ -6,6 +6,7 @@ import { Loader2, ShieldAlert } from "lucide-react";
 import { RiskChip } from "@/components/approvals/badges";
 import { useDecision } from "@/components/approvals/use-decision";
 import { DecisionButton } from "@/components/approvals/decision-button";
+import { TheirText } from "@/components/patterns/their-text";
 import { buttonVariants } from "@/components/ui/button";
 import { expiryLabel, isExpired, isOpen, whyNotYou } from "@/lib/approvals";
 import { cn } from "@/lib/utils";
@@ -51,8 +52,8 @@ function ApprovalCard({ request, onDecided, onApproved }: { request: DecisionReq
         <ShieldAlert className={cn("mt-0.5 size-4 shrink-0", high ? "text-warning" : "text-brand-text")} aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <p className="text-muted-foreground text-xs font-medium">{why ? "Waiting for an approval" : "Needs your approval"}</p>
-          <h3 className="font-heading text-[15px] font-semibold leading-snug break-words">{request.title}</h3>
-          {request.summary && <p className="text-muted-foreground mt-0.5 text-sm break-words">{request.summary}</p>}
+          <h3 className="own-box font-heading text-[15px] font-semibold leading-snug break-words"><bdi>{request.title}</bdi></h3>
+          {request.summary && <TheirText className="text-muted-foreground mt-0.5 text-sm">{request.summary}</TheirText>}
         </div>
         <RiskChip risk={request.risk} />
       </div>

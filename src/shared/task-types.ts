@@ -18,6 +18,8 @@ export interface ThreadMessage {
   fromStatus?: boolean;
   /** The task state of the status that carried this message, when it came from one. */
   statusState?: string;
+  /** The task also showed a message of a person with this ID, which gave way to this one of the agent. Whoever sent it still had a part in the work. */
+  alsoUser?: true;
   /** `agent-history` when the message reached Taskbay only because a person loaded the agent's own history for the task. Absent for everything Taskbay received itself. */
   origin?: "agent-history";
 }

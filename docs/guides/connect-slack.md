@@ -47,6 +47,7 @@ The app cannot read messages. If somebody gives it more rights, the page names t
 
 - A card changes a moment after a press, usually within a few seconds. Until then it still shows its buttons. Pressing again does no harm: a press counts once.
 - You can type a reason before you press. It is optional.
+- When a person wrote the text, the card also shows what the agent asks now, because that is what the text would answer.
 - When somebody else was faster, your card says who decided.
 - A new version of a proposal comes as a new card. The old one loses its buttons.
 - A press that Taskbay could not handle within five minutes does not count. The card says so and offers the buttons again.
@@ -55,7 +56,8 @@ The app cannot read messages. If somebody gives it more rights, the page names t
 A card has no buttons, and opens Taskbay instead, when:
 
 - the agent's actions are not shown in Slack, the risk is high, or the agent does not state a risk (unless an administrator allowed that);
-- it is a form, or Slack could not show the action in full and unchanged. That is so for a text longer than 2,700 characters, and for one with something like `:name:` or `&amp;`, two spaces in a row, hidden characters, letters that are bold by themselves (Unicode has some for formulas), or right-to-left writing mixed with other text. A line of right-to-left writing must also start with a letter, and may end with punctuation, but not with a picture, a tick or a minus;
+- a person wrote the text, and the agent asks something else by now. Approved as it is, the text would not be sent. Read the question in Taskbay, and edit the text or ask for another version;
+- it is a form, or Slack could not show the action, or the question of the agent, in full and unchanged. That is so for a text longer than 2,700 characters, and for one with something like `:name:` or `&amp;`, two spaces in a row, hidden characters, letters that are bold by themselves (Unicode has some for formulas), or right-to-left writing mixed with other text. A line of right-to-left writing must also start with a letter, and may end with punctuation, but not with a picture, a tick or a minus;
 - Slack has not reached Taskbay yet since the address or a secret changed.
 
 ## Check it once

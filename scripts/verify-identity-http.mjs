@@ -256,7 +256,9 @@ try {
   const decide = (session, id, outcome) => post(`/api/decisions/${id}/decisions`, session, randomUUID(), { outcome, expectedRevision: 1, rationale: "Checked" });
   for (const [session, role] of [[operatorSession, "operator"], [adminSession, "admin"]]) {
     const started = await ask(session, `purge ${role}`);
-    assert.deepEqual(started.request.viewer, { mayDecide: false, mayReject: true, barred: "starter" });
+    assert.deepEqual(started.request.viewer, { mayDecide: false, mayEdit: false, mayReject: true, barred: "starter" });
+    const ownBar = async (query) => (await json(`/api/reviewers?taskId=${started.localId}${query}`, session)).reviewers.find((reviewer) => reviewer.self).barred;
+    assert.deepEqual([await ownBar(""), await ownBar("&for=proposal")], ["starter", "requester"], "about the open request, and about one they would open");
     const refused = await decide(session, started.request.id, "approve");
     assert.equal(refused.status, 403); assert.match(await refused.text(), /You started this work, so someone else must decide it/);
     const sentBefore = sends;
