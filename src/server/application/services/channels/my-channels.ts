@@ -66,7 +66,7 @@ export class MyChannels {
       const { count, lastCodeAt } = await channels.triesToLink(channel.id, membershipId, new Date(now.getTime() - DAY));
       if (count >= MAX_TRIES) throw locked();
       const wait = lastCodeAt ? lastCodeAt.getTime() + MINUTE - now.getTime() : 0;
-      if (wait > 0) throw tooOften("A code was just sent. Wait a minute before you ask for another one.", wait);
+      if (wait > 0) throw tooOften("You just asked for a code. Wait a minute before you ask for another one.", wait);
       const waiting = (await channels.accountsOf(organizationId, [membershipId])).filter((account) => account.channelId === channel.id && account.state === "pending");
       await channels.endLinks(waiting.map(({ id }) => id), now);
       const id = randomUUID();
@@ -130,7 +130,7 @@ export class MyChannels {
 
   /** A message to this link alone, whatever its person chose. It is also how somebody finds out that an address works again. */
   async test(actor: PersonActor, accountId: string): Promise<void> {
-    await this.limitTests(actor.membershipId, accountId).catch((error: unknown) => { throw error instanceof RateLimitError ? tooOften("A test was just sent. Wait a minute before you send another one.", error.retryAfterMs) : error; });
+    await this.limitTests(actor.membershipId, accountId).catch((error: unknown) => { throw error instanceof RateLimitError ? tooOften("You just asked for a test. Wait a minute before you ask for another one.", error.retryAfterMs) : error; });
     await this.work.run(async (ports) => {
       const { account, channel } = await this.own(ports, actor, accountId);
       if (!this.works(channel)) throw new ChannelError(`${NAME[channel.kind]} does not work at the moment. Try again later.`, 409);

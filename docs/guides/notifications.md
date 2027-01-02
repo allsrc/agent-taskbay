@@ -99,21 +99,22 @@ Once it is linked:
 | **Unlink** | Ends the link at once. What is out there loses its text and buttons |
 | **Quiet hours** | New messages wait until the end, on all your channels. An approval that expires meanwhile is only in Taskbay |
 
-None of this changes what you see in Taskbay.
+None of this changes what you see in Taskbay. What is sent, and when, is under [Messages outside Taskbay](#messages-outside-taskbay).
 
 | What you read | What to do |
 | --- | --- |
 | Nobody in this Slack workspace uses that address. | Look for a typing mistake, or use your member ID |
+| Slack cannot reach this account. | Look for a typing mistake. The account may also be turned off in Slack |
 | Only members of this workspace can link. | Guests, bots and people of another workspace cannot link. Use Taskbay itself |
 | Addresses must end in … | The administrator allows these domains only. Use an address there |
 | The mail server refused this address. | Look for a typing mistake. If the address is right, ask whoever runs your mail |
 | This code is not right. | Type it again. Only the code of the newest message counts |
 | This code is too old. Ask for a new one. | Choose **Send code** again |
-| A code was just sent. | Wait a minute before you ask for another one |
+| You just asked for a code. | Wait a minute before you ask for another one |
 | Too many codes were sent to this account. | An account gets three codes in an hour, whoever asks for them. Wait an hour |
 | Too many attempts. Try again tomorrow. | You asked for a code or typed a wrong one ten times in a day |
 | This Slack account is already linked to someone else in Taskbay. | That person has to unlink it first, or an administrator removes the link under **Administration → People** |
-| … does not work at the moment. | The administrators see why. Your link stays |
+| … does not work at the moment. | [The administrators see why](#look-after-a-channel). Your link stays, and what still matters is sent later |
 
 Administrators see under **Administration → People** who linked what, and can remove a link. They cannot make one. Each link that is made or removed is in the [audit trail](use-the-console.md#audit), with the account.
 

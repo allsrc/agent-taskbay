@@ -8,11 +8,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { problemText } from "@/lib/channel-problems";
+import { CHANNEL_NAME } from "@/lib/channel-view";
 import { failureFromError } from "@/lib/command-failure";
-import type { MyChannelView, NotifyChoice, PersonalChannelKind } from "@/shared/channel-types";
+import type { MyChannelView, NotifyChoice } from "@/shared/channel-types";
 import type { ChangeMine } from "./use-my-channels";
 
-const NAME: Readonly<Record<PersonalChannelKind, string>> = { slack: "Slack", teams: "Teams", email: "Email" };
 const CHOICES: ReadonlyArray<{ value: NotifyChoice; label: string }> = [{ value: "needs_me", label: "What needs me" }, { value: "all", label: "Everything" }, { value: "off", label: "Nothing" }];
 const Text = ({ children }: { children: ReactNode }) => <p className="text-sm break-words text-muted-foreground">{children}</p>;
 
@@ -31,7 +31,7 @@ export function ChannelRow({ channel, change }: { channel: MyChannelView; change
   const [refused, setRefused] = useState("");
   const [done, setDone] = useState("");
   const [stepped, setStepped] = useState(false);
-  const name = NAME[channel.kind], step: Step = { channel, busy, stepped, act: async (path, request, said = "") => {
+  const name = CHANNEL_NAME[channel.kind], step: Step = { channel, busy, stepped, act: async (path, request, said = "") => {
     // Before the change, because what it brings takes the focus when it appears.
     setStepped(true); setBusy(true); setRefused(""); setDone("");
     try { await change(path, request); setDone(said); return true; }
@@ -53,7 +53,7 @@ export function ChannelRow({ channel, change }: { channel: MyChannelView; change
 }
 
 function Linked({ channel: { kind, accountId, pendingId, label, notify, problem, domains, working }, busy, stepped, act }: Step) {
-  const { confirm, dialog } = useConfirm(), name = NAME[kind], wrong = pendingId ? null : problem;
+  const { confirm, dialog } = useConfirm(), name = CHANNEL_NAME[kind], wrong = pendingId ? null : problem;
   const first = useRef<HTMLParagraphElement>(null), justLinked = useRef(stepped);
   useEffect(() => { if (justLinked.current) first.current?.focus(); }, []);
   const unlink = async () => {
@@ -65,7 +65,7 @@ function Linked({ channel: { kind, accountId, pendingId, label, notify, problem,
       {dialog}
       <p ref={first} tabIndex={-1} className="text-sm break-words outline-none">Linked as <bdi className="font-medium">{label}</bdi>.</p>
       {!working ? <Text>{name} does not work at the moment. Nothing is sent until it works again.</Text> : wrong && <p className="text-sm break-words text-warning">{problemText(wrong, { kind, own: "linked", domains })}</p>}
-      <SegmentedControl size="sm" label={`What ${name === NAME.email ? "you get by email" : `you get in ${name}`}`} value={notify} options={[...CHOICES]} onValueChange={(next) => { if (next !== notify && !busy) void act("settings", { method: "PUT", json: { accountId, notify: next } }, "Saved."); }} />
+      <SegmentedControl size="sm" label={`What ${kind === "email" ? "you get by email" : `you get in ${name}`}`} value={notify} options={[...CHOICES]} onValueChange={(next) => { if (next !== notify && !busy) void act("settings", { method: "PUT", json: { accountId, notify: next } }, "Saved."); }} />
       <div className="flex flex-wrap gap-2">
         {working && <Button variant="outline" size="sm" disabled={busy} onClick={() => void act(`links/${accountId}/test`, { method: "POST" }, ON_ITS_WAY)}>Send me a test</Button>}
         <Button variant="outline" size="sm" disabled={busy} onClick={() => void unlink()}>Unlink</Button>
@@ -76,7 +76,7 @@ function Linked({ channel: { kind, accountId, pendingId, label, notify, problem,
 
 /** One step at a time: where to send a code, then the code. Each form has a key, so the field of the next one is a new one and can take the focus. */
 function Linking({ channel, busy, stepped, act }: Step) {
-  const { kind, state, pendingId, pendingLabel, problem, domains, working } = channel, name = NAME[kind], mail = kind === "email", field = useId(), wrong = pendingId && state === "problem" ? problem : null;
+  const { kind, state, pendingId, pendingLabel, problem, domains, working } = channel, name = CHANNEL_NAME[kind], mail = kind === "email", field = useId(), wrong = pendingId && state === "problem" ? problem : null;
   const [typed, setTyped] = useState(wrong ? pendingLabel ?? "" : "");
   const [code, setCode] = useState("");
   const ask = (event: FormEvent) => { event.preventDefault(); setCode(""); void act("links", { json: { kind, typed } }); };

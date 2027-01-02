@@ -237,7 +237,8 @@ onEachDatabase("linking an account", (open) => {
 
     it("says that nothing was sent while the account is only being looked for", () => quiet(async () => {
       const { accountId, send } = await delivery(w.alice);
-      for (const [fault, answer] of [["server-error", { kind: "retry", code: "no_answer", mayHaveArrived: false }], ["not-connected", { kind: "retry", code: "not_connected", mayHaveArrived: false }], ["wait", { kind: "later" }], ["login-refused", { kind: "broken", code: "login_refused" }]] as const) {
+      for (const [fault, answer] of [["server-error", { kind: "retry", code: "no_answer", mayHaveArrived: false }], ["not-connected", { kind: "retry", code: "not_connected", mayHaveArrived: false }], ["wait", { kind: "later" }], ["login-refused", { kind: "broken", code: "login_refused" }],
+        ["message-refused", { kind: "unreachable", code: "person_gone" }], ["conversation-gone", { kind: "unreachable", code: "person_gone" }]] as const) {
         fakes.slack.platform.fail(fault);
         expect(await send(), fault).toMatchObject(answer);
       }
@@ -269,6 +270,7 @@ onEachDatabase("linking an account", (open) => {
         expect((await view(w.alice)).state, answer.kind).toBe("finding");
       }
       expect(await send(answering({ kind: "refused", code: "message_refused" }))).toEqual({ kind: "unreachable", code: "message_refused" });
+      expect(await send(answering({ kind: "moved" })), "the conversation was opened a moment ago").toEqual({ kind: "unreachable", code: "person_gone" });
       expect((await row(accountId))!.codeSentAt).toBeNull();
       // Mail servers drop a second mail with the ID of the first, so another code has another one.
       await send(answering({ kind: "sent", message: null })); await send(answering({ kind: "sent", message: null }));
@@ -442,7 +444,7 @@ onEachDatabase("linking an account", (open) => {
       const link = await links(w.alice, "alice@example.com");
       await mine().test(w.alice, link);
       expect(await events("test")).toEqual([{ kind: "test", actorUserId: w.alice.userId, toMembershipId: w.alice.membershipId, detail: link }]);
-      await expect(mine().test(w.alice, link)).rejects.toMatchObject({ status: 429, message: "A test was just sent. Wait a minute before you send another one." });
+      await expect(mine().test(w.alice, link)).rejects.toMatchObject({ status: 429, message: "You just asked for a test. Wait a minute before you ask for another one." });
       expect((await events("test")).length).toBe(1);
       await store.sql("delete from security_rate_buckets"); await store.sql("update channels set state = 'broken'");
       await expect(mine().test(w.alice, link)).rejects.toMatchObject({ status: 409 });
