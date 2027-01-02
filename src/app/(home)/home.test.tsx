@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionProvider } from "@/components/session-context";
 import { BAR_TEXT, OTHER_FORM_TEXT } from "@/shared/bar-text";
 import type { AgentQuestion, DecisionDetail, ReviewerOption, ReviewerStanding } from "@/shared/decision-types";
+import type { ToldView } from "@/shared/channel-types";
 import type { InboxBlock, InboxItem } from "@/shared/inbox-types";
 import { useAgentStore } from "@/store/agent-store";
 import ApprovalPage from "./approvals/[decisionId]/page";
@@ -28,17 +29,18 @@ const detail = (viewer: ReviewerStanding, extra: { request?: Partial<DecisionDet
   revisions: [{ id: "r1", number: 1, action: { kind: "send_message", text: "Yes, delete it" }, digest: "d".repeat(64), authorType: "agent", authorUserId: null, createdAt: "2026-01-01T00:00:00Z" }],
   decisions: [], executions: [], people: { bob: "Bob", "m-bob": "Bob" }, viewer: { userId: "ada", membershipId: "m-ada", role: "operator", ...viewer }, origin: { startedByUserId: "bob", outside: false }, ...extra.rest });
 
-let container: HTMLDivElement, root: Root, inbox: InboxItem[], approval: DecisionDetail, reviewers: ReviewerOption[], reads: string[], posts: Array<{ url: string; body: Record<string, unknown>; key: string | null }>, answer: () => Response;
+let container: HTMLDivElement, root: Root, inbox: InboxItem[], approval: DecisionDetail, told: ToldView | null, reviewers: ReviewerOption[], reads: string[], posts: Array<{ url: string; body: Record<string, unknown>; key: string | null }>, answer: () => Response;
 beforeEach(() => {
   container = document.createElement("div"); document.body.append(container); root = createRoot(container);
   useAgentStore.setState({ agents: [{ id: "a", cardUrl: "https://agent.test/card.json", source: "managed", canOperate: true }], status: "ready" });
-  params = {}; search = ""; inbox = []; reviewers = [{ membershipId: "m-ada", displayName: "Ada", role: "operator", self: true, barred: null }]; reads = []; posts = []; answer = () => Response.json({});
+  params = {}; search = ""; inbox = []; told = null; reviewers = [{ membershipId: "m-ada", displayName: "Ada", role: "operator", self: true, barred: null }]; reads = []; posts = []; answer = () => Response.json({});
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
   vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
     if (init?.method === "POST") { posts.push({ url, body: JSON.parse(String(init.body)), key: new Headers(init.headers).get("Idempotency-Key") }); return answer(); }
     reads.push(url);
     if (url.startsWith("/api/inbox")) return Response.json({ items: inbox, next: null });
     if (url.startsWith("/api/reviewers")) return Response.json({ reviewers });
+    if (url.endsWith("/told")) return Response.json(told);
     return Response.json(approval);
   }));
 });
@@ -188,12 +190,60 @@ describe("the approval page", () => {
     expect(new Set(keys.slice(0, 3)).size).toBe(1);
     expect(keys[3], "a clear refusal ends it").not.toBe(keys[0]);
   });
-  it("asks for the reason of a rejection before anything is sent", async () => {
+  it("asks whoever sends it back for a reason before anything is sent, and nobody who rejects it", async () => {
     await show(detail(standing({ mayDecide: true })));
-    await press("Reject");
+    expect(container.querySelector("label[for=rationale]")!.textContent).toBe("Rationale (optional for Approve and Reject)");
+    await press("Request changes");
     expect(posts).toHaveLength(0);
     expect(document.activeElement?.id).toBe("rationale");
     expect(container.textContent).toContain("Say why first.");
+    await press("Delegate…");
+    expect(container.querySelector("label[for=rationale]")!.textContent).toBe("Rationale (required)");
+    await press("Cancel");
+    await press("Reject");
+    expect(posts).toMatchObject([{ body: { outcome: "reject", rationale: "" } }]);
+    await act(async () => root.unmount()); root = createRoot(container);
+    await show(detail(standing({ barred: "starter" })));
+    expect(container.querySelector("label[for=rationale]")!.textContent).toBe("Rationale (optional)");
+    await press("Reject");
+    expect(posts.at(-1)!.body).toMatchObject({ outcome: "reject", rationale: "" });
+  });
+  it("says in the record in which chat somebody decided, and that a rejection had no reason", async () => {
+    const made = (id: string, extra: object) => ({ id, requestId: "ap", revisionId: "r1", revisionDigest: "d".repeat(64), outcome: "approve" as const, rationale: "", reviewerUserId: "bob", reviewerMembershipId: "m-bob", delegateMembershipId: null, createdAt: "2026-01-01T00:00:00Z", selfReview: false, ...extra });
+    await show(detail(standing({ mayReject: false }), { request: { status: "rejected" }, rest: { decisions: [made("1", { via: { surface: "slack", account: "U0BOB" } }), made("2", { outcome: "reject", via: { surface: "teams", account: "U0BOB" } }), made("3", { outcome: "reject", rationale: "Too risky" }), made("4", {})] } }));
+    const record = [...container.querySelectorAll("section")].find((card) => card.textContent!.startsWith("Decision record"))!, revision = ` · revision 1 (${"d".repeat(12)})`;
+    expect([...record.querySelectorAll("p")].map((line) => line.textContent)).toEqual([`by Bob in Slack${revision}`, `by Bob in Teams${revision}`, "No reason given.", `by Bob${revision}`, "Too risky", `by Bob${revision}`]);
+    expect(container.textContent, "the account is in the audit trail").not.toContain("U0BOB");
+  });
+  describe("who was told", () => {
+    const row = (name: string, extra: Partial<ToldView["sent"][number]> = {}) => ({ name, channel: "slack" as const, version: 1, state: "waiting" as const, sentAt: null, dueAt: null, errorCode: null, ...extra });
+    const card = () => [...container.querySelectorAll("section")].find((section) => section.textContent!.startsWith("Who was told"));
+    it("lists people with the channel, and older revisions apart", async () => {
+      told = { sent: [row("Ada"), row("Bob", { version: 2, state: "not_sent", errorCode: "person_gone" }), row("Cy", { channel: "email", version: null, state: "not_needed" })], everyoneElseAt: later };
+      const second = detail(standing(), { request: { currentRevision: 2 } }); second.revisions.push({ ...second.revisions[0], id: "r2", number: 2 });
+      await show(second);
+      expect([...card()!.querySelectorAll("li")].map((item) => item.textContent)).toEqual(["Bob, Slack, not sent: Slack cannot reach this account.", "Cy, email, not needed any more", "Ada, Slack, waiting · revision 1"]);
+      expect(card()!.querySelector("details")!.textContent).toBe("Earlier revisionsAda, Slack, waiting · revision 1");
+      expect(card()!.textContent).toMatch(/Everyone else after \d/);
+    });
+    it("says when everybody was told in Taskbay, and nothing where no channel reaches people", async () => {
+      told = { sent: [], everyoneElseAt: null };
+      await show(detail(standing()));
+      expect(card()!.textContent).toBe("Who was toldTold in Taskbay only.");
+      await act(async () => root.unmount()); root = createRoot(container); told = null;
+      await show(detail(standing()));
+      expect(reads.filter((url) => url.endsWith("/told"))).toHaveLength(2);
+      expect(card()).toBeUndefined();
+    });
+    it("is not asked for by somebody who may only read", async () => {
+      useAgentStore.setState({ agents: [{ id: "a", cardUrl: "https://agent.test/card.json", source: "managed", canOperate: false }] });
+      told = { sent: [row("Ada")], everyoneElseAt: null };
+      await show(detail(standing({ mayReject: false })));
+      expect([card(), reads.some((url) => url.endsWith("/told"))]).toEqual([undefined, false]);
+      await act(async () => root.unmount()); root = createRoot(container);
+      await show(detail(standing()));
+      expect(card(), "somebody who may operate one skill").toBeDefined();
+    });
   });
   it("tells a barred person why, and lets them only reject", async () => {
     for (const barred of ["starter", "sender", "author"] as const) {

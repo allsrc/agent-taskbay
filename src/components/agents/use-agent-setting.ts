@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { apiFetch } from "@/lib/api-fetch";
 import type { DiscoveryModeValue } from "@/lib/browse-tasks";
+import type { ShareAction } from "@/shared/channel-types";
 
 export interface AgentSettingsChange {
   nickname?: string | null;
@@ -8,6 +9,8 @@ export interface AgentSettingsChange {
   extensionOverride?: boolean;
   taskDiscovery?: DiscoveryModeValue;
   taskDiscoveryHistoryDays?: number;
+  approvalTeamId?: string | null;
+  shareAction?: ShareAction;
 }
 
 /** Saves one setting of an agent and waits until the screen shows it. `save` resolves to whether it was saved. */

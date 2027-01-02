@@ -6,6 +6,7 @@ import ApprovalPage from "@/app/(home)/approvals/[decisionId]/page";
 import { ChatApprovals } from "@/components/approvals/chat-approvals";
 import { RequestApprovalDialog } from "@/components/approvals/request-approval-dialog";
 import { TaskApprovals } from "@/components/approvals/task-approvals";
+import { ApprovalsSection } from "@/components/agents/approvals-section";
 import { ComposerLocked } from "@/components/chat/composer-lock";
 import { composerState, type ComposerFacts } from "@/components/chat/composer-state";
 import { BubblePart } from "@/components/chat/part-content";
@@ -14,6 +15,8 @@ import { attentionOf, TaskAttention } from "@/components/tasks/task-attention";
 import { APPROVAL_REQUEST_MEDIA_TYPE } from "@/lib/chat-activity";
 import { useAgentStore } from "@/store/agent-store";
 import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE, parseFormDefinition } from "@/shared/structured-form";
+import type { AgentApprovalsView } from "@/shared/agent-approvals";
+import type { ToldView } from "@/shared/channel-types";
 import type { DecisionDetail, ProposedAction } from "@/shared/decision-types";
 import type { NormalizedPart } from "@/shared/parts";
 import type { DurableTaskView } from "@/shared/task-types";
@@ -28,7 +31,7 @@ beforeEach(() => {
   useAgentStore.setState({ agents: [], status: "ready" });
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
   const reviewers = [{ membershipId: "m-ada", displayName: he("me"), role: "operator", self: true, barred: null }, { membershipId: "m-cy", displayName: he("cy"), role: "operator", self: false, barred: null }];
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.startsWith("/api/reviewers") ? { reviewers } : url.startsWith("/api/tasks/") ? { task } : url === "/api/agents" ? { agents: [{ id: "a", card: { capabilities: { extensions: [{ uri: STRUCTURED_FORM_EXTENSION_URI }] } } }] } : approval)));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.startsWith("/api/reviewers") ? { reviewers } : url.endsWith("/told") ? told : url.endsWith("/approval-audience") ? audience : url.startsWith("/api/tasks/") ? { task } : url === "/api/agents" ? { agents: [{ id: "a", card: { capabilities: { extensions: [{ uri: STRUCTURED_FORM_EXTENSION_URI }] } } }] } : approval)));
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 
@@ -65,13 +68,17 @@ const detail = (action: ProposedAction): DecisionDetail => ({
   decisions: [{ id: "d", requestId: "ap", revisionId: "r1", revisionDigest: "d".repeat(64), outcome: "delegate", rationale: he("reason"), reviewerUserId: "bob", reviewerMembershipId: "m-bob", delegateMembershipId: "m-cy", createdAt: "2026-01-01T00:00:00Z", selfReview: false }],
   executions: [], people: { bob: he("bob"), "m-cy": he("cy") }, viewer: { userId: "ada", membershipId: "m-ada", role: "admin", ...may }, origin: { startedByUserId: "bob", outside: false }, question: { mark: "m", waiting: true, text: he("question"), form: he("asked form"), other: true } });
 
+const told: ToldView = { sent: [{ name: he("told"), channel: "slack", version: 2, state: "sent", sentAt: later, dueAt: null, errorCode: null }, { name: he("earlier told"), channel: "email", version: 1, state: "waiting", sentAt: null, dueAt: null, errorCode: null }], everyoneElseAt: later };
+const audience: AgentApprovalsView = { kinds: ["slack"], shareAction: "never", skillOnly: false, why: "everyone", total: 4, outside: 0, others: 0, people: [1, 2, 3, 4].map((number) => ({ name: he(`reviewer ${number}`), channels: [] })),
+  choice: { team: { id: "t", name: he("team"), enabled: false }, teams: [{ id: "u", name: he("other team") }] } };
+
 describe("a text of an agent or a person never takes its direction from the page, and stays in its own box", () => {
   it.each(["send_message", "send_data"] as const)("where somebody decides about a %s: on the page, in the editor and in the confirmation", async (kind) => {
     approval = detail(kind === "send_message" ? { kind, text: he("text"), data: { note: he("data") } } : { kind, form, values: { scope: he("value"), note: he("words") } });
     const params = Promise.resolve({ decisionId: "ap" }); await act(async () => { await params; });
     await render(<ApprovalPage params={params} />);
     const action = kind === "send_message" ? ["text", "data"] : ["form", "field", "name", "value", "note", "words", "box"];
-    expect(shows("title", "summary", "question", "asked form", "agent", "bob", "cy", "reason", ...(kind === "send_message" ? ["earlier"] : []), ...action)).toEqual([]);
+    expect(shows("title", "summary", "question", "asked form", "agent", "bob", "cy", "reason", "told", "earlier told", ...(kind === "send_message" ? ["earlier"] : []), ...action)).toEqual([]);
     expect(strays()).toEqual([]); expect(loose()).toEqual([]);
     await press("Edit…");
     expect(shows(...(kind === "send_message" ? ["text"] : ["about the field", "words"]))).toEqual([]); expect(strays()).toEqual([]); expect(loose()).toEqual([]);
@@ -79,6 +86,12 @@ describe("a text of an agent or a person never takes its direction from the page
     expect(strays()).toEqual([]);
     await press("Cancel"); await press("Approve…");
     expect(document.querySelector("[role=dialog]")!.textContent).toContain(he("title")); expect(strays()).toEqual([]); expect(loose()).toEqual([]);
+  });
+
+  it("where an administrator chooses who is told first", async () => {
+    await render(<ApprovalsSection agentId="a" />);
+    expect(shows("team", "other team", "reviewer 1", "reviewer 2", "reviewer 3", "reviewer 4")).toEqual([]);
+    expect(strays()).toEqual([]); expect(loose()).toEqual([]);
   });
 
   it("in the dialog that asks for an approval", async () => {

@@ -23,6 +23,7 @@ import { mergeExtendedSkills } from "@/shared/extended-card";
 import { advertisedName, agentLabel, useAgentStore, type CatalogAgent } from "@/store/agent-store";
 import { AgentNicknameCard } from "./agent-nickname-card";
 import { accessNeeded, AgentProblem, AgentStatusPill } from "./agent-status";
+import { ApprovalsSection } from "./approvals-section";
 import { ConnectionCard } from "./connection-card";
 import { ExtendedCardRow } from "./extended-card-row";
 import { RequiredExtensionsNotice } from "./required-extensions-notice";
@@ -153,6 +154,7 @@ export function AgentDetail({ agent }: { agent: CatalogAgent }) {
           {view && discovery.data && <TaskDiscoveryCard agentId={agent.id} status={discovery.data} admin={admin} onChanged={discovery.refresh} onBrowse={ready ? () => router.push(`/discover?agent=${agent.id}` as Route) : undefined} />}
           {view && discovery.error && !discovery.data && <InfoCard label="Task discovery"><p role="alert" className="text-sm text-danger">{discovery.error}</p></InfoCard>}
           {view && discovery.loading && !discovery.data && <InfoCard label="Task discovery"><div role="status" aria-label="Loading task discovery" className="space-y-3"><Skeleton className="h-4 w-1/3" /><Skeleton className="h-4 w-full" /><Skeleton className="h-4 w-4/5" /></div></InfoCard>}
+          {(admin || agent.canOperate) && <ApprovalsSection agentId={agent.id} />}
           {admin && <AgentNicknameCard agentId={agent.id} nickname={agent.nickname} cardName={agent.cardName} onChanged={refresh} />}
           {admin && view?.streaming && <StreamReplayCard agentId={agent.id} enabled={agent.streamReplaysChunks ?? false} onChanged={refresh} />}
         </div>

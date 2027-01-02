@@ -12,6 +12,7 @@ import { AgentQuestion } from "@/components/approvals/agent-question";
 import { DecisionButton } from "@/components/approvals/decision-button";
 import { ActionInOrder, actionLabel, actionTexts, isActionValid, ProposedActionEditor, ProposedActionView } from "@/components/approvals/proposed-action";
 import { ReadingOrder } from "@/components/approvals/reading-order";
+import { Told } from "@/components/approvals/told";
 import { useDecision } from "@/components/approvals/use-decision";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { NativeSelect } from "@/components/ui/native-select";
@@ -29,6 +30,9 @@ import { Identifier } from "@/components/patterns/identifier";
 import { cn } from "@/lib/utils";
 
 type Mode = "none" | "edit" | "delegate";
+const CHAT = { slack: "Slack", teams: "Teams" } as const;
+/** Saying no authorizes nothing, so it should never be hard. */
+const NEEDS_NO_REASON: ReadonlySet<DecisionOutcome> = new Set(["approve", "reject"]);
 
 export default function ApprovalReviewPage({ params }: { params: Promise<{ decisionId: string }> }) {
   const { decisionId } = use(params);
@@ -88,7 +92,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
   const wanted = request.status === "changes_requested" ? decisions.filter((decision) => decision.outcome === "request_changes").sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] : undefined;
 
   async function submit(outcome: DecisionOutcome) {
-    if (outcome !== "approve" && !rationale.trim()) {
+    if (!NEEDS_NO_REASON.has(outcome) && !rationale.trim()) {
       setReasonMissing(true);
       reasonField.current?.focus();
       return;
@@ -163,7 +167,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
         {mayDecide && (
           <InfoCard label="Your decision">
             {assignee && <p className="text-muted-foreground mb-3 text-sm" data-testid="assigned-to">This approval is assigned to <bdi>{assignee}</bdi>. As an administrator you can decide it too.</p>}
-            {reason("required for everything but Approve")}
+            {reason(mode === "none" ? `optional for Approve and ${rejectLabel}` : "required")}
             {mode === "edit" && (
               <div className="mt-3">
                 <Label htmlFor="edited-action" className="mb-1.5">Edited action</Label>
@@ -221,7 +225,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
             )}
             {mayReject && (
               <div className="mt-4 border-t pt-4">
-                {reason(`required to ${rejectLabel.toLowerCase()}`)}
+                {reason("optional")}
                 <DecisionButton className="mt-3" variant="destructive" disabled={busy !== null} onClick={() => void submit("reject")}>{working("reject")} {rejectLabel}</DecisionButton>
                 <p className="text-muted-foreground mt-2 text-[12px]">This closes the request. Nothing is sent to <bdi>{agent}</bdi>.</p>
               </div>
@@ -275,13 +279,16 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
               <div key={decision.id} className="border-border border-t py-2 first:border-t-0 first:pt-0 last:pb-0">
                 <div className="flex items-baseline gap-2"><span className="text-sm font-medium">{outcomeLabel(decision, request)}</span>
                   <span className="text-muted-foreground ml-auto font-mono text-[11px]">{formatDateTime(decision.createdAt)}</span></div>
-                <p className="text-[12px]">by <bdi>{person(decision.reviewerUserId)}</bdi>{decision.delegateMembershipId && <> → <bdi>{person(decision.delegateMembershipId)}</bdi></>} · revision {revision?.number ?? "?"} ({shortDigest(decision.revisionDigest)})</p>
+                <p className="text-[12px]">by <bdi>{person(decision.reviewerUserId)}</bdi>{decision.via && ` in ${CHAT[decision.via.surface]}`}{decision.delegateMembershipId && <> → <bdi>{person(decision.delegateMembershipId)}</bdi></>} · revision {revision?.number ?? "?"} ({shortDigest(decision.revisionDigest)})</p>
                 {selfReviewNote(decision) && <p className={cn("mt-0.5 text-[12px]", decision.outcome === "reject" ? "text-muted-foreground" : "text-warning")} data-testid="self-review">{selfReviewNote(decision)}</p>}
-                {decision.rationale && <TheirText className="mt-0.5 text-[13px]">{decision.rationale}</TheirText>}
+                {decision.rationale ? <TheirText className="mt-0.5 text-[13px]">{decision.rationale}</TheirText>
+                  : decision.outcome === "reject" && <p className="text-muted-foreground mt-0.5 text-[13px]">No reason given.</p>}
               </div>
             );
           })}
         </InfoCard>}
+
+        {(mayAsk || viewer.mayReject) && <Told requestId={request.id} revision={request.currentRevision} />}
 
         <InfoCard label="Audit">
           <p className="text-muted-foreground mb-2 text-[13px]">Every step of this request, and the task it belongs to, is kept in a permanent audit trail.</p>
