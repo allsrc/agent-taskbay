@@ -37,7 +37,7 @@ describe("what a card in a chat says", () => {
   });
   it.each<[string, Over, string]>([
     ["the text was written for another one", { question: asks("Delete the production database?", { other: true }) }, "The agent asks something else now than what this text was written for. Open Agent Taskbay to read its question."],
-    ...([["it has no words", asks(null)], ["it hides something", asks("Delete \u202Eit?")], ["it is too long", asks("x".repeat(3000))], ["the platform would change it", asks("Delete :white_check_mark:?")],
+    ...([["it has no words", asks(null)], ["data or a file came with its words", asks("Delete this database?", { more: true })], ["it asks to fill in a form", asks("Please confirm", { form: "Delete the production database" })], ["it hides something", asks("Delete \u202Eit?")], ["it is too long", asks("x".repeat(3000))], ["the platform would change it", asks("Delete :white_check_mark:?")],
       ["it turns the numbers in the text around", asks("\u05DC\u05DE\u05D7\u05D5\u05E7?")]] as const).map(([when, question]) => [when, { question }, "This cannot be shown in full here. Decide it in Agent Taskbay."] as [string, Over, string]),
   ])("has no buttons beside a question of the agent when %s", (_when, over, note) => { expect(view({ request: theirs, ...over })).toMatchObject({ decide: null, note }); });
 

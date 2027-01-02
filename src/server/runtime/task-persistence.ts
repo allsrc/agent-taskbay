@@ -48,6 +48,8 @@ export interface ObservationSession {
   userMessage?: JsonValue;
   source?: TaskEventSource;
   streamMetadata?: StreamMetadata;
+  /** When the message left that the event answers. */
+  sentAt?: Date | null;
 }
 
 /**
@@ -66,8 +68,8 @@ export function createTaskObserver(session: ObservationSession, options: {
    * a task snapshot rather than replaying, so a chunk on a new connection is new even if its bytes were seen before.
    */
   connectionId?: string;
-  /** Runs before the event is stored, as it would be stored. For a read it can answer what that is worth. */
-  beforeObserve?: (transaction: EntityManager, event: JsonValue) => Promise<ReadVerdict | undefined | void>;
+  /** Runs before the event is stored, as it would be stored, with the repositories that store it. For a read it can answer what that is worth. */
+  beforeObserve?: (transaction: EntityManager, event: JsonValue, ports: ReturnType<typeof createPersistenceRepositories>) => Promise<ReadVerdict | undefined | void>;
   /** The tenant under which the task of this event is stored, asked in the transaction that stores the event. Left out, it is the one of the session. */
   tenantOf?: (event: JsonValue, transaction: EntityManager) => Promise<string>;
   onObserved?: (view: TaskHead, event: JsonValue, transaction: EntityManager) => Promise<void>;
@@ -89,8 +91,8 @@ export function createTaskObserver(session: ObservationSession, options: {
     occurrences.set(digest, ordinal + 1);
     const connection = subject.append === true && options.connectionId ? `:connection:${options.connectionId}` : "";
     return em.transactional(async (transaction) => {
-      const read = await options.beforeObserve?.(transaction, archived.event) ?? undefined;
       const ports = createPersistenceRepositories(transaction, access);
+      const read = await options.beforeObserve?.(transaction, archived.event, ports) ?? undefined;
       const service = new ObserveTaskService(ports.agents, ports.tasks, ports.taskEvents, ports.outbox, undefined, ports.taskLinks);
       const view = await service.observe({
         ...session, organizationId: organization.id, tenant: await options.tenantOf?.(event, transaction) ?? session.tenant ?? "",

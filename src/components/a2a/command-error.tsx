@@ -29,6 +29,7 @@ export const COMMAND_ERROR_COPY: Record<string, Copy> = {
   whole_agent_required: { tone: "warning", text: "You need access to the whole agent to browse or track its tasks." },
   discovery_disabled: { tone: "info", text: "Task discovery is turned off for this agent." },
   listing_unsupported: { tone: "info", text: "This agent does not support listing tasks. You can still track a task if you know its ID." },
+  task_changed: { tone: "info", text: "The task changed while its history was loading. Try again." },
   agent_unavailable: { tone: "warning", text: "The agent could not be reached." },
   agent_response_invalid: { tone: "warning", text: "The agent returned something Taskbay could not read." },
   task_not_found_on_agent: { tone: "warning", text: "The agent does not have a task with that ID." },

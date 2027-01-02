@@ -277,6 +277,20 @@ onEachDatabase("one approval through a channel", (open) => {
     expect((await page(w.bob, second)).question).toMatchObject({ text: PRODUCTION, other: true });
   });
 
+  it("offers no buttons beside a question that holds more than words, such as a request of the agent that was rejected", async () => {
+    await w.tidy(); await store.linked(slack.id, w.bob.membershipId, "U-BOB");
+    const NOT_SHOWN = expect.stringContaining("This cannot be shown in full here. Decide it in Agent Taskbay.");
+    const id = `more-${randomUUID()}`, ask = (...parts: JsonValue[]): JsonValue => ({ task: { id, contextId: `ctx-${id}`, status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text: "Delete this database?" }, ...parts] } } } });
+    await w.observe(ask({ data: { database: "PRODUCTION" } }));
+    const request = await w.propose(w.alice, id, "Yes, delete it"); await plan(request.id, [w.bob]); await deliver();
+    expect(card("U-BOB")).toMatchObject({ buttons: ["open"], text: NOT_SHOWN }); expect((await page(w.bob, request)).question).toMatchObject({ more: true, other: false });
+    // Its own request has a high risk, which the words alone do not say.
+    const risky = `risky-${randomUUID()}`; await w.send(w.alice, "start"); await w.run(asking(risky, undefined, { risk: "high" }));
+    await w.decide(w.bob, await w.latest(risky), "reject");
+    const answer = await w.propose(w.alice, risky, "Yes, go ahead"); await plan(answer.id, [w.bob]); await deliver();
+    expect(card("U-BOB")).toMatchObject({ buttons: ["open"], text: NOT_SHOWN }); expect(await pressed(card("U-BOB"))).toBe("console_only");
+  });
+
   it("says in the words of the page that nobody is left, and who cannot decide what is assigned to them", async () => {
     await w.tidy(); await store.linked(slack.id, w.bob.membershipId, "U-BOB"); await store.linked(slack.id, w.carol.membershipId, "U-CAROL"); await store.linked(slack.id, w.alice.membershipId, "U-ALICE");
     const says = async (who: PersonActor, on: { id: string }) => { const { request, viewer } = await page(who, on); return whyNotYou({ ...request, viewer })!; };

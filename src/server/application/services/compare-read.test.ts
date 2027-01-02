@@ -101,7 +101,7 @@ describe("a read that nothing overtook", () => {
           reads++; if (read === "news") news++;
           log.push(`${now - CREATED} read: ${JSON.stringify(event)} ${read}`);
           const waits = agent.state === "INPUT_REQUIRED";
-          if (question(after.head.state, waits ? shown : undefined) !== question(String(status.state), waits ? { parts: [{ id: "", kind: "text", value: agent.text, mediaType: "" }] } : undefined))
+          if (question(after.head.state, waits ? shown : undefined) !== question(String(status.state), waits ? { parts: [{ id: "", kind: "text", value: agent.text, mediaType: "text/plain" }] } : undefined))
             wrong.push(`seed ${seed}: stored ${after.head.state} ${shown?.parts[0]?.value}\n${log.join("\n")}`);
           // The same question does not fill the thread, however often the agent is read.
           if (read === "repeat" && after.view().messages.length > before.view().messages.length + (history.length ? 1 : 0)) wrong.push(`seed ${seed}: one more copy\n${log.join("\n")}`);

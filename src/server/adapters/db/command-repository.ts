@@ -61,8 +61,8 @@ export class MikroOrmTaskCommandRepository implements TaskCommandRepository {
       ) t join message_projections m on m.task_id = t.id and m.projection_version = t.projection_version and m.remote_message_id = ? limit 1`,
     [organizationId, taskId, agentId, contextId, messageId])).length > 0;
   }
-  async sentSince(taskId: string, moment: Date, { orLeaving = false }: { orLeaving?: boolean } = {}) {
-    const sent = `c.action = 'send' and ${sentSql("c")}${orLeaving ? "" : " and c.status <> 'dispatching'"} and coalesce(c.dispatched_at, c.created_at) >= ?`;
+  async sentSince(taskId: string, moment: Date) {
+    const sent = `c.action = 'send' and ${sentSql("c")} and c.status <> 'dispatching' and coalesce(c.dispatched_at, c.created_at) >= ?`;
     return (await this.query(`select 1 from task_commands c where c.task_id = ? and ${sent}
       union all select 1 from tasks t join outbox_messages q on q.topic = ${LANE_TOPIC} and q.ordering_key = ${laneSql("t.agent_id", `coalesce(${contextSql("t.remote_context_id")}, t.remote_task_id)`)}
         join task_commands c on c.id = q.aggregate_id and (c.task_id is null or exists (select 1 from tasks a where a.id = c.task_id and a.kind = 'message')) where t.id = ? and ${sent} limit 1`, [taskId, moment, taskId, moment])).length > 0;

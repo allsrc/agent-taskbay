@@ -13,6 +13,7 @@ import { personActor, systemActor } from "../../application/ports/actor";
 import { createTaskObserver, withTaskQueries } from "../../runtime/task-persistence";
 import { acceptCommand } from "../../runtime/commands";
 import type { JsonValue } from "../../domain/persistence-model";
+import { pause } from "./approvals.test.support";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 
 // What happened to a message sent to a task that was already working is derived at read time from the command row and the ledger.
@@ -33,13 +34,14 @@ async function contract(config: DatabaseConfig, directory: string) {
     const asking = await plain({ task: { id: "ask", contextId: "ctx", status: { state: "TASK_STATE_INPUT_REQUIRED" } } });
 
     let sent = 0;
-    /** Accepts a send command the way the API does, settles it as the worker would, and, when it succeeded, records the agent's reply. */
-    async function steer(taskId: string, status: "succeeded" | "rejected" | "pending" | "uncertain", event?: Record<string, unknown>) {
+    /** Accepts a send command the way the API does, settles it as the worker would, and, when it succeeded, records the agent's reply. `meanwhile` arrives while it is on its way. */
+    async function steer(taskId: string, status: "succeeded" | "rejected" | "pending" | "uncertain", event?: Record<string, unknown>, meanwhile?: JsonValue) {
       const messageId = `m-${++sent}`;
       const command = await acceptCommand(admin, agent.id, { text: `instruction ${sent}`, taskId, messageId }, `key-${messageId}`, { orm, store });
       if (status !== "pending") {
-        await repositories().commands.update(org.id, command.id, { status, resultJson: null, lastError: null, errorKind: status === "rejected" ? "unsupported_operation" : null, updatedAt: new Date() });
+        await repositories().commands.update(org.id, command.id, { status, resultJson: null, lastError: null, errorKind: status === "rejected" ? "unsupported_operation" : null, updatedAt: new Date(), dispatchedAt: new Date() });
       }
+      if (meanwhile) { await pause(); await plain(meanwhile); }
       if (status === "succeeded") {
         const observe = createTaskObserver({ organizationId: org.id, agentId: agent.id, sessionId: randomUUID(), requestId: randomUUID(), source: "command_response",
           userMessage: { messageId, role: "ROLE_USER", taskId, contextId: "ctx", parts: [{ text: `instruction ${sent}` }] } },
@@ -83,6 +85,18 @@ async function contract(config: DatabaseConfig, directory: string) {
     const reply = await steer("ask", "succeeded", { task: { id: "ask", contextId: "ctx", status: { state: "TASK_STATE_WORKING" } } });
     expect(reply.messageId).toBeTruthy();
     expect(await steering(asking.localId)).toEqual([]);
+
+    // The stream can be faster than the answer to the message. What it brought meanwhile is stored before the message, and came after it all the same.
+    const streamed = (taskId: string, state: string, text: string): JsonValue => ({ statusUpdate: { taskId, contextId: "ctx", status: { state, message: { messageId: text, role: "ROLE_AGENT", parts: [{ text }] } } } });
+    for (const [id, state] of [["talks", "TASK_STATE_WORKING"], ["stops", "TASK_STATE_INPUT_REQUIRED"]]) {
+      const { localId } = await plain({ task: { id, contextId: "ctx", status: { state: "TASK_STATE_WORKING" } } }), update = streamed(id, state, `${id}-1`); await pause();
+      const { messageId } = await steer(id, "succeeded", { task: { id, contextId: "ctx", status: (update as { statusUpdate: { status: JsonValue } }).statusUpdate.status } }, update);
+      expect(await steering(localId), id).toMatchObject([{ messageId, outcome: "responded" }]);
+    }
+    // And a reply stays a reply, though the stream showed the agent at work before the message was stored.
+    const { localId: answered2 } = await plain({ task: { id: "answered", contextId: "ctx", status: { state: "TASK_STATE_INPUT_REQUIRED" } } }); await pause();
+    await steer("answered", "succeeded", undefined, streamed("answered", "TASK_STATE_WORKING", "answered-1"));
+    expect(await steering(answered2)).toEqual([]);
 
     // Another organization never sees these commands.
     expect(await repositories().commands.findSendsByMessageIds(randomUUID(), agent.id, "", [quiet.messageId])).toEqual([]);

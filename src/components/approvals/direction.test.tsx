@@ -56,14 +56,14 @@ const press = (label: string) => act(async () => [...document.querySelectorAll("
 const form = { title: he("form"), description: he("about the form"), submitLabel: he("submit"), schema: { type: "object", properties: { scope: { type: "string", title: he("field"), description: he("about the field"), enum: [he("value")], enumNames: [he("name")] }, note: { type: "string", title: he("note") }, sure: { type: "boolean", title: he("box") } } } };
 const data = (value: unknown, mediaType: string) => ({ id: mediaType, kind: "data", value, mediaType }) as NormalizedPart;
 const asked = (...parts: unknown[]) => ({ id: "q", role: "agent", fromStatus: true, timestamp: "", parts });
-const task = { localId: "t", taskId: "remote", agentId: "a", agentName: "Agent", tenant: "", contextId: "ctx", kind: "task", state: "TASK_STATE_INPUT_REQUIRED", canOperate: true, createdAt: "", updatedAt: "", artifacts: [], referenceLinks: {}, messages: [asked(data(form, STRUCTURED_FORM_MEDIA_TYPE))] } as unknown as DurableTaskView;
+const task = { localId: "t", taskId: "remote", agentId: "a", agentName: "Agent", tenant: "", contextId: "ctx", kind: "task", state: "TASK_STATE_INPUT_REQUIRED", canOperate: true, createdAt: "", updatedAt: "", artifacts: [], referenceLinks: {}, promptId: "q", messages: [asked(data(form, STRUCTURED_FORM_MEDIA_TYPE))] } as unknown as DurableTaskView;
 const later = new Date(Date.now() + 3_600_000).toISOString(), may = { mayDecide: true, mayEdit: true, mayReject: true, barred: null };
 const detail = (action: ProposedAction): DecisionDetail => ({
   request: { id: "ap", taskId: "t", agentId: "a", tenant: "", skillId: null, kind: action.kind, status: "pending", title: he("title"), summary: he("summary"), risk: "high", policy: { allowedOutcomes: ["approve", "reject", "edit", "request_changes", "delegate"], separationOfDuties: true },
     requesterUserId: "bob", assignedMembershipId: "m-cy", currentRevision: 2, expiresAt: later, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", agentName: he("agent"), taskTitle: he("task"), viewer: may },
   revisions: [1, 2].map((number) => ({ id: `r${number}`, number, action: number === 1 && action.kind === "send_message" ? { ...action, text: he("earlier") } : action, digest: "d".repeat(64), authorType: "user", authorUserId: "bob", createdAt: "2026-01-01T00:00:00Z" })),
   decisions: [{ id: "d", requestId: "ap", revisionId: "r1", revisionDigest: "d".repeat(64), outcome: "delegate", rationale: he("reason"), reviewerUserId: "bob", reviewerMembershipId: "m-bob", delegateMembershipId: "m-cy", createdAt: "2026-01-01T00:00:00Z", selfReview: false }],
-  executions: [], people: { bob: he("bob"), "m-cy": he("cy") }, viewer: { userId: "ada", membershipId: "m-ada", role: "admin", ...may }, origin: { startedByUserId: "bob", outside: false }, question: { mark: "m", waiting: true, text: he("question"), other: true } });
+  executions: [], people: { bob: he("bob"), "m-cy": he("cy") }, viewer: { userId: "ada", membershipId: "m-ada", role: "admin", ...may }, origin: { startedByUserId: "bob", outside: false }, question: { mark: "m", waiting: true, text: he("question"), form: he("asked form"), other: true } });
 
 describe("a text of an agent or a person never takes its direction from the page, and stays in its own box", () => {
   it.each(["send_message", "send_data"] as const)("where somebody decides about a %s: on the page, in the editor and in the confirmation", async (kind) => {
@@ -71,7 +71,7 @@ describe("a text of an agent or a person never takes its direction from the page
     const params = Promise.resolve({ decisionId: "ap" }); await act(async () => { await params; });
     await render(<ApprovalPage params={params} />);
     const action = kind === "send_message" ? ["text", "data"] : ["form", "field", "name", "value", "note", "words", "box"];
-    expect(shows("title", "summary", "question", "agent", "bob", "cy", "reason", ...(kind === "send_message" ? ["earlier"] : []), ...action)).toEqual([]);
+    expect(shows("title", "summary", "question", "asked form", "agent", "bob", "cy", "reason", ...(kind === "send_message" ? ["earlier"] : []), ...action)).toEqual([]);
     expect(strays()).toEqual([]); expect(loose()).toEqual([]);
     await press("Edit…");
     expect(shows(...(kind === "send_message" ? ["text"] : ["about the field", "words"]))).toEqual([]); expect(strays()).toEqual([]); expect(loose()).toEqual([]);

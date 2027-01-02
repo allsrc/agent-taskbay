@@ -43,7 +43,7 @@ export function PageHeader({
       <div className="min-w-0 space-y-2">
         {eyebrow}
         {/* Often the title of a task or an approval, which has a direction of its own. */}
-        <h1 className="own-box font-heading text-[1.75rem] leading-tight font-semibold tracking-tight text-balance md:text-2xl">{typeof title === "string" ? <bdi>{title}</bdi> : title}</h1>
+        <h1 className="own-box font-heading text-[1.75rem] leading-tight font-semibold tracking-tight text-balance break-words md:text-2xl">{typeof title === "string" ? <bdi>{title}</bdi> : title}</h1>
         {description && <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">{description}</p>}
         {children}
       </div>
