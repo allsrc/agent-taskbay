@@ -111,6 +111,12 @@ try {
   assert.equal(firstDetail.viewer.role, "admin");
   assert.equal(firstDetail.people[firstDetail.viewer.userId], "Local operator");
   assert.equal(firstDetail.request.requesterUserId, firstDetail.viewer.userId);
+  // No channel reaches people here, so there is nothing to say about who was told outside Taskbay, and nothing to choose for the agent.
+  for (const path of [`/api/decisions/${id}/told`, `/api/agents/${agent.id}/approval-audience`]) { const answer = await call(path); assert.deepEqual([answer.status, answer.body], [200, null], path); }
+  for (const path of ["/api/decisions/nope/told", "/api/agents/nope/approval-audience"]) assert.equal((await call(path)).status, 404, path);
+  const settings = `/api/agents/${agent.id}/settings`, change = (body) => call(settings, { method: "PATCH", body: JSON.stringify(body) });
+  assert.equal((await change({ shareAction: "always" })).status, 400);
+  assert.deepEqual([(await change({ approvalTeamId: "00000000-0000-4000-a000-000000000000" })).body.error.kind, (await change({ shareAction: "stated" })).status], ["unknown_team", 200]);
   assert.equal((await call(`/api/decisions?status=pending`)).body.decisions.length, 1);
   assert.equal((await call("/api/decisions?status=bogus")).status, 400);
   assert.equal(received.length, 1, "Opening a request must not contact the agent.");

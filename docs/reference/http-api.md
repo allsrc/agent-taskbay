@@ -114,7 +114,8 @@ When a limit is hit the route answers `429`, and `Retry-After` says how many sec
 | `GET /api/health/ready` | public | Operations | Configuration, database and schema are ready to serve |
 | `GET /api/metrics` | metrics token | Operations | Prometheus metrics; off unless `A2A_METRICS_TOKEN` is set |
 | `GET /api/agents` | read | Integration | The agents you can see, with their last known cards |
-| `PATCH /api/agents/{agentId}/settings` | administer | Console | Change an agent's settings (nickname, extension override, stream replay, task discovery) |
+| `PATCH /api/agents/{agentId}/settings` | administer | Console | Change an agent's settings (nickname, extension override, stream replay, task discovery, approvals) |
+| `GET /api/agents/{agentId}/approval-audience` | read, operate on the agent | Console | Who would be told about a new approval of the agent |
 | `GET /api/agents/{agentId}/discovery` | read | Console | How task discovery is set for the agent and what it has done |
 | `GET /api/agents/{agentId}/remote-tasks` | operate | Console | Browse the agent's tasks now (nothing is stored) |
 | `POST /api/agents/{agentId}/remote-tasks/track` | operate | Console | Store one of the agent's tasks and follow it |
@@ -144,6 +145,7 @@ When a limit is hit the route answers `429`, and `Retry-After` says how many sec
 | `GET /api/decisions` | read | Integration | List approval requests |
 | `POST /api/decisions` | operate | Integration | Open an approval request |
 | `GET /api/decisions/{decisionId}` | read | Integration | Request with revisions, decisions, executions |
+| `GET /api/decisions/{decisionId}/told` | read, operate on the agent | Console | Who was written to about the request outside Taskbay |
 | `POST /api/decisions/{decisionId}/revisions` | operate | Integration | Propose a new revision |
 | `POST /api/decisions/{decisionId}/decisions` | operate | Integration | Approve, reject, edit, request changes or delegate |
 | `GET /api/reviewers` | operate | Console | People who could review a task |
@@ -300,6 +302,30 @@ Taskbay does not support; `false` blocks again. Response `200 { "agentId", "exte
 
 The same route also takes `nickname`: a string of at most 100 characters (whitespace is trimmed and collapsed; control characters are `400`), or an empty string or `null` to clear it. It replaces the card name in every view, and must be unique among the organization's enabled agents, ignoring case (`409` with `error.kind` `nickname_taken`). Audited as `agent.nickname.set` or `agent.nickname.cleared`. It also takes `taskDiscovery` (`off`, `browse` or `auto`) and `taskDiscoveryHistoryDays` (a whole number from 0 to 90, used by automatic discovery). A mode above the deployment's `A2A_TASK_DISCOVERY` is `409` with `error.kind` `discovery_capped`. Switching a mode to `auto` starts the worker's sweep for the agent. A change of mode is audited as `task.discovery.mode_changed`, a change of the days as `task.discovery.history_changed`. Every entry names the agent and, for a nickname, a mode or the days, the new value. `404` for an unknown agent. Audited as `agent.extension.override` or
 `agent.extension.override.removed`. See [Required extensions](../guides/connect-an-agent.md#required-extensions).
+
+And it takes two settings for the agent's approvals:
+
+| Field | Value |
+| --- | --- |
+| `approvalTeamId` | The ID of the team that is told first, or `null` for everyone who can review. `404` with `error.kind` `unknown_team` if there is no such team, `409` with `team_disabled` if it is disabled. Audited as `agent.approval_team_changed`. |
+| `shareAction` | When Slack and Teams show the title and the exact action, with buttons: `never` (default), `stated` (the agent says that the risk is low or medium) or `unstated` (also when it does not say). Audited as `agent.share_action_changed` with the value `from` and `to`. |
+
+See [Who hears of its approvals](../guides/connect-an-agent.md#who-hears-of-its-approvals).
+
+### `GET /api/agents/{agentId}/approval-audience`
+
+Who would be told now about a new approval of this agent, by the rule that sends the messages. `403` without access to operate the whole agent, `404` if the agent is unknown or not visible. The answer is `null` if no channel that reaches people is allowed on this installation and the agent has no approval team.
+
+| Field | Meaning |
+| --- | --- |
+| `why` | `team`: the approval team is told first. `everyone`: all who can review are told at once, because there is no team, it is disabled, or nobody in it can review. `nobody`: nobody can review. |
+| `people` | Up to 25 of them by name, each with the `channels` (`slack`, `teams`, `email`) where a message reaches them. |
+| `total`, `outside` | How many are told at once, and how many of these are reached outside Taskbay. `outside` is `0` if `total` is more than 25. |
+| `others` | How many more are told later if the team does not decide. |
+| `skillOnly` | `true` if some people can review approvals about one skill only. They hear of those, and are not counted here. |
+| `shareAction` | The setting above. |
+| `kinds` | The channels that reach people and that the operator allows. |
+| `choice` | For administrators only: `team` (`{ id, name, enabled }` or `null`) and `teams`, the enabled teams to choose from. |
 
 ### `GET /api/agents/{agentId}/discovery`
 
@@ -701,6 +727,18 @@ Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer
 | `other` | `true` if the current revision was not written for this question, so it would not be sent if you approve it as it is. |
 | `otherForm` | `true` if the proposal fills in a form that this question does not ask for. An edit or a new revision is `409` then, because it keeps the form. Reject the request and open another. |
 | `mark` | Stays the same as long as the agent asks the same, data, files and links included. Send it back with an edit. |
+
+### `GET /api/decisions/{decisionId}/told`
+
+Who was written to about this request outside Taskbay. `403` without access to operate its agent, `404` for an ID that is unknown or not visible. The answer is `null` if no channel that reaches people is allowed on this installation and nothing was sent. Otherwise `{ "sent": [ … ], "everyoneElseAt" }`. `everyoneElseAt` is when everyone else who can review is told, if nobody decides before, or `null`. Each entry of `sent` has:
+
+| Field | Meaning |
+| --- | --- |
+| `name`, `channel` | The person, and `slack`, `teams` or `email`. The outside account is not named. |
+| `version` | The revision on the card. `null` for a line without one, as by email. |
+| `state` | `waiting`, `sent`, `not_needed` (settled before it went out) or `not_sent`. For email, `sent` means that the mail server accepted it. |
+| `sentAt`, `dueAt` | When it first went out, and when it, or a change of it, goes out next. Both can be `null`. |
+| `errorCode` | Why it was not sent, or why it waits, for example `person_gone`, `quiet_hours` or `many_cards`. |
 
 ### `POST /api/decisions/{decisionId}/revisions`
 
