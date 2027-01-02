@@ -21,7 +21,7 @@ export interface ApprovalGate {
   unanswered(organizationId: string, agentId: string, target: SendTarget): Promise<WaitingApproval[]>;
   /** The same two questions for an answer to each of many tasks, in one query. `asked` includes the task itself. Tasks with nothing in the way are left out. */
   holding(organizationId: string, taskIds: readonly string[], now: Date): Promise<Map<string, HeldTask>>;
-  /** Who caused the work on each task (D11). One query for the whole list. */
+  /** Who caused the work on each task. One query for the whole list. */
   contributors(organizationId: string, taskIds: readonly string[]): Promise<Map<string, Contributor[]>>;
   /** The agent's answer to a message of this person that was lost in reach, if nothing was learned since. What it asked is then unknown. Of several, one that nothing is read again for decides. */
   unconfirmed(organizationId: string, agentId: string, target: SendTarget, userId: string): Promise<LostAnswer | undefined>;

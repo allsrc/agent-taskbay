@@ -49,8 +49,8 @@ export async function withNobodyLeft<Request extends { id: string; agentId: stri
 }
 
 /**
- * Why this person may not send to the target now, or null. While an approval is open nobody may (D7). When the agent asked for one and
- * did not get it, the people who caused the work may not answer in its place (D13), unless the installation lets people review their own work.
+ * Why this person may not send to the target now, or null. While an approval is open nobody may. When the agent asked for one and
+ * did not get it, the people who caused the work may not answer in its place, unless the installation lets people review their own work.
  * When its answer to this person was lost, it may have asked too: they wait until Taskbay knows.
  */
 export async function sendBlock({ gate, access, operators }: { gate: ApprovalGate; access: PersonAccess } & Pick<DecisionPorts, "operators">, selfReview: boolean, agentId: string, target: SendTarget, now: Date): Promise<ApprovalBlock | null> {

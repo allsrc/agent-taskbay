@@ -102,7 +102,7 @@ export class CommandDispatcher {
   }
 
   /**
-   * Holds back a message that must not go out any more (D9, D33): an approval in its conversation is open or changed since the message was
+   * Holds back a message that must not go out any more: an approval in its conversation is open or changed since the message was
    * accepted, the answer to an earlier message of its sender was lost, or its sender lost access. The target is read from the message itself, so one that the previous release accepted is judged too.
    * `separateDuties` was settled when the message was accepted: a worker may not know whether people may review their own work here.
    */
