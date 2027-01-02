@@ -73,6 +73,14 @@ onEachDatabase("checking a channel", (open) => {
     expect(vi.mocked(console.error).mock.calls.flat().join()).toMatch(/A check of slack failed in Taskbay itself: TypeError at (?!.*xoxb)/);
   });
 
+  it("learns nothing from a check that it cut off itself, because the process stops", async () => {
+    await setUp("waiting", { failures: 3 }); c.slack.platform.fail("silent");
+    const stop = new AbortController(), running = c.health.runOne(stop.signal);
+    await vi.waitFor(() => expect(c.slack.platform.calls()).toBe(1)); stop.abort(); expect(await running).toBe(true);
+    expect(await c.channelNow(slack.id)).toMatchObject({ state: "waiting", failures: 3 });
+    expect(await check(), "its lease is not over").toBe("not due"); c.pass(MINUTE + SECOND); expect(await check()).toEqual(["on", null, 3, 900]);
+  });
+
   it("changes nothing with a late answer about older settings, or when a message knew more", async () => {
     await setUp("checking"); const during = (work: () => Promise<unknown>) => adapter({ check: async () => { await work(); return { kind: "broken", code: "login_refused", checkShows: true }; } });
     await during(() => c.store.run(async (channels) => channels.save((await channels.lockChannel(w.org, "slack"))!))).runOne(c.still);

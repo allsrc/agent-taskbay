@@ -49,11 +49,14 @@ onEachDatabase("workers and people at the same moment", (open, postgres) => {
   };
   const send = async () => { for (let lane = 0; lane < 3; lane++) await c.delivery.runOne("slack", c.still); };
 
-  it.runIf(postgres)("links and unlinks while a new version is announced", async () => {
-    await c.link(slack, w.carol); const request = await c.asked(); await c.fan();
+  it.runIf(postgres)("links and unlinks while a new version is announced and the cards are looked at again", async () => {
+    await c.link(slack, w.carol); await c.link(slack, w.admin); const request = await c.asked(); await c.fan(); await send();
     await rounds(async (round) => {
-      const bob = await c.link(slack, w.bob); await c.store.run((channels) => channels.plan([bob].map((accountId) => c.store.card({ channelId: slack.id, accountId }, request.id, { revision: round + 1 })), new Date()));
-      await w.service().revise({ principal: round % 2 ? w.alice : w.bob, requestId: request.id, expectedRevision: round + 1, action: { kind: "send_message", text: `Version ${round + 2}` } });
+      const bob = await c.link(slack, w.bob); await c.store.run((channels) => channels.plan([c.store.card({ channelId: slack.id, accountId: bob }, request.id, { revision: round + 1 })], new Date()));
+      // Every card that is out has not been looked at for a while, and shows an old version now.
+      c.pass(1100); await send();
+      await w.service().revise({ principal: w.alice, requestId: request.id, expectedRevision: round + 1, action: { kind: "send_message", text: `Version ${round + 2}` } });
+      await c.store.sql("update channel_deliveries set updated_at = now() - interval '1 hour' where status = 'sent'");
       return [() => c.work(({ channels }) => channels.endLinks([bob], new Date())), () => c.fan(), send, () => c.delivery.lookAgain()];
     });
   }, 90_000);

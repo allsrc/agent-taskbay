@@ -289,8 +289,10 @@ onEachDatabase("sending a message", (open) => {
 
   it("asks nothing more of a mailbox after an address was refused, until a test arrives", async () => {
     const email = await c.open("email"), account = await c.link(email, w.bob);
-    await carded("One"); c.pass(MINUTE); c.email.platform.fail("person-gone"); await carded("Two"); c.pass(10 * SECOND);
-    await c.delivery.runOne("email", c.still); const calls = c.email.platform.calls(); c.pass(MINUTE); await c.deliver("email");
+    await carded("One"); await carded("Two"); c.pass(MINUTE); c.email.platform.fail("person-gone");
+    // One mail holds twenty. This is one that did not fit into it.
+    await c.store.sql("update channel_deliveries set available_at = ? where id = ?", [new Date(c.clock.now().getTime() + 2 * MINUTE), (await c.rows("email"))[1]!.id]);
+    await c.delivery.runOne("email", c.still); const calls = c.email.platform.calls(); c.pass(2 * MINUTE); await c.deliver("email");
     expect([(await c.rows("email")).map(({ status, error_code }) => [status, error_code]), c.email.platform.calls() - calls]).toEqual([[["failed", "address_refused"], ["failed", "address_refused"]], 0]);
     await carded("Three"); expect((await c.rows("email")).length, "not even planned").toBe(2);
     await c.raise({ kind: "test", toMembershipId: w.bob.membershipId, detail: account }); await c.fan(); await c.deliver("email");
