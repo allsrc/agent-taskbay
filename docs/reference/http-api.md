@@ -740,9 +740,10 @@ different decision is `409`. An outcome that needs a rationale and has none is `
 `read`. The caller's own notifications. Query `unread` (`true`/`false`, default `false`), `limit` (1 to 100, default 30), `cursor`. Response
 `{ "items": [ { id, kind, title, body, link, taskId, createdAt, readAt, resolved } ], "next", "unread" }`. Items about tasks the person can no longer read are hidden. Kinds:
 `approval.requested`, `approval.revised`, `approval.assigned`, `approval.decided`, `approval.expiring`, `approval.expired`, `approval.superseded`, `approval.not_sent`, `task.assigned`, `task.escalated`,
-`task.needs_input`, `task.finished`, `task.failed`, `test`. Unknown query keys are `400`.
+`task.needs_input`, `task.finished`, `task.failed`, `test`, and these, which the webhook never gets: `approval.unanswered` (the team that is told first has not decided yet), `approval.not_received` (the agent may not have the approved text),
+`approval.recorded` (a decision in the reader's name from a chat; it arrives as read), `channel.linked`, `channel.unreachable` (the reader cannot be reached there) and `channel.broken` (for administrators). Unknown query keys are `400`.
 
-`resolved` is `true` when nothing is left to do: the approval request is closed or ran out, or the agent no longer waits for input or authorization (also for `approval.not_sent`). A notification about a task that was assigned or escalated is resolved when the task is finished or is no longer assigned to the reader, and a `test` never is.
+`resolved` is `true` when nothing is left to do: the approval request is closed or ran out, or the agent no longer waits for input or authorization (also for `approval.not_sent` and `approval.not_received`). A notification about a task that was assigned or escalated is resolved when the task is finished or is no longer assigned to the reader. A `test` and the `channel.` kinds never are.
 
 ### `POST /api/notifications/read`
 
