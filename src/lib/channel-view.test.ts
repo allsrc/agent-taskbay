@@ -29,6 +29,7 @@ describe("what a channel page says", () => {
     expect(say("email", { state: "checking", checkedAt: before(1000), problem: "not_connected" })).toBe("The mail server cannot be reached. Taskbay tries again every minute.");
     // What was wrong before somebody asked for another check is not the answer to it.
     expect(say("slack", { state: "checking", checkedAt: before(60_000), problem: "login_refused" })).toBe("Checking…");
+    expect(say("slack", { state: "checking", stateSince: before(61_000), checkedAt: before(90_000), problem: "login_refused" })).toBe("Slack does not answer. Taskbay tries again every minute.");
     for (const state of ["checking", "on", "closing", "broken"] as const) expect(say("slack", { state }, true)).toBe("No worker has picked this up. Check that one is running, and that A2A_CHANNELS is set for it too.");
   });
   it("says what is wrong, what waits for it, and that it works again", () => {

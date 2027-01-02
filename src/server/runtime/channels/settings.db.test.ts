@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { onEachDatabase, type ApprovalWorld } from "../../adapters/db/approvals.test.support";
+import { onEachDatabase, pause, type ApprovalWorld } from "../../adapters/db/approvals.test.support";
 import { channelStore } from "../../adapters/db/channels.test.support";
 import { MembershipEntity, NotificationEntity, NotificationRecipientEntity, OutboxMessageEntity, SecurityAuditEntity, TeamEntity, TeamMembershipEntity } from "../../adapters/db/entities";
 import { createGrant } from "../../adapters/db/grant-repository";
@@ -104,6 +104,17 @@ onEachDatabase("the settings of a channel", (open) => {
         expect(answers.map(String).sort(), String(version)).toEqual([expect.stringContaining("409,Somebody else"), "done"]);
         expect((await view("email")).config.fromName).toBe(names[answers.indexOf("done")]);
       }
+    });
+
+    it("tells whoever is a moment later when two set up a channel for the first time", async () => {
+      let release = () => {}; const held = new Promise<void>((resolve) => { release = resolve; });
+      const first = store.run(async (channels) => { await channels.save(store.newChannel("email", { config: { ...MAIL, fromName: "First" } })); await held; });
+      await pause(100);
+      // On PostgreSQL this finds no channel, and then waits for the other one with its own.
+      const second = refusal(save("email", MAIL, { password: PASSWORD }, null));
+      await pause(300); release(); await first;
+      expect(await second).toEqual([409, expect.stringContaining("Somebody else changed this channel")]);
+      expect((await view("email")).config.fromName).toBe("First"); expect(await trail()).toEqual([]);
     });
 
     it.each<[string, ChannelKind, Json, Json, Json, string]>([
