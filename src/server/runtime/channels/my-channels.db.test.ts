@@ -283,7 +283,10 @@ onEachDatabase("linking an account", (open) => {
       expect(await ends.send(during(() => mine().unlink(w.alice, ends.accountId)))).toEqual({ kind: "later", afterMs: 1000 });
       expect(await ends.send()).toEqual({ kind: "later", afterMs: 1000 });
       const leaves = await delivery(w.bob, "bob@example.com");
-      expect(await leaves.send(during(() => w.enabled(w.bob, false)))).toEqual({ kind: "later", afterMs: 1000 });
+      // Turned off on the server and not by an administrator, so the link is still there. That ends the message too, instead of asking Slack every second.
+      expect(await leaves.send(during(() => w.enabled(w.bob, false)))).toEqual({ kind: "unreachable", code: "person_gone" });
+      const before = fakes.slack.platform.calls();
+      expect([await leaves.send(), fakes.slack.platform.calls() - before]).toEqual([{ kind: "unreachable", code: "person_gone" }, 0]);
       expect(fakes.slack.platform.messages()).toEqual([]);
     });
 

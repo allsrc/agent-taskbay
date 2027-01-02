@@ -1,7 +1,7 @@
 import { oneLine } from "../../../domain/card-view";
 import type { AccountRecord, DeliveryRecord } from "../../../domain/channel-model";
 import { storable } from "../../../../shared/storable";
-import type { ChannelAdapter, Notice, OpenChannel, Sent } from "../../ports/channels";
+import type { ChannelAdapter, ChannelPorts, Notice, OpenChannel, Sent } from "../../ports/channels";
 import { RateLimitError } from "../../ports/rate-limit";
 import type { SecretBox } from "../../ports/secret-box";
 import { factId } from "../event-identity";
@@ -13,7 +13,7 @@ export const CODE_FOR_MS = 15 * 60_000;
 const SAME_CODE_FOR_MS = 5 * 60_000;
 /** So much of a person's name stands among our words. */
 const NAME = 60;
-/** The link ended, or its person left, while this message was on its way. The delivery loop looks again, sees that, and drops the message. */
+/** The link ended while this message was on its way. The delivery loop looks again, sees that, and drops the message. */
 const NOT_WANTED: Sent = { kind: "later", afterMs: 1000 };
 const NOT_REACHED: Sent = { kind: "unreachable", code: "person_gone" };
 
@@ -33,8 +33,14 @@ export function linkCode(secrets: SecretBox, { organizationId, channelId, id, me
  */
 export async function sendCode({ work, secrets, limitCodes, clock }: ChannelWiring, adapter: ChannelAdapter, channel: OpenChannel, { organizationId, accountId }: DeliveryRecord, signal: AbortSignal): Promise<Sent> {
   const now = () => clock?.now() ?? new Date();
-  const asked = await work.run(({ channels }) => channels.findAccount(organizationId, accountId));
-  if (asked?.state !== "pending" || !asked.pending) return NOT_WANTED;
+  /** Who asked, and for what. Otherwise why nothing is sent: a person who is turned off on the server keeps the link, and waiting for them would ask the platform again and again. */
+  const waiting = async (ports: ChannelPorts, account: AccountRecord | undefined) => {
+    if (account?.state !== "pending" || !account.pending) return NOT_WANTED;
+    const person = await ports.person(organizationId, account.membershipId, "web");
+    return person ? { account, pending: account.pending, name: person.displayName } : NOT_REACHED;
+  };
+  const asked = await work.run(async (ports) => waiting(ports, await ports.channels.findAccount(organizationId, accountId)));
+  if ("kind" in asked) return asked;
   const found = await adapter.locate(channel, asked.pending.typed, signal);
   // Nobody was written to yet. Platforms have many names for a question they do not like, and all of them mean that this account cannot be used.
   if (found.kind !== "located") return found.kind === "retry" ? { ...found, mayHaveArrived: false } : found.kind === "refused" ? NOT_REACHED : last(found);
@@ -45,15 +51,15 @@ export async function sendCode({ work, secrets, limitCodes, clock }: ChannelWiri
     throw error;
   }
   const ready = await work.run(async (ports) => {
-    const account = await ports.channels.lockAccount(organizationId, accountId), person = account && await ports.person(organizationId, account.membershipId, "web"), at = now();
-    if (account?.state !== "pending" || !account.pending || !person) return undefined;
-    const same = account.pending.externalId === externalId && account.codeSentAt && at.getTime() - account.codeSentAt.getTime() < SAME_CODE_FOR_MS;
-    const next: AccountRecord = { ...account, label: found.label, address, pending: { ...account.pending, externalId }, codeSentAt: same ? account.codeSentAt : at, updatedAt: at };
+    const still = await waiting(ports, await ports.channels.lockAccount(organizationId, accountId)), at = now();
+    if ("kind" in still) return still;
+    const { account, pending, name } = still, same = pending.externalId === externalId && account.codeSentAt && at.getTime() - account.codeSentAt.getTime() < SAME_CODE_FOR_MS;
+    const next: AccountRecord = { ...account, label: found.label, address, pending: { ...pending, externalId }, codeSentAt: same ? account.codeSentAt : at, updatedAt: at };
     // Stored first: whoever gets the message can type its code at once.
     await ports.channels.saveAccount(next);
-    return { account: next, name: person.displayName };
+    return { account: next, name };
   });
-  if (!ready) return NOT_WANTED;
+  if ("kind" in ready) return ready;
   const { account, name } = ready;
   const sent = await adapter.notify(channel, address, [codeNotice(account, name, linkCode(secrets, account)!, { chat: Boolean(adapter.chat), origin: channel.origin })], signal);
   // Nobody has this code, so nobody is asked for it.
