@@ -3,9 +3,9 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { NO_EDIT_TEXT } from "../../../shared/bar-text";
 import type { PersonActor } from "../../application/ports/actor";
 import type { JsonValue } from "../../domain/persistence-model";
-import { acceptCommand } from "../../runtime/commands";
+import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
 import { detailView, readDecision } from "../../runtime/decisions";
-import { asking, onEachDatabase, pause, said, saying, working, type ApprovalWorld } from "./approvals.test.support";
+import { asking, onEachDatabase, pause, said, saying, timed, working, type ApprovalWorld } from "./approvals.test.support";
 import { DecisionRequestEntity, OutboxMessageEntity, TaskCommandEntity, TaskEntity } from "./entities";
 
 /** Each rule about approvals has a suite of its own. Here two of them meet, where one could rely on something that the other one changes. */
@@ -18,8 +18,10 @@ onEachDatabase("rules about approvals that meet", (open) => {
 
   const broken = () => new Error("The connection broke.");
   const changed = { edit: { kind: "send_message" as const, text: "Yes, and delete the whole archive too" } };
-  /** The agent asks something that needs no approval, under a new message ID each time. */
-  const question = (id: string, text: string, contextId = `ctx-${id}`): JsonValue => ({ task: { id, contextId, status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: randomUUID(), role: "ROLE_AGENT", parts: [{ text }] } } } });
+  /** The agent asks something that needs no approval, under a new message ID each time if none is given. */
+  const question = (id: string, text: string, messageId: string = randomUUID()): JsonValue => ({ task: { id, contextId: `ctx-${id}`, status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId, role: "ROLE_AGENT", parts: [{ text }] } } } });
+  /** What the page of an approval says that the agent asks now. */
+  const asksNow = async (on: { id: string }) => (await readDecision(w.bob, on.id, w.options))!.question!;
   const standing = async (who: PersonActor, id: string) => detailView((await readDecision(who, (await w.latest(id)).id, w.options))!, who).viewer;
   /** What became of the requests on a task, the newest last. */
   const requestsOn = async (id: string) => (await w.orm.em.fork().find(DecisionRequestEntity, { taskId: (await w.task(id)).id }, { orderBy: { createdAt: "asc" } })).map((request) => request.status);
@@ -118,9 +120,54 @@ onEachDatabase("rules about approvals that meet", (open) => {
     expect(await outcome((await w.decide(w.bob, second, "approve")).execution!.commandId)).toBe("approval_open");
     const third = await w.propose(w.alice, "folder", "No, not that one"); await ask(production); await ask(staging); await w.decide(w.carol, third, "request_changes");
     await ask(production); const { request: revised } = await w.service().revise({ principal: w.alice, requestId: third.id, action: { kind: "send_message", text: "Not that either" }, expectedRevision: 1 }); await ask(staging);
-    const { question: read } = (await readDecision(w.bob, revised.id, w.options))!;
+    const read = await asksNow(revised);
     expect(read).toMatchObject({ text: staging, other: true });
-    expect(await outcome((await w.decide(w.bob, revised, "edit", { ...changed, question: read!.mark })).execution!.commandId)).toBe("succeeded");
+    expect(await outcome((await w.decide(w.bob, revised, "edit", { ...changed, question: read.mark })).execution!.commandId)).toBe("succeeded");
+  });
+
+  it("lets a reviewer answer only the question that they read, also when only a read of the task shows that it is another one now", async () => {
+    // The agent gives no times and makes a new message ID whenever it is read.
+    const read = (text: string) => w.read("read-again", question("read-again", text)), staging = "Delete the staging copy?";
+    await w.send(w.alice, "start"); await w.run(question("read-again", staging));
+    const proposal = await w.propose(w.alice, "read-again", "Yes, delete it"), seen = await asksNow(proposal);
+    await read(staging); await w.read("read-again", working("read-again")); await read(staging);
+    expect(await asksNow(proposal), "it asks the same again").toEqual(seen);
+    await read("Delete the PRODUCTION database?");
+    expect(await asksNow(proposal)).toMatchObject({ text: "Delete the PRODUCTION database?", other: true });
+    await expect(w.decide(w.bob, proposal, "edit", { ...changed, question: seen.mark })).rejects.toMatchObject({ status: 409, message: expect.stringContaining("asks something else now") });
+    expect((await w.request(proposal.id)).status).toBe("pending");
+    // It goes back to what it asked before, in the same words. Nobody has to read anything again for that.
+    await read(staging); const { execution } = await w.decide(w.bob, proposal, "edit", { ...changed, question: seen.mark }); await w.run(working("read-again"));
+    expect([(await w.command(execution!.commandId)).status, w.delivered.at(-1)!.text]).toEqual(["succeeded", changed.edit.text]);
+  });
+
+  it("knows the question of an agent that uses its message IDs again, when a text is written, when a reviewer reads it and when it leaves", async () => {
+    const ask = (text: string, about: "files" | "cache") => w.observe(timed(question("own-ids", text, `about-${about}`)));
+    await w.send(w.alice, "start"); await w.run(timed(question("own-ids", "Delete the staging copy?", "about-files"))); await ask("Empty the cache?", "cache"); await ask("Delete the PRODUCTION database?", "files");
+    // In the thread the question about the cache stands last. The text is written for the other one.
+    const proposal = await w.propose(w.alice, "own-ids", "Yes, go ahead"), production = await asksNow(proposal);
+    expect(production).toMatchObject({ text: "Delete the PRODUCTION database?", other: false });
+    await ask("Empty the cache?", "cache"); expect(await asksNow(proposal)).toMatchObject({ text: "Empty the cache?", other: true });
+    await expect(w.decide(w.bob, proposal, "edit", { ...changed, question: production.mark })).rejects.toMatchObject({ status: 409 });
+    const { execution } = await w.decide(w.bob, proposal, "approve"); await w.run(working("own-ids"));
+    expect(await w.command(execution!.commandId)).toMatchObject({ status: "rejected", errorKind: "approval_open" });
+    const next = await w.propose(w.alice, "own-ids", "No"); await ask("Delete the PRODUCTION database?", "files");
+    const edited = await w.decide(w.bob, next, "edit", { ...changed, question: (await asksNow(next)).mark }); await w.run(timed(working("own-ids")));
+    expect((await w.command(edited.execution!.commandId)).status).toBe("succeeded");
+  });
+
+  it("lets a proposal give way to a request that the agent repeats, as soon as the message that was on its way is settled", async () => {
+    await w.decide(w.bob, await w.start(w.alice, "gives-way"), "reject");
+    await w.send(w.carol, "What exactly will be deleted?", { taskId: "gives-way" });
+    let proposal!: { id: string }, meanwhile: string[] = [];
+    await createCommandDispatcher({ ...w.options, gateway: { dispatch: async (_agent, _command, _params, beforeSend) => {
+      await beforeSend?.(); // It leaves here. Nobody can say yet whether the agent asks anew or repeats itself.
+      await w.observe(timed(asking("gives-way"))); proposal = await w.propose(w.alice, "gives-way", "Only the copy"); meanwhile = await requestsOn("gives-way");
+      return saying("The staging copy", "ctx-gives-way");
+    } } }).runOne(); await pause();
+    expect([meanwhile, await requestsOn("gives-way"), await w.refused(w.alice, { taskId: "gives-way" })]).toEqual([["rejected", "pending"], ["rejected", "superseded", "pending"], "approval_open"]);
+    await expect(w.decide(w.bob, proposal, "approve")).rejects.toMatchObject({ status: 409 });
+    await w.decide(w.bob, await w.latest("gives-way"), "reject");
   });
 
   it("sends the new version of a request that was sent back, although the agent repeated it under other IDs meanwhile", async () => {
