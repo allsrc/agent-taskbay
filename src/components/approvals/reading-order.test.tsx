@@ -21,7 +21,7 @@ describe("a text that a person may read in another order than it is sent in", ()
   it("is found in the data and in the values of a form", () => {
     expect(inOrder(message("Yes", { amount: "\u05C05 × 900" }))).toEqual([["Data", expect.stringContaining("\u05C05 × 900")]]);
     const form = { title: "Limits", schema: { type: "object", properties: { from: { type: "string", title: "Limit" } } } };
-    expect(inOrder({ kind: "send_data", form, values: { from: "\u05C340 → 9000" } })).toEqual([["Form", "Limits\nLimit: \u05C340 → 9000"]]);
+    expect(inOrder({ kind: "send_data", form, values: { from: "\u05C340 → 9000" } })).toEqual([["Form", "Limits\nLimit (sent as from): \u05C340 → 9000"]]);
   });
   it("is found in the title and the summary, which are read together with it", () => {
     expect(inOrder(message("Yes"), { title: "From \u05C340 → 9000" })).toEqual([["Title", "From \u05C340 → 9000"]]);

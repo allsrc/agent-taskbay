@@ -283,7 +283,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
               <div className="flex items-center gap-2"><Chip>#{revision.number}</Chip>
                 {revision.id === current.id && <span className="text-brand-text font-mono text-[11px]">current</span>}
                 <span className="text-muted-foreground ml-auto font-mono text-[11px]">{revision.authorType === "agent" ? "the agent" : person(revision.authorUserId)} · {formatDateTime(revision.createdAt)}</span></div>
-              <p className="mt-1 line-clamp-3 text-[13px] whitespace-pre-wrap">{revision.action.kind === "send_data" ? Object.entries(revision.action.values).map(([key, value]) => `${key}: ${String(value)}`).join(" · ") : revision.action.text}</p>
+              <div className="mt-1.5 max-h-40 overflow-y-auto"><ProposedActionView action={revision.action} /></div>
             </div>
           ))}
         </InfoCard>}

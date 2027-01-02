@@ -243,6 +243,17 @@ describe("the approval page", () => {
     await type("#edited-action", "Yes, \u202E0009");
     expect(notes()).toEqual(["From \u05C340 → 9000", "Yes, [U+202E]0009"]);
   });
+  it("says what is sent beside the words of a form, on the page, in the confirmation and in an earlier version", async () => {
+    const form = { title: "Clean up", schema: { type: "object", properties: { scope: { type: "string", title: "Delete", enum: ["everything", "nothing"], enumNames: ["Nothing", "Everything"] } } } };
+    const both = detail(standing({ mayDecide: true }), { request: { kind: "send_data", currentRevision: 2 } });
+    both.revisions = (["nothing", "everything"] as const).map((scope, index) => ({ ...both.revisions[0], id: `r${index}`, number: index + 1, action: { kind: "send_data", form, values: { scope } } }));
+    await show(both);
+    const shown = (within: string) => [...document.querySelectorAll(`${within} [data-testid=proposed-data]`)].map((data) => data.textContent);
+    const first = "Clean upDelete sent as scopeEverything sent as nothing", second = "Clean upDelete sent as scopeNothing sent as everything";
+    expect(shown("body"), "the action, and both versions").toEqual([second, second, first]);
+    await press("Approve…");
+    expect(shown("[role=dialog]")).toEqual([second]);
+  });
   it("lets whoever opened a request withdraw it", async () => {
     await show(detail(standing({ barred: "requester" }), { request: { requesterUserId: "ada" } }));
     expect(button("Reject")).toBeUndefined();
