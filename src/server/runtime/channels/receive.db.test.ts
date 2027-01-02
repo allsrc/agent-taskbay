@@ -48,11 +48,12 @@ onEachDatabase("a request to the address of a channel", (open) => {
 
   it("is refused while the channel takes no presses at its address", async () => {
     await ready();
-    const at = async (change: string, args: unknown[] = []) => { await s.store.sql(`update channels set ${change}`, args); return s.inbox({ channels: counted().list }).receive(s.slack.id, from("U-BOB")); };
+    const proof = vi.spyOn(s.fake.adapter.chat!, "receive"), at = async (change: string, args: unknown[] = []) => { await s.store.sql(`update channels set ${change}`, args); return s.inbox({ channels: counted().list }).receive(s.slack.id, from("U-BOB")); };
     for (const state of ["off", "checking", "broken", "closing"] satisfies ChannelState[]) expect(await at("state = ?", [state]), state).toEqual({ status: 403, body: null });
     expect(await at("state = 'on', config_json = config_json || '{\"receive\":\"connection\"}'::jsonb"), "a worker holds a connection for it").toEqual({ status: 403, body: null });
     expect(await at("config_json = config_json || '{\"receive\":\"pigeon\"}'::jsonb"), "settings that this release does not allow").toEqual({ status: 403, body: null });
     expect(await at("config_json = config_json || '{\"receive\":\"address\"}'::jsonb, secret_ciphertext = 'x'"), "a secret that does not open").toEqual({ status: 403, body: null });
+    expect(proof, "nobody has to look at what it says").not.toHaveBeenCalled();
     await s.store.sql("update channels set secret_ciphertext = ?", [s.slack.secret!.ciphertext]);
     expect(await at("state = 'waiting'"), "the platform does not answer us, and asks us").toEqual(OK);
     // The list of this process still says that it works.

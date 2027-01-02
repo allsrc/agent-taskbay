@@ -40,7 +40,7 @@ interface Found {
   /** Whose press it is: the person of the link, while it is alive and the account that pressed is the one they proved. */
   membershipId: string | undefined;
 }
-/** `refusal`: it does not count. `person`: they decide with it now. Neither: it was decided before. */
+/** Either it does not count, or this person decides with it now. */
 type Seen = Found & { request: DecisionRequestRecord | undefined; refusal?: ClickRefusal; person?: PersonActor };
 
 const isLate = ({ createdAt }: OutboxMessageRecord, now: Date) => now.getTime() - createdAt.getTime() > CLICK_MAX_AGE_MS;
@@ -200,8 +200,6 @@ export class ChannelInbox {
     const now = this.now(), { organizationId } = message, found = await this.find(ports, message, press), { channel, card, membershipId } = found;
     const facts = found.delivery && await ports.cardFacts(found.delivery, now), seen: Seen = { ...found, request: facts?.request };
     const no = (refusal: ClickRefusal): Seen => ({ ...seen, refusal });
-    // First of all, because after a crash the others would say that somebody had decided already, or that it came too late.
-    if (await ports.decisionByKey(organizationId, CLICK_KEY + message.id)) return seen;
     if (isLate(message, now)) return no("late");
     const way = channel && PRESSES_COUNT.has(channel.state) && channelAllowed(this.wiring.allowed, channel) ? this.chatOf(channel) : undefined;
     if (!way) return no("channel_off");
@@ -218,7 +216,7 @@ export class ChannelInbox {
   /** The end of a press, all of it or nothing: on record, the card of the person who pressed first in line, and the row done. */
   private async note(ports: ChannelPorts, message: OutboxMessageRecord, owner: string, { channel, card, membershipId, request, refusal }: Seen) {
     const now = this.now(), { id, organizationId, aggregateId } = message, press = message.payloadJson as unknown as Click;
-    // The stored decision has the last word. Another worker may have made it, when this one was thought to be gone.
+    // The stored decision has the last word. After a crash the checks say that somebody had decided already, or that it came too late, and mean this very press.
     const decided = await ports.decisionByKey(organizationId, CLICK_KEY + id);
     if (decided) await ports.notifyEvent(organizationId, { kind: "approval.recorded", subjectId: decided.requestId, taskId: request?.taskId, toMembershipId: decided.reviewerMembershipId, detail: `${channel?.kind}:${decided.outcome}` });
     else if (refusal) await ports.audit.append(organizationId, this.wiring.as, { action: "channel.click_refused", targetId: request?.id ?? aggregateId, eventKey: CLICK_KEY + id, agentId: request?.agentId, taskId: request?.taskId,

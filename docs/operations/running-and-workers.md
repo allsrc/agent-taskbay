@@ -159,7 +159,7 @@ Each process collects at most once every 5 seconds; scrapes within that window s
 | `taskbay_worker_loop_last_pass_age_seconds{loop}` | gauge | Seconds since each loop running in this process started a pass. The web process runs the loops itself unless `A2A_COMMAND_WORKER_MODE=external`. |
 | `taskbay_worker_loop_stalled{loop}` | gauge | 1 when the loop missed its allowed gap; the worker's `/health/live` fails on the same rule |
 | `taskbay_worker_retries_total{loop}` | counter | Passes that could not reach durable state, counted even when the log stays quiet about a repeated cause. `loop` is the name in the log lines below. |
-| `taskbay_channel_requests_refused_total{kind}` | counter | Requests to the public address of a [channel](../reference/configuration.md#notifications) that did not prove that Slack or Teams sent them. Nothing is stored about them, so only this number shows a flood. Each process counts its own. |
+| `taskbay_channel_requests_refused_total{kind}` | counter | Requests to the public address of a [channel](../reference/configuration.md#notifications) that were refused: they did not prove that Slack or Teams sent them, or the channel takes no presses now. Nothing is stored about them, so only this number shows a flood. Each process counts its own. |
 | `taskbay_commands{status}` | gauge | Sends and cancels by status |
 | `taskbay_outbox_messages{status}` | gauge | Outbox messages by status |
 | `taskbay_decision_requests{status}`, `taskbay_decision_executions{status}` | gauge | Approval requests, and approved actions being carried out, by status |
