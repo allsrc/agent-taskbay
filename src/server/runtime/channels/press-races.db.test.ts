@@ -18,7 +18,10 @@ onEachDatabase("presses at the same moment", (open, postgres) => {
     for (let n = 0; n < ROUNDS; n++) {
       const request = await round();
       await Promise.all([s.press(s.card("U-BOB"), "approve"), s.press(s.card("U-CAROL"), "reject")]);
-      const [acted, page] = await Promise.all([workers(), w.decide(w.admin, request, "approve").then(() => "decided", (error: { status: number }) => error.status)]);
+      const onPage = () => w.decide(w.admin, request, "approve").then(() => "decided", (error: { status: number }) => error.status);
+      // The first two rounds show how each of them ends. In the others the page starts a little later each time, and chance decides.
+      const [acted, page] = n === 0 ? await onPage().then(async (page) => [await workers(), page] as const) : n === 1 ? await workers().then(async (acted) => [acted, await onPage()] as const)
+        : await Promise.all([workers(), pause(n % 5 * 4).then(onPage)]);
       expect(acted).toBe(2);
       const { decisions, commands, refusals, recorded, status, waiting } = await s.became(request.id), chat = page === "decided" ? 0 : 1;
       expect({ decisions: decisions.length, commands, refusals, recorded: recorded.length, status, waiting, page }, `round ${n}`).toEqual({ decisions: 1, commands: status === "approved" ? 1 : 0, refusals: Array(2 - chat).fill("already_decided"), recorded: chat,
@@ -26,7 +29,7 @@ onEachDatabase("presses at the same moment", (open, postgres) => {
       won[chat ? "chat" : "page"]++;
       await w.tidy();
     }
-    if (postgres) expect(Math.min(won.chat, won.page), "both ways were tried").toBeGreaterThan(0);
+    expect(Math.min(won.chat, won.page), "both ways were tried").toBeGreaterThan(0);
   }, 60_000);
 
   it("are acted on in their order, when one person presses both buttons", async () => {
