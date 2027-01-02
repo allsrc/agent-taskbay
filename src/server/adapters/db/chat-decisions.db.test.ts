@@ -112,12 +112,13 @@ onEachDatabase("a decision made in a chat", (open) => {
     expect(await refusal(press(request))).toBe("401 not_allowed");
     await w.enabled(w.bob, true);
     const code = (work: Promise<unknown>) => work.then(() => "decided", (error: { status: number; code?: string }) => `${error.status} ${error.code}`), edit = { edit: { kind: "send_message" as const, text: "Refund 4 EUR" } };
-    await w.tidy(); await w.start(w.bob, "chat-his", "ctx-chat-asks");
-    await w.observe({ task: { id: "chat-asks", contextId: "ctx-chat-asks", status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: "q", role: "ROLE_AGENT", parts: [{ text: "How much?" }] } } } });
+    await w.tidy(); await w.send(w.alice, "start", { contextId: "ctx-chat-asks" });
+    await w.run({ task: { id: "chat-asks", contextId: "ctx-chat-asks", status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: "q", role: "ROLE_AGENT", parts: [{ text: "How much?" }] } } } });
+    await w.start(w.bob, "chat-his", "ctx-chat-asks");
     const answer = await w.propose(w.alice, "chat-asks", "40 EUR");
     expect(await code(w.decide(w.carol, answer, "edit", { ...edit, question: "what it asked before" }))).toBe("409 outdated");
     expect(await code(w.decide(w.carol, answer, "approve", { question: "any" }))).toBe("400 invalid");
-    expect(await code(w.decide(w.bob, answer, "edit", edit)), "work of his waits in this conversation").toBe("403 barred");
+    expect(await code(w.decide(w.bob, answer, "edit", edit)), "he may decide it, and not change it: work of his waits in this conversation").toBe("403 barred");
     const assigned = await proposed({ assignedMembershipId: w.carol.membershipId });
     expect(await refusal(press(assigned))).toBe("403 assigned_elsewhere");
     expect(await refusal(press(assigned, { outcome: "reject" })), "saying no is always possible").toBe("decided");
