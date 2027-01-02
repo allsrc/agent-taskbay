@@ -19,6 +19,15 @@ export function reportRetry(label: string, error: unknown): void {
   console.error(`${label} could not access durable state; will retry. ${cause}`);
 }
 
+/**
+ * Something of our own went wrong with one piece of work, which is tried again or given up. The log gets the kind of the error and the place in the
+ * code, and never its message, which can hold what somebody wrote, an address or the details of a connection.
+ */
+export function reportFault(what: string, error: unknown): void {
+  const place = error instanceof Error ? /^\s*at .*$/m.exec(error.stack?.slice(error.stack.indexOf(error.message) + error.message.length) ?? "")?.[0].trim() : undefined;
+  console.error(`[agent-taskbay] ${what} failed in Taskbay itself: ${error instanceof Error ? error.name : "Error"}${place ? ` ${place}` : ""}`);
+}
+
 /** A loop has started another pass. The worker health check reports a loop whose last pass started more than `maxGapMs` ago. */
 export function heartbeat(label: string, maxGapMs = 5 * 60_000, now = Date.now()): void {
   beats.set(label, { at: now, maxGapMs });

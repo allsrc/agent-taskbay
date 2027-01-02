@@ -5,6 +5,7 @@ import type { MikroORM } from "@mikro-orm/core";
 import packageJson from "../../../package.json";
 import { getDatabaseOrm } from "../adapters/db/orm";
 import { DB_SCHEMA_VERSION } from "../adapters/db/schema-version";
+import { channelsAllowed, personalKinds } from "./channels/config";
 import { loopHeartbeats, refusedRequests, retryTotals } from "./worker-report";
 import { cachedReadiness, type Readiness } from "./health";
 
@@ -137,6 +138,24 @@ export async function databaseFamilies(query: Query, now = Date.now()): Promise<
   return families;
 }
 
+const MESSAGE_STATUSES = ["pending", "sending", "sent", "failed", "skipped"] as const;
+/** How Slack, Teams and email are doing, by kind. Only for the kinds that the operator opened, so an installation without them asks nothing. */
+export async function channelDatabaseFamilies(query: Query, kinds: readonly string[], now = Date.now()): Promise<MetricFamily[]> {
+  if (!kinds.length) return [];
+  const states = await query("select kind, bool_and(state in ('on', 'closing')) as works from channels where state <> 'off' group by kind");
+  const counted = await query("select c.kind, d.status, count(*)::int as n from channel_deliveries d join channels c on c.id = d.channel_id group by c.kind, d.status");
+  const oldest = await query("select c.kind, min(d.available_at) as at from channel_deliveries d join channels c on c.id = d.channel_id where d.status in ('pending', 'sending') and d.available_at <= now() and c.state <> 'off' group by c.kind");
+  const find = (rows: Record<string, unknown>[], kind: string) => rows.find((row) => row.kind === kind);
+  return [
+    { name: "taskbay_channel_up", help: "1 while messages go out through a kind of channel, 0 while they wait because it is checked, does not answer or needs a repair. Missing while it is off.", type: "gauge",
+      samples: kinds.flatMap((kind) => { const row = find(states, kind); return row ? [{ labels: { kind }, value: row.works ? 1 : 0 }] : []; }) },
+    { name: "taskbay_channel_deliveries", help: "Messages to people outside Taskbay in the last 90 days, by kind of channel and status.", type: "gauge",
+      samples: kinds.flatMap((kind) => MESSAGE_STATUSES.map((status) => ({ labels: { kind, status }, value: Number(counted.find((row) => row.kind === kind && row.status === status)?.n ?? 0) }))) },
+    { name: "taskbay_channel_oldest_waiting_seconds", help: "How long the oldest due message or change of a card has waited, by kind of channel; 0 when none waits.", type: "gauge",
+      samples: kinds.map((kind) => { const at = find(oldest, kind)?.at; return { labels: { kind }, value: at ? Math.max(0, (now - new Date(at as string | Date).getTime()) / 1000) : 0 }; }) },
+  ];
+}
+
 export function ormQuery(orm: MikroORM): Query {
   return async (sql) => (await orm.em.getConnection().execute(sql)) as Record<string, unknown>[];
 }
@@ -145,6 +164,8 @@ export type CollectOptions = {
   readiness?: () => Promise<Readiness>;
   query?: () => Promise<Query>;
   now?: number;
+  /** The kinds of channel that reach people and that the operator opened. */
+  channels?: readonly string[];
   timeoutMs?: number;
   log?: (message: string) => void;
 };
@@ -165,7 +186,7 @@ export async function collectMetrics(options: CollectOptions = {}): Promise<stri
       const query = await (options.query ?? (async () => ormQuery(await getDatabaseOrm())))();
       const ms = options.timeoutMs ?? 3000;
       families.push(...await Promise.race([
-        databaseFamilies(query, now),
+        databaseFamilies(query, now).then(async (found) => [...found, ...await channelDatabaseFamilies(query, options.channels ?? personalKinds(channelsAllowed()), now)]),
         new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(`timed out after ${ms} ms`)), ms); }),
       ]));
       scraped = 1;

@@ -26,6 +26,7 @@ const SENTENCE: Record<ProblemCode, string | ((words: Words) => string)> = {
   no_answer: ({ name }) => `${name} does not answer.`,
   not_connected: ({ name }) => `${name} cannot be reached.`,
   stopped: "The worker that held the connection was stopped.",
+  messages_refused: ({ name }) => `${name} refused messages to several people in a row. The log of the worker names the error.`,
 
   nobody_found: ({ kind, name }) => kind === "slack" ? "Nobody in this Slack workspace uses that address. Try your member ID (Slack, Profile, Copy member ID)." : `${name} does not know this account.`,
   not_a_member: ({ kind }) => `Only ${kind === "slack" ? "members of this workspace" : "people of this organization"} can link.`,
