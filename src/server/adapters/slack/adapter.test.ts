@@ -51,6 +51,8 @@ describe("Slack", () => {
   });
   it("waits as long as Slack says, and for a time of its own when Slack does not say", async () => {
     for (const [said, afterMs] of [["30", 30_000], ["1", 1000], [null, 30_000], ["soon", 30_000], ["0", 30_000], ["-5", 30_000], ["1e9", 30_000]] as const) { h.slack.retryAfter = said; h.platform.fail("wait"); expect(await notify(), String(said)).toEqual({ kind: "later", afterMs }); }
+    h.slack.retryAfter = "12"; h.slack.next(429, "Too many requests");
+    expect(await notify(), "without the name of an error").toEqual({ kind: "later", afterMs: 12_000 });
   });
   it("takes an answer that Slack did not write for none", async () => {
     for (const [status, body] of [[200, "<html>Sign in to the network</html>"], [403, "Forbidden"], [404, ""], [200, "null"], [200, "[]"], [200, "{}"], [200, '{"ok":"true"}'], [302, ""], [503, '{"ok":false,"error":"invalid_auth"}'], [200, '{"ok":true}'], [200, '{"ok":true,"channel":"D0DANA"}']] as const) {

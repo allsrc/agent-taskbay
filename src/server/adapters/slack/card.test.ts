@@ -51,6 +51,8 @@ describe("a card in Slack", () => {
     expect(plain.filter(({ text }) => String(text).includes(marked)).length).toBe(7);
     // The line for a lock screen always has formatting.
     expect(card.text).toBe("Approval needed (revised): *Risk* &lt;!channel&gt;");
+    const { text } = cardMessage(sampleCard(adapter, { agent: "\u05D0".repeat(300) }));
+    expect([text.length < 200, text.endsWith("\u2026\u2069"), text.split("\u2068").length], "shortened, and what opens is closed").toEqual([true, true, 2]);
     expect(noticeMessage(sampleNotice({ title: "Input needed from A&B <x>" })).text).toBe("Input needed from A&amp;B &lt;x&gt;");
   });
 

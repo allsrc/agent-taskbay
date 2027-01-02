@@ -43,6 +43,14 @@ it("saves an empty address as none, and never the one that is used instead", asy
   expect([container.textContent?.includes(ADDRESS), button("Save address")!.disabled]).toEqual([true, true]);
 });
 
+it("changes the address and leaves every other setting", async () => {
+  await show({ ...works, config: { receive: "address", publicOrigin: "https://old.example.com", teamId: "T1" } });
+  await press("Address and app settings");
+  expect(field("slack-address")!.value).toBe("https://old.example.com");
+  await fill("slack-address", "https://new.example.com"); await press("Save address");
+  expect(save.mock.calls).toEqual([[{ config: { receive: "address", publicOrigin: "https://new.example.com", teamId: "T1" } }]]);
+});
+
 it("hands Slack the whole app, without a secret", async () => {
   await show(created);
   expect(open()).toEqual([1, 2, 3]);

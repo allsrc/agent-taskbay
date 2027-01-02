@@ -71,7 +71,7 @@ describe("a press", () => {
   ])("is refused %s", (_what, over) => { expect(refusal(() => readPayload(CONFIG, press(over)))).toBe(403); });
   it("is refused while the app or the workspace is not known", () => {
     for (const config of [{}, { appId: "", teamId: "" }, { appId: CONFIG.appId }, { teamId: CONFIG.teamId }] as Json[]) expect(refusal(() => readPayload(config, press())), JSON.stringify(config)).toBe(403);
-    expect(refusal(() => readPayload({}, press({ api_app_id: undefined, team: undefined }))), "nothing equals nothing").toBe(400);
+    for (const team of [null, undefined]) expect(refusal(() => readPayload({ appId: CONFIG.appId }, press({ team }))), "nothing does not equal nothing").toBe(403);
   });
 
   it.each<[what: string, payload: unknown]>([
