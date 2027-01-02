@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
+import type { ChannelSettingsView, ProblemCode } from "@/shared/channel-types";
 import { slackCreateLink, slackManifest } from "@/shared/slack-app";
 import type { ChannelFormProps } from "./forms";
 
@@ -32,6 +33,10 @@ function Step({ number, title, progress, children }: { number: number; title: st
 const Text = ({ children }: { children: ReactNode }) => <p className="text-sm leading-relaxed text-muted-foreground">{children}</p>;
 const Help = ({ id, children }: { id: string; children: ReactNode }) => <p id={id} className="text-xs text-muted-foreground">{children}</p>;
 
+/** Without this no press arrives, and the app that the link creates sends none. */
+const slackReaches = ({ receivesAt }: ChannelSettingsView) => receivesAt?.startsWith("https://") === true;
+const NotReached = () => <Callout tone="warning">Slack only calls addresses that start with <code className="font-mono text-xs">https://</code>. Without one, messages arrive and open Taskbay, but nobody can decide in Slack.</Callout>;
+
 /** The app itself: the address that Slack calls, and the way to create it. */
 function App({ settings, save, saving }: ChannelFormProps) {
   const stored = typeof settings.config.publicOrigin === "string" ? settings.config.publicOrigin : "";
@@ -50,16 +55,14 @@ function App({ settings, save, saving }: ChannelFormProps) {
       </form>
       {settings.id && (
         <>
-          {receivesAt?.startsWith("https://")
-            ? <Text>Slack will call <code className="font-mono text-xs break-all text-foreground">{receivesAt}</code></Text>
-            : <Callout tone="warning">Slack only calls addresses that start with <code className="font-mono text-xs">https://</code>. Without one, messages arrive and open Taskbay, but nobody can decide in Slack.</Callout>}
+          {slackReaches(settings) ? <Text>Slack will call <code className="font-mono text-xs break-all text-foreground">{receivesAt}</code></Text> : <NotReached />}
           <div className="flex flex-wrap gap-2">
             <a href={slackCreateLink(receivesAt)} target="_blank" rel="noreferrer" className={buttonVariants({ variant: settings.hasSecret ? "outline" : "default" })}>Create the app in Slack <ExternalLink /></a>
             <Button variant="outline" onClick={() => void copy(JSON.stringify(slackManifest(receivesAt), null, 2), "App settings")}>{copied ? <Check /> : <Copy />} Copy the settings</Button>
           </div>
           <Text>The button opens Slack with everything filled in. Or choose <b className="font-medium text-foreground">Create New App</b>, <b className="font-medium text-foreground">From a manifest</b> there, and paste the copied settings.</Text>
           <Text>Use a shared administrator account and add a second collaborator. If the person who installs the app leaves, Slack may remove it. Whoever can change this app can decide in the name of your reviewers.</Text>
-          {settings.hasSecret && <Text>After a change of the address, enter it in Slack too: <b className="font-medium text-foreground">Interactivity &amp; Shortcuts</b>, Request URL.</Text>}
+          {settings.hasSecret && <Text>After a change of the address, enter it in Slack too: under <b className="font-medium text-foreground">Interactivity &amp; Shortcuts</b>, switch Interactivity on and change the Request URL.</Text>}
         </>
       )}
     </>
@@ -84,23 +87,27 @@ function Secrets({ settings, save, saving, onSaved }: ChannelFormProps & { onSav
   );
 }
 
+/** What a new token can repair. For everything else the present one is fine, and pasting it again would change nothing. */
+const NEW_TOKEN_HELPS: ReadonlySet<ProblemCode | null> = new Set(["login_refused", "permission_missing", "other_workspace", "secret_unreadable"]);
+
 /** Sets up the one Slack app of an organization. Everything it shows comes from the stored settings, so a reload goes on where it was. */
 export function SlackForm({ settings, save, saving }: ChannelFormProps) {
   const [shown, setShown] = useState<"app" | "secrets" | null>(null);
   const form = { settings, save, saving }, created = settings.id !== null, works = settings.state === "on" || settings.state === "waiting";
-  // A token that Slack no longer accepts is asked for again.
-  const stored = settings.hasSecret && settings.state !== "broken";
+  const stored = settings.hasSecret && !(settings.state === "broken" && NEW_TOKEN_HELPS.has(settings.problem));
   const extra = Array.isArray(settings.config.extraScopes) ? settings.config.extraScopes.filter((scope) => typeof scope === "string") : [];
   return (
     <div className="space-y-6">
-      {extra.length > 0 && <Callout tone="warning" title="This app may do more than Taskbay needs">Remove these rights in Slack under OAuth &amp; Permissions, and install the app again: <span className="font-mono text-xs break-words">{extra.join(", ")}</span></Callout>}
+      {extra.length > 0 && <Callout tone="warning" title="This app may do more than Taskbay needs">Taskbay does not need <span className="font-mono text-xs break-words">{extra.join(", ")}</span>. A token keeps every right it was given. So remove these rights in Slack under OAuth &amp; Permissions, remove the app from the workspace, install it again, and paste the new token in step 3.</Callout>}
       <ol className="space-y-6">
         <Step number={1} title="Create the app" progress={settings.hasSecret ? "done" : "open"}>
           {settings.hasSecret && <Button variant="outline" size="sm" aria-expanded={shown === "app"} onClick={() => setShown(shown === "app" ? null : "app")}>Address and app settings</Button>}
           {(!settings.hasSecret || shown === "app") && <App {...form} />}
         </Step>
         <Step number={2} title="Install it to your workspace" progress={stored ? "done" : created ? "open" : "later"}>
-          {!stored && <Text>In Slack, open <b className="font-medium text-foreground">Install App</b>. Your workspace may have to approve it first. You can leave this page and come back.</Text>}
+          {!stored && (settings.hasSecret && settings.problem === "permission_missing"
+            ? <Text>The log of the worker names what is missing. In Slack, under <b className="font-medium text-foreground">App Home</b>, switch on the <b className="font-medium text-foreground">Messages Tab</b> if it is off, and keep the token. If a right is missing, add it under <b className="font-medium text-foreground">OAuth &amp; Permissions</b>, install the app again, and paste its token below.</Text>
+            : <Text>In Slack, open <b className="font-medium text-foreground">Install App</b>. Your workspace may have to approve it first. You can leave this page and come back.</Text>)}
         </Step>
         <Step number={3} title="Paste two values" progress={stored ? "done" : created ? "open" : "later"}>
           {stored && <Button variant="outline" size="sm" aria-expanded={shown === "secrets"} onClick={() => setShown(shown === "secrets" ? null : "secrets")}>Replace token or secret</Button>}
@@ -112,6 +119,7 @@ export function SlackForm({ settings, save, saving }: ChannelFormProps) {
         </Step>
         <Step number={5} title="Send yourself a test" progress={settings.heardAt ? "done" : works && settings.linked ? "open" : "later"}>
           {settings.heardAt ? <Text>Slack has reached this console, so cards can have buttons.</Text>
+            : !slackReaches(settings) ? <><NotReached /><Text>The address is in step 1, under Address and app settings.</Text></>
             : <><Text>In Settings, choose <b className="font-medium text-foreground">Send me a test</b>. Then press <b className="font-medium text-foreground">Confirm that this works</b> in that message. It proves that Slack can reach this console. Until then, cards have no buttons.</Text><Link href="/settings" className={buttonVariants({ variant: "outline" })}>Open Settings</Link></>}
         </Step>
       </ol>

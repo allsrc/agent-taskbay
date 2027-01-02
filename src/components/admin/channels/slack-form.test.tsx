@@ -94,9 +94,24 @@ it("replaces one of them and leaves the other", async () => {
   expect(save.mock.calls).toEqual([[{ config: {}, secret: { botToken: "", signingSecret: "new one" } }]]);
   expect(field("slack-token"), "closed again").toBeNull();
 });
-it("asks for the values again when Slack no longer accepts them", async () => {
+it("asks for the values again only when a new token can help", async () => {
+  for (const problem of ["login_refused", "secret_unreadable", "other_workspace", "permission_missing"] as const) {
+    await show({ ...works, state: "broken", problem });
+    expect([open(), field("slack-token")?.required], problem).toEqual([[1, 2, 3], false]);
+  }
+  for (const problem of ["posting_forbidden", "not_allowed"] as const) {
+    await show({ ...works, state: "broken", problem });
+    expect([open(), field("slack-token"), button("Replace token or secret")?.disabled], problem).toEqual([[1, 3], null, false]);
+  }
+  await show({ ...works, state: "checking", problem: "login_refused" });
+  expect(field("slack-token"), "the new one is being checked").toBeNull();
+});
+it("names both things that may be missing, and says which one needs no new token", async () => {
+  const text = () => container.querySelectorAll("li")[1]!.textContent;
+  await show({ ...works, state: "broken", problem: "permission_missing" });
+  expect(text()).toContain("Messages Tab"); expect(text()).toContain("keep the token"); expect(text()).toContain("OAuth & Permissions");
   await show({ ...works, state: "broken", problem: "login_refused" });
-  expect([open(), field("slack-token")?.required]).toEqual([[1, 2, 3], false]);
+  expect(text()).not.toContain("Messages Tab");
 });
 
 it("opens the last steps one after the other", async () => {
@@ -106,9 +121,19 @@ it("opens the last steps one after the other", async () => {
   await show({ ...works, linked: 1 }); expect([open(), text(5)]).toEqual([[1, 3, 4, 5], expect.stringContaining("Until then, cards have no buttons.")]);
   await show({ ...works, linked: 2, heardAt: "2027-01-02T10:00:00Z" }); expect([text(4), text(5)]).toEqual([expect.stringContaining("2 people have linked"), expect.stringContaining("Slack has reached this console")]);
 });
-it("names every right that the app has too many", async () => {
+it("asks for no press that cannot arrive", async () => {
+  const step = () => container.querySelectorAll("li")[4]!;
+  for (const receivesAt of ["http://localhost:3002/api/webhooks/channels/1", null]) {
+    await show({ ...works, linked: 1, receivesAt });
+    expect([open(), step().querySelector("[role=alert]")?.textContent, step().textContent?.includes("Confirm that this works")], String(receivesAt)).toEqual([[1, 3, 4, 5], expect.stringContaining("nobody can decide in Slack"), false]);
+  }
+  await show({ ...works, linked: 1 });
+  expect([step().querySelector("[role=alert]"), step().textContent?.includes("Confirm that this works")]).toEqual([null, true]);
+});
+it("names every right that the app has too many, and the only way to lose one", async () => {
   await show({ ...works, config: { extraScopes: ["im:history", "files:read"] } });
-  expect(container.querySelector("[role=alert]")?.textContent).toContain("im:history, files:read");
+  const text = container.querySelector("[role=alert]")!.textContent!, steps = ["OAuth & Permissions", "remove the app from the workspace", "install it again", "paste the new token"].map((part) => text.indexOf(part));
+  expect([text.includes("im:history, files:read"), steps.includes(-1), steps]).toEqual([true, false, [...steps].sort((a, b) => a - b)]);
   await show({ ...works, config: { extraScopes: [] } });
   expect(container.querySelector("[role=alert]")).toBeNull();
 });

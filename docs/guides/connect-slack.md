@@ -36,7 +36,7 @@ Then open an agent and choose when its titles and exact actions are shown in Sla
 | `users:read` | See whether somebody is a member, a guest or a bot |
 | `users:read.email` | Find somebody by address |
 
-The app cannot read messages. If somebody gives it more rights, the page names them.
+The app cannot read messages. If somebody gives it more rights, the page names them. To take one away, remove it in Slack under **OAuth & Permissions**, remove the app from the workspace, install it again, and paste the new token. Installing it again alone is not enough, because [a token keeps every right it was given](https://docs.slack.dev/authentication/installing-with-oauth).
 
 ### Who looks after the app
 
@@ -55,7 +55,7 @@ The app cannot read messages. If somebody gives it more rights, the page names t
 A card has no buttons, and opens Taskbay instead, when:
 
 - the agent's actions are not shown in Slack, the risk is high, or the agent does not state a risk (unless an administrator allowed that);
-- it is a form, or Slack could not show the action in full and unchanged. That is so for a text longer than 2,700 characters, and for one with something like `:name:` or `&amp;`, two spaces in a row, hidden characters, or right-to-left writing mixed with other text;
+- it is a form, or Slack could not show the action in full and unchanged. That is so for a text longer than 2,700 characters, and for one with something like `:name:` or `&amp;`, two spaces in a row, hidden characters, letters that are bold by themselves (Unicode has some for formulas), or right-to-left writing mixed with other text. A line of right-to-left writing must also start with a letter, and may end with punctuation, but not with a picture, a tick or a minus;
 - Slack has not reached Taskbay yet since the address or a secret changed.
 
 ## Check it once
@@ -73,16 +73,17 @@ With a test workspace, two people, and an agent that asks for approvals:
 ## Change or remove it
 
 - **A new token or signing secret:** choose **Replace token or secret**. A field that stays empty keeps the stored value. Slack uses a new signing secret at once, so presses fail until you have pasted it. After that, send yourself a test again.
-- **Another address:** save it in Taskbay, and enter the address that the page shows in Slack under **Interactivity & Shortcuts**, **Request URL**.
+- **Another address:** save it in Taskbay. In Slack, open **Interactivity & Shortcuts**, switch **Interactivity** on if it is off, and enter the address that the page shows as **Request URL**.
+- **A new Slack app in the same workspace:** turn the channel off first, so that the cards that are out lose their buttons, and then paste the values of the new app. Without that they keep them, because the new app cannot change cards of the old one. A press on such a card does not count. Decide those approvals in Taskbay.
 - **Another workspace:** turn the channel off and forget it first. Links and cards belong to one workspace.
 
 ## When it fails
 
 | What you see | Cause | Fix |
 | --- | --- | --- |
-| "Slack no longer accepts the token." | The app was removed, the token was revoked, or a list of allowed IP addresses in Slack does not name the worker | Install the app again and paste the new token, or correct the list |
-| "The app in Slack lacks a permission or a setting that Taskbay needs." | A right is missing, or the **Messages** tab is turned off under **App Home**. The log of the worker names what is missing | Correct it in Slack, install the app again and paste the token |
-| "Slack does not let the app write to people." | A rule of the workspace | Ask an administrator of Slack |
+| "Slack no longer accepts the token." | The app was removed or the token was revoked. Or, if the log of the worker names `accesslimited` or `invalid_auth`, a list of allowed IP addresses in Slack does not name the worker. With `two_factor_setup_required` Slack wants two-factor sign-in to be set up first | Install the app again and paste the new token, or correct the setting in Slack and keep the token |
+| "The app in Slack lacks a permission or a setting that Taskbay needs." | A right is missing, or the **Messages Tab** is turned off under **App Home**. The log of the worker names what is missing | Switch the tab on; the token stays. For a right, add it under **OAuth & Permissions**, install the app again and paste its token |
+| "Slack does not let the app write to people." | A rule of the workspace (`restricted_action` in the log), administrators who stopped messages (`ekm_access_denied`), or a free workspace that sends too many (`message_limit_exceeded`) | Ask an administrator of Slack. The token stays, and the messages wait |
 | "This token belongs to another workspace." | The app was installed somewhere else | Use the right token, or turn the channel off and forget it |
 | Slack shows a warning beside a button, and the card stays as it is | Slack did not reach Taskbay, or Taskbay refused the request: another signing secret, another app, or a clock that is more than five minutes off | Send yourself a test. Compare the **Request URL** in Slack with the address on the page |
 | "Nobody in this Slack workspace uses that address." | Another address in Slack, or a deactivated account | Use the member ID |
