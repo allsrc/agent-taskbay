@@ -236,7 +236,8 @@ try {
   assert.equal(received.length, sBefore, "Refused edits send nothing");
   // The edit names the question that the reviewer read, and is refused when the agent asks another one.
   const { question } = (await call(`/api/decisions/${sid}`)).body;
-  assert.deepEqual({ ...question, mark: typeof question.mark }, { mark: "string", waiting: true, text: "What shall I deploy?", other: false });
+  assert.deepEqual({ ...question, mark: typeof question.mark }, { mark: "string", waiting: true, text: "What shall I deploy?", form: "Deploy request", other: false });
+  assert.equal((await call(`/api/tasks/${thirdTask.localId}`)).body.task.promptId, "which-deploy", "The task names the question whose form is taken");
   const sEdit = { outcome: "edit", expectedRevision: 1, rationale: "Production with fewer replicas", edit: { kind: "send_data", form: deployForm, values: { environment: "production", replicas: 3 } } };
   const stale = await call(sDecide, { method: "POST", headers: { "Idempotency-Key": "stale-question" }, body: JSON.stringify({ ...sEdit, question: "of-an-earlier-question" }) });
   assert.equal(stale.status, 409, stale.text);

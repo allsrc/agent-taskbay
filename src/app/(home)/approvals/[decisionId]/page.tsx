@@ -69,12 +69,13 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
   const reviewers = useServerResource<{ reviewers: ReviewerOption[] }>(live && mayAsk ? `/api/reviewers?taskId=${encodeURIComponent(request.taskId)}` : null).data?.reviewers ?? [];
   const mayDecide = live && viewer.mayDecide;
   const mayReject = live && viewer.mayReject;
-  // Somebody can lose that while the editor is open.
-  const mode = chosen === "edit" && !viewer.mayEdit ? "none" : chosen;
+  // Other values in a form that the agent does not ask for any more would answer something else. Somebody can lose the right to edit while the editor is open.
+  const mayEdit = viewer.mayEdit && !question?.otherForm;
+  const mode = chosen === "edit" && !mayEdit ? "none" : chosen;
   const assignee = request.assignedMembershipId && request.assignedMembershipId !== viewer.membershipId ? people[request.assignedMembershipId] ?? "another reviewer" : undefined;
   const why = live ? whyNotYou({ ...request, viewer }, assignee) : null;
   // The list holds the people who may operate the agent, which is what a new version takes.
-  const mayRevise = live && request.status === "changes_requested" && !viewer.nobodyLeft && reviewers.some((reviewer) => reviewer.self);
+  const mayRevise = live && request.status === "changes_requested" && !viewer.nobodyLeft && !question?.otherForm && reviewers.some((reviewer) => reviewer.self);
   const allowed = (outcome: DecisionOutcome) => request.policy.allowedOutcomes.includes(outcome);
   const edited = draft?.revision === current.number ? draft.action : current.action;
   const outdated = live && draft && draft.revision !== current.number ? draft : null;
@@ -133,10 +134,10 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
       {(error || problem) && <Callout tone="danger" className="mb-4">{problem ?? error}</Callout>}
       {request.summary && <TheirText className="mb-4 max-w-3xl text-sm">{request.summary}</TheirText>}
 
-      <div className="grid gap-4 2xl:grid-cols-3 2xl:items-start">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 2xl:grid-cols-3 2xl:items-start">
         <div className="space-y-4 2xl:col-span-2">
         <InfoCard label={`Proposed action · revision ${current.number}`}>
-          <AgentQuestion question={question} pending={request.status === "pending"} mayEdit={mayDecide && viewer.mayEdit && allowed("edit")} className="mb-4" />
+          <AgentQuestion question={question} taskId={request.taskId} pending={request.status === "pending"} mayEdit={mayDecide && mayEdit && allowed("edit")} className="mb-4" />
           <p className="text-muted-foreground mb-2 text-xs">{actionLabel(current.action)}</p>
           <ProposedActionView action={current.action} />
           <ActionInOrder action={current.action} request={request} question={question} />
@@ -200,7 +201,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
             {mode === "none" && (
               <div className="mt-3 flex flex-wrap gap-2">
                 {allowed("approve") && <DecisionButton variant="default" disabled={busy !== null} onClick={() => void submit("approve")}>{working("approve")} Approve…</DecisionButton>}
-                {allowed("edit") && viewer.mayEdit && <DecisionButton variant="outline" disabled={busy !== null} onClick={() => switchTo("edit")}>Edit…</DecisionButton>}
+                {allowed("edit") && mayEdit && <DecisionButton variant="outline" disabled={busy !== null} onClick={() => switchTo("edit")}>Edit…</DecisionButton>}
                 {allowed("request_changes") && <DecisionButton variant="outline" disabled={busy !== null} onClick={() => void submit("request_changes")}>{working("request_changes")} Request changes</DecisionButton>}
                 {allowed("delegate") && <DecisionButton variant="outline" disabled={busy !== null} onClick={() => switchTo("delegate")}>Delegate…</DecisionButton>}
                 {mayReject && <DecisionButton variant="destructive" disabled={busy !== null} onClick={() => void submit("reject")}>{working("reject")} {rejectLabel}</DecisionButton>}

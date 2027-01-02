@@ -40,5 +40,8 @@ export function stuckRevisionText({ assignedTo, mayReject, fromPerson }: Pick<Re
 /** Why someone who may decide may not change the text. It goes to the whole conversation, like a chat message, and there this person has to wait. */
 export const NO_EDIT_TEXT = "You cannot change this text. It goes to a conversation where other work that you had a part in waits for an approval, or where the answer to your last message was lost. You can approve it as it is, reject it, or ask for changes.";
 
+/** Why nobody can answer the agent with the values of a proposal, changed or not: a new version keeps the form of the one before. */
+export const OTHER_FORM_TEXT = "Its form is not the one that the agent asks for now. Reject it and propose again.";
+
 /** The ordinary case. */
 export const BAR_TEXT: Record<BarReason, string> = { requester: barText({ barred: "requester" }), author: barText({ barred: "author" }), starter: barText({ barred: "starter" }), sender: barText({ barred: "sender" }) };

@@ -9,9 +9,9 @@ import type { DecisionPorts, DecisionUnitOfWork } from "../ports/decisions";
 import type { Clock } from "../ports/clock";
 import type { AuditAction } from "../../../shared/audit-actions";
 import { DELIVERY_ID_PREFIX } from "../../../shared/approval-block";
-import { NO_EDIT_TEXT, barText, stuckText } from "../../../shared/bar-text";
+import { NO_EDIT_TEXT, OTHER_FORM_TEXT, barText, stuckText } from "../../../shared/bar-text";
 import { barFor, loadEditBlocks, loadInvolvement, loadStuck } from "./approval-gate";
-import { asksSomethingElse } from "./approved-question";
+import { asksForForm, asksForOtherForm, asksSomethingElse } from "./approved-question";
 import { authorize, isAdministrator } from "./authorization";
 import { eventDigest } from "./event-identity";
 import type { JsonValue } from "../../domain/persistence-model";
@@ -125,6 +125,11 @@ export class DecisionService {
     return closed;
   }
 
+  /** A new version counts as written for the question of now, so its form has to be the one that is asked for. The agent brings the form of its own request with it. */
+  private async requireAskedForm(ports: DecisionPorts, request: DecisionRequestRecord, action: ProposedAction) {
+    if (request.requesterUserId !== null && await asksForOtherForm(ports.questions, request.organizationId, request.taskId, action)) throw new DecisionError(OTHER_FORM_TEXT, 409);
+  }
+
   async open(input: OpenDecisionInput) {
     authorize(input.principal, "operate");
     if (!input.requestKey || input.requestKey.length > 255) throw new DecisionError("A request key of 1–255 characters is required.", 400);
@@ -145,9 +150,9 @@ export class DecisionService {
       if (task.kind !== "task" || !task.remoteTaskId) throw new DecisionError("Decisions apply only to A2A tasks.", 409);
       ports.requireOperate(task.agentId, task.skillId ?? null);
       if (finishedTask(task)) throw new DecisionError("The task is already finished.", 409);
-      // The form gives the values their names. A reviewer reads those, so nobody may bring names of their own.
-      if (action.kind === "send_data" && !(await ports.decisions.askedForms(task)).some((form) => sameForm(action, { ...action, form })))
-        throw new DecisionError("The agent did not ask to fill in this form on this task. Use one that it asked for, or propose a text.", 400);
+      // The form gives the values their names, and a reviewer reads those. So nobody may bring names of their own, nor those of an earlier question.
+      if (action.kind === "send_data" && !asksForForm(await ports.questions.tasks.latestPrompt(task), action.form))
+        throw new DecisionError("The agent does not ask to fill in this form now. Use the one in its newest question, or propose a text.", 400);
       if (input.assignedMembershipId) {
         const [assignee] = await ports.operators(task.organizationId, { agentId: task.agentId, skillId: task.skillId ?? null }, [input.assignedMembershipId]);
         if (!assignee) throw new DecisionError("The assignee cannot operate this agent.", 422);
@@ -236,6 +241,7 @@ export class DecisionService {
       if (action.kind !== request.kind) throw new DecisionError("A revision cannot change the kind of action.", 422);
       const before = (await ports.decisions.revisions(request.organizationId, request.id)).find((candidate) => candidate.number === request.currentRevision);
       if (before && !sameForm(action, before.action)) throw new DecisionError("A revision can change the values but not the form they answer.", 422);
+      await this.requireAskedForm(ports, request, action);
       const revision: DecisionRevisionRecord = { id: randomUUID(), organizationId: request.organizationId, requestId: request.id,
         number: request.currentRevision + 1, action, digest: actionDigest(action), authorType: "user",
         authorUserId: input.principal.userId, createdAt: now };
@@ -316,6 +322,7 @@ export class DecisionService {
       if (edit && actionDigest(edit) === revision.digest) throw new DecisionError("The edit does not change the proposal.", 422);
       if (input.question && await asksSomethingElse(ports.questions, org, { taskId: request.taskId, askedAt: now, shown: input.question }))
         throw new DecisionError("The agent asks something else now than what you saw. Read its question, then decide again.", 409);
+      if (edit) await this.requireAskedForm(ports, request, edit);
 
       let nextStatus: DecisionRequestStatus = request.status;
       let nextRevision = request.currentRevision;

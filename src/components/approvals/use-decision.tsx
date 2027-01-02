@@ -63,7 +63,7 @@ export function useDecision(requestId: string, onChanged: () => void) {
         description: outdated ? undefined : "This exact content is sent to the agent once. It cannot be undone.",
         body: (
           <>
-            {outdated && <AgentQuestion question={shown.question} />}
+            {(outdated || shown.question?.otherForm) && <AgentQuestion question={shown.question} taskId={shown.request.taskId} />}
             <div className="max-h-[min(16rem,25dvh)] overflow-y-auto only:max-h-[min(16rem,50dvh)] rounded-lg border bg-sunken p-3"><ProposedActionView action={revision.action} /></div>
             {/* On its own, and both low enough for a low window, so that a long action does not push it out of sight. */}
             <ActionInOrder action={revision.action} request={shown.request} question={shown.question} className="max-h-[min(16rem,25dvh)] overflow-y-auto" />

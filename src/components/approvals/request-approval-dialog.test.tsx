@@ -3,17 +3,18 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReviewerOption } from "@/shared/decision-types";
+import { STRUCTURED_FORM_EXTENSION_URI, STRUCTURED_FORM_MEDIA_TYPE } from "@/shared/structured-form";
 import { RequestApprovalDialog } from "./request-approval-dialog";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/lib/task-freshness", () => ({ subscribeTaskFreshness: () => () => undefined }));
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
-let container: HTMLDivElement, root: Root, reviewers: ReviewerOption[], reads: string[];
+let container: HTMLDivElement, root: Root, reviewers: ReviewerOption[], reads: string[], task: object | undefined;
 beforeEach(() => {
-  container = document.createElement("div"); document.body.append(container); root = createRoot(container); reads = [];
+  container = document.createElement("div"); document.body.append(container); root = createRoot(container); reads = []; task = undefined;
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
-  vi.stubGlobal("fetch", vi.fn(async (url: string) => { reads.push(url); return Response.json(url.startsWith("/api/reviewers") ? { reviewers } : url.startsWith("/api/agents") ? { agents: [] } : {}); }));
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => { reads.push(url); return Response.json(url.startsWith("/api/reviewers") ? { reviewers } : url.startsWith("/api/agents") ? { agents: [{ id: "a", card: { capabilities: { extensions: [{ uri: STRUCTURED_FORM_EXTENSION_URI }] } } }] } : { task }); }));
 });
 afterEach(async () => { await act(async () => root.unmount()); container.remove(); vi.unstubAllGlobals(); });
 
@@ -45,4 +46,16 @@ it("opens one as soon as one person may give it, or while the people are not kno
   await open([]);
   expect(submit().disabled).toBe(false);
   expect(document.body.textContent).not.toContain("Nobody is left");
+});
+it("offers the form of the agent's newest question, which need not stand last, and no other", async () => {
+  const asked = (id: string, title?: string) => ({ id, role: "agent", fromStatus: true, parts: [title ? { kind: "data", mediaType: STRUCTURED_FORM_MEDIA_TYPE, value: { title, schema: { type: "object", properties: { confirm: { type: "boolean" } } } } } : { kind: "text", mediaType: "text/plain", value: "Which one?" }] });
+  for (const [promptId, messages, offered] of [
+    ["first", [asked("first", "Delete the staging copy"), asked("second", "Delete the PRODUCTION database")], "Fill in the agent's form: Delete the staging copy"],
+    ["second", [asked("first", "Delete the staging copy"), asked("second")], undefined],
+  ] as const) {
+    task = { agentId: "a", promptId, messages };
+    await open([]);
+    expect(document.querySelector("#ra-kind option[value=form]")?.textContent?.replace(/[\u2068\u2069]/g, "")).toBe(offered);
+    await act(async () => root.unmount()); root = createRoot(container);
+  }
 });

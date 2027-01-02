@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { act, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useConfirm, type ConfirmOptions } from "./confirm-dialog";
 import { FilterChips } from "./filter-chips";
+import { PageHeader } from "./layout";
 import { ResponsiveDialog } from "./responsive-dialog";
 import { Pill } from "./status";
 import type { Tone } from "@/shared/tone";
@@ -27,6 +29,13 @@ describe("Pill", () => {
     }
     expect(classes("brand")).toContain("text-brand-text");
     expect(new Set((["brand", "success", "warning", "danger", "info", "neutral"] as const).map(classes)).size).toBe(6);
+  });
+});
+
+describe("a word that is longer than its line", () => {
+  it("goes on in the next line in the heading of a page, and is not cut off at the side of its box anywhere", () => {
+    expect(renderToStaticMarkup(<PageHeader title="Delete /srv/backups/customers/production/eu-central-1" />)).toMatch(/<h1 class="[^"]*\bown-box\b[^"]*\bbreak-words\b/);
+    expect(readFileSync("src/styles/globals.css", "utf8")).toMatch(/@utility own-box \{\s*clip-path: inset\(-0\.35em -100vw\);/);
   });
 });
 
