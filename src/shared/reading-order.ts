@@ -25,8 +25,8 @@ const NUMBER = /[0-9]+(?:[.,:/][0-9]+)*|[\u0660-\u0669]+(?:[.,:/\u060C\u066B\u06
  * mix of both directions and in a text that is written from right to left throughout. Such a text is safe only with a letter from right to
  * left, with nothing beside it that is not known to be harmless, and with no more than one number in a line. Pass everything that is read
  * together: a mark in one text and the words in another mislead just the same. Every text must be drawn in a paragraph of its own, whose
- * direction comes from the text or is left to right, and never from the page: else even "40 → 9000" alone is turned around on a page that
- * runs from right to left.
+ * direction comes from the text, as with dir="auto", and never from the page. In the wrong direction even "40 → 9000" alone is turned
+ * around, and a Hebrew line that starts with a bracket or a number begins with another word.
  */
 export function orderMayMislead(...texts: readonly string[]): boolean {
   const all = texts.join("\n");

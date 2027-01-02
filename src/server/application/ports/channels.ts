@@ -92,12 +92,12 @@ export interface ChannelAdapter {
 export interface ChatAdapter {
   /**
    * Whether this text fits in one block of a card and is shown unchanged. An adapter that cannot promise the direction that `post` asks for
-   * answers false for a text with more than one number in which a line starts with a number or a sign.
+   * answers false for a text in which a line starts with anything but a letter, because such a line is turned around in the wrong one.
    */
   shows(text: string): boolean;
-  /** Draws every text in a paragraph of its own, whose direction comes from the text or is left to right, never from the page or the interface. */
+  /** Draws every text in a paragraph of its own, whose direction comes from the text, as with dir="auto", and never from the page or the interface. */
   post(channel: OpenChannel, address: Address, card: CardView, signal: AbortSignal): Promise<Sent>;
-  /** Answers with the same reference. Draws every text as `post` does: in a paragraph of its own, never in the direction of the page or the interface. */
+  /** Answers with the same reference. Draws every text as `post` does, in the direction of the text. */
   update(channel: OpenChannel, message: MessageRef, card: CardView, signal: AbortSignal): Promise<Sent>;
   /**
    * Proves where a request came from and reads it. Throws `InboundRefused`, also when a value it compares with is empty. A press in a group, where

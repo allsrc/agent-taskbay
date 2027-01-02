@@ -25,8 +25,8 @@ export interface CardFacts {
   reply: ClickRefusal | null;
 }
 /**
- * What a card says. Every text of it stands in a paragraph of its own, whose direction comes from the text or is left to right, never from the
- * page or the interface: where those run from right to left, even "40 → 9000" alone would be read as "9000 → 40".
+ * What a card says. Every text of it stands in a paragraph of its own, whose direction comes from the text, as with dir="auto", and never from the
+ * page or the interface. In the wrong one "40 → 9000" is read as "9000 → 40", and a Hebrew line that starts with a bracket begins with another word.
  */
 export interface CardView {
   clickKey: string; revision: number; edition: number; url: string;
@@ -41,11 +41,11 @@ export interface CardView {
  * "other" (controls, format characters, private use, what this release of Unicode does not know), every space but the plain one, what may be
  * ignored, and the rest that draws a blank by definition: a Braille pattern without dots, the place of an object, the blanks and the mirror
  * of hieroglyphs, a Khitan filler, a shorthand selector and a note without a head. Marks that join letters, as in Khmer, are normal text. Not
- * so a mark with nothing or a space before it, which is drawn outside its line or leaves it looking empty. Of the marks that have no width of
- * their own, a fifth one in a row is not either, because a pile of them paints over the lines around it, nor one on a digit, which can look like
- * a comma. Only the frame of a key belongs there. Marks with a width stand beside each other like letters, as in Burmese.
+ * so a mark with nothing or a space before it, which is drawn outside its line or leaves it looking empty. A pile of marks is not either, because
+ * it paints over the lines around it: a seventh mark in a row, or a fifth of those without a width of their own, whatever stands between them.
+ * Nor is a mark without a width on a digit, where it can look like a comma. Only the frame of a key belongs there.
  */
-const HIDDEN = /[^\P{C}\n]|\p{Zl}|\p{Zp}|(?! )\p{Zs}|\p{Default_Ignorable_Code_Point}|[\u2800\uFFFC\u{13440}-\u{13442}\u{16FE4}\u{1BC9D}\u{1D159}]|(?<![^\n\p{Zs}])\p{M}|(?<=[\p{Mn}\p{Me}]{4})[\p{Mn}\p{Me}]|(?<=\p{N})(?!\u20E3)[\p{Mn}\p{Me}]/u;
+const HIDDEN = /[^\P{C}\n]|\p{Zl}|\p{Zp}|(?! )\p{Zs}|\p{Default_Ignorable_Code_Point}|[\u2800\uFFFC\u{13440}-\u{13442}\u{16FE4}\u{1BC9D}\u{1D159}]|(?<![^\n\p{Zs}])\p{M}|(?<=\p{M}{6})\p{M}|(?<=(?:[\p{Mn}\p{Me}]\p{Mc}*){4})[\p{Mn}\p{Me}]|(?<=\p{N})(?!\u20E3)[\p{Mn}\p{Me}\u{1D165}-\u{1D172}]/u;
 /**
  * Every picture that Unicode recommends, with the selectors, joiners and tags inside it: a fixed list. One that is in color by itself may have the
  * selector for color all the same, as many people type it; a joined one that lacks a selector stays refused. Not a literal, because the compiler

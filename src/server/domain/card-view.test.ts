@@ -92,7 +92,7 @@ describe("what a card in a chat says", () => {
     ["a wider space", "a\u2003b"], ["a zero-width space in Persian", "\u0645\u06CC\u200B\u062E"], ["the tags of a flag", "\u{1F3F4}\u{E0067}\u{E007F}"],
     ["a mark without a letter at the start", "\u0340"], ["lines that hold only a mark", `Refund 5 EUR${"\n\u0340".repeat(200)}\nand 5000 EUR`],
     ...[" ", "\u00A0", "\u2009"].map((space) => [`lines that hold a mark after U+${space.charCodeAt(0).toString(16)}`, `Refund 5 EUR${`\n${space}\u0323`.repeat(200)}\nand 5000 EUR`]),
-    ["a pile of marks that paints over what stands below", `Refund it.\n${`_${"\u0333".repeat(17)}`.repeat(46)}`], ["five marks in a row", "a\u0301\u0302\u0303\u0304\u0305"], ["a mark that looks like a comma in a number", "Pay 1\u032150 EUR"], ["a mark on a digit of another script", "\u0967\u094D"],
+    ["a pile of marks that paints over what stands below", `Refund it.\n${`_${"\u0333".repeat(17)}`.repeat(46)}`], ["five marks in a row", "a\u0301\u0302\u0303\u0304\u0305"], ["a pile of marks that count as wide and have no width", `x${"\u1BEE".repeat(7)}`], ["a pile with a wide mark after every fourth", "\u0915\u0944\u0944\u0944\u0944\u093F\u0944"], ["a stem of a note on a digit", "5\u{1D165}"], ["a mark that looks like a comma in a number", "Pay 1\u032150 EUR"], ["a mark on a digit of another script", "\u0967\u094D"],
   ])("refuses %s", (_what, text) => { expect(exactAction(message(text))).toBeNull(); });
 
   it.each<[string, Over]>([

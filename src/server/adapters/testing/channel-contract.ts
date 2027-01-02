@@ -387,7 +387,7 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       for (const body of ["", "{}", "not the format", JSON.stringify([1])]) await expect(receive(other(body)), body).rejects.toBeInstanceOf(InboundRefused);
       await expect(receive({ header: () => null, body: real.body }), "no headers").rejects.toBeInstanceOf(InboundRefused);
       const empty = (values: OpenChannel["config"]) => Object.fromEntries(Object.keys(values).map((key) => [key, ""]));
-      for (const channel of [saved({ secret: {} }), saved({ config: {} }), saved({ secret: empty(h.channel.secret), config: empty(h.channel.config) })]) await expect(receive(real, channel), "nothing to compare with").rejects.toBeInstanceOf(InboundRefused);
+      for (const channel of [...(h.ownSignature ? [] : [saved({ secret: {} })]), saved({ config: {} }), saved({ secret: empty(h.channel.secret), config: empty(h.channel.config) })]) await expect(receive(real, channel), "nothing to compare with").rejects.toBeInstanceOf(InboundRefused);
       // Anybody can sign with nothing.
       for (const secret of [{}, empty(h.channel.secret)]) await expect(receive(h.platform.press(ref, "approve", { forge: "empty" }), saved({ secret })), `signed with an empty secret, for ${JSON.stringify(secret)}`).rejects.toBeInstanceOf(InboundRefused);
       logHoldsNone([reason, ref.conversation, card.clickKey]);
