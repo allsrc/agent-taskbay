@@ -46,7 +46,7 @@ export interface AdapterHarness {
   namesWait: boolean;
   /**
    * A change of the settings that an administrator could make without typing the secret again, so that the adapter asks somewhere else, and the code
-   * that it answers with then. Mail: a server that is not there. Teams: a tenant that refuses the login. Null where no setting does that, as with Slack.
+   * that it answers with then. Mail: a server that is not there, or one that refuses the login. Teams: a tenant that refuses it. Null where no setting does that, as with Slack.
    */
   elsewhere: readonly [change: Json, code: ProblemCode] | null;
   /** Set where the platform proves a press with a key of its own, as Teams does. Everywhere else a secret of the channel proves it. */
@@ -122,12 +122,12 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       const ref = await post();
       return [...all, ["post", (stop) => chat()!.post(channel, h.address, sampleCard(h.adapter), stop)], ["update", (stop) => chat()!.update(channel, ref, sampleCard(h.adapter, { edition: 2 }), stop)]];
     };
-    /** Nothing of the channel, a person or a message, and not what the platform said. */
-    const logHoldsNone = (texts: readonly string[]) => {
-      const log = logged.join("\n");
-      for (const text of [PLATFORM_TEXT, ...Object.values(h.channel.secret).filter((value): value is string => typeof value === "string" && value.length > 0), ...texts]) expect(log).not.toContain(text);
-      expect(log).not.toMatch(/authorization|bearer/i);
+    /** Neither a secret nor what the platform said, and none of `texts`. */
+    const holdsNone = (where: string, texts: readonly string[] = []) => {
+      for (const text of [PLATFORM_TEXT, ...Object.values(h.channel.secret).filter((value): value is string => typeof value === "string" && value.length > 0), ...texts]) expect(where).not.toContain(text);
+      expect(where).not.toMatch(/authorization|bearer/i);
     };
+    const logHoldsNone = (texts: readonly string[]) => holdsNone(logged.join("\n"), texts);
     const works = async () => { for (const [name, call] of await ways()) expect((await call(signal())).kind, name).toMatch(/^(ok|sent|located)$/); };
     /** Every way with a channel that the platform does not serve, right after one that works. */
     const failsWith = async (channel: OpenChannel, expected: Partial<Failed>, when: string) => {
@@ -212,9 +212,8 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
         h.platform.fail(fault, Infinity);
         for (const [, call] of all) results.push(await call(signal()));
       }
+      holdsNone(JSON.stringify(results));
       logHoldsNone([h.who, h.address.conversation, sampleNotice().title, "Refund agent", "Refund 40 EUR", "The parcel was lost.", ...(chat() ? [sampleCard(h.adapter).clickKey] : [])]);
-      // Nor do the answers.
-      logged = [JSON.stringify(results)]; logHoldsNone([]);
     });
 
     it("5. sends a notice as it is, whatever the text would mean to the platform", async () => {
@@ -422,7 +421,7 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       let broken = false, answer: Accepted = "saved";
       const listening = chat()!.listen!(h.channel, { up: async (connected) => { up.push(connected); }, received: async (inbound) => { if (broken) throw new Error("database down"); if (answer === "saved") saved.push(inbound); return answer; } }, stop.signal);
       await vi.waitFor(() => expect(up).toEqual([true]));
-      const ref = await post(), probe = await h.adapter.notify(h.channel, h.address, [sampleNotice({ probe: true })], signal()), presses = [h.platform.press(ref, "approve"), h.platform.press(ref, "reject", { reason: "Too much" }), h.platform.press(ref, "approve", { by: "somebody-else" }),
+      const ref = await post(), probe = await h.adapter.notify(h.channel, h.address, [sampleNotice({ probe: true })], signal()), presses = [h.platform.press(ref, "approve"), h.platform.press(ref, "reject", { reason: "Overpriced" }), h.platform.press(ref, "approve", { by: "somebody-else" }),
         h.platform.press(ref, "unknown"), ...(probe.kind === "sent" && probe.message ? [h.platform.press(probe.message, "probe")] : [])];
       // Whatever proves the way in, also what has no other use.
       for (const press of presses) expect([await h.platform.push!(press), saved.splice(0)]).toEqual([true, [await receive(press)]]);
@@ -436,6 +435,7 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       const stopped = Date.now(); stop.abort();
       expect(await listening).toMatchObject({ kind: "retry" });
       expect(Date.now() - stopped).toBeLessThan(1500);
+      logHoldsNone(["Overpriced", ref.conversation, sampleCard(h.adapter).clickKey]);
     });
 
     it("12. is up when the platform greeted it, and stays up while the platform replaces the connection", async ({ skip }) => {
