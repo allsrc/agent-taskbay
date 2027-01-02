@@ -102,7 +102,8 @@ export class ChannelDelivery {
         if (index || !channel || !account) continue;
         if (tell === "person" && held) await ports.notifyEvent(channel.organizationId, { kind: "channel.unreachable", subjectId: channel.id, toMembershipId: account.membershipId, detail: settlement.row.errorCode ?? undefined });
         if (tell === "broken" && noted) await tellAdministrators(ports, this.wiring.as, channel, settlement.channel!.problem!);
-        if (tell === "restored" && noted) await ports.audit.append(channel.organizationId, this.wiring.as, { action: "channel.restored", targetId: channel.id, data: { channel: channel.kind } });
+        // Several messages may arrive at the same moment, and it was repaired once.
+        if (tell === "restored" && noted) await ports.audit.append(channel.organizationId, this.wiring.as, { action: "channel.restored", targetId: channel.id, eventKey: `channel.restored:${channel.id}:${channel.stateSince.toISOString()}`, data: { channel: channel.kind } });
         if (held && settlement.row.status === "failed" && settlement.row.errorCode === "message_refused") await this.stopRefused(ports, channel, now);
       }
     };
