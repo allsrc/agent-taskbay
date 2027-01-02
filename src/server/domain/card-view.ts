@@ -22,7 +22,7 @@ export interface CardFacts {
   /** Why they may not decide, null if they may. It can name somebody. No person: the link ended, or they may not read the agent. */
   person: { why: string | null } | null;
   decided: { outcome: DecisionOutcome; by: string } | null; delivery: ExecutionStatus | null;
-  /** What happened to the same question before. Stage 3. */
+  /** What happened to the same question before. Nothing fills it yet. */
   askedBefore: string | null;
   /** Names, as on the approval page. Who opened the request, and who wrote this version. Null: the agent. */
   requestedBy: string | null; writtenBy: string | null;
