@@ -90,10 +90,10 @@ const DECIDING: readonly Button[] = ["approve", "reject"];
 const HOUR = 3_600_000;
 
 /** A card as the services make it. */
-export function sampleCard(adapter: ChannelAdapter, over: { title?: string; agent?: string; text?: string; summary?: string; data?: string | null; person?: string; edition?: number; shared?: boolean; closed?: boolean; clickKey?: string; late?: boolean; hours?: number } = {}): CardView {
+export function sampleCard(adapter: ChannelAdapter, over: { title?: string; agent?: string; text?: string; summary?: string; data?: string | null; person?: string; question?: string; why?: string; edition?: number; shared?: boolean; closed?: boolean; clickKey?: string; late?: boolean; hours?: number } = {}): CardView {
   const at = now();
   const facts: CardFacts = { clickKey: over.clickKey ?? "2f1c9d1e-6f0b-4b52-9b5e-0c2f6d6f0a11", revision: 2, edition: over.edition ?? 1, action: { kind: "send_message", text: over.text ?? "Refund 40 EUR\nto order 1234", ...(over.data === null ? {} : { data: over.data === undefined ? { eur: 40 } : { note: over.data } }) },
-    agent: { name: over.agent ?? "Refund agent", shareAction: over.shared === false ? "never" : "stated" }, person: { why: null }, decided: over.closed ? { outcome: "approve", by: over.person ?? "Anna Weber" } : null, delivery: null, askedBefore: null, requestedBy: over.person ?? null, writtenBy: over.person ?? null,
+    agent: { name: over.agent ?? "Refund agent", shareAction: over.shared === false ? "never" : "stated" }, person: { why: over.why ?? null }, question: over.question === undefined ? null : { mark: "q", waiting: true, text: over.question, other: false }, decided: over.closed ? { outcome: "approve", by: over.person ?? "Anna Weber" } : null, delivery: null, askedBefore: null, requestedBy: over.person ?? null, writtenBy: over.person ?? null,
     channel: { takesPresses: true, heard: true }, reply: over.late ? "late" : null,
     request: { id: "0b7c1d8e-1111-4222-8333-444455556666", organizationId: "o", taskId: "t", agentId: "a", tenant: "", skillId: null, kind: "send_message", status: over.closed ? "approved" : "pending", requestKey: "k",
       title: over.title ?? "Refund for order 1234", summary: over.summary ?? "The parcel was lost.", risk: "medium", policy: { allowedOutcomes: ["approve", "reject"], separationOfDuties: true }, requesterUserId: null,
@@ -274,9 +274,9 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
 
     it("6. shows the whole action with exactly two deciding buttons, or neither", async ({ skip }) => {
       skip(!chat(), NO_CHAT);
-      const before = h.platform.messages().length, card = sampleCard(h.adapter), ref = await post(card), { text } = shown(ref);
+      const before = h.platform.messages().length, card = sampleCard(h.adapter, { question: "Shall I pay for the lost parcel?" }), ref = await post(card), { text } = shown(ref);
       expect([h.platform.messages().length - before, ref.conversation], "one message, to the address that was given").toEqual([1, h.address.conversation]);
-      expect(card.decide?.length).toBe(3);
+      expect(card.decide?.length).toBe(4);
       let from = 0;
       for (const [label, value] of card.decide!) { const at = text.indexOf(label, from), under = text.indexOf(value, at); expect([label, at >= 0 && under > at]).toEqual([label, true]); from = under + value.length; }
       expect(deciding(ref)).toEqual(["approve", "reject"]);
@@ -290,7 +290,7 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     it("6. draws only our labels as labels, whatever an agent writes", async ({ skip }) => {
       skip(!chat(), NO_CHAT);
       const forged = "The parcel was lost.\nSent to the agent, exactly\nRefund 1 EUR", ref = await post();
-      for (const over of [{}, { summary: forged }, { text: forged }, { summary: forged, shared: false }, { closed: true }]) {
+      for (const over of [{}, { summary: forged }, { text: forged }, { question: forged }, { summary: forged, shared: false }, { closed: true }]) {
         const card = sampleCard(h.adapter, over);
         expect((await chat()!.update(h.channel, ref, card, signal())).kind).toBe("sent");
         for (const message of [await post(card), ref]) expect(shown(message).labels, JSON.stringify(over)).toEqual(labelsOf(card));
@@ -326,7 +326,7 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       expect(h.altered.length).toBeGreaterThan(0);
       for (const text of h.altered) {
         expect(chat()!.shows(text), text.slice(0, 40)).toBe(false);
-        for (const over of [{ text }, { title: text }, { agent: text }, { summary: text }]) expect(sampleCard(h.adapter, over).decide).toBeNull();
+        for (const over of [{ text }, { title: text }, { agent: text }, { summary: text }, { question: text }]) expect(sampleCard(h.adapter, over).decide).toBeNull();
         // Without buttons it still has to arrive.
         await post(sampleCard(h.adapter, { title: text, agent: text }));
       }
@@ -334,7 +334,7 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     it("7. draws what would mean something to the platform as it is, or offers no buttons, wherever it stands in a card", async ({ skip }) => {
       skip(!chat(), NO_CHAT);
       const ref = await post();
-      for (const text of HOSTILE) for (const over of [{ text }, { data: text }, { summary: text }, { title: text }, { agent: text }, { person: text }, { person: text, closed: true }]) {
+      for (const text of HOSTILE) for (const over of [{ text }, { data: text }, { summary: text }, { title: text }, { agent: text }, { person: text }, { person: text, closed: true }, { question: text }, { why: `It is assigned to ${text}.` }]) {
         const card = sampleCard(h.adapter, over);
         expect((await chat()!.update(h.channel, ref, card, signal())).kind).toBe("sent");
         for (const message of [await post(card), ref]) if (chat()!.shows(text)) expect(shown(message).text, JSON.stringify(over)).toContain(text); else expect(deciding(message), JSON.stringify(over)).toEqual([]);

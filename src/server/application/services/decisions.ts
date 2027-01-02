@@ -13,6 +13,7 @@ import { DELIVERY_ID_PREFIX } from "../../../shared/approval-block";
 import { NO_EDIT_TEXT, barText, stuckText } from "../../../shared/bar-text";
 import { barFor, loadEditBlocks, loadInvolvement, loadStuck } from "./approval-gate";
 import { asksSomethingElse } from "./approved-question";
+import { shownQuestion } from "./shown-question";
 import { authorize, isAdministrator } from "./authorization";
 import { eventDigest } from "./event-identity";
 import { CommandError } from "./task-command";
@@ -325,7 +326,7 @@ export class DecisionService {
       const revisions = await ports.decisions.revisions(org, request.id);
       let revision = revisions.find((candidate) => candidate.number === request.currentRevision);
       if (!revision) throw new DecisionError("Decision revision is missing.", 500, "invalid");
-      if (chat) await this.checkChat(ports, input, request, revision.action, now);
+      if (chat) await this.checkChat(ports, input, request, revision, now);
       if (input.outcome === "delegate") {
         const [delegate] = input.delegateMembershipId === input.principal.membershipId ? [] : await ports.operators(org, request, [input.delegateMembershipId!]);
         if (!delegate) throw new DecisionError("The delegate cannot operate this agent.", 422, "invalid");
@@ -383,11 +384,11 @@ export class DecisionService {
     });
   }
 
-  /** What may never be decided in a chat, however the press got here. The card was drawn by the same rule; this is the check that counts. */
-  private async checkChat(ports: DecisionPorts, { principal, outcome, evidence }: DecideInput, request: DecisionRequestRecord, action: ProposedAction, now: Date) {
+  /** What may never be decided in a chat, however the press got here. The card was drawn by the same rule, and beside the same question of the agent; this is the check that counts. */
+  private async checkChat(ports: DecisionPorts, { principal, outcome, evidence }: DecideInput, request: DecisionRequestRecord, revision: DecisionRevisionRecord, now: Date) {
     const { agent, signedInAt } = await ports.chat(request.organizationId, request.agentId, principal.membershipId);
     if (signInTooOld(signedInAt, now)) throw new DecisionError(SIGN_IN_TEXT, 403, "not_allowed");
-    const refusal = evidence && (outcome === "approve" || outcome === "reject") ? chatRefusal({ request, action, agent }) : "Decide this in Agent Taskbay.";
+    const refusal = evidence && (outcome === "approve" || outcome === "reject") ? chatRefusal({ request, action: revision.action, agent, question: await shownQuestion(ports.questions, request, revision, now) ?? null }) : "Decide this in Agent Taskbay.";
     if (refusal) throw new DecisionError(refusal, 403, "console_only");
   }
 

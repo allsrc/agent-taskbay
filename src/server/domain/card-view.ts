@@ -1,3 +1,4 @@
+import type { AgentQuestion } from "../../shared/decision-types";
 import { isolate } from "../../shared/isolate";
 import { MARK_PILE } from "../../shared/mark-pile";
 import { orderMayMislead } from "../../shared/reading-order";
@@ -9,13 +10,16 @@ import type { JsonValue } from "./persistence-model";
 export type ClickRefusal = "late" | "outdated" | "already_decided" | "expired" | "not_allowed" | "console_only" | "not_linked" | "unknown_card" | "channel_off" | "failed";
 /** A label in our words and a text. The adapter draws them apart, so a text can never look like a label. */
 export type Block = readonly [label: string, text: string];
+type Blocks = readonly [Block, ...Block[]];
 export interface CardFacts {
   /** The key and version of this card, for its whole life; `edition` is `wanted` of its row. */
   clickKey: string; revision: number; edition: number;
   /** The action of that revision. */
   request: DecisionRequestRecord; action: ProposedAction;
   agent: { name: string; shareAction: ShareAction };
-  /** Why they may not decide, null if they may. No person: the link ended, or they may not read the agent. */
+  /** What the text of a person would answer now, as the approval page shows it. Null for a request of the agent, which is its question itself. */
+  question: AgentQuestion | null;
+  /** Why they may not decide, null if they may. It can name somebody. No person: the link ended, or they may not read the agent. */
   person: { why: string | null } | null;
   decided: { outcome: DecisionOutcome; by: string } | null; delivery: ExecutionStatus | null;
   /** What happened to the same question before. Stage 3. */
@@ -34,8 +38,8 @@ export interface CardView {
   clickKey: string; revision: number; edition: number; url: string;
   heading: string; agentName: string; title: string; expiresAt: Date | null;
   facts: readonly Block[]; note: string | null;
-  /** The whole exact action, and with it the two buttons. There is no other way to draw a button. */
-  decide: readonly [Block, ...Block[]] | null;
+  /** All that is read before a decision, the whole exact action at the end, and with it the two buttons. There is no other way to draw a button. */
+  decide: Blocks | null;
 }
 
 /**
@@ -108,27 +112,40 @@ const unsafe = (value: JsonValue): boolean => typeof value === "number" ? Number
   : Array.isArray(value) ? value.some(unsafe) : value !== null && typeof value === "object" && Object.values(value).some(unsafe);
 
 /** The whole action as text a person can check, or null when only Taskbay can show it. A new kind of action has no text until somebody writes it here. */
-export function exactAction(action: ProposedAction): readonly [Block, ...Block[]] | null {
+export function exactAction(action: ProposedAction): Blocks | null {
   if (action.kind !== "send_message") return null;
-  const blocks: readonly [Block, ...Block[]] | null = !action.data ? [["Sent to the agent, exactly", action.text]] : unsafe(action.data) ? null
+  const blocks: Blocks | null = !action.data ? [["Sent to the agent, exactly", action.text]] : unsafe(action.data) ? null
     : [["Sent to the agent, exactly", action.text], ["Data sent with it", JSON.stringify(action.data)]];
   return blocks?.every(([, text]) => clear(text)) ? blocks : null;
+}
+
+/** Everything that is read before a decision, or null when only Taskbay can show it. */
+function toRead({ request, action, question }: Pick<CardFacts, "request" | "action" | "question">): Blocks | null {
+  const exact = exactAction(action), asks = question?.waiting ? question.text : undefined;
+  // The agent waits, and nobody can tell from its words for what.
+  if (!exact || asks === null) return null;
+  const answer: Blocks = asks === undefined ? exact : [["The agent asks now", asks], ...exact];
+  const all: Blocks = request.summary ? [[request.requesterUserId ? "Written by the person who asks" : "Written by the agent", request.summary], ...answer] : answer;
+  return all.every(([, text]) => clear(text)) ? all : null;
 }
 
 const RISK_TEXT: Record<DecisionRisk, string> = { low: "low", medium: "medium", high: "high", unstated: "not stated" };
 const ELSEWHERE = "Decide this in Agent Taskbay.";
 const NOT_SHOWN = "This cannot be shown in full here. Decide it in Agent Taskbay.";
+const OTHER_QUESTION = "The agent asks something else now than what this text was written for. Open Agent Taskbay to read its question.";
 /** What nobody may decide in a chat. Asked when a card is drawn, and again by `decide` under the request lock. */
-export function chatRefusal({ request, action, agent }: Pick<CardFacts, "request" | "action" | "agent">): string | null {
+export function chatRefusal({ request, action, agent, question }: Pick<CardFacts, "request" | "action" | "agent" | "question">): string | null {
   if (!sharesText(agent.shareAction)) return "Open Agent Taskbay to read the action and decide.";
   if (request.risk !== "low" && request.risk !== "medium" && !(request.risk === "unstated" && agent.shareAction === "unstated"))
     return request.risk === "high" ? "High risk: decide this in Agent Taskbay." : "Risk not stated: decide this in Agent Taskbay.";
   // Rejecting is always possible, whatever the stored policy says.
   if (!request.policy.allowedOutcomes.includes("approve")) return ELSEWHERE;
-  const exact = exactAction(action);
-  return exact && [request.title, agent.name].every((text) => clear(text) && !text.includes("\n")) && clear(request.summary)
+  // Approved as it is, such a text is not sent. Answering the question of now takes an edit, or another version.
+  if (question?.other) return OTHER_QUESTION;
+  const all = toRead({ request, action, question });
+  return all && [request.title, agent.name].every((text) => clear(text) && !text.includes("\n"))
     // A mark in one text turns the numbers in the next around, so what is read together is asked together.
-    && !orderMayMislead(request.title, request.summary, ...exact.map(([, text]) => text)) && !orderMayMislead(agent.name) ? null : NOT_SHOWN;
+    && !orderMayMislead(request.title, ...all.map(([, text]) => text)) && !orderMayMislead(agent.name) ? null : NOT_SHOWN;
 }
 
 const HEADING: Record<DecisionRequestRecord["status"], string> = { pending: "Approval needed", approved: "Approved", rejected: "Rejected", expired: "Expired", superseded: "No longer needed", changes_requested: "Sent back for changes" };
@@ -151,9 +168,8 @@ export function cardView(facts: CardFacts, options: { shows(text: string): boole
   const open = { ...named, heading: facts.revision > 1 ? "Approval needed (revised)" : HEADING.pending, expiresAt: request.expiresAt,
     facts: [["Risk", RISK_TEXT[request.risk]] as const, ...(shares ? [["Requested by", oneLine(facts.requestedBy ?? "the agent")] as const] : []), version(facts.revision, facts.revision > 1 ? facts.writtenBy : null),
       ...(shares && facts.askedBefore ? [["Asked before", oneLine(facts.askedBefore)] as const] : [])] };
-  const action = exactAction(facts.action);
-  const exact: readonly [Block, ...Block[]] | null = action && request.summary ? [[request.requesterUserId ? "Written by the person who asks" : "Written by the agent", request.summary], ...action] : action;
-  const why = person.why ?? (!facts.channel.takesPresses || !facts.channel.heard ? ELSEWHERE : null) ?? chatRefusal(facts)
-    ?? (exact && [agent.name, request.title, ...[...open.facts, ...exact].map(([, text]) => text)].every((text) => options.shows(text)) ? null : NOT_SHOWN);
-  return { ...open, note: (facts.reply && REPLY[facts.reply]) ?? why, decide: why === null ? exact : null };
+  const all = toRead(facts);
+  const why = (person.why === null ? null : oneLine(person.why)) ?? (!facts.channel.takesPresses || !facts.channel.heard ? ELSEWHERE : null) ?? chatRefusal(facts)
+    ?? (all && [agent.name, request.title, ...[...open.facts, ...all].map(([, text]) => text)].every((text) => options.shows(text)) ? null : NOT_SHOWN);
+  return { ...open, note: (facts.reply && REPLY[facts.reply]) ?? why, decide: why === null ? all : null };
 }

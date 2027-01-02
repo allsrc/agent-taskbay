@@ -21,7 +21,7 @@ import { artifactStore } from "./artifact-store";
 import { shownQuestion } from "../application/services/shown-question";
 import { DecisionError, DecisionService, loadDecisionDetail, withRejection } from "../application/services/decisions";
 import type { DecisionPorts, DecisionUnitOfWork } from "../application/ports/decisions";
-import type { ProposedAction, DecisionExecutionRecord, DecisionRecord, DecisionRequestRecord, DecisionRevisionRecord } from "../domain/decision-model";
+import { openRequest, type ProposedAction, type DecisionExecutionRecord, type DecisionRecord, type DecisionRequestRecord, type DecisionRevisionRecord } from "../domain/decision-model";
 import { barReason, involvement } from "../domain/review-rule";
 import type { ArtifactStore } from "../application/ports/artifact-store";
 import type { JsonValue } from "../domain/persistence-model";
@@ -131,8 +131,6 @@ export const executionView = (execution: DecisionExecutionRecord) => ({ id: exec
   status: execution.status, observedTaskState: execution.observedTaskState, observedAt: execution.observedAt?.toISOString() ?? null,
   error: execution.lastError, updatedAt: execution.updatedAt.toISOString() });
 
-const openRequest = (request: DecisionRequestRecord, now: Date) => ["pending", "changes_requested"].includes(request.status) && request.expiresAt > now;
-
 /** What the person these ports are bound to may do with each request of their own organization, and who caused the work. The number of queries does not grow with the page. */
 export async function standings({ actor, gate, decisions, mayOperate, operators, nameOf }: DecisionPorts, requests: readonly DecisionRequestRecord[]) {
   // An administrator needs no grant, so nothing below would notice a request of another organization.
@@ -193,8 +191,8 @@ export async function readDecision(actor: PersonActor, id: string, options: { or
     const viewer = await standings(ports, [found.request]);
     const contributors = viewer.contributors(found.request.taskId);
     const starter = contributors.find((contributor) => contributor.started);
-    const task = await ports.facts.task(actor.organizationId, found.request.taskId);
-    return { ...found, viewer: viewer.of(found.request), origin: { startedByUserId: starter?.userId ?? null, ...(starter?.likely ? { likely: true } : {}), outside: !contributors.length && task?.origin === "discovered" } };
+    const task = await ports.facts.task(actor.organizationId, found.request.taskId), written = found.revisions.find((revision) => revision.number === found.request.currentRevision);
+    return { ...found, viewer: viewer.of(found.request), question: written && await shownQuestion(ports.questions, found.request, written, new Date()), origin: { startedByUserId: starter?.userId ?? null, ...(starter?.likely ? { likely: true } : {}), outside: !contributors.length && task?.origin === "discovered" } };
   });
   const detail = await load();
   if (!detail) return undefined;
@@ -204,20 +202,13 @@ export async function readDecision(actor: PersonActor, id: string, options: { or
   const fresh = await load();
   if (!fresh) return undefined;
   const context = (await withJobEntityManager((em) => contextFor(em, actor.organizationId, [fresh.request]), options.orm)).get(fresh.request.id);
-  return { ...fresh, context, people: await peopleFor(fresh, options.orm), via: await viaOf(actor.organizationId, fresh.decisions, options.orm), question: await questionFor(fresh, actor, options) };
+  return { ...fresh, context, people: await peopleFor(fresh, options.orm), via: await viaOf(actor.organizationId, fresh.decisions, options.orm) };
 }
 
 /** Which of these decisions were made in a chat, by decision ID. The audit trail is the one place that says so. */
 async function viaOf(organizationId: string, decisions: readonly DecisionRecord[], orm?: MikroORM) {
   const facts = decisions.length ? await withJobEntityManager((em) => em.find(SecurityAuditEntity, { organizationId, eventKey: { $in: decisions.map(({ id }) => `decision:${id}`) }, surface: { $in: ["slack", "teams"] } }), orm) : [];
   return new Map(facts.map((fact) => [fact.eventKey.slice("decision:".length), { surface: fact.surface as "slack" | "teams", account: String((fact.dataJson as { externalId?: unknown } | null)?.externalId ?? "") }]));
-}
-
-/** What the text of a person would answer, while somebody can still decide about it. A request of the agent is itself its question. */
-async function questionFor({ request, revisions }: { request: DecisionRequestRecord; revisions: DecisionRevisionRecord[] }, actor: PersonActor, options: { orm?: MikroORM; store?: ArtifactStore }) {
-  const written = revisions.find((revision) => revision.number === request.currentRevision);
-  if (!written || request.requesterUserId === null || !openRequest(request, new Date())) return undefined;
-  return decisionUnitOfWork(options).run(actor, ({ questions }) => shownQuestion(questions, request.organizationId, { taskId: request.taskId, askedAt: written.createdAt }));
 }
 
 /** Display names for the people named in a request, keyed by user ID and membership ID (same organization only). */

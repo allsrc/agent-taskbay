@@ -11,7 +11,7 @@ const request: DecisionRequestRecord = { id: "r", organizationId: "o", taskId: "
   risk: "medium", policy: { allowedOutcomes: ["approve", "reject", "edit"], separationOfDuties: true }, requesterUserId: null, assignedMembershipId: null, currentRevision: 1,
   expiresAt: new Date(now.getTime() + 60_000), createdAt: now, updatedAt: now, version: 1 };
 type Over = Partial<Omit<CardFacts, "request">> & { request?: Partial<DecisionRequestRecord> };
-const facts = (over: Over = {}): CardFacts => ({ clickKey: "k", revision: 1, edition: 3, action: message("Refund 40 EUR"), agent: agent("Refunds"), person: { why: null }, decided: null, delivery: null,
+const facts = (over: Over = {}): CardFacts => ({ clickKey: "k", revision: 1, edition: 3, action: message("Refund 40 EUR"), agent: agent("Refunds"), person: { why: null }, decided: null, delivery: null, question: null,
   askedBefore: null, requestedBy: null, writtenBy: null, channel: { takesPresses: true, heard: true }, reply: null, ...over, request: { ...request, ...over.request } });
 /** What two platforms leave unchanged. */
 const slack = (text: string) => text.length <= 2700 && !/:(?!\d\d:)[a-z0-9_+'-]+:|&(amp|lt|gt);/.test(text), teams = (text: string) => text.length <= 8000 && !text.includes("{{");
@@ -29,6 +29,17 @@ describe("what a card in a chat says", () => {
     expect([asks.facts, asks.decide?.[0]]).toEqual([[["Risk", "medium"], ["Requested by", "Alice [U+202E]Weber"], ["Version", "1"]], ["Written by the person who asks", "Order 1"]]);
     expect(view({ revision: 2, request: { currentRevision: 2 }, writtenBy: "Bob\nApproved" })).toMatchObject({ facts: [["Risk", "medium"], ["Requested by", "the agent"], ["Version", "2, written by Bob Approved"]], decide: [["Written by the agent", "Order 1"], expect.anything()] });
   });
+
+  const asks = (text: string | null, over: object = {}) => ({ mark: "q", waiting: true, text, other: false, ...over }), theirs = { requesterUserId: "alice" };
+  it("shows what the agent asks now beside the text of a person, and nothing while it asks nothing", () => {
+    expect(view({ request: theirs, question: asks("Delete the staging copy?\nIt is 40 GB.") }).decide).toEqual([["Written by the person who asks", "Order 1"], ["The agent asks now", "Delete the staging copy?\nIt is 40 GB."], ["Sent to the agent, exactly", "Refund 40 EUR"]]);
+    expect(view({ request: theirs, question: asks(null, { waiting: false }) }).decide).toEqual([["Written by the person who asks", "Order 1"], ["Sent to the agent, exactly", "Refund 40 EUR"]]);
+  });
+  it.each<[string, Over, string]>([
+    ["the text was written for another one", { question: asks("Delete the production database?", { other: true }) }, "The agent asks something else now than what this text was written for. Open Agent Taskbay to read its question."],
+    ...([["it has no words", asks(null)], ["it hides something", asks("Delete \u202Eit?")], ["it is too long", asks("x".repeat(3000))], ["the platform would change it", asks("Delete :white_check_mark:?")],
+      ["it turns the numbers in the text around", asks("\u05DC\u05DE\u05D7\u05D5\u05E7?")]] as const).map(([when, question]) => [when, { question }, "This cannot be shown in full here. Decide it in Agent Taskbay."] as [string, Over, string]),
+  ])("has no buttons beside a question of the agent when %s", (_when, over, note) => { expect(view({ request: theirs, ...over })).toMatchObject({ decide: null, note }); });
 
   it.each<[string, Over]>([
     ["it is closed", { request: { status: "rejected" } }], ["it ran out", { request: { expiresAt: now } }], ["there is a newer version", { request: { currentRevision: 2 } }],
@@ -152,6 +163,11 @@ describe("what a card in a chat says", () => {
     expect(open.facts).toEqual([["Risk", "medium"], ["Version", "2"]]); expect(others.map((card) => card.facts)).toEqual([[["Version", "2"]], []]);
     for (const card of [open, ...others]) expect(JSON.stringify(card)).not.toMatch(/Alice|Bob|Carol|Dave/);
   });
+  it("keeps the question where nothing is shared, and a name in the reason apart from our words", () => {
+    expect(JSON.stringify(view({ agent: agent("R", "never"), request: theirs, question: asks("drop table?", { other: true }) }))).not.toMatch(/drop table|something else/);
+    const why = (name: string) => view({ person: { why: `It is assigned to ${name}, who can no longer decide it.` } }).note;
+    expect([why("Anna\u200B\nWeber"), why("\u2068\u05D3\u05E0\u05D4 7\u2069")]).toEqual(["It is assigned to Anna[U+200B] Weber, who can no longer decide it.", "It is assigned to \u2068\u05D3\u05E0\u05D4 7\u2069, who can no longer decide it."]);
+  });
   it("names hidden characters where nobody decides", () => { expect(view({ request: { title: "Pay \u202E001\nx" } }).title).toBe("Pay [U+202E]001 x"); });
 
   it("says what became of it", () => {
@@ -170,6 +186,6 @@ describe("what a card in a chat says", () => {
 
   it("gives the decision service the same rule", () => {
     const refused = (over: Over) => chatRefusal(facts(over)) !== null;
-    expect([{}, { request: { risk: "high" as const } }, { request: { risk: "unstated" as const } }, { agent: agent("R", "never") }, { action: { kind: "send_data" as const, form: {}, values: {} } }].map(refused)).toEqual([false, true, true, true, true]);
+    expect([{}, { request: { risk: "high" as const } }, { request: { risk: "unstated" as const } }, { agent: agent("R", "never") }, { action: { kind: "send_data" as const, form: {}, values: {} } }, { question: asks("Which one?") }, { question: asks("Which one?", { other: true }) }, { question: asks(null) }].map(refused)).toEqual([false, true, true, true, true, false, true, true]);
   });
 });

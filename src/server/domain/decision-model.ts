@@ -64,6 +64,9 @@ export interface DecisionRequestRecord {
   version: number;
 }
 
+/** Somebody can still settle it: decide it, or write the new version that a reviewer asked for. */
+export const openRequest = ({ status, expiresAt }: Pick<DecisionRequestRecord, "status" | "expiresAt">, now: Date): boolean => (status === "pending" || status === "changes_requested") && expiresAt > now;
+
 /** Immutable. A revision's digest is the identity that approval and execution both reference. */
 export interface DecisionRevisionRecord {
   id: string;
