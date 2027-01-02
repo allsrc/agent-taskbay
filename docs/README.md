@@ -30,6 +30,7 @@ How do I...
 - **...build an agent** that asks for forms or approvals? [Build an agent for Taskbay](guides/build-an-agent-for-taskbay.md)
 - **...review approvals, own tasks and escalate** overdue work? [Approvals and ownership](guides/approvals-and-ownership.md)
 - **...get notified,** in the app or by a signed webhook? [Notifications and webhooks](guides/notifications.md)
+- **...approve in Slack?** [Connect Slack](guides/connect-slack.md)
 - **...set up OIDC sign-in** and provision people? [Sign in and roles](guides/sign-in-and-roles.md)
 - **...give a team access** to one agent or one skill? [Teams and grants](guides/teams-and-grants.md)
 - **...pick the right environment variables** for my setup? [Configuration recipes](guides/configuration-recipes.md)

@@ -1,5 +1,6 @@
 import type { MikroORM } from "@mikro-orm/core";
 import { VaultSecretBox } from "../../adapters/db/secret-box";
+import { slackAdapter } from "../../adapters/slack/adapter";
 import { systemActor, type SystemReason } from "../../application/ports/actor";
 import type { Adapters, ChannelAdapter } from "../../application/ports/channels";
 import type { ChannelWiring } from "../../application/services/channels/wiring";
@@ -10,7 +11,7 @@ import { channelUnitOfWork } from "./ports";
 
 /** Every platform this release can talk to, one line each. No other file knows them all. */
 const ADAPTERS: Readonly<Record<PersonalChannelKind, ((allowed: ChannelsAllowed) => ChannelAdapter) | undefined>> = {
-  slack: undefined,
+  slack: ({ testOrigin }) => slackAdapter(testOrigin),
   teams: undefined,
   email: undefined,
 };
