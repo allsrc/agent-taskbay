@@ -145,6 +145,21 @@ onEachDatabase("message IDs", (open, postgres) => {
     await w.decide(w.carol, await w.latest("numbers"), "reject");
   });
 
+  it("keeps them apart too when neither the answer nor the message names a conversation", async () => {
+    // What an older release stored under the number alone stays as it is.
+    const older = (number: string) => { const hex = createHash("sha256").update(JSON.stringify([w.agentId, "", number])).digest("hex"); return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`; };
+    await w.orm.em.fork().insert(TaskEntity, { id: older("new-chat-1"), organizationId: w.org, agentId: w.agentId, tenant: "", remoteTaskId: null, remoteContextId: null, kind: "message", state: "MESSAGE_ONLY", createdAt: new Date(), updatedAt: new Date(), version: 1, contentJson: { messages: [], artifacts: [] } } as never);
+    const chat = async (who: PersonActor, text: string, said: string, messageId?: string) => {
+      const command = await w.send(who, text, messageId ? { messageId } : {});
+      await w.run({ message: { messageId: "new-chat-1", role: "ROLE_AGENT", parts: [{ text: said }] } });
+      return (await w.command(command.id)).resultJson as { localId: string };
+    };
+    const [first, second] = [await chat(w.alice, "My salary question", "For Alice"), await chat(w.bob, "Hello", "For Bob")];
+    const thread = async ({ localId }: { localId: string }) => (await withTaskQueries(w.admin, (queries, organizationId) => queries.detail(organizationId, localId), w.orm, w.store))!.messages.map((message) => message.parts[0].value);
+    expect([await thread(first), await thread(second)]).toEqual([["My salary question", "For Alice"], ["Hello", "For Bob"]]);
+    expect([(await w.orm.em.fork().findOneOrFail(TaskEntity, { id: older("new-chat-1") })).version, await thread({ localId: older("new-chat-1") })]).toEqual([1, []]);
+  });
+
   it("uses the row of a direct answer again that an older release stored for the same conversation", async () => {
     const hex = createHash("sha256").update(JSON.stringify([w.agentId, "", "older-1"])).digest("hex");
     const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;

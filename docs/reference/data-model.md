@@ -16,7 +16,7 @@ The same schema runs on embedded PGlite and on PostgreSQL. Table names are lower
 | Remote task identity | `(agent, tenant, remote task ID)` (unique constraint `uq_tasks_remote_identity`). A remote task ID is never used on its own as a key or in a URL. |
 | Remote context identity | `(agent, tenant, remote context ID)`. |
 | Remote message identity | `(task, projection version, remote message ID)` for stored message projections. |
-| Direct messages | A direct reply with no task is stored as a task row with `kind` `message` and a null `remote_task_id`. Its local ID is made of the agent, the tenant, the agent's message ID and the conversation, because agents may number their messages in each conversation. |
+| Direct messages | A direct reply with no task is stored as a task row with `kind` `message` and a null `remote_task_id`. Its local ID is made of the agent, the tenant, the agent's message ID and the conversation, because agents may number their messages in each conversation. If neither the answer nor the message names a conversation, the command that was answered stands for it. |
 | Workflow IDs | Ownership, notes and approvals are keyed by local task IDs. They are independent of A2A `contextId` and `referenceTaskIds`. |
 | External identities | A person is a `users` row mapped by exact `(issuer, subject)` from the identity provider. E-mail and provider role or organization claims are never identity or authority. |
 

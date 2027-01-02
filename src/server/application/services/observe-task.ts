@@ -173,9 +173,11 @@ export class ObserveTaskService {
   /**
    * The row of a direct message, which has no remote task ID to be known by. Agents may number their messages in each conversation, so the
    * conversation is a part of what identifies one. A row that an older release stored without it is used again for the same conversation.
+   * If nobody named one, each message that is answered begins its own, and the command says which that is: senders choose their message IDs too.
    */
-  private async directId({ organizationId, agentId, tenant }: TaskObservation, messageId: string, contextId: string): Promise<string> {
+  private async directId({ organizationId, agentId, tenant, userMessage, requestId }: TaskObservation, messageId: string, contextId: string): Promise<string> {
     const conversation = conversationKey(contextId);
+    if (!conversation && userMessage) return stableId([agentId, tenant, messageId, conversation, requestId]);
     const older = await this.tasks.findById(organizationId, stableId([agentId, tenant, messageId]), false);
     return older && conversationKey(older.remoteContextId) === conversation ? older.id : stableId([agentId, tenant, messageId, conversation]);
   }
