@@ -16,6 +16,7 @@ import { CHANNEL_FORMS, type ChannelFormProps } from "./forms";
 import { NotSent } from "./not-sent";
 import { WebhookNumbers } from "./webhook-numbers";
 
+const TURNED_OFF: Readonly<Record<ChannelKind, string>> = { slack: "Slack", teams: "Teams", email: "email", webhook: "the webhook" };
 const FORGET: Readonly<Record<ChannelKind, [what: string, removes: string]>> = { slack: ["this Slack app", "the token"], teams: ["this Teams app", "the client secret"], email: ["this mail server", "the login"], webhook: ["this webhook", "the address and the key"] };
 const TURN_OFF: Readonly<Record<ChannelKind, string>> = {
   slack: "Nothing new is sent, and the cards in Slack lose their buttons. Everything stays in Taskbay.", teams: "Nothing new is sent, and the cards in Teams lose their buttons. Everything stays in Taskbay.",
@@ -53,7 +54,7 @@ export function ChannelPage({ channel: live, page, load, change }: { channel: Ch
   /** Turning on or off leaves the settings, so a form that is open stays as it is, unless somebody else saved in the same moment. */
   const turn = (path: string, what: string, raises: number) => act(send(`${kind}/${path}`, { method: "POST" }), what)
     .then((next) => { if (next.version === (opened.version ?? 0) + raises) setOpened(({ form }) => ({ config: next.config, version: next.version, form })); }, () => undefined);
-  const turnOff = async () => { if (await confirm({ title: `Turn off ${name}?`, description: TURN_OFF[kind], confirmLabel: "Turn off" })) void turn("off", "Turned off.", 1); };
+  const turnOff = async () => { if (await confirm({ title: `Turn off ${TURNED_OFF[kind]}?`, description: TURN_OFF[kind], confirmLabel: "Turn off" })) void turn("off", kind === "webhook" ? "Turned off." : "", 1); };
   const forget = async () => {
     const people = live.linked === 1 ? "1 person" : `${live.linked} people`;
     if (await confirm({ title: `Forget ${FORGET[kind][0]}?`, confirmLabel: "Forget", destructive: true,
@@ -76,13 +77,14 @@ export function ChannelPage({ channel: live, page, load, change }: { channel: Ch
           {kind === "webhook" ? <WebhookNumbers readAt={page} /> : (
             <DefinitionList className="mt-4 border-t pt-4" items={[
               { label: "Last check", value: live.checkedAt ? ago(live.checkedAt) : "Not yet" },
-              ...(chat ? [{ label: `Last heard from ${name}`, value: live.heardAt ? ago(live.heardAt) : "Not yet" }] : []),
+              // While it is on, the line above says it.
+              ...(chat && state !== "on" ? [{ label: `Last heard from ${name}`, value: live.heardAt ? ago(live.heardAt) : "Not yet" }] : []),
               { label: "Waiting", value: live.waiting },
-              { label: "Not sent", value: live.notSent || "Everything was sent" },
+              { label: "Not sent", value: live.notSent },
             ]} />
           )}
           {live.receivesAt && <p className="mt-4 border-t pt-4 text-sm text-muted-foreground">Address that {name} calls: <code className="font-mono text-xs break-all text-foreground">{live.receivesAt}</code></p>}
-          {(!fixed || on) && (
+          {(fixed ? on : state !== "closing" || !allowed) && (
             <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-4">
               {kind === "webhook" && state === "on" && allowed && <Button variant="outline" disabled={busy} onClick={test}>Send test</Button>}
               {on && allowed && state !== "closing" && kind !== "webhook" && <Button variant="outline" disabled={busy || state === "checking"} onClick={() => void turn("check", "A worker was asked to check.", 0)}>Check now</Button>}
@@ -96,11 +98,11 @@ export function ChannelPage({ channel: live, page, load, change }: { channel: Ch
       )}
       {outdated && <Callout tone="warning" title="Somebody else changed this channel" action={<Button size="sm" variant="outline" onClick={() => { setRefused(""); open(live); }}>Show what is stored</Button>}>What you see below is older. Nothing of it can be saved.</Callout>}
       {fixed ? <p className="text-sm text-muted-foreground">It can only be changed on the server, with <code className="font-mono text-xs">A2A_NOTIFY_WEBHOOK_URL</code> and its secret.</p>
+        : !Form ? <p className="text-sm text-muted-foreground">This release cannot set up {name} in the browser.</p>
         : !allowed ? <p className="text-sm text-muted-foreground">{setUp ? `The operator does not allow these settings any more. To use ${name} again, they have to be in` : `${name} is not allowed on this installation. The operator names it in`} <code className="font-mono text-xs">A2A_CHANNELS</code>. <HowTo /></p>
         : state === "closing" ? <p className="text-sm text-muted-foreground">The settings can be changed once it is off.</p>
-        : Form ? <Panel><Form key={opened.form} settings={settings} save={save} saving={busy} /></Panel>
-        : <p className="text-sm text-muted-foreground">This release cannot set up {name} in the browser.</p>}
-      {kind !== "webhook" && live.notSent > 0 && <NotSent kind={kind} total={live.notSent} />}
+        : <Panel><Form key={opened.form} settings={settings} save={save} saving={busy} /></Panel>}
+      {finished && kind !== "webhook" && live.notSent > 0 && <NotSent kind={kind} total={live.notSent} />}
     </div>
   );
 }

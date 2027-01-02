@@ -7,7 +7,7 @@ import { Input } from "@/components/ui/input";
 import type { ChannelFormProps } from "./forms";
 
 /** Where each notification is posted, and the key that signs it. */
-export function WebhookForm({ settings: { config, hasSecret }, save, saving }: ChannelFormProps) {
+export function WebhookForm({ settings: { config, hasSecret, state }, save, saving }: ChannelFormProps) {
   const stored = typeof config.url === "string" ? config.url : "";
   const [url, setUrl] = useState(stored);
   const [key, setKey] = useState("");
@@ -26,7 +26,7 @@ export function WebhookForm({ settings: { config, hasSecret }, save, saving }: C
         <FieldDescription id="webhook-key-help" className="text-xs">{!hasSecret ? "At least 32 random characters. Your receiver checks the signature with the same key. It is stored encrypted and never shown again."
           : moved ? "Type it again, because the address changed." : "Stored. Leave it empty to keep it."}</FieldDescription>
       </Field>
-      <Button type="submit" disabled={saving} className="self-start">{hasSecret ? "Save" : "Save and turn on"}</Button>
+      <Button type="submit" disabled={saving} className="self-start">{state === "on" || state === "broken" ? "Save" : "Save and turn on"}</Button>
     </form>
   );
 }
