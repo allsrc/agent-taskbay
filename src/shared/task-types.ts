@@ -118,6 +118,8 @@ export interface DurableTaskView extends TrackedTask {
   related?: RelatedTasks;
   /** Messages sent to this task while it was submitted or working, newest last. Only on a task's detail, never on list rows. */
   steering?: SteeringEntry[];
+  /** The ID of the message with the agent's newest question. It need not be the last one: some agents use an ID again, and a message keeps its place. Only on a task's detail. */
+  promptId?: string;
   /** Other tasks in this task's context the caller may read, newest first, at most 20. Only on a task's detail. */
   contextSiblings?: ContextSibling[];
   /** Optimistic database version; fences delayed committed snapshots in the UI. */

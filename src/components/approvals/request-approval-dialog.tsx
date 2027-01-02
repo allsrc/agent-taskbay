@@ -52,13 +52,10 @@ export function RequestApprovalDialog({ taskId, open, onOpenChange, onCreated }:
     const view = task.data?.task;
     const extensions = (agents.data?.agents.find((agent) => agent.id === view?.agentId)?.card?.capabilities?.extensions ?? []).map((extension) => extension.uri ?? "");
     if (!view || !extensions.includes(STRUCTURED_FORM_EXTENSION_URI)) return undefined;
-    for (const message of [...view.messages].reverse()) {
-      if (message.role !== "agent" || !message.fromStatus) continue;
-      const part = message.parts.find((candidate) => candidate.mediaType === STRUCTURED_FORM_MEDIA_TYPE);
-      const form = part && formFromPart(part, extensions);
-      return form && part ? { form, raw: part.value as Record<string, unknown> } : undefined;
-    }
-    return undefined;
+    // The server takes only the form of the agent's newest question.
+    const part = view.messages.find((message) => message.id === view.promptId)?.parts.find((candidate) => candidate.mediaType === STRUCTURED_FORM_MEDIA_TYPE);
+    const form = part && formFromPart(part, extensions);
+    return form && part ? { form, raw: part.value as Record<string, unknown> } : undefined;
   }, [task.data, agents.data]);
   const formValues = values ?? (offered ? initialValues(offered.form) : {});
   const formErrors = offered && mode === "form" ? validateForm(offered.form, formValues).errors : {};

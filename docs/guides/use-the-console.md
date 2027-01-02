@@ -226,7 +226,7 @@ The conversation shows what Taskbay received: every message that reached it by a
 - New messages appear below, under **History the agent returned**, with the note "The agent chooses what history to keep. It may be incomplete." What Taskbay received stays above, under **What Taskbay received**. The task page marks them "from the agent's history" in its **History** card.
 - Loading again adds nothing unless the agent has more. The button is not shown for a direct message (no task on the agent), and it needs the **operate** permission on the task's agent (and skill).
 
-When it fails, the message says why: "The agent no longer knows this task" when the agent has forgotten it (nothing changes), "The agent could not be reached", or "Too many requests" after six loads for one task in a minute (wait a minute). The API is in [HTTP API](../reference/http-api.md#post-apitaskstaskidhistoryrefresh).
+When it fails, the message says why: "The agent no longer knows this task" when the agent has forgotten it (nothing changes), "The task changed while its history was loading" (try again), "The agent could not be reached", or "Too many requests" after six loads for one task in a minute (wait a minute). The API is in [HTTP API](../reference/http-api.md#post-apitaskstaskidhistoryrefresh).
 
 ### Change the content view
 

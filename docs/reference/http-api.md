@@ -538,6 +538,8 @@ A message that was sent from Taskbay has `sender`: `{ userId, name, approvalId? 
 A message is recognized by its `messageId`. Earlier releases let several people send the same `messageId` in one conversation ([now refused](#message-ids)). For those messages Taskbay cannot tell whose text the agent returned: `sender` is then
 `{ "userId": null, "name": "Unknown sender" }`. `approvalId` is left out as soon as an ordinary message used the ID of an approved text. The text itself is what the agent returned, if it returns its history; Taskbay does not compare it with what was sent. The audit trail names the sender of every command.
 
+`promptId` is the `id` of the message that came with the agent's newest status: its question, while it waits for an answer. It need not be the last message, because some agents use an ID again and a message keeps its place. It is left out if there is no such message, and on list rows.
+
 A message that reached Taskbay only because the agent's history was loaded has `origin: "agent-history"`. Messages Taskbay received itself have no `origin`.
 
 ### `POST /api/tasks/{taskId}/history/refresh`
@@ -552,6 +554,7 @@ A message that reached Taskbay only because the agent's history was loaded has `
 | `403` | | The caller cannot operate (a viewer, or a read-only grant). |
 | `404` | `task_not_found` | Unknown task, or one the caller has no access to. |
 | `409` | `no_remote_task` | A direct message: there is no task on the agent. |
+| `409` | `task_changed` | The task changed while the agent was asked. Nothing was stored. Try again. |
 | `409` | `task_not_found` | The agent no longer knows the task. Nothing changes. |
 | `409` | `unknown_agent` | The agent is disabled or removed. |
 | `429` | | More than 6 loads for this task in a minute (kept in the database, so it holds across instances). `Retry-After` says how many seconds to wait. |
@@ -672,7 +675,7 @@ With `taskId` or `conversationOf`, each request also has `viewer`: `{ mayDecide,
 | `title` | yes | 1 to 300 characters. |
 | `summary` | no | At most 4000 characters. |
 | `risk` | no | `low`, `medium` (default), `high`. |
-| `action` | yes | `{ "kind": "send_message", "text": "<1-20000 chars>", "data": { } }` or `{ "kind": "send_data", "form": { ... }, "values": { ... } }`. For `send_data` the `form` must be one that the agent sent in this task with a status message, in the [structured-form subset](extensions/structured-form.md) (at most 64 KB; the order of its keys does not matter), and `values` must validate against it. Any other form is `400`: its names could say something else than what is sent. Message `data` is at most 64 KB. |
+| `action` | yes | `{ "kind": "send_message", "text": "<1-20000 chars>", "data": { } }` or `{ "kind": "send_data", "form": { ... }, "values": { ... } }`. For `send_data` the `form` must be the one in the agent's newest question, which is the message that `promptId` of the [task](#get-apitaskstaskid) names. It must be in the [structured-form subset](extensions/structured-form.md) (at most 64 KB; the order of its keys does not matter), and `values` must validate against it. Any other form is `400`, also one that the agent sent earlier in this task: its names could say something else than what the agent asks. Message `data` is at most 64 KB. |
 | `expiresAt` | yes | ISO datetime in the future and at most 30 days ahead. |
 | `assignedMembershipId` | no | A person who can operate the agent and had no part in the work (`422` otherwise). |
 | `policy` | no | `{ "allowedOutcomes": [...], "separationOfDuties": true }`. Outcomes are `approve`, `reject`, `edit`, `request_changes`, `delegate`; at least `approve` or `edit` must be allowed, and `reject` is always added. `separationOfDuties: true` keeps you from deciding your own request. It is the default, and `false` is `403`, unless the installation allows self-review; then it defaults to `false`. |
@@ -687,12 +690,22 @@ Observed (development sign-in): a minimal body (`taskId`, `title`, `expiresAt`, 
 Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer and delegate IDs, and `selfReview`: whether the reviewer had a part in the work (`false` on decisions made before this was recorded). A decision made in a chat also has `via`: `{ surface, account }`, with `slack` or `teams` and the outside account. Executions correlate each approval with the command it produced
 (`status`, `observedTaskState`). Reading refreshes execution status from the task. A non-UUID or invisible ID is `404 Decision request not found.`
 
-`question` is there while a request that a person opened can still be decided: `{ mark, waiting, text, other }`. `waiting` says whether the agent waits for an answer now, `text` is what it asks, from its newest status message (`null` if that has no words), and `other: true` means that the current revision was not written for this question, so it would not be sent if you approve it as it is. `mark` stays the same as long as the agent asks the same. Send it back with an edit.
+`question` is there while a request that a person opened can still be decided: `{ mark, waiting, text, form?, more?, other, otherForm? }`. All of it is about the agent's newest status message.
+
+| Field | Meaning |
+| --- | --- |
+| `waiting` | Whether the agent waits for an answer now. |
+| `text` | What it asks, in words. `null` if the message has none. |
+| `form` | The title of the form that it asks to fill in. |
+| `more` | `true` if the message has anything else: data, a file or a link. Read the task before you decide. |
+| `other` | `true` if the current revision was not written for this question, so it would not be sent if you approve it as it is. |
+| `otherForm` | `true` if the proposal fills in a form that this question does not ask for. An edit or a new revision is `409` then, because it keeps the form. Reject the request and open another. |
+| `mark` | Stays the same as long as the agent asks the same, data, files and links included. Send it back with an edit. |
 
 ### `POST /api/decisions/{decisionId}/revisions`
 
 `operate`. `{ "action": <action>, "expectedRevision": <int >= 1> }`. Adds a revision (same action kind), resets the request to `pending` and voids earlier reviews. `201 { "decision": <request>, "revision": { id, number, action, digest, authorType, authorUserId, createdAt } }`.
-`409` when closed, expired or `expectedRevision` is stale; `422` for a different kind, or for another form than the version before.
+`409` when closed, expired or `expectedRevision` is stale, and for a person's proposal whose form is not the one that the agent asks for now; `422` for a different kind, or for another form than the version before.
 
 ### `POST /api/decisions/{decisionId}/decisions`
 
@@ -703,7 +716,7 @@ Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer
 | `outcome` | yes | `approve`, `reject`, `edit`, `request_changes`, `delegate`. |
 | `expectedRevision` | yes | Must equal the request's current revision (`409 A newer revision exists; review it before deciding.`). |
 | `rationale` | with `edit`, `request_changes` and `delegate` | At most 4000 characters. Optional for `approve` and `reject`. |
-| `edit` | with `edit` only | The edited action. May change values but not the form; must differ from the current proposal (`422`). |
+| `edit` | with `edit` only | The edited action. May change values but not the form; must differ from the current proposal (`422`). `409` for a person's proposal whose form is not the one that the agent asks for now. |
 | `question` | no, with `edit` only | The `question.mark` that you read. The edited text then answers that question: `409` if the agent asks something else by now, and nothing is stored. Without it, the text is sent only if the agent still asks what the revision you edit was written for. |
 | `delegateMembershipId` | with `delegate` only | Not yourself; must be able to operate the agent and have had no part in the work (`422`). |
 

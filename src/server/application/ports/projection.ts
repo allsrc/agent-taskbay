@@ -6,11 +6,15 @@ import type { JsonValue, TaskEventRecord } from "../../domain/persistence-model"
 export const PROJECTION_STATE_VERSION = 2;
 
 /**
- * What a read of a task says beside what is stored, where nothing else was stored since it began. It is kept with the event, so a replay decides the same.
+ * What an answer of the agent is worth beside what is stored. It is kept with the event, so a replay decides the same.
+ * For a read of a task, where nothing else was stored since it began:
  * - `news`: the agent says something else now, though neither its time nor its words show that this is later.
  * - `repeat`: it still waits for the answer to the stored question, now under another message ID, and was sent nothing since.
+ *
+ * For the answer to a message:
+ * - `overtaken`: the newest question came while the message was on its way, so the answer can show what was before.
  */
-export type ReadVerdict = "news" | "repeat";
+export type ReadVerdict = "news" | "repeat" | "overtaken";
 
 /** What the projector must remember between events and cannot read back from the projected content. Its size does not follow the event count. */
 export interface ProjectionState {

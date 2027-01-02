@@ -59,6 +59,7 @@ export class CommandDispatcher {
       await this.work.run(async (ports) => {
         const time = await this.keep(ports, message);
         command.taskId ??= await this.namedTask(ports, command, params);
+        command.dispatchedAt = time;
         await ports.commands.update(command.organizationId, command.id, { status: "dispatching", resultJson: null, lastError: null, taskId: command.taskId, dispatchedAt: time, updatedAt: time });
       });
       handedOver = true;

@@ -48,6 +48,8 @@ export interface ObservationSession {
   userMessage?: JsonValue;
   source?: TaskEventSource;
   streamMetadata?: StreamMetadata;
+  /** When the message left that the event answers. */
+  sentAt?: Date | null;
 }
 
 /**
