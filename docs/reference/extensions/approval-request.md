@@ -21,6 +21,8 @@ acting without approval, though, and nothing forces an agent to ask ([#16](https
 
 **Keep the question the same while you wait, its links included.** An approved text is sent only while you still ask what it was written for. Agent Taskbay compares the text, data, files and links of your question, not its message ID, time or metadata. If a part of it is new on every read, such as a freshly signed link or a countdown, no approved text can reach you: another link can point to something else. Sign a link once, for as long as the request may stay open.
 
+**Say when, and keep the ID of a message.** Set `status.timestamp`, with fractions of a second. Without it, or with whole seconds, an approval that you ask for may open only when Agent Taskbay reads the task again, which takes about 15 seconds. Return a question under the same message ID for as long as you wait, and give the next question a new one.
+
 **Keep IDs to 512 characters.** Agent Taskbay stores longer task, context, message and artifact IDs in a short form. It then shows the task and holds its conversation, but cannot address the task when it sends.
 
 ## Request

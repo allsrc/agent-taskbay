@@ -126,6 +126,12 @@ onEachDatabase("message IDs", (open, postgres) => {
     await w.observe(question("fixed", "fixed-question", "ctx-fixed"));
     const { execution } = await w.decide(w.carol, await w.latest("fixed"), "approve"); await w.run(working("fixed"));
     expect(await w.command(execution!.commandId)).toMatchObject({ status: "rejected", errorKind: "approval_open" });
+    // A rebuild keeps the thread alone, and the next read says again what the agent asks.
+    await w.observe(asking("fixed", "Delete the logs", { messageId: "fixed-approval" })); const request = await w.latest("fixed"); expect(request.title).toBe("Delete the logs");
+    await createProjectionRebuilder(w.options).rebuild(w.org, (await w.task("fixed")).id);
+    await w.read("fixed", asking("fixed", "Delete the logs", { messageId: "fixed-approval" }));
+    const last = await w.decide(w.carol, request, "approve"); await w.run(working("fixed"));
+    expect((await w.command(last.execution!.commandId)).status).toBe("succeeded");
   });
 
   it("keeps a question that came while a message with its ID was on its way, and notices when it is asked again", async () => {

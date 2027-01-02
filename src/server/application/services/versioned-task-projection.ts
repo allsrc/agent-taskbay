@@ -6,7 +6,7 @@ import type { JsonValue, TaskEventRecord, TaskRecord } from "../../domain/persis
 import { sameConversation } from "../../domain/conversation";
 import { terminalTask, waitingTask } from "../../domain/task-state";
 import { eventDigest } from "./event-identity";
-import { ProjectionWork, type TouchedKeys } from "../ports/projection";
+import { ProjectionWork, type ReadVerdict, type TouchedKeys } from "../ports/projection";
 import { eventSubject, isUser, object, projectTaskEvent, question, titleFrom } from "./task-projection";
 
 export const TASK_PROJECTOR_VERSION = 2;
@@ -85,16 +85,17 @@ export function startProjection(task: TaskRecord, agentName: string): Projection
  */
 export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: TaskEventRecord): void {
   if (row.organizationId !== task.organizationId || row.agentId !== task.agentId || row.taskId !== task.id) throw new Error("Projection ledger scope mismatch.");
-  const { kind, subject, remoteTaskId, context, stamp, status, state, messages, statusMark, chunkMark, update, artifact } = readRow(work, row);
+  const { kind, subject, remoteTaskId, context, stamp, status, state, asks, messages, statusMark, chunkMark, update, artifact } = readRow(work, row);
   if (task.remoteTaskId && remoteTaskId !== task.remoteTaskId) throw new Error("Projection remote identity mismatch.");
   if (subject.tenant !== undefined && subject.tenant !== task.tenant) throw new Error("Projection tenant mismatch.");
   if (task.remoteContextId && subject.contextId && !sameConversation(String(subject.contextId), task.remoteContextId)) throw new Error("Projection context mismatch.");
   const receivedAt = row.receivedAt.toISOString();
   work.received(row, receivedAt);
-  const stale = row.remoteTimestamp !== null && stamp < (work.state.watermark ?? -Infinity) || terminalTask(work.head.state) && state !== undefined && state !== work.head.state;
+  const read = context.read as ReadVerdict | undefined;
+  const stale = read !== "news" && row.remoteTimestamp !== null && stamp < (work.state.watermark ?? -Infinity) || terminalTask(work.head.state) && state !== undefined && state !== work.head.state;
   // Old snapshots must not replace newer message or artifact content.
   if (stale && kind === "task") return;
-  const accept = statusMark !== undefined && !stale && work.mark("status", statusMark) === undefined;
+  const accept = statusMark !== undefined && !stale && (read === "news" || work.mark("status", statusMark) === undefined);
 
   // Clocks are settled for the whole event before any message is projected.
   const prompt = object(status.message);
@@ -111,12 +112,14 @@ export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: Task
       if (!known.alsoUser) work.putMessage({ ...known, alsoUser: true });
       return [];
     }
+    // Some agents make new IDs whenever they are read. The question that is stored already needs no further copy, neither from the status nor from the history.
+    if (read === "repeat" && asks && !user && !known && question(state!, words(message)) === asks) return [];
     const overText = !user && known?.role === "user";
     if (overText && stale) return []; // It arrives late and asks nothing any more.
     // The message of a status that arrives after a newer one is an ordinary message: it is not what the agent asks now.
     const fromStatus = !stale && (prompt.messageId ? prompt.messageId === id : Boolean(status.message) && contentIdentity(prompt) === contentIdentity(message));
     const clock = stamp === -Infinity ? row.receivedAt.getTime() : stamp;
-    if (!work.tick(id, clock, overText && fromStatus)) return [];
+    if (!work.tick(id, clock, (overText || read === "news") && fromStatus)) return [];
     if (user) work.state.turn = id;
     return [{ id, message: { ...message, role: user ? "ROLE_USER" : "ROLE_AGENT", messageId: id }, fromStatus, alsoUser: overText || ofBoth.has(id) }];
   });

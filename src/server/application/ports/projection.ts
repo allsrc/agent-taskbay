@@ -5,6 +5,13 @@ import type { JsonValue, TaskEventRecord } from "../../domain/persistence-model"
 /** Raise when the meaning of the saved state changes; tasks saved with another version replay their ledger once. */
 export const PROJECTION_STATE_VERSION = 2;
 
+/**
+ * What a read of a task says beside what is stored, where nothing else was stored since it began. It is kept with the event, so a replay decides the same.
+ * - `news`: the agent says something else now, though neither its time nor its words show that this is later.
+ * - `repeat`: it still waits for the answer to the stored question, now under another message ID, and was sent nothing since.
+ */
+export type ReadVerdict = "news" | "repeat";
+
 /** What the projector must remember between events and cannot read back from the projected content. Its size does not follow the event count. */
 export interface ProjectionState {
   v: number;

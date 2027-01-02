@@ -173,9 +173,9 @@ export interface TaskCommandRepository {
   messageStored(organizationId: string, agentId: string, messageId: string, where: { taskId: string | null; contextId: string | null }): Promise<boolean>;
   /**
    * Whether a message for this task was sent from this moment on: one that named it or was answered with it, or one that named only its conversation
-   * and was answered directly or not at all. One that is still on its way does not count yet, and neither does one that never left.
+   * and was answered directly or not at all. One that is still on its way counts only with `orLeaving`, and one that never left does not count.
    */
-  sentSince(taskId: string, moment: Date): Promise<boolean>;
+  sentSince(taskId: string, moment: Date, options?: { orLeaving?: boolean }): Promise<boolean>;
   /** Whether a message that went out under this tenant belongs to this task, because it named the task or was answered with it. */
   answeredWith(organizationId: string, tenant: string, taskId: string): Promise<boolean>;
   update(organizationId: string, id: string, changes: Pick<TaskCommandRecord, "status" | "resultJson" | "lastError" | "updatedAt" | "errorKind" | "taskId" | "dispatchedAt">): Promise<void>;
