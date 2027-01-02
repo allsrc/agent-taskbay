@@ -85,7 +85,7 @@ onEachDatabase("the settings of a channel", (open) => {
     it("names the field of a mistake and never what was typed", async () => {
       expect(await refusal(save("slack", { publicOrigin: KEY }, { botToken: KEY }, null))).toEqual([400, expect.stringMatching(/^publicOrigin: /)]);
       expect(await refusal(save("slack", {}, { botToken: PASSWORD, signingSecret: "short" }, null))).toEqual([400, expect.stringContaining("botToken: This starts with xoxb-")]);
-      expect(await refusal(save("slack", { [TOKEN]: 1 }, { [SIGNING]: 1 }, null))).toMatchObject([400, expect.not.stringContaining(SIGNING)]);
+      for (const [config, secret] of [[{ [TOKEN]: 1 }, {}], [{}, { [TOKEN]: 1 }]] as Array<[Json, Json]>) expect(await refusal(save("slack", config, secret, null))).toEqual([400, "settings: There is a name that is not known here."]);
       vi.stubEnv("A2A_ALLOWED_AGENT_ORIGINS", "https://agents.example.com");
       expect(await refusal(save("webhook", { url }, { key: KEY }, null))).toEqual([400, expect.stringMatching(/^url: .*A2A_ALLOWED_AGENT_ORIGINS/)]);
       expect(await page()).toMatchObject({ channels: [{ state: "not_set_up" }, { state: "not_set_up" }, { state: "not_set_up" }, { state: "not_set_up" }] });
