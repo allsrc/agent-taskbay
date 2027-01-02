@@ -234,8 +234,15 @@ try {
   assert.equal((await call(sDecide, { method: "POST", headers: { "Idempotency-Key": "form-edit" }, body: JSON.stringify({ outcome: "edit", expectedRevision: 1, rationale: "x",
     edit: { kind: "send_data", form: { ...deployForm, title: "Changed" }, values: { environment: "staging", replicas: 3 } } }) })).status, 422, "A reviewer cannot change the form");
   assert.equal(received.length, sBefore, "Refused edits send nothing");
-  const sApproved = await call(sDecide, { method: "POST", headers: { "Idempotency-Key": "structured-edit" }, body: JSON.stringify({ outcome: "edit", expectedRevision: 1, rationale: "Production with fewer replicas",
-    edit: { kind: "send_data", form: deployForm, values: { environment: "production", replicas: 3 } } }) });
+  // The edit names the question that the reviewer read, and is refused when the agent asks another one.
+  const { question } = (await call(`/api/decisions/${sid}`)).body;
+  assert.deepEqual({ ...question, mark: typeof question.mark }, { mark: "string", waiting: true, text: "What shall I deploy?", other: false });
+  const sEdit = { outcome: "edit", expectedRevision: 1, rationale: "Production with fewer replicas", edit: { kind: "send_data", form: deployForm, values: { environment: "production", replicas: 3 } } };
+  const stale = await call(sDecide, { method: "POST", headers: { "Idempotency-Key": "stale-question" }, body: JSON.stringify({ ...sEdit, question: "of-an-earlier-question" }) });
+  assert.equal(stale.status, 409, stale.text);
+  assert.match(stale.body.error.message, /asks something else now/);
+  assert.equal(received.length, sBefore, "Nothing is sent for it");
+  const sApproved = await call(sDecide, { method: "POST", headers: { "Idempotency-Key": "structured-edit" }, body: JSON.stringify({ ...sEdit, question: question.mark }) });
   assert.equal(sApproved.status, 201, sApproved.text);
   const sDetail = await until(async () => { const current = (await call(`/api/decisions/${sid}`)).body; return current?.executions?.[0]?.status === "succeeded" ? current : undefined; }, "structured execution");
   const sMessage = received.slice(sBefore).find((message) => message.taskId === "approval-task-3");
