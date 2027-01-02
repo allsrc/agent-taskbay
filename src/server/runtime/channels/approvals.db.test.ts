@@ -69,10 +69,10 @@ onEachDatabase("who is told about an approval", (open) => {
   });
 
   it("counts as reached only who has a link that works and wants such messages", async () => {
-    await store.linked(slack.id, w.alice.membershipId, "U-ALICE"); await store.linked(slack.id, w.bob.membershipId, "U-BOB", { notify: "off" }); await store.linked(email.id, w.alice.membershipId, "alice@example.com");
+    await store.linked(slack.id, w.alice.membershipId, "U-ALICE"); await store.linked(slack.id, w.bob.membershipId, "U-BOB", { notify: "off" }); await store.linked(email.id, w.alice.membershipId, "alice@example.com"); await store.linked(email.id, w.admin.membershipId, "admin@example.com");
     await store.linked(email.id, w.carol.membershipId, "carol@example.com"); await store.sql("update channel_accounts set problem = 'address_refused' where external_id = 'carol@example.com'");
     const reached = async (allowed = ALLOWED) => { const view = await audience(w.admin, allowed); return [view!.outside, ...view!.people.filter(({ channels }) => channels.length).map(({ name, channels }) => `${name}: ${channels.join(", ")}`)]; };
-    expect(await reached()).toEqual([1, "alice: slack, email"]);
+    expect(await reached()).toEqual([2, "admin: email", "alice: slack, email"]);
     expect(await reached({ ...ALLOWED, emailHosts: [] }), "what the operator does not allow any more reaches nobody").toEqual([1, "alice: slack"]);
     await store.sql("update channels set state = 'off'");
     expect(await reached()).toEqual([0]);
