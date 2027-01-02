@@ -62,7 +62,13 @@ describe("SEC-004 HTTP authentication coverage", () => {
     for (const nativePath of walk("src/app/api")) {
       const source = readFileSync(nativePath, "utf8");
       const path = nativePath.replaceAll("\\", "/");
-      if (path.includes("/webhooks/")) { expect(source).toContain("receivePush"); continue; }
+      if (path.includes("/webhooks/")) {
+        // Called by programs, without a session: POST only, and each passes the request to the one function that proves where it came from.
+        const proves = path.includes("/webhooks/channels/") ? "receiveChannelRequest" : "receivePush";
+        expect(source, path).toMatch(new RegExp(`import \\{ ${proves} \\} from "@/server/runtime/[\\s\\S]*await ${proves}\\(`));
+        expect(source, path).not.toMatch(/cookie|export (async )?function (GET|DELETE|PUT|PATCH)|export const (GET|POST|DELETE|PUT|PATCH)/);
+        continue;
+      }
       if (path.endsWith("auth/login/route.ts") || path.endsWith("auth/callback/route.ts")) continue;
       if (path.includes("/api/health/")) {
         // Public probes: GET only, reading nothing from the request, and importing nothing but the readiness check.
