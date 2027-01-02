@@ -274,6 +274,8 @@ describe("the approval page", () => {
       expect(asked()).toContain("Delete the PRODUCTION database?The proposal was not written for this question. Approved as it is, it is not sent. Edit it to answer this question, or request changes.");
       await press("Approve…");
       expect(asked("[role=dialog]")).toContain("Approved as it is, it is not sent.");
+      expect(document.body.textContent, "no promise beside it").not.toMatch(/sent to the agent once|Approving sends|Approve and send/);
+      expect(button("Approve anyway")).toBeDefined();
       await press("Cancel");
       approval = asks(null, { waiting: false });
       await act(async () => { window.dispatchEvent(new Event("focus")); });

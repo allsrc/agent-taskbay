@@ -56,18 +56,20 @@ export function useDecision(requestId: string, onChanged: () => void) {
     if (outcome === "approve") {
       const revision = currentRevision(shown);
       if (!revision) throw new Error("The approval has no proposed action.");
+      // The agent asks something else now, so the text would be held back.
+      const outdated = shown.question?.other === true;
       const confirmed = await confirm({
         title: <>Approve “<bdi>{shown.request.title}</bdi>”?</>,
-        description: "This exact content is sent to the agent once. It cannot be undone.",
+        description: outdated ? undefined : "This exact content is sent to the agent once. It cannot be undone.",
         body: (
           <>
-            {shown.question?.other && <AgentQuestion question={shown.question} />}
-            <div className="max-h-[min(16rem,35dvh)] overflow-y-auto rounded-lg border bg-sunken p-3"><ProposedActionView action={revision.action} /></div>
-            {/* On its own, and both no higher than a part of the window, so that a long action does not push it out of sight. */}
-            <ActionInOrder action={revision.action} request={shown.request} question={shown.question} className="max-h-[min(16rem,35dvh)] overflow-y-auto" />
+            {outdated && <AgentQuestion question={shown.question} />}
+            <div className="max-h-[min(16rem,25dvh)] overflow-y-auto only:max-h-[min(16rem,50dvh)] rounded-lg border bg-sunken p-3"><ProposedActionView action={revision.action} /></div>
+            {/* On its own, and both low enough for a low window, so that a long action does not push it out of sight. */}
+            <ActionInOrder action={revision.action} request={shown.request} question={shown.question} className="max-h-[min(16rem,25dvh)] overflow-y-auto" />
           </>
         ),
-        confirmLabel: "Approve and send", irreversible: true,
+        confirmLabel: outdated ? "Approve anyway" : "Approve and send", irreversible: true,
       });
       if (!confirmed) return undefined;
     }

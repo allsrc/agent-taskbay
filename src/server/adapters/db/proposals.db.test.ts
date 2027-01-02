@@ -67,8 +67,10 @@ onEachDatabase("a text or a form that a person proposes", (open) => {
     expect(await shown(request), "the same words under another ID").toEqual(first);
     await w.observe(question("shown", PRODUCTION, deletes(["Nothing", "Everything"])));
     const second = await shown(request);
-    expect(second).toEqual({ mark: expect.any(String), waiting: true, text: `${PRODUCTION}\n\nClean up`, other: true });
+    expect(second).toEqual({ mark: expect.any(String), waiting: true, text: PRODUCTION, other: true });
     expect(second!.mark).not.toBe(first!.mark);
+    await w.observe(question("shown", " ", deletes(["Nothing", "Everything"])));
+    expect(await shown(request), "a form without a word about it").toMatchObject({ waiting: true, text: "Clean up" });
     await w.observe(working("shown", undefined, "TASK_STATE_WORKING"));
     expect(await shown(request)).toMatchObject({ waiting: false, text: null, other: false });
     await w.decide(w.bob, request, "reject");

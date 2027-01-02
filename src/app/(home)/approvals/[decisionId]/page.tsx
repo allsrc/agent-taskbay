@@ -141,7 +141,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
           <ProposedActionView action={current.action} />
           <ActionInOrder action={current.action} request={request} question={question} />
           <div className="text-muted-foreground mt-4 space-y-1 border-t pt-3 text-xs">
-            {mayDecide && <p>Approving sends exactly this content, once.</p>}
+            {mayDecide && !question?.other && <p>Approving sends exactly this content, once.</p>}
             <p data-testid="origin">
               {origin.startedByUserId ? `${origin.startedByUserId === viewer.userId ? "You" : isolate(person(origin.startedByUserId))} ${origin.likely ? "may have started" : "started"} this task.`
                 : origin.outside ? "Started outside Taskbay; who started it is not known." : "Who started this task is not known."}
