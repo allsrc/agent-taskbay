@@ -155,7 +155,7 @@ export class DatabaseApprovalGate implements ApprovalGate {
         union all -- 2, where o is what the message named and what answered it
         select t.id, c.id, o.here or not o.other, case when not (${BEFORE}) then 0 when o.here then 4 when o.other then 1 when o.direct then 2 else 3 end
         from subject t cross join lateral (select remote_message_id from message_projections where task_id = any(t.row_ids) and (content_json->>'role' = 'user' or content_json->>'alsoUser' = 'true') offset 0) m -- one task at a time, or PostgreSQL may read every message
-          join task_commands c on c.agent_id = t.agent_id and c.message_id = m.remote_message_id
+          cross join lateral (select * from task_commands where agent_id = t.agent_id and message_id = m.remote_message_id offset 0) c -- and one message, or it may read every command
           cross join lateral (select coalesce(bool_or(o.id = any(t.row_ids)), false) as here, coalesce(bool_or(o.kind = 'task'), false) as other, coalesce(bool_or(o.kind <> 'task'), false) as direct,
             coalesce(bool_or(${contextSql("o.remote_context_id")} <> t.context), false) as elsewhere from tasks o where o.id in (c.task_id, (c.result_json->>'localId')::uuid)) o
         -- Senders choose the message ID. With the ID of a message that is known to be from here, or from another conversation, it is another message.
