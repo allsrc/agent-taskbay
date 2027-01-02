@@ -527,6 +527,16 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
     await w.decide(w.admin, await w.latest("once-more"), "reject");
   });
 
+  it("lets the agent ask the same again after it answered somebody directly in the conversation, but not after a message to another task", async () => {
+    await w.decide(w.bob, await w.start(w.alice, "spoken"), "reject"); await w.observe(working("beside", "ctx-spoken"));
+    await w.send(w.carol, "Go on here", { taskId: "beside" }); await w.run(working("beside", "ctx-spoken")); await w.observe(asking("spoken"));
+    expect(await requestsOn("spoken")).toEqual(["rejected"]);
+    await w.send(w.bob, "Sorry, I was wrong. Please ask again", { contextId: "ctx-spoken" }); await w.run(saying("I ask again", "ctx-spoken")); await w.observe(asking("spoken"));
+    expect(await requestsOn("spoken")).toEqual(["rejected", "pending"]);
+    for (const who of [w.alice, w.bob, w.carol]) expect(await w.refused(who, { taskId: "spoken" })).toBe("approval_open");
+    await w.decide(w.admin, await w.latest("spoken"), "reject");
+  });
+
   it("takes other words, another title or another risk for a new request", async () => {
     const ask = (change: { text?: string; title?: string; risk?: string }) => { const event = asking("reworded") as { task: { status: { message: { parts: [{ text: string }, { data: { title: string; risk: string } }] } } } }; const [words, { data }] = event.task.status.message.parts;
       words.text = change.text ?? words.text; data.title = change.title ?? data.title; data.risk = change.risk ?? data.risk; return event as unknown as JsonValue; };

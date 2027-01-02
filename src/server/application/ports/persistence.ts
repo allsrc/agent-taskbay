@@ -173,7 +173,7 @@ export interface TaskCommandRepository {
   messageStored(organizationId: string, agentId: string, messageId: string, where: { taskId: string | null; contextId: string | null }): Promise<boolean>;
   /**
    * Whether a message for this task was sent from this moment on: one that named it or was answered with it, or one that named only its conversation
-   * and got no answer. One that is still on its way does not count yet, and neither does one that never left.
+   * and was answered directly or not at all. One that is still on its way does not count yet, and neither does one that never left.
    */
   sentSince(taskId: string, moment: Date): Promise<boolean>;
   /** Whether a message that went out under this tenant belongs to this task, because it named the task or was answered with it. */
