@@ -332,7 +332,7 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
         expect(chat()!.shows(text), text.slice(0, 40)).toBe(false);
         for (const over of [{ text }, { title: text }, { agent: text }, { summary: text }, { question: text }]) expect(sampleCard(h.adapter, over).decide).toBeNull();
         // Without buttons it still has to arrive.
-        await post(sampleCard(h.adapter, { title: text, agent: text }));
+        await post(sampleCard(h.adapter, { title: text, agent: text, why: `It is assigned to ${text}.` }));
       }
     });
     it("7. draws what would mean something to the platform as it is, or offers no buttons, wherever it stands in a card", async ({ skip }) => {

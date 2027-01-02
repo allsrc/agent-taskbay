@@ -37,7 +37,9 @@ export interface CardFacts {
 export interface CardView {
   clickKey: string; revision: number; edition: number; url: string;
   heading: string; agentName: string; title: string; expiresAt: Date | null;
-  facts: readonly Block[]; note: string | null;
+  facts: readonly Block[];
+  /** Why there are no buttons, or what became of it. It can name somebody, so an adapter draws and shortens it like a name. */
+  note: string | null;
   /** All that is read before a decision, the whole exact action at the end, and with it the two buttons. There is no other way to draw a button. */
   decide: Blocks | null;
 }

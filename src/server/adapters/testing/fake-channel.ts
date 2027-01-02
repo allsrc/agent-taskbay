@@ -102,7 +102,7 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
   };
   const card = (view: CardView): Omit<Shown, "ref"> => ({ behind: JSON.stringify([view.url, view.edition]), preview: [view.heading, oneLine(view.agentName, 200)].filter(Boolean).join(", "), value: `${view.clickKey}.${view.revision}`,
     labels: [...view.facts, ...(view.decide ?? [])].map(([label]) => label),
-    text: [view.heading, oneLine(view.agentName, LIMIT), oneLine(view.title, LIMIT), ...view.facts.flatMap(([label, text]) => [label, oneLine(text, LIMIT)]), ...(view.note ? [view.note] : []), ...(view.expiresAt ? [`Expires ${view.expiresAt.toISOString()}`] : []), ...(view.decide ?? []).flatMap(([label, text]) => [label, text])].filter(Boolean).join("\n"),
+    text: [view.heading, oneLine(view.agentName, LIMIT), oneLine(view.title, LIMIT), ...view.facts.flatMap(([label, text]) => [label, oneLine(text, LIMIT)]), ...(view.note ? [oneLine(view.note, LIMIT)] : []), ...(view.expiresAt ? [`Expires ${view.expiresAt.toISOString()}`] : []), ...(view.decide ?? []).flatMap(([label, text]) => [label, text])].filter(Boolean).join("\n"),
     buttons: [...(view.decide ? ["approve", "reject"] as const : []), "open"] });
   /** A mail program makes a link of what looks like one. */
   const named = (text: string) => mail && /:\/\//.test(text) ? "an agent" : text;
