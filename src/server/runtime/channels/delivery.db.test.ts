@@ -7,6 +7,7 @@ import type { ChannelRecord, DeliveryRecord, MessageRef } from "../../domain/cha
 import { HOUR, MINUTE, SECOND, channelEnvironment, channelWorld, type ChannelWorld } from "./channels.test.support";
 import { createChannelDelivery, deleteOldMessages } from "./delivery";
 import { createChannelHealth } from "./health";
+import { channelDatabaseFamilies, ormQuery } from "../metrics";
 
 vi.mock("../../application/services/channels/code-delivery", () => ({ sendCode: vi.fn() }));
 
@@ -328,6 +329,18 @@ onEachDatabase("sending a message", (open) => {
     await c.link(slack, w.bob); await carded();
     await posting(async () => ({ kind: "sent", message: { conversation: "D-U-bob", message: "1\u0000\uD800" } })).runOne("slack", c.still);
     expect(await row()).toMatchObject({ status: "sent" });
+  });
+
+  it("shows in the metrics what works and how long messages wait, by kind and without a name", async () => {
+    for (const who of [w.bob, w.carol]) await c.link(slack, who); await carded(); await c.delivery.runOne("slack", c.still);
+    const metrics = async (kinds = ["slack", "email"]) => Object.fromEntries((await channelDatabaseFamilies(ormQuery(w.orm), kinds, Date.now() + MINUTE)).map(({ name, samples }) => [name, samples]));
+    const found = await metrics(), waited = (kind: string) => found.taskbay_channel_oldest_waiting_seconds!.find(({ labels }) => labels?.kind === kind)!.value;
+    expect(found.taskbay_channel_up, "nobody set up mail").toEqual([{ labels: { kind: "slack" }, value: 1 }]);
+    expect(found.taskbay_channel_deliveries!.filter(({ value }) => value)).toEqual([{ labels: { kind: "slack", status: "pending" }, value: 1 }, { labels: { kind: "slack", status: "sent" }, value: 1 }]);
+    expect(found.taskbay_channel_deliveries!.length, "a series never disappears").toBe(10);
+    expect([waited("email"), Math.round(waited("slack") / 10)]).toEqual([0, 6]);
+    for (const [state, up] of [["waiting", [0]], ["broken", [0]], ["closing", [1]], ["off", []]] as const) { await c.store.sql("update channels set state = ?", [state]); expect((await metrics()).taskbay_channel_up!.map(({ value }) => value), state).toEqual(up); }
+    expect(await metrics([])).toEqual({});
   });
 
   it("deletes messages after 90 days, whatever became of them", async () => {

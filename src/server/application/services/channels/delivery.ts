@@ -6,7 +6,7 @@ import type { JsonValue } from "../../../domain/persistence-model";
 import type { ChannelAdapter, ChannelPorts, Notice, OpenChannel, Sent, Settlement } from "../../ports/channels";
 import { eventDigest } from "../event-identity";
 import { sendCode } from "./code-delivery";
-import { noticeOf } from "./notice";
+import { ASKS_TO_DECIDE, noticeOf } from "./notice";
 import { REPAIR_MS, settlementOf, together } from "./settlement";
 import { tellAdministrators } from "./tell";
 import { openChannel, type ChannelWiring } from "./wiring";
@@ -29,7 +29,7 @@ export type DeliveryWiring = ChannelWiring & {
 type Ended = Settlement["row"];
 const NOT_NEEDED: Ended = { status: "skipped", errorCode: null }, TOO_LATE: Ended = { status: "failed", errorCode: "gave_up" };
 /** One message and what it is about, read just before it is sent. */
-type Read = { delivery: DeliveryRecord; ended: Ended } | { delivery: DeliveryRecord; facts: CardFacts } | { delivery: DeliveryRecord; notice: Notice } | { delivery: DeliveryRecord };
+type Read = { delivery: DeliveryRecord; ended: Ended } | { delivery: DeliveryRecord; facts: CardFacts } | { delivery: DeliveryRecord; notice: Notice; /** The approval that it asks somebody to decide. */ asks: string | null } | { delivery: DeliveryRecord };
 interface Job { channel: ChannelRecord; account: AccountRecord; messages: Read[] }
 
 /** What a card shows, as a mark that changes with it. */
@@ -132,7 +132,9 @@ export class ChannelDelivery {
       const channel = (await ports.channels.findById(channelId))!, account = (await ports.channels.findAccount(organizationId, accountId))!;
       const messages: Read[] = [];
       for (const delivery of rows) messages.push(await this.readOne(ports, adapter, { channel, account, delivery, now }));
-      return { channel, account, messages };
+      // In one mail an approval has one line, and the newest says what matters now.
+      const newest = new Map(messages.flatMap((message) => "asks" in message && message.asks ? [[message.asks, message] as const] : []));
+      return { channel, account, messages: messages.map((message) => "asks" in message && message.asks && newest.get(message.asks) !== message ? { delivery: message.delivery, ended: NOT_NEEDED } : message) };
     });
   }
   private async readOne(ports: ChannelPorts, adapter: ChannelAdapter, { channel, account, delivery, now }: { channel: ChannelRecord; account: AccountRecord; delivery: DeliveryRecord; now: Date }): Promise<Read> {
@@ -156,7 +158,7 @@ export class ChannelDelivery {
     if (found.kind === "channel.broken" && !(found.subjectId && (await ports.channels.findById(found.subjectId))?.problem)) return ended(NOT_NEEDED);
     // Exchange slows down the whole mailbox after several refused addresses. Only a test tries such an address again.
     if (channel.kind === "email" && account.problem && found.kind !== "test") return ended({ status: "failed", errorCode: account.problem });
-    return over ? ended(TOO_LATE) : { delivery, notice: noticeOf(delivery.id, found, { origin: this.wiring.origin, chat: Boolean(adapter.chat), probe: found.kind === "test" && Boolean(adapter.chat) && this.wiring.hears(channel) }) };
+    return over ? ended(TOO_LATE) : { delivery, asks: ASKS_TO_DECIDE.has(found.kind) ? found.subjectId : null, notice: noticeOf(delivery.id, found, { origin: this.wiring.origin, chat: Boolean(adapter.chat), probe: found.kind === "test" && Boolean(adapter.chat) && this.wiring.hears(channel) }) };
   }
 
   /**

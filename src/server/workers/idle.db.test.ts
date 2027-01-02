@@ -42,6 +42,17 @@ it("asks the database little when there is nothing to do, whatever the number of
   expect(running()).toEqual([]);
 }, 60_000);
 
+it.each(["", "webhook"])("asks nothing about channels that reach people where the operator allows %j", async (allowed) => {
+  const orm = await environment({ A2A_CHANNELS: allowed, A2A_AUTH_ORIGIN: "http://localhost:3002", A2A_VAULT_KEYS: JSON.stringify({ k: "ab".repeat(32) }), A2A_VAULT_ACTIVE_KEY: "k" });
+  const logged = vi.spyOn(orm.em.getConnection() as unknown as { logQuery(query: string): void }, "logQuery"), stop = startWorkerLoops();
+  try {
+    expect(running()).toEqual(["commands", "decisions", "delivery", "freshness", "maintenance", "notifications", "reconciliation", "subscriptions"]);
+    await new Promise((resolve) => setTimeout(resolve, 2500));
+  } finally { await stop(); }
+  const asked = logged.mock.calls.map(([query]) => query); logged.mockRestore();
+  expect(asked.length).toBeGreaterThan(20); expect(asked.filter((query) => /channel/i.test(query))).toEqual([]);
+}, 60_000);
+
 it("starts all loops or none", async () => {
   await environment({ A2A_PUSH_CALLBACK_ORIGIN: "https://taskbay.example.test", A2A_PUSH_SIGNING_KEY: "short" });
   expect(() => startWorkerLoops()).toThrow("A2A_PUSH_SIGNING_KEY must contain 64 hexadecimal characters.");

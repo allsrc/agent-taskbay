@@ -209,12 +209,14 @@ export class NotificationFanout {
           await ports.outbox.enqueueOnce({ ...queued, id: unansweredId(requestId, revision), topic: NOTIFICATION_TOPIC, aggregateId: requestId, payloadJson: later as never, availableAt: resolved.widenAt });
         }
         // Also when nobody is told in Taskbay: a decision of the only reviewer still changes every card. Last, because nothing is sent while these rows are locked.
-        if (ports.channels) {
+        // If this is what failed every time, people are at least told in Taskbay.
+        const inside = ports.channels && message.attempts >= MAX_FANOUT_ATTEMPTS;
+        if (ports.channels && !inside) {
           const { recipients = [], outside = recipients.length > MAX_OUTSIDE ? [] : recipients, asks } = resolved ?? {};
           await planDeliveries({ channels: ports.channels }, { organizationId, notification, outside, accountId: oneLink, changed: await changedBy(ports, organizationId, event),
             event: { kind: event.kind, requestId: asks?.requestId ?? null, revision: asks?.revision ?? null, agentId: asks?.agentId ?? null, expiresAt: asks?.expiresAt ?? null } }, finishedAt);
         }
-        if (!await ports.outbox.finish(message.id, message.organizationId, owner, finishedAt, { status: "processed", availableAt: finishedAt, processedAt: finishedAt, lastError: null }))
+        if (!await ports.outbox.finish(message.id, message.organizationId, owner, finishedAt, { status: "processed", availableAt: finishedAt, processedAt: finishedAt, lastError: inside ? "People were told in Taskbay only: their other messages could not be prepared." : null }))
           throw new Error("Lease lost before completion.");
       });
     } catch {

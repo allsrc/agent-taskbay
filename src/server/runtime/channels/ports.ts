@@ -98,10 +98,13 @@ export function channelPorts(em: EntityManager): ChannelPorts {
       if (!task) return { ...notification, ...nothing, stillUseful: false };
       // Whoever may read the task may read its approval.
       const request = subjectId && kind.startsWith("approval.") ? await reader.ports.decisions.findRequest(organizationId, subjectId) : undefined;
-      const done = asksToAct(kind) && notificationResolved(kind, { taskState: task.state, requestOpen: subjectId !== null && (await notifications.openRequests(organizationId, [subjectId], new Date())).has(subjectId),
+      const requestOpen = subjectId !== null && (await notifications.openRequests(organizationId, [subjectId], new Date())).has(subjectId);
+      // Handed to somebody else since. An administrator may still decide it, but it was not given to them either.
+      const handed = requestOpen && request !== undefined && request.assignedMembershipId !== null && request.assignedMembershipId !== membershipId && (kind === "approval.assigned" || reader.actor.role !== "admin");
+      const done = asksToAct(kind) && notificationResolved(kind, { taskState: task.state, requestOpen,
         // Whoever had the task before is told that it moved, although it is not theirs any more.
         owned: kind === "task.escalated" || (await new MikroOrmWorkflowRepository(em).findAssignment(organizationId, taskId))?.assigneeMembershipId === membershipId });
-      return { ...notification, stillUseful: !done, agent: (await reader.ports.chat(organizationId, task.agentId, membershipId)).agent,
+      return { ...notification, stillUseful: !done && !handed, agent: (await reader.ports.chat(organizationId, task.agentId, membershipId)).agent,
         approval: request ? { risk: request.risk, expiresAt: request.expiresAt } : null, about: request ? request.title : task.title?.trim() || null };
     },
 

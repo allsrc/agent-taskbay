@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { onEachDatabase, timed, working, type ApprovalWorld } from "../../adapters/db/approvals.test.support";
 import { WebhookChannel } from "../../adapters/notify/webhook-channel";
+import type { FanoutPorts, FanoutUnitOfWork } from "../../application/ports/notifications";
 import { MAX_CARDS_PER_HOUR, type ChannelRecord } from "../../domain/channel-model";
 import { createNotificationFanout } from "../notification-delivery";
 import { HOUR, MINUTE, channelEnvironment, channelWorld, type ChannelWorld } from "./channels.test.support";
@@ -219,6 +220,33 @@ onEachDatabase("who is told outside Taskbay", (open) => {
     expect(c.mails("bob")).toMatchObject([{ text: expect.stringMatching(/^Approval needed: Agent\n[^]*\nApproval needed: Agent\n/) }]);
     expect(c.mails("bob")[0]!.text, "no title ever leaves by mail").not.toMatch(/Open one|Settled/);
     expect((await c.rows("email")).map(({ status }) => status)).toEqual(["skipped", "sent", "sent"]);
+  });
+
+  it("leaves out a mail about an approval that was handed to somebody else within the minute", async () => {
+    const email = await c.open("email"); for (const who of [w.admin, w.bob, w.carol]) await c.link(email, who);
+    const request = await c.asked(); await c.fan(); await w.decide(w.admin, request, "delegate", { delegateMembershipId: w.bob.membershipId }); await c.fan();
+    await w.decide(w.admin, request, "delegate", { delegateMembershipId: w.carol.membershipId }); await c.fan(); c.pass(MINUTE); await c.deliver("email");
+    const titles = (name: string) => c.mails(name).flatMap(({ text }) => text.split("\n").filter((line) => line.endsWith(": Agent")));
+    expect([titles("bob"), titles("carol"), titles("admin")], "carol reads one line about it and not two").toEqual([[], ["Approval assigned to you: Agent"], ["Approval needed: Agent"]]);
+    expect((await c.rows("email")).filter((row) => row.who === "carol").map(({ status }) => status)).toEqual(["skipped", "sent"]);
+  });
+
+  it("says that an approved text was held back, and changes the cards", async () => {
+    await c.link(slack, w.bob); const request = await c.asked(); await c.fan(); await c.deliver(); const calls = c.slack.platform.calls();
+    await w.decide(w.bob, request, "approve");
+    for (const detail of ["approval_open", "approval_unknown"]) await c.raise({ kind: "approval.not_sent", taskId: request.taskId, subjectId: request.id, toMembershipId: w.bob.membershipId, detail });
+    await c.fan(); expect((await c.inbox("approval.not_sent", request.id)).map(({ body }) => body)).toEqual(["“Refund order 1234”: Agent asked for something else first", "“Refund order 1234”: Agent's answer to your last message was lost"]);
+    await c.deliver(); expect(c.slack.platform.calls() - calls, "one change and two lines").toBe(3);
+    expect(c.sees("bob").map(({ text }) => text.split("\n")[0])).toEqual(["Approved", "Approved text was not sent: Agent", "Approved text was not sent: Agent"]);
+  });
+
+  it("tells people in Taskbay although their other messages cannot be prepared", async () => {
+    await c.link(slack, w.bob); const request = await c.asked();
+    const fanout = createNotificationFanout({ orm: w.orm, allowed: c.options.allowed, clock: c.clock }), wiring = Reflect.get(fanout, "work") as FanoutUnitOfWork, { run } = wiring;
+    Reflect.set(fanout, "work", { run: (work: (ports: FanoutPorts) => Promise<unknown>) => run((ports) => work({ ...ports, channels: new Proxy(ports.channels!, { get: () => () => { throw new Error("no such column"); } }) })) });
+    for (let attempt = 1; attempt <= 5; attempt++) { expect(await c.inbox("approval.requested", request.id)).toEqual([]); while (await fanout.runOne()) { /* What is due. */ } c.pass(MINUTE); }
+    expect([who(await c.inbox("approval.requested", request.id)), await c.rows()]).toEqual([["admin", "bob", "carol"], []]);
+    expect(await c.store.sql("select status, last_error from outbox_messages where payload_json->>'subjectId' = ?", [request.id])).toEqual([{ status: "processed", last_error: "People were told in Taskbay only: their other messages could not be prepared." }]);
   });
 
   it("says in a chat which agent it is, and what it is about only where that is allowed", async () => {
