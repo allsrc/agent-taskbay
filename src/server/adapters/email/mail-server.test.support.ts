@@ -25,7 +25,7 @@ export async function startMailServer({ received, ...options }: SMTPServerOption
   /** After a mail came in, in the place of accepting it. */
   received?(answer: (error?: Error) => void): void }) {
   const mails: Received[] = [], sockets = new Set<Socket>();
-  const server = new SMTPServer({ authOptional: true, disableReverseLookup: true, closeTimeout: 50, onAuth: ({ username }, _session, done) => done(null, { user: username }),
+  const server = new SMTPServer({ authOptional: true, disableReverseLookup: true, greetingDelay: 0, closeTimeout: 50, onAuth: ({ username }, _session, done) => done(null, { user: username }),
     onData(stream, { envelope, secure, user, clientHostname, hostNameAppearsAs }, done) {
       const parts: Buffer[] = [];
       stream.on("data", (part: Buffer) => parts.push(part));

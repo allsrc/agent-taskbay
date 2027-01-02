@@ -28,13 +28,19 @@ beforeEach(() => { logged = []; vi.spyOn(console, "warn").mockImplementation((li
 afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); for (const close of closing.splice(0)) await close(); });
 
 const mailServer = async (options: Parameters<typeof startMailServer>[0] = {}) => { const server = await startMailServer({ ...certificate, ...options }); closing.push(server.close); return server; };
-/** A server that says only what `talk` makes it say, before any TLS. `heard` is everything that came over the open line. */
-const bareServer = async (talk: (socket: Socket, said: string) => void, greeting = "220 mail ESMTP\r\n") => {
+const GREETING = "220 mail ESMTP\r\n";
+/** A server that says only what `talk` makes it say, before any TLS, or over TLS from the start. `heard` is everything that came, `open` how many connections there are. */
+const bareServer = async (talk: (socket: Socket, said: string) => void, greeting: string | ((socket: Socket) => void) = GREETING, secure = false) => {
   const sockets = new Set<Socket>(), heard: string[] = [];
-  const server = createServer((socket) => { sockets.add(socket); socket.on("error", () => undefined); socket.write(greeting); socket.on("data", (data) => { heard.push(data.toString("latin1")); talk(socket, data.toString("latin1")); }); });
+  const serve = (socket: Socket) => {
+    sockets.add(socket); socket.on("error", () => undefined); socket.on("close", () => sockets.delete(socket));
+    if (typeof greeting === "string") socket.write(greeting); else greeting(socket);
+    socket.on("data", (data) => { heard.push(data.toString("latin1")); talk(socket, data.toString("latin1")); });
+  };
+  const server = secure ? tls.createServer(certificate, serve) : createServer(serve);
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   closing.push(() => new Promise((resolve) => { server.close(() => resolve()); for (const socket of sockets) socket.destroy(); }));
-  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, heard };
+  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, heard, open: () => sockets.size };
 };
 const notify = ({ origin }: { origin: string }, over: { channel?: OpenChannel; to?: string; notices?: Notice[]; signal?: AbortSignal } = {}) =>
   emailAdapter({ testOrigin: origin }).notify(over.channel ?? channel(), { conversation: over.to ?? DANA }, over.notices ?? [notice()], over.signal ?? going());
@@ -115,16 +121,42 @@ describe("what the mail server says", () => {
     expect(await sending(silent, { socketTimeout: 300 }), "after the content").toEqual(UNKNOWN);
     expect(await sending(mute, { greetingTimeout: 100 }), "before the greeting").toEqual(NOT_CONNECTED);
     expect(await sending(dies), "dead after the content").toEqual(UNKNOWN);
-    expect(await sending(hangsUp), "dead before it, which looks the same").toEqual(UNKNOWN);
+    expect(await sending(hangsUp), "dead before it").toEqual(NOT_TAKEN);
     expect(await login({ ...smtpOptions(channel(), mute.origin), greetingTimeout: 100 }, going()).catch(failureOf)).toEqual(NOT_CONNECTED);
+  });
+  // Only the content can arrive. What ends before it is sent again as often as it takes, and never counts as a mail that somebody may have.
+  const NEVER = () => undefined, dies = (socket: Socket) => socket.destroy(), startTls = (then: (socket: Socket) => void) => (socket: Socket, said: string) => { if (/^(EHLO|STARTTLS)/.test(said)) socket.write(said.startsWith("EHLO") ? "250-mail\r\n250 STARTTLS\r\n" : "220 Go ahead\r\n"); else then(socket); };
+  it.each<[when: string, server: () => ReturnType<typeof bareServer>, port?: number]>([
+    ["before its greeting, as with nothing behind a load balancer", () => bareServer(NEVER, (socket) => socket.end())], ["before its greeting, with a reset", () => bareServer(NEVER, (socket) => socket.resetAndDestroy())],
+    ["after its greeting", () => bareServer(NEVER, (socket) => socket.end(GREETING))], ["while TLS starts at port 587", () => bareServer(startTls(dies))], ["while TLS starts at port 587, politely", () => bareServer(startTls((socket) => socket.end()))], ["while TLS starts at port 465", () => bareServer(dies, ""), 465],
+  ])("hangs up %s, and nothing has arrived", async (_when, start, port = 587) => {
+    const server = await start(), open = channel({ port });
+    expect([await notify(server, { channel: open }), await check(server, open)]).toEqual([NOT_TAKEN, NOT_TAKEN]);
+  });
+  it.each(["onAuth", "onMailFrom", "onRcptTo"] as const)("hangs up or is too slow during the session, and nothing has arrived: %s", async (step) => {
+    const dead = await mailServer({ [step]: () => dead.drop() }), slow = await mailServer({ [step]: () => undefined });
+    expect([await notify(dead), await notify(slow, { signal: AbortSignal.timeout(400) })]).toEqual([NOT_TAKEN, NOT_TAKEN]);
+  });
+  it("is too slow after the content, which may have arrived", async () => {
+    expect(await notify(await mailServer({ received: () => undefined }), { signal: AbortSignal.timeout(400) })).toEqual(UNKNOWN);
   });
   it("is not asked at all after a stop", async () => {
     const server = await mailServer();
-    expect([await notify(server, { signal: AbortSignal.abort() }), await emailAdapter({ testOrigin: server.origin }).check(channel(), AbortSignal.abort())]).toEqual([UNKNOWN, UNKNOWN]);
+    expect([await notify(server, { signal: AbortSignal.abort() }), await emailAdapter({ testOrigin: server.origin }).check(channel(), AbortSignal.abort())]).toEqual([NOT_TAKEN, NOT_TAKEN]);
     expect([server.calls(), logged]).toEqual([0, []]);
   });
-  it("has a name that nobody knows", () => {
+  it("has a name that nobody knows, or an address that cannot be reached", () => {
     expect(failureOf(Object.assign(new Error("getaddrinfo ENOTFOUND"), { code: "EDNS", originalCode: "ENOTFOUND", command: "CONN" }))).toEqual(NOT_CONNECTED);
+    for (const originalCode of ["ECONNREFUSED", "ETIMEDOUT", "ENETDOWN", "EACCES", "EMFILE"]) {
+      expect(failureOf(Object.assign(new Error(`connect ${originalCode}`), { code: "ESOCKET", originalCode, syscall: "connect", command: "CONN" })), originalCode).toEqual(NOT_CONNECTED);
+      // With several addresses Node puts one error for each into one without a `syscall`.
+      expect(failureOf(Object.assign(new AggregateError([]), { code: "ESOCKET", originalCode, command: "CONN" })), originalCode).toEqual(NOT_CONNECTED);
+    }
+  });
+  it("is left at once, also when it does not answer our goodbye", async () => {
+    const server = await bareServer((socket, said) => { if (!said.startsWith("QUIT")) socket.write(said.startsWith("EHLO") ? "250-mail\r\n250 AUTH PLAIN\r\n" : "235 2.7.0 Welcome\r\n"); }, GREETING, true);
+    expect(await check(server, channel({ port: 465 }))).toEqual({ kind: "ok", config: {} });
+    await vi.waitFor(() => expect([server.open(), server.heard.at(-1)]).toEqual([0, "QUIT\r\n"]), { timeout: 2000 });
   });
 });
 
