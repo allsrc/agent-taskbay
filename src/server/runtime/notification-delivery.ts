@@ -7,7 +7,7 @@ import { MikroOrmWorkflowRepository } from "../adapters/db/workflow-repository";
 import { MikroOrmOutboxRepository } from "../adapters/db/outbox-repository";
 import { DatabaseChannelRepository } from "../adapters/db/channel-repository";
 import { MembershipEntity, OrganizationEntity, UserEntity } from "../adapters/db/entities";
-import { loadNotifyConfig, WebhookChannel } from "../adapters/notify/webhook-channel";
+import type { WebhookChannel } from "../adapters/notify/webhook-channel";
 import { systemActor } from "../application/ports/actor";
 import type { Clock } from "../application/ports/clock";
 import type { DeliveryUnitOfWork, FanoutPorts, FanoutUnitOfWork } from "../application/ports/notifications";
@@ -16,24 +16,16 @@ import type { ChannelsAllowed } from "../domain/channel-model";
 import { accessFor } from "./access";
 import { selfReviewAllowed } from "./approval-policy";
 import { channelsAllowed, personalKinds } from "./channels/config";
+import { hasWebhook, operatorWebhook, webhookOf, webhookWatch } from "./channels/webhook";
 import { approvalTeam, eligibleMembers } from "./reviewers";
 import { sharedPorts } from "./shared-ports";
 
+export { resetNotificationChannelForTests } from "./channels/webhook";
+
 type Em = Parameters<Parameters<typeof withJobEntityManager>[0]>[0];
 
-// Read once per process. Without a channel, or with one that is set up wrongly, people are told in the app only; the reason goes to the log once.
-let channel: WebhookChannel | null | undefined;
-export function notificationChannel() {
-  if (channel === undefined) {
-    channel = null;
-    try { const { webhook } = loadNotifyConfig(); if (webhook) channel = new WebhookChannel(webhook); }
-    catch (error) { console.error(error instanceof Error ? error.message : "Notification channel is misconfigured."); }
-  }
-  return channel ?? undefined;
-}
-export function resetNotificationChannelForTests() { channel = undefined; }
-
-async function fanoutPorts(em: Em, outside: boolean): Promise<FanoutPorts> {
+/** `channel` stands in for the webhook in tests. */
+async function fanoutPorts(em: Em, outside: boolean, channel?: WebhookChannel): Promise<FanoutPorts> {
   const shared = sharedPorts(em, await accessFor(em, systemActor("notification-fanout")));
   return { notifications: new MikroOrmNotificationRepository(em), outbox: new MikroOrmOutboxRepository(em), ...(outside ? { channels: new DatabaseChannelRepository(em) } : {}), requests: new MikroOrmDecisionRepository(em), tasks: shared.tasks,
     assignments: new MikroOrmWorkflowRepository(em), agentName: shared.agentName, membershipOfUser: shared.membershipOfUser,
@@ -44,19 +36,21 @@ async function fanoutPorts(em: Em, outside: boolean): Promise<FanoutPorts> {
       const users = new Set((members.length ? await em.find(UserEntity, { id: { $in: members.map((member) => member.userId) }, enabled: true }, { refresh: true }) : []).map((user) => user.id));
       return members.filter((member) => users.has(member.userId)).map((member) => member.id);
     },
-    displayName: shared.displayName, freshen: shared.freshen,
-    organizationSlug: async (organizationId) => (await em.findOne(OrganizationEntity, { id: organizationId }))?.slug };
+    displayName: shared.displayName, freshen: shared.freshen, hasWebhook: (organizationId) => hasWebhook(em, organizationId, channel) };
 }
 export function createNotificationFanout(options: { orm?: MikroORM; channel?: WebhookChannel; allowed?: ChannelsAllowed; clock?: Clock } = {}) {
   const outside = personalKinds(options.allowed ?? channelsAllowed()).length > 0;
-  const work: FanoutUnitOfWork = { run: (callback) => withJobEntityManager((em) => em.transactional(async (transaction) => callback(await fanoutPorts(transaction, outside))), options.orm) };
-  return new NotificationFanout(work, options.channel ?? notificationChannel(), options.clock, selfReviewAllowed());
+  const work: FanoutUnitOfWork = { run: (callback) => withJobEntityManager((em) => em.transactional(async (transaction) => callback(await fanoutPorts(transaction, outside, options.channel))), options.orm) };
+  return new NotificationFanout(work, options.clock, selfReviewAllowed());
 }
+/** Undefined when nobody can set up a webhook here. While an administrator may, the queue is only looked at once there is one. */
 export function createNotificationDelivery(options: { orm?: MikroORM; channel?: WebhookChannel } = {}) {
-  const external = options.channel ?? notificationChannel();
-  if (!external) return undefined;
+  const given = options.channel ?? operatorWebhook(), watch = given ? undefined : webhookWatch(options.orm);
+  if (given === "unusable" || (!given && !watch)) return undefined;
   const work: DeliveryUnitOfWork = { run: (callback) => withJobEntityManager((em) => em.transactional((transaction) => callback({
     notifications: new MikroOrmNotificationRepository(transaction), outbox: new MikroOrmOutboxRepository(transaction),
+    webhook: (organizationId) => webhookOf(transaction, organizationId, options.channel),
     organizationSlug: async (organizationId) => (await transaction.findOne(OrganizationEntity, { id: organizationId }))?.slug })), options.orm) };
-  return new NotificationDelivery(work, external);
+  const delivery = new NotificationDelivery(work);
+  return { runOne: async (signal?: AbortSignal) => (!watch || await watch()) && await delivery.runOne(signal) };
 }

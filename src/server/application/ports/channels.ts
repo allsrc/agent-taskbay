@@ -228,7 +228,8 @@ export interface ChannelRepository {
   /** Turning off: wakes every card that is out so it loses its buttons, and gives up what never was sent. Returns how many cards have to change. */
   withdraw(id: string, now: Date): Promise<number>;
   /**
-   * The step from `closing` to `off`. `ChannelHealth` takes it, and there is no other. A webhook has no cards and no checks, so it is never
+   * The step from `closing` to `off`. `ChannelHealth` takes it, and `ChannelSettings` for a channel that the operator does not allow any more,
+   * because no worker looks at it. There is no other. A webhook has no cards and no checks, so it is never
    * `closing`: `save` turns it `off` in one step, and refuses `closing` for it. What never was sent is given up, except what a worker is
    * sending right now: `settle` gives that up, or keeps the message that arrived. False when the channel is not closing, or its settings changed.
    */

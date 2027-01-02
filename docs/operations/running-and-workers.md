@@ -221,7 +221,7 @@ A single line is noise. The same line repeating means the process cannot reach P
 | `A2A_AUTH_MODE`, `A2A_APPROVAL_SELF_REVIEW` | The worker decides whom to tell about an approval, and whether a decision made in a chat counts. Web and worker need identical values. Without `A2A_AUTH_MODE` and without `NODE_ENV=production` a worker takes the installation for one with development sign-in, where people may approve their own work. |
 | `A2A_CHANNELS`, `A2A_AUTH_ORIGIN` | The kinds of [channel](../reference/configuration.md#notifications) that may be used, and the address that messages link to. Web and worker need identical values. With a wrong entry, or with development sign-in on an address that others can reach, the worker does not start. |
 | `A2A_PUSH_CALLBACK_ORIGIN`, `A2A_PUSH_SIGNING_KEY`, `A2A_PUSH_ALLOW_LOOPBACK_HTTP` | Turn on push. Web and worker need identical values. An invalid push key or origin stops the process at start with a named message. |
-| `A2A_NOTIFY_WEBHOOK_URL`, `A2A_NOTIFY_WEBHOOK_SECRET`, `A2A_NOTIFY_WEBHOOK_ORGANIZATION` | Signed webhook channel. If misconfigured, the reason is logged and people are notified in the app only. |
+| `A2A_NOTIFY_WEBHOOK_URL`, `A2A_NOTIFY_WEBHOOK_SECRET`, `A2A_NOTIFY_WEBHOOK_ORGANIZATION` | Signed webhook channel. If misconfigured, the reason is logged and people are notified in the app only. While the URL is set, a webhook that an administrator saved in the browser is not used. |
 | `A2A_ALLOWED_AGENT_ORIGINS`, `A2A_ALLOW_PRIVATE_NETWORKS`, `A2A_VAULT_KEYS`, `A2A_VAULT_ACTIVE_KEY` | Needed by the worker because it makes the outbound calls. |
 
 The complete list is in the [configuration reference](../reference/configuration.md).

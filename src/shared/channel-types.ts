@@ -54,8 +54,11 @@ export interface ChannelSettingsView {
   emailHosts: string[];
 }
 export interface ChannelsPageView {
+  /** One of each kind, also of those that the operator does not allow. */
   channels: ChannelSettingsView[]; anyAllowed: boolean;
-  /** Agents without a team that more people can review than are messaged. */
+  /** Kinds with work that no worker has picked up for a minute: none is running, or `A2A_CHANNELS` is not set for it. */
+  unattended: ChannelKind[];
+  /** Agents whose approvals are announced in Taskbay only, because more than `MAX_OUTSIDE` people, or as many in the agent's team, would get each message. */
   largeAudiences: Array<{ agentId: string; name: string; people: number }>;
 }
 export interface NotSentView { id: string; person: string; what: string; errorCode: ProblemCode | null; at: string }

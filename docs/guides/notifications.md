@@ -9,7 +9,7 @@ This page covers Taskbay's outgoing webhook; for agents pushing task updates int
 ## Before you start
 
 - To read notifications: any signed-in role. Notifications are personal, and read marks follow you across browsers.
-- To configure the webhook: access to the server's environment, an HTTPS endpoint you control (HTTP is accepted in local mode), and the administrator role to open **Administration → Channel**.
+- To set up the webhook: an HTTPS endpoint you control (HTTP is accepted in local mode), and the administrator role to open **Administration → Channels**. The operator allows it once in the server's environment, or sets it up there completely.
 - The worker that creates notifications runs inside the console process by default. With an external worker it runs there ([Running and workers](../operations/running-and-workers.md)).
 
 ## What you are told
@@ -80,14 +80,29 @@ Use the **All** and **Unread** tabs, **Mark all read**, and **Show older notific
 
 ## Set up the webhook
 
-1. Choose a receiver URL. It must have no query string, credentials or fragment. Production builds require HTTPS and an exact-origin entry in `A2A_ALLOWED_AGENT_ORIGINS` (the webhook origin shares the agent allowlist). Private addresses need `A2A_ALLOW_PRIVATE_NETWORKS=true` in production.
-2. Generate a secret of at least 32 characters:
+Choose a receiver URL. It must have no query string, credentials or fragment. Production builds require HTTPS and an exact-origin entry in `A2A_ALLOWED_AGENT_ORIGINS` (the webhook origin shares the agent allowlist). Private addresses need `A2A_ALLOW_PRIVATE_NETWORKS=true` in production.
+
+Generate a key of at least 32 characters. Your receiver needs the same one.
 
 ```bash
 node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
-3. Set these in the console's environment and restart:
+Then there are two ways to set it up. What is sent is the same in both.
+
+### In the browser
+
+1. The operator adds `webhook` to [`A2A_CHANNELS`](../reference/configuration.md#notifications), the same for the web process and every worker, with `A2A_AUTH_ORIGIN` and the vault keys, and restarts them.
+2. An administrator opens **Administration → Channels → Webhook**, enters the address and the key, and chooses **Save and turn on**. The key is stored encrypted and never shown again.
+3. Choose **Send test**. A "Test notification" appears in your inbox and is posted to the address.
+
+A change counts from the next message on. Only the first one after you set it up can take ten seconds longer. With another address you have to type the key again, so nobody can use a stored key for a server of their own. **Turn off** stops the webhook at once. What still waited is not sent, and counts as not sent. **Forget this webhook** removes the address and the key.
+
+### With environment variables
+
+**While `A2A_NOTIFY_WEBHOOK_URL` is set it wins**, whatever somebody saved in the browser, also when the variables are wrong. The page then only shows the webhook, so an administrator of the console cannot redirect or silence what the operator set up.
+
+Set these in the console's environment and restart:
 
 ```bash
 A2A_NOTIFY_WEBHOOK_URL=https://hooks.example.com/taskbay
@@ -98,10 +113,36 @@ A2A_ALLOWED_AGENT_ORIGINS=https://hooks.example.com
 
 `A2A_NOTIFY_WEBHOOK_ORGANIZATION` is the slug of the one organization whose notifications are sent; it defaults to `local`. Setting `A2A_AUTH_ORIGIN` makes the `link` in each payload absolute; without it the link is a path such as `/approvals/<id>`. If the URL is set and the secret is shorter than 32 characters, the setting is rejected: the error is logged and only in-app notifications work. Every variable is listed in [Configuration](../reference/configuration.md).
 
-4. Sign in as an administrator, open **Administration**, then **Channel**. It shows the webhook state ("Not configured", "On → host", or "Configured for another organization"), delivered, waiting/retrying and gave-up counts, and the last failure. The URL and secret are never shown.
-5. Choose **Send test notification**. A "Test notification" appears in your inbox and is posted to the webhook.
+Then open **Administration → Channels → Webhook** as an administrator. It shows where the webhook goes, without the path, which is often a key of its own, and how many messages were sent, wait or were not sent. Choose **Send test**.
 
-Against a local build with a throwaway receiver on `127.0.0.1`, the channel card's API reports `delivered: 1` and the receiver gets the payload below. Delivery to a local receiver is covered by `npm run test:http` (`verify-notifications-http.mjs`). Slack and other real services are not tested.
+Sending to a receiver on the same computer is covered by `npm run test:http` (`verify-notifications-http.mjs`), for both ways. Slack and other real services are not tested.
+
+## Look after a channel
+
+**Administration → Channels** has one line for each channel that the operator allows, with its state. The page of a channel says what is wrong, and what waits. Only administrators see it. It never shows a stored secret.
+
+| What you read | What it means | What to do |
+| --- | --- | --- |
+| Not set up. / Setup not finished. | Nothing is sent | Follow the page of the channel |
+| Checking… | A worker is trying the settings. Until it has, nothing is sent and presses do not count | Wait a moment |
+| On. | It works. A worker checks it again every 15 minutes | Nothing |
+| On again since … | It did not work, and the last check was fine | Nothing. The next message shows whether it really works |
+| … does not answer. | The platform gives no answer. Messages wait, and Taskbay asks again by itself | Nothing. They are sent when it answers |
+| Stopped. … | Only a repair helps, for example a new token. Messages wait | The sentence says what. Then save the settings, or choose **Check now** |
+| No worker has picked this up. | No worker looked at the channel for a minute after it was due | Start a worker, and set the same `A2A_CHANNELS` for it ([Running and workers](../operations/running-and-workers.md)) |
+| Turning off, updating … cards. | Cards that are out lose their buttons first. This takes ten minutes at most | Wait |
+| No longer allowed on this installation. | The operator took the channel, or its mail server, out of `A2A_CHANNELS`, or the address of the webhook out of `A2A_ALLOWED_AGENT_ORIGINS` | Ask the operator, or turn it off and forget it |
+
+- **Check now** asks a worker to look at once. A channel that works goes on working meanwhile.
+- **Turn off** sends nothing new. **Turn on** uses the stored settings again, and so does saving them.
+- **Forget** is there once the channel is off. It removes the settings, the secrets and everybody's links. People have to link again.
+- **Not sent** lists who did not get what, and why. Nothing on it is tried again. People still see all of it in Taskbay.
+- If somebody else changed the channel while you had its page open, the page says so, and nothing you typed replaces their change.
+- Each change is in the [audit trail](use-the-console.md#audit) with the old and the new value. Of a secret it says only that there is a new one, and of a webhook it names the server without the path.
+
+If the list says that approvals of an agent are announced in Taskbay only, more than 25 people would get each message, and Taskbay sends none of them outside. Choose an approval team with fewer people for that agent.
+
+Secrets are sealed with the vault keys. After a change of the active key, [seal them again](agent-credentials.md#rotate-the-vault-key).
 
 ## The request
 
@@ -171,7 +212,7 @@ The 300-second window is a suggestion; the console does not define one.
 
 - Creating the in-app notification and sending to the webhook are separate loops. A failing or slow webhook never delays or blocks in-app notifications.
 - Notifications are sent one after another, so a receiver that takes long to answer delays the ones behind it. Answer first, then do your work.
-- A failed delivery is retried with exponential backoff, starting at 5 seconds and capped at 10 minutes, and abandoned after 8 attempts. Abandoned deliveries count under "Gave up" and the card shows the last failure message. They are not resent automatically.
+- A failed delivery is retried with exponential backoff, starting at 5 seconds and capped at 10 minutes, and abandoned after 8 attempts. Abandoned deliveries count under "Not sent". They are not resent automatically.
 - When a separate worker is stopped, a request it cuts short goes back into the queue at once and does not count as an attempt. When the web server runs the loops itself (the default), or a process is killed, the request is sent again after up to 30 seconds and the cut-short one counts as an attempt. In both cases your server may see it twice.
 - Delivery is at least once. If your server processed a request but the response was lost, you will see the same `X-Agent-Taskbay-Delivery` again.
 - Order is not guaranteed.
@@ -182,12 +223,13 @@ The 300-second window is a suggestion; the console does not define one.
 
 | Symptom | Cause | Fix |
 | --- | --- | --- |
-| The card says "Not configured" | `A2A_NOTIFY_WEBHOOK_URL` is empty, or was rejected at startup | Set it, and read the console log for the reason |
-| "On" never appears, log shows `A2A_NOTIFY_WEBHOOK_SECRET must be at least 32 characters` | Short or missing secret | Use 32 or more characters |
-| "Configured for another organization" | `A2A_NOTIFY_WEBHOOK_ORGANIZATION` does not match your organization slug | Set the right slug |
-| Log shows "Agent target is not in the configured origin allowlist (A2A_ALLOWED_AGENT_ORIGINS)." or an HTTPS or address error | Webhook origin is not allowed under the same rules as agents | Add the origin to `A2A_ALLOWED_AGENT_ORIGINS`; use HTTPS; allow private networks if the receiver is internal |
-| "Gave up" count grows; last failure is "Webhook responded with 401." | Your receiver rejects the signature | Check you hash the raw body, `timestamp.body`, and the same secret |
-| Last failure is "Webhook request failed." | Network error, timeout (10 s), TLS problem or a redirect | Test the URL from the console host |
+| The channel list does not name the webhook | Neither `A2A_CHANNELS` nor the variables of the webhook are set | Set one of them, and restart |
+| "Environment variables set it up, but they cannot be used." | The secret is shorter than 32 characters, or the URL is not allowed under the same rules as agents. The log says which, for example `A2A_NOTIFY_WEBHOOK_SECRET must be at least 32 characters` | Correct the variables. Add the origin to `A2A_ALLOWED_AGENT_ORIGINS`; use HTTPS; allow private networks if the receiver is internal |
+| "Environment variables set it up for another organization." | `A2A_NOTIFY_WEBHOOK_ORGANIZATION` does not match your organization slug | Set the right slug |
+| "This server may not send there." when you save | The same rules for an address that was typed in the browser | Ask the operator to add the origin to `A2A_ALLOWED_AGENT_ORIGINS`; use HTTPS |
+| "It is set by environment variables on the server." from the API | The variables win | Change them, or remove them to use the browser |
+| "Stopped. The stored secret cannot be opened." | The vault key that sealed it is missing | Put the key back into `A2A_VAULT_KEYS`, or type the webhook's key again |
+| The "Not sent" count grows | The receiver cannot be reached, does not answer within 10 seconds, redirects, or answers with another status than 2xx, often because it rejects the signature | Look into the log of the receiver. Check that it hashes the raw body, `timestamp.body`, with the same key, and test the URL from the host of the worker |
 | Receiver gets duplicates | At-least-once delivery | Deduplicate on `X-Agent-Taskbay-Delivery` |
 | Nobody receives a notification in the app | The person cannot read that agent, or they caused the event themselves | Check grants |
 | Only some reviewers were told about an approval | The agent has an approval team, which is told first | Wait for the time above, or change the team on the agent's page |
@@ -198,7 +240,7 @@ The 300-second window is a suggestion; the console does not define one.
 
 - One webhook for one organization, without choices per person. Mobile push does not exist.
 - The webhook carries titles and names, not content. A receiver that needs more must call back into the console.
-- The signature scheme has one version (`v1`). Rotating the secret means changing the environment variable and restarting; deliveries signed with the old secret that are still queued are signed at send time, so they use the new one.
+- The signature scheme has one version (`v1`). There is one key at a time. What is still queued when you change it is signed when it is sent, so it uses the new one.
 - While an approval is waiting for a decision, the owner of its task is not told that the task needs input, even if the approval is assigned to someone else. Both are in the inbox.
 - Payload fields may be added in a minor release. Existing fields follow semantic versioning.
 

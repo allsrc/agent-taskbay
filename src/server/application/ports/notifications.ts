@@ -40,7 +40,8 @@ export interface FanoutPorts {
   /** The administrators who can sign in, ordered by ID. */
   administrators(organizationId: string): Promise<string[]>;
   displayName(organizationId: string, membershipId: string): Promise<string>;
-  organizationSlug(organizationId: string): Promise<string | undefined>;
+  /** Whether this organization's notifications go to a webhook as well, by the settings of now. */
+  hasWebhook(organizationId: string): Promise<boolean>;
   freshen(organizationId: string, notificationId: string): Promise<void>;
 }
 
@@ -52,8 +53,6 @@ export interface FanoutUnitOfWork {
 /** An external channel. Delivery is at least once; receivers deduplicate on the notification ID. */
 export interface NotificationChannel {
   readonly name: string;
-  /** True when this organization's notifications go through the channel. */
-  enabledFor(organizationId: string, organizationSlug: string): boolean;
   send(delivery: { notification: NotificationRecord; organizationSlug: string; recipients: string[]; signal: AbortSignal }): Promise<void>;
 }
 
@@ -65,6 +64,8 @@ export interface DeliveryQueue extends OutboxRepository {
 export interface DeliveryPorts {
   notifications: NotificationRepository;
   outbox: DeliveryQueue;
+  /** Where this organization's notifications go, by the settings of now. Undefined when that was turned off since the message was queued. */
+  webhook(organizationId: string): Promise<NotificationChannel | undefined>;
   organizationSlug(organizationId: string): Promise<string | undefined>;
 }
 export interface DeliveryUnitOfWork { run<T>(work: (ports: DeliveryPorts) => Promise<T>): Promise<T>; }

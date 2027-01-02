@@ -25,7 +25,7 @@ The data layer is already organization-scoped. Every stored row carries an organ
 What is not built is everything a shared deployment needs around that:
 
 - Sign-in that resolves the organization from the request (for example from the host name), instead of from one configured slug.
-- Per-organization settings that are deployment-wide today: the outbound origin allowlist (`A2A_ALLOWED_AGENT_ORIGINS`), the notification webhook (`A2A_NOTIFY_WEBHOOK_*`), the seeded agents (`A2A_REGISTERED_AGENTS`) and the vault key ring.
+- Per-organization settings that are deployment-wide today: the outbound origin allowlist (`A2A_ALLOWED_AGENT_ORIGINS`), the notification webhook if it is set with variables (`A2A_NOTIFY_WEBHOOK_*`), the seeded agents (`A2A_REGISTERED_AGENTS`) and the vault key ring.
 - Per-organization rate limits, and a way to create an organization other than `npm run auth:provision`.
 - Isolation tests that run with many organizations at once.
 

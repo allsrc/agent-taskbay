@@ -154,8 +154,14 @@ When a limit is hit the route answers `429`, and `Retry-After` says how many sec
 | `PUT /api/escalation-policies` | administer | Console | Set an escalation target |
 | `GET /api/notifications` | read | Integration | The caller's in-app notifications |
 | `POST /api/notifications/read` | read | Console | Mark notifications read |
-| `GET /api/notifications/channel` | administer | Console | Webhook channel status |
+| `GET /api/notifications/channel` | administer | Console | Webhook status |
 | `POST /api/notifications/test` | administer | Console | Queue a test notification |
+| `GET /api/channels` | administer | Console | States, settings and numbers of the channels |
+| `PUT /api/channels/{kind}` | administer | Console | Save the settings of a channel |
+| `DELETE /api/channels/{kind}` | administer | Console | Forget a channel that is off |
+| `POST /api/channels/{kind}/check` | administer | Console | Check a channel now, or turn it on |
+| `POST /api/channels/{kind}/off` | administer | Console | Turn a channel off |
+| `GET /api/channels/{kind}/not-sent` | administer | Console | Messages that were given up |
 | `GET /api/audit` | read | Integration | Audit trail |
 | `GET /api/audit/export` | administer | Integration | One CSV page of the audit trail |
 | `GET /api/admin/security` | administer | Console | Teams, grants, credential metadata |
@@ -755,11 +761,57 @@ different decision is `409`. An outcome that needs a rationale and has none is `
 
 ### `GET /api/notifications/channel`
 
-`administer`. Webhook status: `{ configured, enabledForOrganization, host, counts: { pending, processing, delivered, failed }, lastFailure: { at, message } | null }`. Finished deliveries are kept for a limited time, so `delivered` covers the last 7 days and `failed` the last 30. Observed with no webhook set: `configured: false`.
+`administer`. Webhook status, whether it was set up with environment variables or in the browser: `{ configured, enabledForOrganization, host, counts: { pending, processing, delivered, failed }, lastFailure: { at, message } | null }`. Finished deliveries are kept for a limited time, so `delivered` covers the last 7 days and `failed` the last 30. Observed with no webhook set: `configured: false`.
 
 ### `POST /api/notifications/test`
 
 `administer`. Queues a `test` notification through the real pipeline, including the webhook. `202 { "queued": true }`.
+
+### `GET /api/channels`
+
+`administer`. `{ "channels": [ … ], "anyAllowed", "unattended", "largeAudiences": [ { agentId, name, people } ] }`. `channels` always has one entry each for `slack`, `teams`, `email` and `webhook`, also for a kind that the operator does not allow:
+`{ kind, id, allowed, state, source, config, receivesAt, hasSecret, problem, savedAt, stateSince, heardAt, checkedAt, connection, linked, waiting, notSent, openCards, version, emailHosts }`.
+
+- `state` is one of the [states of a channel](data-model.md#channels), or `not_set_up`. `problem` is a short code.
+- `config` is what an administrator typed and what the check found. **A secret is never in an answer.** `hasSecret` says that every secret these settings need is stored.
+- `source` is `environment` for a webhook that is set up with variables. Then `config` holds only its `host`, and no change is possible (`409`).
+- `receivesAt` is the address that Slack or Azure has to call, where one of them does.
+- `version` rises with each change. Send it back with the next one.
+- `unattended` lists kinds with work that no worker has picked up for a minute. `largeAudiences` lists agents whose approvals are announced in Taskbay only, because more than 25 people would get each message.
+
+### `PUT /api/channels/{kind}`
+
+`administer`. Body `{ "config": { … }, "secret": { … }, "version": <number or null> }`; `version` is `null` for a channel that was never saved. An empty or missing secret keeps the stored one. Answers like `GET /api/channels`, with the state after the change, and so do the next three.
+
+| Kind | `config` | `secret` |
+| --- | --- | --- |
+| `webhook` | `url` | `key` |
+| `slack` | `publicOrigin` (optional), `receive` (`address` or `connection`) | `botToken`, `signingSecret`, `appToken` (only for `connection`) |
+| `email` | `host` (one of `emailHosts`), `port` (465 or 587), `user` (optional), `from`, `fromName`, `domains` | `password` (only with `user`) |
+
+A webhook is on at once. Every other channel is `checking` until a worker has tried the settings. As long as a secret was never entered it stays `off`, so that the address for Slack is known before the app exists.
+
+| Status | When |
+| --- | --- |
+| `400` | A field is wrong or missing. The message names it and never repeats what was sent. Also when `url`, or `host`, `port` or `user` changed and the secret was not sent again: a stored secret is never used for another place |
+| `404` | There is no such kind |
+| `409` | Somebody else changed the channel since `version`, it is still being turned off, the operator does not allow it, or environment variables set it |
+
+### `POST /api/channels/{kind}/check`
+
+`administer`. Asks a worker to check the channel at once. One that is off is turned on again. `409` if a secret is missing or cannot be opened.
+
+### `POST /api/channels/{kind}/off`
+
+`administer`. A webhook is `off` at once. Every other channel is `closing` until the cards that are out have lost their buttons, ten minutes at most. Turning off what is off changes nothing.
+
+### `DELETE /api/channels/{kind}`
+
+`administer`. Removes the settings, the secrets and all links. `409 Turn it off first.` unless the channel is off.
+
+### `GET /api/channels/{kind}/not-sent`
+
+`administer`. `{ "items": [ { id, person, what, errorCode, at } ] }`, the newest 50 messages that were given up. `404` for `webhook`, which writes to a program; `GET /api/notifications/channel` has its numbers.
 
 ## Audit
 

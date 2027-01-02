@@ -291,7 +291,7 @@ A2A_REQUIRE_SIGNED_CARDS=true
 ```
 
 - `A2A_VAULT_KEYS` maps key IDs (1 to 64 letters, digits, `_` or `-`) to 64-hex-character keys; required to store or use any credential ([agent credentials and card trust](../reference/configuration.md#agent-credentials-and-card-trust)).
-- `A2A_VAULT_ACTIVE_KEY` is the key used for new and re-encrypted credentials. Keep retired keys in the ring until every binding is re-encrypted.
+- `A2A_VAULT_ACTIVE_KEY` is the key used for new and re-encrypted credentials. Keep retired keys in the ring until `npm run security:credentials -- --action reencrypt-all` says that none is needed any more.
 - `A2A_TRUSTED_CARD_KEYS` is optional. It pins public keys per Agent Card origin; an expired pin is ignored, and keys advertised inside a card are never fetched.
 - `A2A_REQUIRE_SIGNED_CARDS=true` is optional. It refuses any agent whose card does not verify against a pin. Without it, unsigned cards are accepted, but signed cards that fail or have no pin are still refused.
 
@@ -358,8 +358,8 @@ A2A_PUSH_CALLBACK_ORIGIN=http://127.0.0.1:3002
 A2A_PUSH_ALLOW_LOOPBACK_HTTP=true
 ```
 
-**Check the webhook.** Sign in as an administrator, open **Administration → Channel** and choose **Send test notification**. The card shows "On" with the
-webhook host and a delivered count; `GET /api/notifications/channel` returns `"configured":true` and `"enabledForOrganization":true`. How to verify the signature on the
+**Check the webhook.** Sign in as an administrator, open **Administration → Channels → Webhook** and choose **Send test**. The page shows "On" with the
+host of the webhook and how many messages were sent; `GET /api/notifications/channel` returns `"configured":true` and `"enabledForOrganization":true`. How to verify the signature on the
 receiving side is in [Notifications](notifications.md#verify-the-signature).
 
 **Check push.** Send an unauthenticated request to a made-up registration ID:
@@ -445,7 +445,7 @@ Taskbay has no command that checks the whole environment at once. Each component
 | `A2A_PUSH_CALLBACK_ORIGIN requires an HTTPS origin (or explicitly enabled loopback HTTP).` | The callback has a path, credentials, a query, or plain HTTP. | Use `https://host` with no path. |
 | Agents get `503 Push delivery is not configured.` | Push is set on the worker but not on the web process. | Give web the same push variables and restart it. |
 | Log shows `A2A_NOTIFY_WEBHOOK_SECRET must be at least 32 characters when A2A_NOTIFY_WEBHOOK_URL is set.` | Short or missing secret. In-app notifications still work. | Use 32 or more characters. |
-| The channel card says "Configured for another organization" | `A2A_NOTIFY_WEBHOOK_ORGANIZATION` is not your slug. | Set it to `A2A_AUTH_ORGANIZATION_SLUG`. |
+| The page of the webhook says "Environment variables set it up for another organization." | `A2A_NOTIFY_WEBHOOK_ORGANIZATION` is not your slug. | Set it to `A2A_AUTH_ORGANIZATION_SLUG`. |
 | `404 The AG-UI adapter is not enabled.` | `A2A_AGUI_ENABLED` is not exactly `true`. | Set `true` and restart. |
 | `agent-taskbay: Agent Taskbay is already running for <dir> (pid ..., ...)` | A second launcher on the same data directory. | Stop the first, or pass `--data-dir`. |
 | `agent-taskbay: Local mode signs everyone in as an administrator, so it cannot listen on <host>. ...` | `--host` is not a loopback address and OIDC is not configured. | Use `127.0.0.1`, or configure OIDC. |
