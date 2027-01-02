@@ -147,7 +147,7 @@ export class DecisionService {
       if (finishedTask(task)) throw new DecisionError("The task is already finished.", 409);
       // The form gives the values their names. A reviewer reads those, so nobody may bring names of their own.
       if (action.kind === "send_data" && !(await ports.decisions.askedForms(task)).some((form) => sameForm(action, { ...action, form })))
-        throw new DecisionError("This form is not one that the agent sent in this task. Use the agent's own form, or propose a text.", 400);
+        throw new DecisionError("The agent did not ask to fill in this form on this task. Use one that it asked for, or propose a text.", 400);
       if (input.assignedMembershipId) {
         const [assignee] = await ports.operators(task.organizationId, { agentId: task.agentId, skillId: task.skillId ?? null }, [input.assignedMembershipId]);
         if (!assignee) throw new DecisionError("The assignee cannot operate this agent.", 422);

@@ -48,13 +48,13 @@ export function FormFields({ form, values, errors, disabled, onChange }: {
         return (
           <div key={field.key} className="flex flex-col gap-1">
             {field.type === "boolean" ? (
-              <label htmlFor={id} className="flex items-center gap-2 text-sm">
+              <label htmlFor={id} className="own-box flex items-center gap-2 text-sm">
                 <input id={id} type="checkbox" className="size-4 accent-brand" checked={values[field.key] === true} disabled={disabled}
                   onChange={(event) => onChange(field.key, event.target.checked)} />
                 <bdi>{field.label}</bdi>
               </label>
             ) : (
-              <label htmlFor={id} className="text-sm font-medium"><bdi>{field.label}</bdi>{field.required && <span aria-hidden className="text-brand-text"> *</span>}</label>
+              <label htmlFor={id} className="own-box text-sm font-medium"><bdi>{field.label}</bdi>{field.required && <span aria-hidden className="text-brand-text"> *</span>}</label>
             )}
             {field.type !== "boolean" && <FieldInput id={id} field={field} value={values[field.key]} disabled={disabled} invalid={!!error} onChange={(value) => onChange(field.key, value)} />}
             {field.description && <TheirText id={`${id}-hint`} className="text-muted-foreground text-xs">{field.description}</TheirText>}

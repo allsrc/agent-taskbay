@@ -56,7 +56,7 @@ export function ResponsiveDialog({
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className={cn("flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-md", className)} initialFocus={initialFocus}>
           <DialogHeader className="shrink-0">
-            <DialogTitle className="pr-6 leading-snug break-words">{title}</DialogTitle>
+            <DialogTitle className="own-box pr-6 leading-snug break-words">{title}</DialogTitle>
             {description && <DialogDescription>{description}</DialogDescription>}
           </DialogHeader>
           {/* It scrolls on its own, so that the title and the buttons stay in a low window. The padding leaves room for a focus ring. */}
@@ -71,7 +71,7 @@ export function ResponsiveDialog({
     <Drawer open={open} onOpenChange={onOpenChange} showSwipeHandle>
       <DrawerContent className={className} initialFocus={initialFocus}>
         <DrawerHeader>
-          <DrawerTitle>{title}</DrawerTitle>
+          <DrawerTitle className="own-box break-words">{title}</DrawerTitle>
           {description && <DrawerDescription>{description}</DrawerDescription>}
         </DrawerHeader>
         {children && <div className={cn(BODY, "flex-1 pt-2 pb-4")}>{children}</div>}

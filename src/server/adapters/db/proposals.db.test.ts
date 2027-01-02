@@ -17,7 +17,7 @@ onEachDatabase("a text or a form that a person proposes", (open) => {
 
   const deletes = (names: string[], title = "Delete"): Record<string, JsonValue> => ({ title: "Clean up", schema: { type: "object", required: ["scope"], properties: { scope: { type: "string", title, enum: ["nothing", "everything"], enumNames: names } } } });
   const filled = (form: Record<string, JsonValue>, scope = "everything"): ProposedAction => ({ kind: "send_data", form, values: { scope } });
-  const FORM = "This form is not one that the agent sent in this task. Use the agent's own form, or propose a text.";
+  const FORM = "The agent did not ask to fill in this form on this task. Use one that it asked for, or propose a text.";
 
   it("cannot bring names of its own for the values, so that a reviewer reads the opposite of what is sent", async () => {
     const form = deletes(["Nothing", "Everything"]), turned = deletes(["Everything", "Nothing"]);

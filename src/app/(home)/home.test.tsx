@@ -277,6 +277,9 @@ describe("the approval page", () => {
       expect(document.body.textContent, "no promise beside it").not.toMatch(/sent to the agent once|Approving sends|Approve and send/);
       expect(button("Approve anyway")).toBeDefined();
       await press("Cancel");
+      approval = asks("Delete the PRODUCTION database?", { other: true }); approval.request.status = "changes_requested"; approval.viewer.mayDecide = false;
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(asked(), "nobody can approve it as it is").toBe("The agent asks nowDelete the PRODUCTION database?The proposal was not written for this question.");
       approval = asks(null, { waiting: false });
       await act(async () => { window.dispatchEvent(new Event("focus")); });
       expect(asked()).toBeUndefined();

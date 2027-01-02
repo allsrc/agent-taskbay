@@ -12,8 +12,8 @@ export function ValueList({ rows, className }: { rows: readonly ValueRow[]; clas
     <dl className={cn("grid gap-x-3", className)}>
       {rows.map(({ key, label, value }) => (
         <div key={key} className="contents">
-          <dt className="text-muted-foreground min-w-0 break-words"><Words of={label} below /></dt>
-          <dd className="min-w-0 font-medium break-words whitespace-pre-wrap"><Words of={value} /></dd>
+          <dt className="own-box text-muted-foreground min-w-0 break-words"><Words of={label} below /></dt>
+          <dd className="own-box min-w-0 font-medium break-words whitespace-pre-wrap"><Words of={value} /></dd>
         </div>
       ))}
     </dl>

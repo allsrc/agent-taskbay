@@ -121,7 +121,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
       eyebrow={<span ref={status} tabIndex={-1} className="focus-visible:ring-ring/50 flex w-fit flex-wrap items-center gap-2 rounded-full outline-none focus-visible:ring-3"><DecisionStatusChip status={request.status} /><RiskChip risk={request.risk} /></span>}
       description={
         <span className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
-          <span><bdi>{request.agentName ?? "Agent"}</bdi></span>
+          <span className="own-box"><bdi>{request.agentName ?? "Agent"}</bdi></span>
           <span>Requested by {request.requesterUserId ? <bdi>{person(request.requesterUserId)}</bdi> : "the agent"}, {formatDateTime(request.createdAt)}</span>
           {(live || expired) && <span className={cn(expired && "text-danger")}>{expiryLabel(request.expiresAt)}</span>}
           <Link href={`/tasks/${request.taskId}`} className="text-brand-text underline underline-offset-2">View task{request.taskState ? ` (${stateLabel(request.taskState).toLowerCase()})` : ""}</Link>
@@ -136,7 +136,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
       <div className="grid gap-4 2xl:grid-cols-3 2xl:items-start">
         <div className="space-y-4 2xl:col-span-2">
         <InfoCard label={`Proposed action · revision ${current.number}`}>
-          <AgentQuestion question={question} mayEdit={mayDecide && viewer.mayEdit && allowed("edit")} className="mb-4" />
+          <AgentQuestion question={question} pending={request.status === "pending"} mayEdit={mayDecide && viewer.mayEdit && allowed("edit")} className="mb-4" />
           <p className="text-muted-foreground mb-2 text-xs">{actionLabel(current.action)}</p>
           <ProposedActionView action={current.action} />
           <ActionInOrder action={current.action} request={request} question={question} />

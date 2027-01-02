@@ -42,6 +42,13 @@ function strays() {
   for (const field of document.querySelectorAll<HTMLInputElement>("input, textarea")) if (/[\u0590-\u05FF]/.test(field.value) && field.dir !== "auto") found.push(field.value);
   return found;
 }
+/** The texts of the agent and of whoever proposes, which marks that pile up could carry over what stands around them: nothing holds them in a box of their own. In the note such marks are named. */
+function loose() {
+  const found: string[] = [], walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node; node = walker.nextNode())
+    if (/[\u0590-\u05FF]/.test(node.textContent!) && !/\((bob|cy|me)\)/.test(node.textContent!) && !node.parentElement!.closest(".own-box, .truncate, select, textarea, bdo")) found.push(node.textContent!);
+  return found;
+}
 const shows = (...places: string[]) => { const all = [document.body.textContent!, ...[...document.querySelectorAll<HTMLInputElement>("input, textarea")].map((field) => field.value)].join("\n"); return places.filter((place) => !all.includes(he(place))); };
 const render = (children: ReactNode) => act(async () => root.render(<Suspense>{children}</Suspense>));
 const press = (label: string) => act(async () => [...document.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === label)!.click());
@@ -58,20 +65,20 @@ const detail = (action: ProposedAction): DecisionDetail => ({
   decisions: [{ id: "d", requestId: "ap", revisionId: "r1", revisionDigest: "d".repeat(64), outcome: "delegate", rationale: he("reason"), reviewerUserId: "bob", reviewerMembershipId: "m-bob", delegateMembershipId: "m-cy", createdAt: "2026-01-01T00:00:00Z", selfReview: false }],
   executions: [], people: { bob: he("bob"), "m-cy": he("cy") }, viewer: { userId: "ada", membershipId: "m-ada", role: "admin", ...may }, origin: { startedByUserId: "bob", outside: false }, question: { mark: "m", waiting: true, text: he("question"), other: true } });
 
-describe("a text of an agent or a person never takes its direction from the page", () => {
+describe("a text of an agent or a person never takes its direction from the page, and stays in its own box", () => {
   it.each(["send_message", "send_data"] as const)("where somebody decides about a %s: on the page, in the editor and in the confirmation", async (kind) => {
     approval = detail(kind === "send_message" ? { kind, text: he("text"), data: { note: he("data") } } : { kind, form, values: { scope: he("value"), note: he("words") } });
     const params = Promise.resolve({ decisionId: "ap" }); await act(async () => { await params; });
     await render(<ApprovalPage params={params} />);
     const action = kind === "send_message" ? ["text", "data"] : ["form", "field", "name", "value", "note", "words", "box"];
     expect(shows("title", "summary", "question", "agent", "bob", "cy", "reason", ...(kind === "send_message" ? ["earlier"] : []), ...action)).toEqual([]);
-    expect(strays()).toEqual([]);
+    expect(strays()).toEqual([]); expect(loose()).toEqual([]);
     await press("Edit…");
-    expect(shows(...(kind === "send_message" ? ["text"] : ["about the field", "words"]))).toEqual([]); expect(strays()).toEqual([]);
+    expect(shows(...(kind === "send_message" ? ["text"] : ["about the field", "words"]))).toEqual([]); expect(strays()).toEqual([]); expect(loose()).toEqual([]);
     await press("Cancel edit"); await press("Delegate…");
     expect(strays()).toEqual([]);
     await press("Cancel"); await press("Approve…");
-    expect(document.querySelector("[role=dialog]")!.textContent).toContain(he("title")); expect(strays()).toEqual([]);
+    expect(document.querySelector("[role=dialog]")!.textContent).toContain(he("title")); expect(strays()).toEqual([]); expect(loose()).toEqual([]);
   });
 
   it("in the dialog that asks for an approval", async () => {
