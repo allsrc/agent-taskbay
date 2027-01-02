@@ -29,9 +29,9 @@ export function LinkedAccounts({ links, person }: { links: SecurityView["links"]
       {dialog}
       <ul className="min-w-0 space-y-1">
         {links.map((link) => (
-          <li key={link.id} className="flex flex-wrap items-center gap-x-2">
+          <li key={link.id} className="flex flex-wrap items-center gap-x-4">
             <span className="min-w-0 break-words">{NAME[link.channel]}: <bdi>{link.label}</bdi></span>
-            <Button variant="ghost" size="xs" disabled={busy} aria-label={`Remove the link of ${person} to ${NAME[link.channel]}`} onClick={() => void remove(link)}>Remove</Button>
+            <Button variant="ghost" size="xs" className="-ml-2" disabled={busy} aria-label={`Remove the link of ${person} to ${NAME[link.channel]}`} onClick={() => void remove(link)}>Remove</Button>
           </li>
         ))}
       </ul>

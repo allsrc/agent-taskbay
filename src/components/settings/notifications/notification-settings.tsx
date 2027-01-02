@@ -17,7 +17,7 @@ export function NotificationSettings() {
   if (!view.anyAllowed) return null;
   const linked = view.channels.some(({ accountId }) => accountId);
   return (
-    <Panel title="Notifications" description="These choices do not change what you see in Taskbay." className="mb-4">
+    <Panel title="Notifications" description="Get them in other places too. These choices do not change what you see in Taskbay." className="mb-8">
       {view.channels.length === 0 ? (
         <p className="text-sm text-muted-foreground">No other channel is connected. {admin ? <Link href={"/admin/channels" as Route} className="text-foreground underline underline-offset-4">Add one</Link> : "An administrator can add one."}</p>
       ) : (

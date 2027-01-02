@@ -40,8 +40,8 @@ export class MyChannels {
     if (!anyAllowed) return { anyAllowed, channels: [], quietHours: null };
     return this.work.run(async (ports) => {
       const { organizationId, membershipId } = await present(ports, actor), now = this.clock.now();
-      const mine = await ports.channels.accountsOf(organizationId, [membershipId]), channels: MyChannelView[] = [];
-      for (const channel of (await ports.channels.list(organizationId)).filter(isPersonal)) {
+      const mine = await ports.channels.accountsOf(organizationId, [membershipId]), stored = (await ports.channels.list(organizationId)).filter(isPersonal), channels: MyChannelView[] = [];
+      for (const channel of PERSONAL.flatMap((kind) => stored.filter((each) => each.kind === kind))) {
         const own = mine.filter((account) => account.channelId === channel.id), link = own.find(({ state }) => state === "linked");
         // A link can be looked at and removed for as long as it is there.
         if (!link && !this.isOpen(channel)) continue;

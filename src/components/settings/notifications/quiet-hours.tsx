@@ -27,7 +27,7 @@ export function QuietHoursRow({ quietHours, change }: { quietHours: QuietHours |
   return (
     <section aria-label="Quiet hours" className="grid gap-3 py-5 first:pt-0 last:pb-0 sm:grid-cols-[8rem_1fr]">
       <h3 className="text-sm font-medium">Quiet hours</h3>
-      <div className="min-w-0 space-y-3">
+      <div className="grid min-w-0 gap-3">
         <label className="flex cursor-pointer items-start gap-3">
           <Switch checked={quietHours !== null} disabled={busy} onCheckedChange={(on) => void save(on ? night() : null, on ? "Quiet hours are on." : "Quiet hours are off.")} aria-label="Quiet hours" className="mt-0.5" />
           <span className="min-w-0 text-sm text-muted-foreground">New messages wait until the end. An approval that expires meanwhile is only in Taskbay.</span>
@@ -35,7 +35,8 @@ export function QuietHoursRow({ quietHours, change }: { quietHours: QuietHours |
         {/* With what was saved as its key, the form starts over after each save. */}
         {quietHours && <Times key={JSON.stringify(quietHours)} saved={quietHours} busy={busy} save={(next) => void save(next, "Saved.")} />}
         {refused && <p role="alert" className="text-sm break-words text-danger">{refused}</p>}
-        <p role="status" className="text-sm text-muted-foreground empty:hidden">{done}</p>
+        {/* It shows by itself, and is said for those who do not see it. */}
+        <p role="status" className="sr-only">{done}</p>
       </div>
     </section>
   );
@@ -47,8 +48,8 @@ function Times({ saved, busy, save }: { saved: QuietHours; busy: boolean; save(n
   const submit = (event: FormEvent) => { event.preventDefault(); save(next); };
   return (
     <form className="flex flex-wrap items-end gap-3" onSubmit={submit}>
-      <div className="space-y-1.5"><Label htmlFor="quiet-from" className="font-normal">From</Label><Input id="quiet-from" type="time" required value={next.from} onChange={(event) => setNext({ ...next, from: event.target.value })} className="w-28" /></div>
-      <div className="space-y-1.5"><Label htmlFor="quiet-to" className="font-normal">To</Label><Input id="quiet-to" type="time" required value={next.to} onChange={(event) => setNext({ ...next, to: event.target.value })} className="w-28" /></div>
+      <div className="space-y-1.5"><Label htmlFor="quiet-from" className="font-normal">From</Label><Input id="quiet-from" type="time" required value={next.from} onChange={(event) => setNext({ ...next, from: event.target.value })} className="w-36" /></div>
+      <div className="space-y-1.5"><Label htmlFor="quiet-to" className="font-normal">To</Label><Input id="quiet-to" type="time" required value={next.to} onChange={(event) => setNext({ ...next, to: event.target.value })} className="w-36" /></div>
       <div className="w-56 max-w-full space-y-1.5">
         <Label htmlFor="quiet-zone" className="font-normal">Time zone</Label>
         <NativeSelect id="quiet-zone" value={next.timeZone} onChange={(event) => setNext({ ...next, timeZone: event.target.value })}>

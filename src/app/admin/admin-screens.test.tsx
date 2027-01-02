@@ -97,6 +97,36 @@ describe("Admin forms send what was filled in", () => {
   });
 });
 
+describe("Accounts that people linked", () => {
+  const links: SecurityView["links"] = [{ id: "s1", membershipId: "bo", channel: "slack", label: "Bo J." }, { id: "e1", membershipId: "bo", channel: "email", label: "bo@example.com" }];
+  it("are listed for each person, and nothing stands there for somebody without one", async () => {
+    view.links = links;
+    await show(<PeoplePage />);
+    const rows = [...container.querySelectorAll("ul[aria-label=People] > li")].map((row) => row.textContent);
+    expect(rows[1]).toContain("LinkedSlack: Bo J.RemoveEmail: bo@example.comRemove"); expect(rows[0]).not.toContain("Linked");
+  });
+  it("can be removed by an administrator, once they said yes", async () => {
+    view.links = links;
+    await show(<PeoplePage />);
+    const calls = () => vi.mocked(fetch).mock.calls.filter(([, init]) => init?.method === "DELETE").map(([url]) => url);
+    await press("Remove the link of Bo to Slack");
+    expect(document.body.textContent).toContain("They get nothing more there, and can link it again themselves."); expect(calls()).toEqual([]);
+    vi.mocked(fetch).mockImplementationOnce(async () => { view.links = [links[1]!]; return Response.json({}); });
+    await press("Remove");
+    expect(calls()).toEqual(["/api/notifications/links/s1"]); expect(listed("People")).not.toContain("Slack");
+    await press("Remove the link of Bo to Email");
+    vi.mocked(fetch).mockImplementationOnce(async () => Response.json({ error: { message: "This link does not exist any more. Start again." } }, { status: 404 }));
+    await press("Remove");
+    expect(alert()).toBe("This link does not exist any more. Start again.");
+  });
+  it("go with a person who is deactivated, and the question says so", async () => {
+    view.links = links;
+    await show(<PeoplePage />);
+    await press("Deactivate Bo");
+    expect(document.body.textContent).toContain("They are signed out now and can't sign in. Their linked accounts are removed. Their tasks and audit history stay.");
+  });
+});
+
 describe("Admin shows what is really in effect", () => {
   it("lists the grants of a disabled team as paused, not as active", async () => {
     await show(<AgentAccessPage />);
