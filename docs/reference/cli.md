@@ -222,7 +222,7 @@ administrator first.`) or when the person's account is disabled on the server. T
 
 ## `npm run security:credentials`
 
-Stores, revokes or re-encrypts the credential Agent Taskbay uses to call one agent. Secrets are read from standard input and are never printed.
+Stores, revokes or re-encrypts the credential Agent Taskbay uses to call one agent, or seals every stored secret again after a change of the vault key. Secrets are read from standard input and are never printed.
 
 ```bash
 npm run security:credentials -- --organization acme --agent 3f0c8f0e-0000-4000-8000-000000000000 --action store < binding.json
@@ -230,9 +230,9 @@ npm run security:credentials -- --organization acme --agent 3f0c8f0e-0000-4000-8
 
 | Flag | Meaning |
 | --- | --- |
-| `--organization <slug>` | Required. Organization slug. |
-| `--agent <uuid>` | Required. Local agent ID (shown in the catalog and returned by `GET /api/agents`). The agent must exist and be enabled. |
-| `--action <store\|revoke\|reencrypt>` | Default `store`. `store` reads a binding from stdin (at most 256,000 bytes); `revoke` disables the binding; `reencrypt` decrypts and stores it again with the active key. |
+| `--organization <slug>` | Required, except with `reencrypt-all`, which takes none. Organization slug. |
+| `--agent <uuid>` | Required, except with `reencrypt-all`, which takes none. Local agent ID (shown in the catalog and returned by `GET /api/agents`). The agent must exist and be enabled. |
+| `--action <store\|revoke\|reencrypt\|reencrypt-all>` | Default `store`. `store` reads a binding from stdin (at most 256,000 bytes); `revoke` disables the binding; `reencrypt` decrypts and stores it again with the active key. `reencrypt-all` does that for every agent credential and every secret of a [channel](../guides/notifications.md#look-after-a-channel), in all organizations, and can be repeated. |
 | `--offline-pglite` | Required with PGlite; stop the web server first. |
 
 The `store` binding is JSON of this shape (one of four credential types):
@@ -248,7 +248,10 @@ The `store` binding is JSON of this shape (one of four credential types):
 `oauthClient` (`issuer`, `tokenEndpoint`, `clientId`, `clientSecret`, optional `scope`; client-credentials grant) or `mtls` (`cert`, `key`, optional
 `ca`). Secrets must be 8 to 100,000 characters. Details: [Agent credentials](../guides/agent-credentials.md).
 
-Every failure prints the same line, `Credential update failed. Check the organization/agent, vault key configuration and stdin binding format. No secret values are printed.`,
+`reencrypt-all` prints how many secrets it sealed again, and `No secret needs an older key any more.` when the older keys can be removed. If it could not open some of them, it names the agents and channels, leaves those as they
+are and exits 1: add their key to `A2A_VAULT_KEYS` and run it again. See [Rotate the vault key](../guides/agent-credentials.md#rotate-the-vault-key).
+
+Every other failure prints the same line, `Credential update failed. Check the organization/agent, vault key configuration and stdin binding format. No secret values are printed.`,
 and exits 1, so check the usual causes in that order: pending migrations, unknown organization or agent, vault variables, JSON shape. Success prints
 `Agent credential binding updated.`
 

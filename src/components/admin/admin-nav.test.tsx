@@ -16,6 +16,6 @@ describe("Admin navigation", () => {
   });
   it("marks the entry of the page, also on a page below it, and the overview only on its own address", () => {
     const active = (path: string) => activeAdminLink(path)?.label;
-    expect(["/admin", "/admin/people", "/admin/channels/webhook", "/admin/peoples", "/admin/unknown"].map(active)).toEqual(["Overview", "People", "Channel", undefined, undefined]);
+    expect(["/admin", "/admin/people", "/admin/channels/webhook", "/admin/peoples", "/admin/unknown"].map(active)).toEqual(["Overview", "People", "Channels", undefined, undefined]);
   });
 });

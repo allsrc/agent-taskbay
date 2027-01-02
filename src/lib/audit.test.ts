@@ -72,9 +72,14 @@ describe("audit descriptions", () => {
     expect(say("escalation.policy_saved", { enabled: true, targetMembershipId: "m-cy" }, { agentId: null })).toBe("Alice set overdue tasks of all agents to go to Cy");
     expect(say("escalation.policy_saved", { enabled: false, targetMembershipId: "m-cy" })).toBe("Alice turned off the escalation rule for overdue tasks of Deployer");
   });
+  it("lists what changed in the settings of a channel, and of a secret only that it is new", () => {
+    expect(describeAs({ kind: "channel.saved", data: { channel: "email", changes: { host: { from: "smtp.example.com", to: "smtp.example.net" }, user: { from: null, to: "taskbay" }, domains: { from: ["a.test"], to: ["a.test", "b.test"] } }, secrets: ["password"] } }).facts)
+      .toEqual([["Mail server", "smtp.example.net (was smtp.example.com)"], ["User name", "taskbay (was none)"], ["Allowed domains", "a.test, b.test (was a.test)"], ["New secret", "Password"]]);
+  });
   it("words what happened to the channels, and how much of an agent may be shown there", () => {
     const you = { actorUserId: "u-bob" }, slack = { channel: "slack" };
     expect(say("channel.saved", slack)).toBe("Alice saved the settings of Slack");
+    expect([say("channel.saved", { ...slack, turnedOn: true }), say("channel.saved", { ...slack, turnedOn: true, secrets: ["botToken"] })]).toEqual(["Alice turned on Slack", "Alice saved the settings of Slack"]);
     expect(say("channel.broken", { ...slack, problem: "token_revoked" }, bySystem)).toBe("Taskbay found that Slack stopped working");
     expect([say("channel.linked", slack), say("channel.linked", slack, you)]).toEqual(["Alice linked their account in Slack", "You linked your account in Slack"]);
     expect([say("channel.unlinked", { ...slack, membershipId: "m-bob" }, you), say("channel.unlinked", { ...slack, membershipId: "m-cy" })]).toEqual(["You removed your link to Slack", "Alice removed the link of Cy to Slack"]);

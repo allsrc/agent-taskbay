@@ -29,7 +29,7 @@ Details:
   environment: `next start` sets it for web, but the worker runs under `tsx` and does not.
 - `worker:commands` is an alias for `worker:tasks`; both run `scripts/command-worker.ts`.
 
-Stop a worker with SIGTERM or SIGINT. It stops each loop, waits for the current step, closes the database connection and exits. Open task streams are handed back at once for the next worker, and a webhook request that was cut short does not count as a failed attempt.
+Stop a worker with SIGTERM or SIGINT. It stops each loop, waits for the current step, closes the database connection and exits. Open task streams are handed back at once for the next worker, and a webhook request that was cut short does not count as a failed attempt. Messages that are on their way to a chat or a mail server may take up to 20 seconds more, so that nobody gets one twice: give the process at least 30 seconds before you kill it.
 
 In embedded mode the loops end with the web server and hand nothing back. The next process takes over work that was under way when its lease runs out (see the table below): a send that was being delivered becomes `uncertain` and is not resent, and a webhook request that was cut short is sent again and counts as an attempt.
 
@@ -77,7 +77,8 @@ All loops are idempotent and retry after a database error, logging a single line
 | Approvals and escalation | Expires overdue approval requests, marks requests superseded when their task finished, refreshes in-flight approved deliveries, and escalates overdue owned tasks. | Every `A2A_DECISION_SWEEP_MS` (default 15000; values below 100, or not a number, fall back to 15000). |
 | Notifications | Turns events into inbox rows. | Looks every 250 to 500 ms. |
 | Outside delivery | Sends each notification to the signed webhook, one after another. Separate from the loop above, so a slow receiver does not delay anyone's inbox. Retries up to 8 times with backoff from 5 s to 10 min. Does nothing unless a webhook is configured. | Looks every 250 ms to 2 s. Lease 30 s. |
-| Maintenance | Deletes [unused files](#unused-files), and delivery records that were processed more than 7 days ago or failed more than 30 days ago. | At start, then every hour. |
+| Channels | Four loops for Slack, Teams and email, which start only if [`A2A_CHANNELS`](../reference/configuration.md#notifications) names one of them. Each kind has lanes of its own, so one that is slow or broken holds up nothing else. **Messages** sends what waits and changes the cards that are out, `channel-slack` for example: four at once for a chat, two for mail. **Presses** acts on the buttons that people pressed. **Checks** asks each platform whether it works, and turns a channel on again by itself. **Cards** compares cards that are out with what they should show. | Messages, presses and checks look every 250 ms to 1 s, but only for a kind that somebody has set up; the list of channels is read every 10 s. A channel that works is checked every 15 min. Cards once a minute, each open card every 5 min. Lease 60 s, for mail 180 s. |
+| Maintenance | Deletes [unused files](#unused-files), and delivery records that were processed more than 7 days ago or failed more than 30 days ago. With channels, also messages to people 90 days after the last thing that happened to them. | At start, then every hour. |
 
 Where a range is given, the wait grows to the longer value while there is nothing to do and is back at the shorter one after the next piece of work. Each loop looks for work once per wait, whatever its number of slots.
 With nothing to do, one process ran about 12 database transactions a second in our test on PGlite, with 8 stream slots or 64.
@@ -159,7 +160,10 @@ Each process collects at most once every 5 seconds; scrapes within that window s
 | `taskbay_worker_loop_last_pass_age_seconds{loop}` | gauge | Seconds since each loop running in this process started a pass. The web process runs the loops itself unless `A2A_COMMAND_WORKER_MODE=external`. |
 | `taskbay_worker_loop_stalled{loop}` | gauge | 1 when the loop missed its allowed gap; the worker's `/health/live` fails on the same rule |
 | `taskbay_worker_retries_total{loop}` | counter | Passes that could not reach durable state, counted even when the log stays quiet about a repeated cause. `loop` is the name in the log lines below. |
-| `taskbay_channel_requests_refused_total{kind}` | counter | Requests to the public address of a [channel](../reference/configuration.md#notifications) that did not prove that Slack or Teams sent them. Nothing is stored about them, so only this number shows a flood. Each process counts its own. |
+| `taskbay_channel_requests_refused_total{kind}` | counter | Requests to the public address of a [channel](../reference/configuration.md#notifications) that were refused: they did not prove that Slack or Teams sent them, or the channel takes no presses now. Nothing is stored about them, so only this number shows a flood. Each process counts its own. |
+| `taskbay_channel_up{kind}` | gauge | 1 while messages go out through a kind of channel; 0 while they wait, because it is checked, does not answer or needs a repair. Missing while it is off. These three are there only for the kinds that `A2A_CHANNELS` names. |
+| `taskbay_channel_deliveries{kind,status}` | gauge | Messages to people outside Taskbay in the last 90 days, by status. `failed` ones were given up, and administrators see why. |
+| `taskbay_channel_oldest_waiting_seconds{kind}` | gauge | How long the oldest due message, or change of a card, has waited; 0 when none waits |
 | `taskbay_commands{status}` | gauge | Sends and cancels by status |
 | `taskbay_outbox_messages{status}` | gauge | Outbox messages by status |
 | `taskbay_decision_requests{status}`, `taskbay_decision_executions{status}` | gauge | Approval requests, and approved actions being carried out, by status |
@@ -177,6 +181,7 @@ drops to zero. Suggested alerts:
 | A loop stopped | `max by (loop) (taskbay_worker_loop_stalled) == 1` |
 | Sends are not going out | `max(taskbay_oldest_pending_command_age_seconds) > 300` |
 | More active tasks than stream slots | `min_over_time(max(taskbay_streams_waiting)[10m:]) > 0` |
+| Messages to people do not go out | `max by (kind) (taskbay_channel_oldest_waiting_seconds) > 900` |
 | The database keeps failing | `sum by (loop) (rate(taskbay_worker_retries_total[5m])) > 0` for 10 minutes |
 | A process is not ready | `taskbay_ready == 0` for 5 minutes |
 
@@ -193,9 +198,16 @@ Decision sweeper could not access durable state; will retry.
 Escalation sweeper could not access durable state; will retry.
 Notification fan-out could not access durable state; will retry.
 Notification delivery could not access durable state; will retry.
+Sending by slack could not access durable state; will retry.
+Checking channels could not access durable state; will retry.
+Presses in chats could not access durable state; will retry.
+Looking at cards again could not access durable state; will retry.
+Message cleanup could not access durable state; will retry.
 ```
 
-The liveness check counts every loop: `commands`, `subscriptions`, `reconciliation`, `freshness`, `decisions`, `notifications` and `maintenance`, plus `push` and `delivery` when they are configured. For `commands`, `subscriptions` and `reconciliation` it counts the look for new work, not the work itself: a stream can legitimately stay open for hours. The worker health listener answers only those two paths and `/metrics`, `GET` and `HEAD`, with no error text; it listens on `127.0.0.1` unless `A2A_WORKER_HEALTH_HOST` says otherwise.
+A line such as `[agent-taskbay] A message to slack failed in Taskbay itself: TypeError at …` is about one message and a fault of Taskbay, not of the platform. It names the kind of the error and the place in the code. Please report it.
+
+The liveness check counts every loop: `commands`, `subscriptions`, `reconciliation`, `freshness`, `decisions`, `notifications` and `maintenance`, plus `push` and `delivery` when they are configured, and `channel-slack` or `channel-email`, `channel-presses`, `channel-checks` and `channel-cards` with these channels. For `commands`, `subscriptions` and `reconciliation` it counts the look for new work, not the work itself: a stream can legitimately stay open for hours. The worker health listener answers only those two paths and `/metrics`, `GET` and `HEAD`, with no error text; it listens on `127.0.0.1` unless `A2A_WORKER_HEALTH_HOST` says otherwise.
 
 A single line is noise. The same line repeating means the process cannot reach PostgreSQL or the schema is wrong; check [Troubleshooting](./troubleshooting.md).
 
@@ -209,7 +221,7 @@ A single line is noise. The same line repeating means the process cannot reach P
 | `A2A_AUTH_MODE`, `A2A_APPROVAL_SELF_REVIEW` | The worker decides whom to tell about an approval, and whether a decision made in a chat counts. Web and worker need identical values. Without `A2A_AUTH_MODE` and without `NODE_ENV=production` a worker takes the installation for one with development sign-in, where people may approve their own work. |
 | `A2A_CHANNELS`, `A2A_AUTH_ORIGIN` | The kinds of [channel](../reference/configuration.md#notifications) that may be used, and the address that messages link to. Web and worker need identical values. With a wrong entry, or with development sign-in on an address that others can reach, the worker does not start. |
 | `A2A_PUSH_CALLBACK_ORIGIN`, `A2A_PUSH_SIGNING_KEY`, `A2A_PUSH_ALLOW_LOOPBACK_HTTP` | Turn on push. Web and worker need identical values. An invalid push key or origin stops the process at start with a named message. |
-| `A2A_NOTIFY_WEBHOOK_URL`, `A2A_NOTIFY_WEBHOOK_SECRET`, `A2A_NOTIFY_WEBHOOK_ORGANIZATION` | Signed webhook channel. If misconfigured, the reason is logged and people are notified in the app only. |
+| `A2A_NOTIFY_WEBHOOK_URL`, `A2A_NOTIFY_WEBHOOK_SECRET`, `A2A_NOTIFY_WEBHOOK_ORGANIZATION` | Signed webhook channel. If misconfigured, the reason is logged and people are notified in the app only. While the URL is set, a webhook that an administrator saved in the browser is not used. |
 | `A2A_ALLOWED_AGENT_ORIGINS`, `A2A_ALLOW_PRIVATE_NETWORKS`, `A2A_VAULT_KEYS`, `A2A_VAULT_ACTIVE_KEY` | Needed by the worker because it makes the outbound calls. |
 
 The complete list is in the [configuration reference](../reference/configuration.md).

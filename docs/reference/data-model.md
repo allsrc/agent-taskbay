@@ -114,11 +114,13 @@ Slack, Teams, email and a webhook that an administrator set up in the browser. T
 | `off` | Not set up completely, or turned off. Messages that never were sent are given up (`skipped`). A card that is out and still should change is corrected when the channel is on again. |
 | `checking` | Saved; a worker is about to check it. |
 | `on` | It works. |
-| `waiting` | The platform does not answer. Nothing is sent, and presses count. |
-| `broken` | Only a repair helps, for example a new token. |
+| `waiting` | The platform does not answer. Nothing is sent, and presses count. A worker asks with a harmless call, first after 5 seconds and then up to every 5 minutes, and turns the channel `on` again. |
+| `broken` | Only a repair helps, for example a new token. A worker looks every 5 minutes whether it works again, or every hour if a check cannot show the fault. |
 | `closing` | Turned off. Cards that are out are still being updated, and nothing new is added. Never for a webhook, which has no cards. |
 
-Presses wait as outbox rows with topic `channel.inbound`. The lasting record of a decision made in a chat is the audit trail: `surface`, and in `data_json` the press (`clickId`), the channel (`channelId`) and the outside account (`externalId`).
+`problem` of a channel stays until a message arrives or somebody saves the settings, so the same fault is announced once. Messages are deleted 90 days after the last thing that happened to them.
+
+Presses wait as outbox rows with topic `channel.inbound`. Their ID is made of the channel and the platform's own name for the press, so a repeat is stored once; the row holds no token and is deleted like every other one. The lasting record of a decision made in a chat is the audit trail: `surface`, and in `data_json` the press (`clickId`), the channel (`channelId`) and the outside account (`externalId`). A press that did not count is there as `channel.click_refused`, with the [reason](http-api.md#buttons-in-slack-and-teams) in `refusal`.
 
 ## Invariants the database enforces
 

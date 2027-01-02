@@ -13,7 +13,7 @@ export type ShareAction = "never" | "stated" | "unstated";
 /** "22:00", "07:00", "Europe/Berlin" */
 export interface QuietHours { from: string; to: string; timeZone: string }
 /** Why a channel, a link or a message does not work, or why a message waits. `src/lib/channel-problems.ts` has the sentence for each. */
-export type ProblemCode = "login_refused" | "permission_missing" | "posting_forbidden" | "no_secure_connection" | "other_workspace" | "not_allowed" | "secret_unreadable" | "no_answer" | "not_connected" | "stopped"
+export type ProblemCode = "login_refused" | "permission_missing" | "posting_forbidden" | "no_secure_connection" | "other_workspace" | "not_allowed" | "secret_unreadable" | "no_answer" | "not_connected" | "stopped" | "messages_refused"
   | "nobody_found" | "not_a_member" | "wrong_domain" | "person_gone" | "not_installed" | "address_refused" | "too_many_codes"
   | "message_refused" | "message_gone" | "too_large" | "unclear" | "gave_up" | "internal" | "quiet_hours" | "many_cards";
 /** An event is sent outside Taskbay to at most so many people. With more, only their team is, or nobody. */
@@ -54,8 +54,11 @@ export interface ChannelSettingsView {
   emailHosts: string[];
 }
 export interface ChannelsPageView {
+  /** One of each kind, also of those that the operator does not allow. */
   channels: ChannelSettingsView[]; anyAllowed: boolean;
-  /** Agents without a team that more people can review than are messaged. */
+  /** Kinds with work that no worker has picked up for a minute: none is running, or `A2A_CHANNELS` is not set for it. */
+  unattended: ChannelKind[];
+  /** Agents whose approvals are announced in Taskbay only, because more than `MAX_OUTSIDE` people, or as many in the agent's team, would get each message. */
   largeAudiences: Array<{ agentId: string; name: string; people: number }>;
 }
 export interface NotSentView { id: string; person: string; what: string; errorCode: ProblemCode | null; at: string }

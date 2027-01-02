@@ -6,13 +6,12 @@ export class RequestValidationError extends Error {
   readonly status = 400;
 }
 
-/** Parse JSON while enforcing a byte limit before allocating an unbounded body. Text that could not be stored later is refused here, for every route. */
-export async function readJsonRequest<T>(request: Request): Promise<T> {
+/** The body as it was sent, empty when there is none. The byte limit is enforced while it arrives, before an unbounded body is allocated. */
+export async function readRequestBytes(request: Request, limit = MAX_REQUEST_BYTES): Promise<Uint8Array> {
+  const tooLarge = () => new RequestValidationError(`Request body exceeds the ${Math.floor(limit / 1024 / 1024)} MB limit.`);
   const declaredLength = Number(request.headers.get("content-length") ?? 0);
-  if (Number.isFinite(declaredLength) && declaredLength > MAX_REQUEST_BYTES) {
-    throw new RequestValidationError(`Request body exceeds the ${Math.floor(MAX_REQUEST_BYTES / 1024 / 1024)} MB limit.`);
-  }
-  if (!request.body) throw new RequestValidationError("Request body is required.");
+  if (Number.isFinite(declaredLength) && declaredLength > limit) throw tooLarge();
+  if (!request.body) return new Uint8Array();
 
   const reader = request.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -22,19 +21,26 @@ export async function readJsonRequest<T>(request: Request): Promise<T> {
       const { done, value } = await reader.read();
       if (done) break;
       total += value.byteLength;
-      if (total > MAX_REQUEST_BYTES) {
+      if (total > limit) {
         await reader.cancel();
-        throw new RequestValidationError(`Request body exceeds the ${Math.floor(MAX_REQUEST_BYTES / 1024 / 1024)} MB limit.`);
+        throw tooLarge();
       }
       chunks.push(value);
     }
   } finally {
     reader.releaseLock();
   }
+  return Buffer.concat(chunks);
+}
+
+/** Parse JSON within the byte limit. Text that could not be stored later is refused here, for every route. */
+export async function readJsonRequest<T>(request: Request): Promise<T> {
+  const bytes = await readRequestBytes(request);
+  if (!request.body) throw new RequestValidationError("Request body is required.");
 
   let body: T;
   try {
-    body = JSON.parse(new TextDecoder().decode(Buffer.concat(chunks))) as T;
+    body = JSON.parse(new TextDecoder().decode(bytes)) as T;
   } catch {
     throw new RequestValidationError("Invalid request JSON.");
   }

@@ -60,8 +60,8 @@ export const channelSetup = (kind: ChannelKind): Pick<Setup, "secretAgain" | "he
 
 function read<T>(schema: z.ZodType<T>, value: unknown): T {
   const parsed = schema.safeParse(value);
-  // Names the field and our own words, never the value: it may be a secret in the wrong field.
-  if (!parsed.success) throw new ChannelError(parsed.error.issues.map(({ path, message }) => `${path.join(".") || "settings"}: ${message}`).join("; "), 400);
+  // Names the field and our own words, never what was sent: it may be a secret in the wrong field, or in the place of a name.
+  if (!parsed.success) throw new ChannelError(parsed.error.issues.map(({ code, path, message }) => `${path.join(".") || "settings"}: ${code === "unrecognized_keys" ? "There is a name that is not known here." : message}`).join("; "), 400);
   return parsed.data;
 }
 /**

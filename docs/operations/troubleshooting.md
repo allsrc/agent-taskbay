@@ -5,7 +5,7 @@
 The messages below are quoted from the code. Some are shown in the browser or an API response, some only in a process log or terminal. Many are intentionally vague, because they must not leak
 secrets, tokens or provider responses; for those the table lists the causes to check in order.
 
-API errors have the shape `{"error":{"message":"..."}}`, sometimes with a `name` field, and an HTTP status. The agent push webhook (`/api/webhooks/a2a/...`) is the exception: it answers `{"error":"..."}`. If a message is not here, search the source for the exact text.
+API errors have the shape `{"error":{"message":"..."}}`, sometimes with a `name` field, and an HTTP status. The agent push webhook (`/api/webhooks/a2a/...`) is the exception: it answers `{"error":"..."}`. The address for buttons in Slack and Teams (`/api/webhooks/channels/...`) answers with a [status only](../reference/http-api.md#buttons-in-slack-and-teams). If a message is not here, search the source for the exact text.
 
 ## Before you start
 

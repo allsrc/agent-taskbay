@@ -34,7 +34,7 @@ An agent can also be seeded from the `A2A_REGISTERED_AGENTS` environment variabl
 
 ### 3. Add a credential if the agent needs one
 
-The console only holds credentials in an encrypted server-side vault. There is no browser form for secrets. An agent whose card lists security requirements, and which has no credential, fails with "Agent credentials are required."
+The console only holds credentials in an encrypted server-side vault. There is no browser form for the credential of an agent. An agent whose card lists security requirements, and which has no credential, fails with "Agent credentials are required."
 
 Credential binding kinds (from the schema in `src/server/adapters/db/credential-schema.ts`):
 

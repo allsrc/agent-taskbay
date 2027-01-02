@@ -11,11 +11,12 @@ import { createPersistenceRepositories } from "../src/server/adapters/db/reposit
 import { provisionIdentity } from "../src/server/adapters/db/identity-repository.ts";
 import { bootstrapDefaultLocalOrganization } from "../src/server/adapters/db/default-organization.ts";
 
-// NTF-001/002: real Next production HTTP, a fixture agent that doubles as the webhook receiver, and fresh PGlite.
+// NTF-001/002: real Next production HTTP, a fixture agent that doubles as the webhook receiver, and fresh PGlite. First with a webhook that the
+// operator set with environment variables, then again with one that an administrator sets up through the API of the console.
 const directory = await mkdtemp(join(tmpdir(), "a2a-notifications-http-"));
 const port = Number(process.env.A2A_NOTIFICATIONS_HTTP_TEST_PORT ?? 3108);
 const base = `http://127.0.0.1:${port}`;
-const SECRET = "n".repeat(40);
+const SECRET = "n".repeat(40), KEY = "typed-by-an-administrator-".padEnd(40, "k");
 const env = { ...process.env, A2A_AUTH_MODE: "development", A2A_ALLOW_DEVELOPMENT_AUTH: "true", A2A_COMMAND_WORKER_MODE: "embedded",
   A2A_DATABASE_PROFILE: "pglite", A2A_PGLITE_DATA_DIR: join(directory, "db"), A2A_ARTIFACT_DATA_DIR: join(directory, "artifacts"),
   A2A_DATA_DIR: directory, A2A_REGISTERED_AGENTS: "", A2A_ALLOW_PRIVATE_NETWORKS: "true", A2A_ALLOWED_AGENT_ORIGINS: "", A2A_DECISION_SWEEP_MS: "300",
@@ -42,9 +43,22 @@ const fixture = createServer(async (request, response) => {
 const call = async (path, options = {}) => {
   const response = await fetch(base + path, { ...options, headers: { "Content-Type": "application/json", Origin: base, ...options.headers } });
   const text = await response.text();
+  // The script does as an administrator in a minute what people do in an hour, so it waits when the server says so.
+  if (response.status === 429) { await new Promise((resolve) => setTimeout(resolve, Number(response.headers.get("retry-after")) * 1000)); return call(path, options); }
   return { status: response.status, body: text ? JSON.parse(text) : null, text };
 };
-const until = async (check, label, ms = 20_000) => { for (let i = 0; i < ms / 100; i++) { const value = await check(); if (value) return value; await new Promise((r) => setTimeout(r, 100)); } throw new Error(`Timed out: ${label}\n${log}`); };
+/** Everything that was answered about the channels, to look for secrets in it. */
+const answers = [];
+const channels = async (method = "GET", path = "", body = undefined) => { const answer = await call(`/api/channels${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body) }) }); answers.push(answer.text);
+  return { ...answer, webhook: answer.body?.channels?.find((channel) => channel.kind === "webhook") }; };
+const start = async () => {
+  app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { env });
+  app.stdout.on("data", (d) => { log += d; }); app.stderr.on("data", (d) => { log += d; });
+  await until(async () => { try { return (await fetch(base + "/api/auth/session")).ok; } catch { return false; } }, "server ready");
+};
+const stop = async () => { if (app?.exitCode === null) { const exited = new Promise((resolve) => app.once("exit", resolve)); app.kill("SIGTERM"); await exited; } };
+/** `every`: an administrator may ask 60 times a minute. */
+const until = async (check, label, ms = 20_000, every = 100) => { for (let i = 0; i < ms / every; i++) { const value = await check(); if (value) return value; await new Promise((r) => setTimeout(r, every)); } throw new Error(`Timed out: ${label}\n${log}`); };
 
 try {
   await new Promise((resolve) => fixture.listen(0, "127.0.0.1", resolve));
@@ -57,9 +71,7 @@ try {
   const org = await bootstrapDefaultLocalOrganization(createPersistenceRepositories(orm.em.fork()).organizations);
   const alice = await provisionIdentity(orm.em.fork(), { issuer: "https://idp.example.test", subject: "alice", organizationId: org.id, displayName: "Alice Reviewer", role: "admin" });
   await orm.close(true);
-  app = spawn(process.execPath, ["node_modules/next/dist/bin/next", "start", "-p", String(port)], { env });
-  app.stdout.on("data", (d) => { log += d; }); app.stderr.on("data", (d) => { log += d; });
-  await until(async () => { try { return (await fetch(base + "/api/auth/session")).ok; } catch { return false; } }, "server ready");
+  await start();
 
   const agent = (await call("/api/agents", { method: "POST", body: JSON.stringify({ cardUrl: `http://127.0.0.1:${fixturePort}/card.json` }) })).body.agent;
   await call("/api/agents");
@@ -156,16 +168,64 @@ try {
   const testItem = await until(async () => (await inbox()).items.find((item) => item.kind === "test"), "test notification");
   assert.equal(testItem.title, "Test notification");
   await until(() => hooks.length > beforeTest, "first failed attempt");
-  const retrying = await until(async () => { const current = (await call("/api/notifications/channel")).body; return current.counts.pending + current.counts.processing >= 1 ? current : undefined; }, "retry state");
+  const retrying = await until(async () => { const current = (await call("/api/notifications/channel")).body; return current.counts.pending + current.counts.processing >= 1 ? current : undefined; }, "retry state", 20_000, 1000);
   assert.ok(retrying.counts.pending + retrying.counts.processing >= 1);
   hookStatus = 200;
   // After backoff the same notification is delivered; the failure left the inbox untouched and nothing was given up on.
-  await until(async () => (await call("/api/notifications/channel")).body.counts.delivered > status.counts.delivered, "recovery after retry", 40_000);
+  await until(async () => (await call("/api/notifications/channel")).body.counts.delivered > status.counts.delivered, "recovery after retry", 40_000, 1000);
   assert.equal((await call("/api/notifications/channel")).body.counts.failed, 0);
-  assert.equal(JSON.parse(hooks.at(-1).body).kind, "test");
+  const fromEnvironment = hooks.at(-1);
+  assert.equal(JSON.parse(fromEnvironment.body).kind, "test");
+  // The page of the channels shows it without its path, and nobody can change it there.
+  const shown = (await channels()).webhook;
+  assert.deepEqual([shown.source, shown.state, shown.config], ["environment", "on", { host: `127.0.0.1:${fixturePort}` }]);
+  for (const [method, path, body] of [["PUT", "", { config: { url: `http://127.0.0.1:${fixturePort}/elsewhere` }, secret: { key: KEY }, version: null }], ["POST", "/off"], ["DELETE", ""]]) assert.equal((await channels(method, `/webhook${path}`, body)).status, 409);
+
+  // The same again with settings from the browser: the operator allows it, and an administrator types the address and the key.
+  await stop();
+  Object.assign(env, { A2A_NOTIFY_WEBHOOK_URL: "", A2A_NOTIFY_WEBHOOK_SECRET: "", A2A_CHANNELS: "webhook", A2A_AUTH_ORIGIN: base, A2A_VAULT_KEYS: JSON.stringify({ k1: "ab".repeat(32) }), A2A_VAULT_ACTIVE_KEY: "k1" });
+  await start();
+  const url = `http://127.0.0.1:${fixturePort}/hook`, input = (over = {}) => ({ config: { url }, secret: { key: KEY }, version: null, ...over });
+  const empty = await channels();
+  assert.deepEqual([empty.status, empty.webhook.state, empty.webhook.allowed, empty.webhook.version], [200, "not_set_up", true, null]);
+  assert.equal((await call("/api/notifications/channel")).body.configured, false);
+  for (const wrong of [input({ secret: { key: "short" } }), input({ config: { url: "http://127.0.0.1:9/hook" } }), input({ config: { url: `${url}?key=${KEY}` } }), input({ config: { url, [KEY]: 1 } }), { [KEY]: KEY }, input({ version: "1" })]) {
+    const refused = await channels("PUT", "/webhook", wrong);
+    assert.equal(refused.status, 400, refused.text);
+  }
+  assert.equal((await channels("PUT", "/slack", { config: {}, version: null })).status, 409, "The operator did not allow Slack.");
+  assert.equal((await channels("PUT", "/sms", input())).status, 404);
+  assert.equal((await call("/api/channels/webhook", { method: "PUT", headers: { Origin: "http://elsewhere.test" }, body: JSON.stringify(input()) })).status, 403);
+  const saved = await channels("PUT", "/webhook", input());
+  assert.deepEqual([saved.status, saved.webhook.state, saved.webhook.version, saved.webhook.hasSecret], [200, "on", 1, true]);
+  assert.equal((await channels("PUT", "/webhook", input())).status, 409, "Somebody who did not see these settings does not replace them.");
+  const sendTest = async () => { const before = hooks.length; assert.equal((await call("/api/notifications/test", { method: "POST" })).status, 202); return before; };
+  const posted = await sendTest();
+  await until(() => hooks.length > posted, "webhook from the browser's settings");
+  const fromBrowser = hooks.at(-1), body = JSON.parse(fromBrowser.body);
+  assert.deepEqual([Object.keys(body), Object.keys(fromBrowser.headers)], [Object.keys(JSON.parse(fromEnvironment.body)), Object.keys(fromEnvironment.headers)], "A receiver cannot tell the two sources apart.");
+  assert.equal(fromBrowser.headers["x-agent-taskbay-signature"], `v1=${createHmac("sha256", KEY).update(`${fromBrowser.headers["x-agent-taskbay-timestamp"]}.${fromBrowser.body}`).digest("hex")}`);
+  assert.deepEqual([body.kind, body.link, body.organization], ["test", `${base}/notifications`, "local"]);
+  assert.equal((await call("/api/notifications/channel")).body.host, `127.0.0.1:${fixturePort}`);
+  // Turned off, turned on again, turned off and forgotten.
+  assert.equal((await channels("DELETE", "/webhook")).status, 409);
+  assert.equal((await channels("POST", "/webhook/off")).webhook.state, "off");
+  const quiet = await sendTest();
+  await until(async () => (await inbox()).items[0].kind === "test" && (await inbox()).items[0].readAt === null, "the test in the app");
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  assert.equal(hooks.length, quiet, "Nothing is posted while it is off.");
+  assert.equal((await channels("POST", "/webhook/check")).webhook.state, "on");
+  const again = await sendTest(); await until(() => hooks.length > again, "webhook after it was turned on again");
+  assert.equal((await channels("POST", "/webhook/off")).webhook.state, "off");
+  const forgotten = (await channels("DELETE", "/webhook")).webhook;
+  assert.deepEqual([forgotten.state, forgotten.config, forgotten.hasSecret], ["not_set_up", {}, false]);
+  // Who did what is in the audit trail, and the key is nowhere.
+  const trail = await call("/api/audit?group=access&limit=200");
+  assert.deepEqual(trail.body.entries.map((entry) => entry.kind).filter((kind) => kind.startsWith("channel.")).reverse(), ["channel.saved", "channel.turned_off", "channel.saved", "channel.turned_off", "channel.forgotten"]);
+  for (const text of [...answers, trail.text, log]) assert.ok(!text.includes(KEY) && !text.includes(SECRET), "No answer, log or audit entry holds a secret.");
   console.log("Notifications HTTP verification passed.");
 } finally {
-  if (app?.exitCode === null) { const exited = new Promise((resolve) => app.once("exit", resolve)); app.kill("SIGTERM"); await exited; }
+  await stop();
   await new Promise((resolve) => fixture.close(resolve));
   await rm(directory, { recursive: true, force: true });
 }
