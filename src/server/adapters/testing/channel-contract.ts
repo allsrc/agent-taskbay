@@ -46,7 +46,8 @@ export interface AdapterHarness {
   namesWait: boolean;
   /**
    * A change of the settings that an administrator could make without typing the secret again, so that the adapter asks somewhere else, and the code
-   * that it answers with then. Mail: a server that is not there, or one that refuses the login. Teams: a tenant that refuses it. Null where no setting does that, as with Slack.
+   * that it answers with then. Mail: a server that is not there, or one that refuses the login. Teams: a tenant that refuses it. Null where no
+   * setting does that, as with Slack.
    */
   elsewhere: readonly [change: Json, code: ProblemCode] | null;
   /** Set where the platform proves a press with a key of its own, as Teams does. Everywhere else a secret of the channel proves it. */
@@ -130,10 +131,10 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     const logHoldsNone = (texts: readonly string[]) => holdsNone(logged.join("\n"), texts);
     const works = async () => { for (const [name, call] of await ways()) expect((await call(signal())).kind, name).toMatch(/^(ok|sent|located)$/); };
     /** Every way with a channel that the platform does not serve, right after one that works. */
-    const failsWith = async (channel: OpenChannel, expected: Partial<Failed>, when: string) => {
+    const failsWith = async (channel: OpenChannel, expected: unknown, when: string) => {
       await works();
       const all = await ways(channel), before = h.platform.messages();
-      for (const [name, call] of all) expect(await call(signal()), `${name}, ${when}`).toEqual(expect.objectContaining(expected));
+      for (const [name, call] of all) expect(await call(signal()), `${name}, ${when}`).toEqual(expected);
       expect(h.platform.messages(), `nothing was written, ${when}`).toEqual(before);
       await works();
     };
@@ -164,14 +165,14 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
     });
 
     it("1. works with the secret it is given, whatever it used before", async () => {
-      const refused = { kind: "broken", code: "login_refused", checkShows: true } as const;
+      const refused = { kind: "broken", code: "login_refused", checkShows: true };
       await failsWith(saved({ secret: replaced() }), refused, "after the secret was replaced");
       await failsWith({ ...h.channel, id: "of-another-organization", secret: replaced() }, refused, "for another channel");
     });
     it("1. works with the settings it is given, also when the secret stays the same", async ({ skip }) => {
       skip(!h.elsewhere, "No setting makes this adapter ask somewhere else.");
       const [change, code] = h.elsewhere!;
-      await failsWith(saved({ config: { ...h.channel.config, ...change } }), { code }, "after the settings were changed");
+      await failsWith(saved({ config: { ...h.channel.config, ...change } }), expect.objectContaining({ code }), "after the settings were changed");
     });
 
     it.each<[Fault, Partial<Failed>[]]>([
