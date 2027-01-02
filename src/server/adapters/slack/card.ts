@@ -64,14 +64,18 @@ export function noticeMessage({ title, detail, facts, url, probe }: Notice): Mes
  */
 const UNPROVEN = /:(?!(?<=\d:)\d\d:\d)[\p{L}\p{M}\p{N}_+'-]+:|&(?:#\w+|\w+);/u;
 const LETTER = /\p{L}/u;
+/** A sign of arithmetic after the last letter and the last number of a line, as the minus in "40-". */
+const LOOSE = /[-+~*/=<>^\u00D7\u00F7\u2010-\u2015\u2212\u2248\u2260\u2264\u2265][^\p{L}\p{N}]*$/u;
 /**
  * Slack does not support writing from right to left, so a paragraph may run from left to right whatever it holds. In the wrong direction a
- * line of such a text is read from another end when it starts with a bracket, a sign or a number. One that starts with a letter is not.
+ * line of such a text is read from another end when it starts with a bracket, a sign or a number, and what stands after its last word and
+ * number moves to the other side. Between a first letter and the last number nothing moves: random lines were compared in a browser, in both
+ * directions.
  */
 function keepsDirection(text: string): boolean {
   // The marks around a name only keep it apart. Whether Slack heeds them is not known either.
   const bare = text.replace(/[\u2068\u2069]/g, ""), turns = (part: string) => orderMayMislead("our words", part);
-  return !turns(bare) || bare.split("\n").every((part) => { const letter = LETTER.exec(part); return !part.trim() || (letter !== null && (letter.index === 0 || !turns(letter[0]))); });
+  return !turns(bare) || bare.split("\n").every((part) => { const letter = LETTER.exec(part); return !part.trim() || (letter !== null && (letter.index === 0 || !turns(letter[0])) && !LOOSE.test(part)); });
 }
 /** Whether a text fits in one block and is drawn unchanged, as far as anybody knows. */
 export const shows = (text: string): boolean => text.trim() !== "" && text.length <= SECTION && !UNPROVEN.test(text) && keepsDirection(text);

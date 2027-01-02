@@ -72,8 +72,8 @@ describe("a card in Slack", () => {
 
 describe("what counts as shown unchanged", () => {
   const name = oneLine("\u05D0\u05E0\u05D4");
-  it.each(["at 10:20:30", "10:20:30:40", "https://x.test:8080/a?b=1&c=2", '{"eur":40,"to":"x","at":"10:20"}', "a : b : c", "50% :-)", "\u05E9\u05DC\u05D5\u05DD 40", "\u05E9\u05DC\u05D5\u05DD\n\n\u05EA\u05D5\u05D3\u05D4.", name, `2, written by ${name}`, "40 \u2192 9000", "(x)"])("%s", (text) => { expect(shows(text)).toBe(true); });
+  it.each(["at 10:20:30", "10:20:30:40", "https://x.test:8080/a?b=1&c=2", '{"eur":40,"to":"x","at":"10:20"}', "a : b : c", "50% :-)", "\u05E9\u05DC\u05D5\u05DD 40", "\u05E9\u05DC\u05D5\u05DD -40%!", "\u05E9\u05DC\u05D5\u05DD\n\n\u05EA\u05D5\u05D3\u05D4.", name, `2, written by ${name}`, "40 \u2192 9000", "(x)"])("%s", (text) => { expect(shows(text)).toBe(true); });
   it.each(["", " ", "\n", ":smile:", "a:b:c", ":100:", "see :20: now", ":\u306F\u3044:", ":skin-tone-2:", "std::string::size", "&amp;", "&lt;b&gt;", "&#38;", "&copy;",
     // A line that is read from another end when the paragraph runs the other way.
-    "(\u05E9\u05DC\u05D5\u05DD)", "40 \u05E9\u05DC\u05D5\u05DD", "\u05E9\u05DC\u05D5\u05DD\n- \u05EA\u05D5\u05D3\u05D4", "\u05E9\u05DC\u05D5\u05DD\n40", " \u05E9\u05DC\u05D5\u05DD", oneLine("40 \u05D0\u05E0\u05D4"), oneLine("(\u0623\u0646\u0627)")])("not %j", (text) => { expect(shows(text)).toBe(false); });
+    "(\u05E9\u05DC\u05D5\u05DD)", "40 \u05E9\u05DC\u05D5\u05DD", "\u05E9\u05DC\u05D5\u05DD\n- \u05EA\u05D5\u05D3\u05D4", "\u05E9\u05DC\u05D5\u05DD\n40", " \u05E9\u05DC\u05D5\u05DD", "\u05E9\u05DC\u05D5\u05DD 40-", "\u05E9\u05DC\u05D5\u05DD 40 \u2212.", oneLine("40 \u05D0\u05E0\u05D4"), oneLine("(\u0623\u0646\u0627)")])("not %j", (text) => { expect(shows(text)).toBe(false); });
 });
