@@ -10,7 +10,7 @@ Taskbay calls agents on behalf of people. To do that it holds credentials for ea
 - The key ring is `A2A_VAULT_KEYS` (a JSON map of key ids to 32 random bytes as 64 hex characters) plus `A2A_VAULT_ACTIVE_KEY`. Both are server-only; never use a `NEXT_PUBLIC_` variable. Web and worker processes must share the ring. Back it up separately from the database.
 - A wrong or missing key, a tampered ciphertext or a revoked binding fails closed. Taskbay does not fall back to unauthenticated calls.
 - Supported credential kinds: `apiKey`, `bearer`, `oauthClient` (client credentials; tokens are short-lived and kept only in process memory) and `mtls`. Each binding also lists the exact HTTPS origins it may be sent to.
-- Provisioning is by an operator CLI that reads JSON from standard input (`npm run security:credentials`). There is no browser form for secrets; **Administration → Agent access** shows status only. CLI errors do not print the supplied input.
+- Provisioning is by an operator CLI that reads JSON from standard input (`npm run security:credentials`). There is no browser form for the credential of an agent; **Administration → Agent access** shows status only. Only the secrets of [channels](../guides/notifications.md#look-after-a-channel) are typed into the browser, by administrators and where the operator allows that kind of channel. They are sealed with the same key ring, each to its own row, and never come back in an answer, a log or the audit trail. CLI errors do not print the supplied input.
 
 ## Where credentials may go
 
@@ -23,7 +23,7 @@ Taskbay calls agents on behalf of people. To do that it holds credentials for ea
 ## Rotation and revocation
 
 - Rotate a credential by storing a replacement.
-- Rotate vault keys by adding a key, making it active, then running the CLI `reencrypt` action for each binding before removing the old key.
+- Rotate vault keys by adding a key, making it active, then running the CLI action `reencrypt-all` before removing the old key. It also seals the secrets of channels again.
 - `revoke` disables a binding. Later operations fail; a connection already open can finish.
 
 ## Agent Card trust

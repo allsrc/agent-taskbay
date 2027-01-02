@@ -3,7 +3,10 @@
 > For operators whose agents require authentication, or who run Taskbay outside a trusted laptop. At the end you will know where credentials are stored, how to add, rotate and revoke them, and which outbound network rules apply.
 
 When Taskbay calls an agent it needs to prove who it is to the agent (the "agent credential"), and the server needs rules about where it is allowed to connect. Both are server-side configuration.
-There is no browser form for secrets. **Administration → Agent access** shows only each binding's status.
+There is no browser form for the credential of an agent. **Administration → Agent access** shows only each binding's status.
+
+The one exception are the secrets of [channels](./notifications.md#look-after-a-channel): the key of a webhook, and the tokens and passwords for chat and mail. An administrator types them into the browser, if the operator
+allows that kind of channel. They are sealed with the same key ring and never shown again.
 
 This is separate from people signing in, which is covered in [Sign in and roles](./sign-in-and-roles.md).
 
@@ -104,16 +107,18 @@ Store a new binding to enable the agent again.
 ## Rotate the vault key
 
 1. Add a new key to `A2A_VAULT_KEYS`, keeping the old one. Set `A2A_VAULT_ACTIVE_KEY` to the new ID. Restart web and workers so they all have the same ring.
-2. For each agent with a binding, run:
+2. Seal everything that is stored again with the active key:
 
    ```bash
-   npm run security:credentials -- --organization acme --agent AGENT_UUID --action reencrypt
+   npm run security:credentials -- --action reencrypt-all
    ```
 
-   This decrypts with the old key and stores again with the active key. It does not work on a revoked binding; store a replacement instead.
-3. Remove the old key from the ring only after every binding has been re-encrypted. A binding whose key is missing cannot be read, and the agent fails with `Credential vault unavailable.`
+   This goes over every agent credential, revoked ones too, and the secrets of every channel, in all organizations. It changes nothing else, so nobody has to do anything, and it writes no audit entry. Taskbay can go on working
+   meanwhile (with PGlite, stop it and add `--offline-pglite`). You can run it again at any time.
+3. Remove the old key from the ring only after the command said `No secret needs an older key any more.` Otherwise it names what it could not open, because the key for it is not in the ring. A binding whose key is missing cannot be
+   read, and the agent fails with `Credential vault unavailable.` A channel stops, and its page says that the stored secret cannot be opened.
 
-There is no command that lists which key each binding uses. The `key_id` column of `agent_credentials` records it, if you have database access.
+To do it for one agent only, use `--organization acme --agent AGENT_UUID --action reencrypt`. That counts as a new credential in the audit trail, and it does not work on a revoked binding.
 
 ## Network policy for outbound calls
 
@@ -205,7 +210,7 @@ The messages in the network policy and trust pin tables above also apply. These 
 - One binding per agent. No per-user credentials: every person acts through the same agent credential. User-delegated OAuth is tracked in
   [#1](https://github.com/allsrc/agent-taskbay/issues/1).
 - The key ring lives in environment variables. A KMS or external secret-manager adapter does not exist yet. See [Production deployment](./production-deployment.md#what-does-not-exist-yet) for what to do instead.
-- No UI to create, rotate or revoke credentials, by design.
+- No UI to create, rotate or revoke the credentials of agents, by design.
 - gRPC agents cannot be used.
 - Credentials for push notifications are separate: the push signing key (`A2A_PUSH_SIGNING_KEY`) derives per-registration tokens and is not a vault binding.
 
