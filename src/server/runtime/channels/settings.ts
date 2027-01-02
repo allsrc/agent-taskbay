@@ -6,7 +6,6 @@ import { AgentEntity, MembershipEntity, TeamEntity, TeamMembershipEntity } from 
 import { membersWithGrants } from "../../adapters/db/member-access";
 import { withJobEntityManager } from "../../adapters/db/orm";
 import { VaultSecretBox } from "../../adapters/db/secret-box";
-import { validateTargetUrl } from "../../adapters/outbound-http/url-safety";
 import type { PersonActor } from "../../application/ports/actor";
 import { channelSecretPlace } from "../../application/ports/secret-box";
 import { AccessPolicy } from "../../application/services/access-policy";
@@ -18,7 +17,7 @@ import { kindAllowed, receivesBy, type ChannelRecord, type ChannelsAllowed, type
 import { accessFor } from "../access";
 import { channelsAllowed, receivesAt } from "./config";
 import { channelUnitOfWork } from "./ports";
-import { operatorWebhook, webhookCounts, webhookTarget } from "./webhook";
+import { mayCall, operatorWebhook, webhookCounts, webhookTarget } from "./webhook";
 
 type Options = { orm?: MikroORM; allowed?: ChannelsAllowed };
 const KINDS: readonly ChannelKind[] = ["slack", "teams", "email", "webhook"];
@@ -32,7 +31,6 @@ export function parseChannelKind(name: string): ChannelKind {
   return kind;
 }
 
-const mayCall = (url: string) => { try { validateTargetUrl(url); return true; } catch { return false; } };
 export function createChannelSettings({ orm, allowed = channelsAllowed() }: Options = {}): ChannelSettings {
   return new ChannelSettings(channelUnitOfWork({ orm }), new VaultSecretBox(), allowed, { sets: (kind) => kind === "webhook" && operatorWebhook() !== null, mayCall });
 }
@@ -59,7 +57,7 @@ async function viewOf(kind: ChannelKind, channel: ChannelRecord | undefined, all
   const secret = channel?.secret ? await new VaultSecretBox().open(channelSecretPlace(channel), channel.secret).then((value) => value as Json, () => undefined) : {};
   // No worker looks at a webhook, so a secret that cannot be opened is found here.
   const unreadable = kind === "webhook" && channel?.state === "on" && !secret;
-  return { kind, id, allowed: channel ? channelAllowed(allowed, channel) : kindAllowed(allowed, kind), state: !channel || !setUp ? "not_set_up" : unreadable ? "broken" : channel.state, source: "database", config,
+  return { kind, id, allowed: channel ? channelAllowed(allowed, channel) && (kind !== "webhook" || !setUp || mayCall(config.url)) : kindAllowed(allowed, kind), state: !channel || !setUp ? "not_set_up" : unreadable ? "broken" : channel.state, source: "database", config,
     receivesAt: receivesAt({ id, kind, config }), hasSecret: setUp && (!secret || !missingSecrets(kind, config, secret).length), problem: unreadable ? "secret_unreadable" : channel?.problem ?? null,
     savedAt: iso(channel?.updatedAt), stateSince: iso(channel?.stateSince), heardAt: iso(channel?.heardAt), checkedAt: iso(channel?.checkedAt),
     connection: (kind === "slack" || kind === "teams") && receivesBy(config) === "connection" ? { since: channel?.listenerUntil && channel.listenerUntil > now ? iso(channel.listeningSince) : null } : null,

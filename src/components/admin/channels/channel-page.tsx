@@ -99,7 +99,7 @@ export function ChannelPage({ channel: live, page, load, change }: { channel: Ch
       {outdated && <Callout tone="warning" title="Somebody else changed this channel" action={<Button size="sm" variant="outline" onClick={() => { setRefused(""); open(live); }}>Show what is stored</Button>}>What you see below is older. Nothing of it can be saved.</Callout>}
       {fixed ? <p className="text-sm text-muted-foreground">It can only be changed on the server, with <code className="font-mono text-xs">A2A_NOTIFY_WEBHOOK_URL</code> and its secret.</p>
         : !Form ? <p className="text-sm text-muted-foreground">This release cannot set up {name} in the browser.</p>
-        : !allowed ? <p className="text-sm text-muted-foreground">{setUp ? `The operator does not allow these settings any more. To use ${name} again, they have to be in` : `${name} is not allowed on this installation. The operator names it in`} <code className="font-mono text-xs">A2A_CHANNELS</code>. <HowTo /></p>
+        : !allowed ? <p className="text-sm text-muted-foreground">{setUp ? `The operator does not allow these settings any more. To use it again, they have to be in` : `${name} is not allowed on this installation. The operator names it in`} <code className="font-mono text-xs">A2A_CHANNELS</code>{setUp && kind === "webhook" && <>, and the address in <code className="font-mono text-xs">A2A_ALLOWED_AGENT_ORIGINS</code></>}. <HowTo /></p>
         : state === "closing" ? <p className="text-sm text-muted-foreground">The settings can be changed once it is off.</p>
         : <Panel><Form key={opened.form} settings={settings} save={save} saving={busy} /></Panel>}
       {finished && kind !== "webhook" && live.notSent > 0 && <NotSent kind={kind} total={live.notSent} />}

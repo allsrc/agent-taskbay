@@ -39,8 +39,7 @@ export class ChannelSettings {
   async save(actor: PersonActor, kind: ChannelKind, input: { config: unknown; secret?: unknown; version: number | null }): Promise<ChannelRecord> {
     this.requireOpen(actor, kind);
     const typed = parseChannelInput(kind, input, this.allowed);
-    if (kind === "webhook" && !this.server.mayCall(String(typed.config.url)))
-      throw new ChannelError("url: This server may not send there. The operator has to add the address to A2A_ALLOWED_AGENT_ORIGINS, and in production it has to start with https://.", 400);
+    if (kind === "webhook" && !this.server.mayCall(String(typed.config.url))) throw mayNotSend();
     return this.change(actor, kind, async ({ channels, audit }, stored, administrator) => {
       if ((stored?.version ?? null) !== input.version) throw changedMeanwhile();
       if (stored?.state === "closing") throw stillClosing();
@@ -83,6 +82,7 @@ export class ChannelSettings {
     await this.change(actor, kind, async ({ channels, audit }, stored, administrator) => {
       if (!stored || !Object.keys(stored.config).length) throw new ChannelError("Set it up first.", 409);
       if (!channelAllowed(this.allowed, stored)) throw notAllowed(kind);
+      if (kind === "webhook" && !this.server.mayCall(String(stored.config.url))) throw mayNotSend();
       if (stored.state === "closing") throw stillClosing();
       const now = this.clock.now(), webhook = kind === "webhook";
       if (stored.state !== "off") {
@@ -146,4 +146,5 @@ export class ChannelSettings {
   }
 }
 const notAllowed = (kind: ChannelKind) => new ChannelError(`${NAME[kind]} is not allowed on this installation. The operator names it in A2A_CHANNELS.`, 409);
+const mayNotSend = () => new ChannelError("url: This server may not send there. The operator has to add the address to A2A_ALLOWED_AGENT_ORIGINS, and in production it has to start with https://.", 400);
 const stillClosing = () => new ChannelError("It is still being turned off. Wait until it is off, ten minutes at most.", 409);

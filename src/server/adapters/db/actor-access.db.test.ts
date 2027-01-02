@@ -203,7 +203,7 @@ function suite(open: (directory: string) => DatabaseConfig) {
       const PARTS = ["decisionPorts", "decisionUnitOfWork", "auditUnitOfWork", "compatibilityCommandKey", "agUiEnabled", "understoodExtensions", "sidebandExtensionUris",
         "parseBody", "toAction", "requestView", "revisionView", "decisionView", "executionView", "detailView", "parseAuditQuery", "auditView", "auditCsv", "csvCell", "inboxView", "TaskHistoryError",
         "workflowUnitOfWork", "parseWorkflowBody", "assignmentView", "eventView", "noteView", "policyView", "discoveryPolicy", "runtimeFreshness", "resetNotificationChannelForTests", "channelAdapters",
-        "parseChannelKind", "operatorWebhook", "hasWebhook", "webhookOf", "webhookTarget", "webhookWatch", "webhookCounts"];
+        "parseChannelKind", "operatorWebhook", "mayCall", "hasWebhook", "webhookOf", "webhookTarget", "webhookWatch", "webhookCounts"];
       const exported = Object.values(COVERED).flatMap((module) => Object.entries(module).filter(([, value]) => typeof value === "function").map(([name]) => name));
       const known = new Set([...CALLS.map(([name]) => name.split(":")[0]), ...ITSELF, ...BY_LINK, ...PARTS]);
       expect([...new Set(exported)].filter((name) => !known.has(name))).toEqual([]);

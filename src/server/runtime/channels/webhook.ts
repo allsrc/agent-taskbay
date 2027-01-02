@@ -3,6 +3,7 @@ import { DatabaseChannelRepository } from "../../adapters/db/channel-repository"
 import { OrganizationEntity } from "../../adapters/db/entities";
 import { VaultSecretBox } from "../../adapters/db/secret-box";
 import { loadNotifyConfig, WebhookChannel } from "../../adapters/notify/webhook-channel";
+import { validateTargetUrl } from "../../adapters/outbound-http/url-safety";
 import { WEBHOOK_TOPIC } from "../../application/ports/notifications";
 import { channelAllowed } from "../../application/services/channels/channel-config";
 import { openChannel } from "../../application/services/channels/wiring";
@@ -25,12 +26,15 @@ export function operatorWebhook(): WebhookChannel | "unusable" | null {
 }
 export function resetNotificationChannelForTests() { operator = undefined; }
 
+/** Whether this server may send to an address that somebody typed, by the rules for agents: the operator's list of origins, and HTTPS in production. */
+export const mayCall = (url: unknown): boolean => { try { validateTargetUrl(String(url)); return true; } catch { return false; } };
+
 /** Where the notifications of an organization go now: to the operator's webhook, or to the one that an administrator saved. */
 async function current(em: EntityManager, organizationId: string, given = operatorWebhook()) {
   if (given === "unusable") return undefined;
   const allowed = channelsAllowed();
   const channel = !given && allowed.webhook ? await new DatabaseChannelRepository(em).find(organizationId, "webhook") : undefined;
-  if (!given && !(channel?.state === "on" && channelAllowed(allowed, channel))) return undefined;
+  if (!given && !(channel?.state === "on" && channelAllowed(allowed, channel) && mayCall(channel.config.url))) return undefined;
   const slug = (await em.findOne(OrganizationEntity, { id: organizationId }))?.slug;
   return slug && (!given || given.enabledFor(organizationId, slug)) ? { slug, given, channel, allowed } : undefined;
 }

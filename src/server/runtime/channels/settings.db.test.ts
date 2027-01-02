@@ -358,6 +358,14 @@ onEachDatabase("the settings of a channel", (open) => {
       await sendTestNotification(ada, { orm: w.orm }); await fanOut();
       expect(await queue(), "the operator does not allow it any more").toHaveLength(2);
     });
+    it("sends nothing to an address that the operator took off the list, and says so", async () => {
+      await save("webhook", { url }, { key: KEY }, null); vi.stubEnv("A2A_ALLOWED_AGENT_ORIGINS", "https://agents.example.com");
+      await sendTestNotification(ada, { orm: w.orm }); await fanOut();
+      expect([await queue(), await view("webhook")]).toMatchObject([[], { allowed: false, state: "on" }]);
+      await settings().turnOff(ada, "webhook");
+      expect(await refusal(settings().check(ada, "webhook"))).toEqual([400, expect.stringContaining("A2A_ALLOWED_AGENT_ORIGINS")]);
+      await settings().forget(ada, "webhook"); expect(await view("webhook")).toMatchObject({ allowed: true, state: "not_set_up" });
+    });
     it("tells people in the app also when the key cannot be opened, and tries again", async () => {
       await save("webhook", { url }, { key: KEY }, null);
       vi.stubEnv("A2A_VAULT_KEYS", JSON.stringify({ n: "cd".repeat(32) })); vi.stubEnv("A2A_VAULT_ACTIVE_KEY", "n");
