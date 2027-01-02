@@ -6,7 +6,7 @@ import { takeRateLimit } from "../adapters/db/rate-limit";
 import { SdkReconciliationGateway } from "../adapters/a2a/reconciliation-gateway";
 import { agentCredentials } from "./agent-credentials";
 import { classifyRemoteError } from "../adapters/a2a/remote-error-map";
-import { systemActor, type PersonActor } from "../application/ports/actor";
+import type { PersonActor } from "../application/ports/actor";
 import { authorize } from "../application/services/authorization";
 import { judgeRead } from "../application/services/compare-read";
 import { accessFor } from "./access";
@@ -76,8 +76,7 @@ export async function refreshTaskHistory(actor: PersonActor, taskId: string, inp
   await createTaskObserver({ organizationId: context.organizationId, agentId: context.agent.id, tenant: context.task.tenant, sessionId: randomUUID(), requestId: randomUUID(),
     source: "reconcile", historyRefresh: true }, { orm: options.orm, store: options.store ?? artifactStore,
     // It is compared with what is stored as the worker compares its reads, or a read that something newer overtook could bring back an earlier question.
-    beforeObserve: async (transaction, answer) => {
-      const ports = createPersistenceRepositories(transaction, await accessFor(transaction, systemActor("ingestion")));
+    beforeObserve: async (_transaction, answer, ports) => {
       const locked = await ports.tasks.getOrCreate(context.task, false);
       if (locked.version !== context.task.version) throw new TaskHistoryError("The task changed while its history was loading. Nothing was stored. Try again.", 409, "task_changed");
       return judgeRead(ports, locked, answer, false);
