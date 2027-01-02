@@ -61,18 +61,23 @@ const CERTIFICATE = /CERT|^ERR_TLS|^ERR_SSL|UNABLE_TO_/;
 const NOT_CONNECTED = new Set(["ECONNREFUSED", "EHOSTUNREACH", "ENETUNREACH"]);
 const BEFORE_ANYTHING = new Set(["CONNECT_TIMEOUT", "GREETING_TIMEOUT", "UPGRADE_TIMEOUT"]);
 const BAD_ADDRESS = /^5\.1\.(1|2|3|6|10)$/;
-/** Too much for today: 5.1.90 and the texts are Exchange and Google, 5.4.5 is Google. */
-const QUOTA = /^5\.1\.90$|^5\.4\.5$/, QUOTA_TEXT = /Submission ?Quota ?Exceeded|SMTP relay sending limit exceeded/i;
+/** Too much for today: 5.1.90 is Exchange, 5.4.5 Google, and the texts are Exchange, Google and Amazon SES. */
+const QUOTA = /^5\.1\.90$|^5\.4\.5$/, QUOTA_TEXT = /Submission ?Quota ?Exceeded|SMTP relay sending limit exceeded|Daily message quota exceeded/i;
 /** Too many at once at Exchange, and too many to a few people in High Volume Email. */
 const BUSY = /^4\.(3\.2|4\.244)$/;
 /** Too fast for Google, which asks for a pause of ten minutes. */
 const TOO_FAST = /^4\.7\.28$/, TOO_FAST_TEXT = /Peak SMTP relay limit exceeded/i;
 /**
- * Refusals that the next mail would get too. 5.7.57 not signed in, 5.7.60 not allowed to send as this sender, 5.1.8 sender blocked, 5.7.240 and
- * 5.2.240 to 241 High Volume Email is not set up, 5.2.251 to 255 Exchange holds the mailbox back after many errors. For a full mailbox of the
- * sender and for a relay that does not know us only the text tells it: Google, Postfix, Exchange and sendmail, in this order.
+ * Refusals that the next mail would get too: the channel has to stop, or every notice is thrown away for itself. 5.7.57 not signed in, 5.7.30 takes no
+ * passwords any more, 5.7.60 not allowed to send as this sender, 5.1.8 sender blocked, 5.7.240 and 5.2.240 to 241 High Volume Email is not set up,
+ * 5.2.251 to 255 Exchange holds the mailbox back after many errors. Often only the text tells it: a full mailbox of the sender at Exchange, a network
+ * that is unknown or blocked at Google, Exchange, sendmail, Exim and Postfix, then the sender at Postfix, and the sender, login or account at Amazon
+ * SES. Most servers say so only after RCPT TO.
  */
-const SENDER = /^5\.7\.(57|60|240)$|^5\.2\.(24[01]|25[1-5])$|^5\.1\.8$/, SENDER_TEXT = /STOREDRV\.Submission|Invalid credentials for relay|Email relay denied|Relay access denied|Unable to relay|Relaying denied/i;
+const SENDER = /^5\.7\.(30|57|60|240)$|^5\.2\.(24[01]|25[1-5])$|^5\.1\.8$/;
+const SENDER_TEXT = /STOREDRV\.Submission|Invalid credentials for relay|Email relay denied|Unable to relay|Relaying denied|relay not permitted|not permitted to relay|Client host|Sender address rejected|Helo command rejected|Email address is not verified|not authorized to perform|Sending paused/i;
+/** Postfix says it with a 4xx code too, though trying again does not help. */
+const NO_RELAY = /Relay access denied/i;
 
 /** The numbers of an error, for the log. Never its text: a mail server repeats the address in it. */
 export function errorNumbers(error: unknown): string {
@@ -86,16 +91,21 @@ export function errorNumbers(error: unknown): string {
  */
 export function failureOf(error: unknown): Failed {
   const { code, command, originalCode = "", timeoutType = "", responseCode: reply = 0, response = "" } = error as SmtpError, status = STATUS.exec(response)?.[1] ?? "";
+  // Without the addresses, because anybody can type one that reads like a sentence of the server.
+  const said = response.split(/\s+/).filter((word) => !word.includes("@")).join(" ");
   const broken = (problem: "login_refused" | "no_secure_connection" | "posting_forbidden", checkShows: boolean): Failed => ({ kind: "broken", code: problem, checkShows });
   const retry = (problem: "no_answer" | "not_connected", mayHaveArrived: boolean): Failed => ({ kind: "retry", code: problem, mayHaveArrived });
   const addressRefused: Failed = { kind: "unreachable", code: "address_refused" }, messageRefused: Failed = { kind: "refused", code: "message_refused" };
 
-  if (code === "ETLS" || (code === "ESOCKET" && CERTIFICATE.test(originalCode))) return broken("no_secure_connection", true);
-  if (QUOTA.test(status) || QUOTA_TEXT.test(response)) return { kind: "later", afterMs: HOUR };
-  if (TOO_FAST.test(status) || TOO_FAST_TEXT.test(response)) return { kind: "later", afterMs: 10 * MINUTE };
+  if (QUOTA.test(status) || QUOTA_TEXT.test(said)) return { kind: "later", afterMs: HOUR };
+  if (TOO_FAST.test(status) || TOO_FAST_TEXT.test(said)) return { kind: "later", afterMs: 10 * MINUTE };
   if (BUSY.test(status)) return { kind: "later", afterMs: MINUTE };
-  // Not now, and not taken.
+  if (NO_RELAY.test(said)) return broken("posting_forbidden", false);
+  // Not now, and not taken. Also where it has no TLS for the moment.
   if (reply >= 400 && reply < 500) return retry("no_answer", false);
+  if (code === "ETLS" || (code === "ESOCKET" && CERTIFICATE.test(originalCode))) return broken("no_secure_connection", true);
+  // 530: it wants a login.
+  const senderRefused = command === "MAIL FROM" || reply === 530 || SENDER.test(status) || SENDER_TEXT.test(said);
   switch (code) {
     case "EAUTH": return broken("login_refused", true);
     case "EDNS": return retry("not_connected", false);
@@ -106,9 +116,9 @@ export function failureOf(error: unknown): Failed {
     case "EABORT": return retry("no_answer", true);
     case "EENVELOPE":
       if (command === "API") return addressRefused;
-      if (command === "MAIL FROM" || SENDER.test(status) || SENDER_TEXT.test(response)) return broken("posting_forbidden", false);
+      if (senderRefused) return broken("posting_forbidden", false);
       return BAD_ADDRESS.test(status) || reply === 556 ? addressRefused : messageRefused;
-    case "EMESSAGE": return SENDER.test(status) || SENDER_TEXT.test(response) ? broken("posting_forbidden", false) : messageRefused;
+    case "EMESSAGE": return senderRefused ? broken("posting_forbidden", false) : messageRefused;
     default: throw error;
   }
 }

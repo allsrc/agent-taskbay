@@ -63,11 +63,23 @@ describe("what the mail server says", () => {
     ["an unknown network, at Postfix", "recipient", 554, "5.7.1 <dana@example.com>: Relay access denied", SENDER_REFUSED],
     ["an unknown network, at Exchange", "recipient", 550, "5.7.54 SMTP; Unable to relay recipient in non-accepted domain", SENDER_REFUSED],
     ["an unknown network, at sendmail", "recipient", 550, "5.7.1 Relaying denied. Proper authentication required.", SENDER_REFUSED],
+    ["a sender that belongs to another login, at Postfix, which says so this late", "recipient", 553, "5.7.1 <taskbay@example.com>: Sender address rejected: not owned by user taskbay", SENDER_REFUSED],
+    ["a network that it does not let in, at Postfix", "recipient", 554, "5.7.1 <unknown[192.0.2.1]>: Client host rejected: Access denied", SENDER_REFUSED],
+    ["a network that is on a list", "recipient", 554, "5.7.1 Service unavailable; Client host [192.0.2.1] blocked using list.example.net", SENDER_REFUSED],
+    ["the name we greet with, at Postfix", "recipient", 550, "5.7.1 <example.com>: Helo command rejected: Host not found", SENDER_REFUSED],
+    ["an unknown network, at Exim", "recipient", 550, "relay not permitted", SENDER_REFUSED],
+    ["an unknown network, at Postfix, which asks to try again", "recipient", 454, "4.7.1 <dana@example.com>: Relay access denied", SENDER_REFUSED],
+    ["a login it wants, and says so this late", "recipient", 530, "Authentication required", SENDER_REFUSED],
+    ["a password where Microsoft takes none any more", "content", 550, "5.7.30 Basic authentication is not supported for Client Submission.", SENDER_REFUSED],
+    ["a sender that is not verified, at Amazon SES", "content", 554, "Message rejected: Email address is not verified. The following identities failed the check in region EU-WEST-1: taskbay@example.com", SENDER_REFUSED],
+    ["a login that may not send, at Amazon SES", "content", 554, "Access denied: User taskbay is not authorized to perform ses:SendRawEmail on resource example.com", SENDER_REFUSED],
+    ["an account that is paused, at Amazon SES", "content", 554, "Message rejected: Sending paused for this account.", SENDER_REFUSED],
     ["today's limit of Exchange", "content", 554, "5.2.0 STOREDRV.Submission.Exception:SubmissionQuotaExceededException", { kind: "later", afterMs: 60 * MINUTE }],
     ["the same in other words", "content", 550, "5.2.2 Submission quota exceeded", { kind: "later", afterMs: 60 * MINUTE }],
     ["today's recipients, at Exchange", "content", 550, "5.1.90 Your message can't be sent because you've reached your daily limit", { kind: "later", afterMs: 60 * MINUTE }],
     ["today's limit of a user, at Google", "recipient", 550, "5.4.5 Daily user sending limit exceeded", { kind: "later", afterMs: 60 * MINUTE }],
     ["today's limit of the relay, at Google", "content", 550, "5.7.1 Daily SMTP relay sending limit exceeded for this customer.", { kind: "later", afterMs: 60 * MINUTE }],
+    ["today's limit of an account, at Amazon SES", "content", 454, "Throttling failure: Daily message quota exceeded", { kind: "later", afterMs: 60 * MINUTE }],
     ["too fast for the relay, at Google", "recipient", 450, "4.2.1 Peak SMTP relay limit exceeded for customer.", { kind: "later", afterMs: 10 * MINUTE }],
     ["too fast, and it hangs up", "content", 421, "4.7.28 Unusual rate of mail", { kind: "later", afterMs: 10 * MINUTE }],
     ["too many connections", "content", 432, "4.3.2 Concurrent connections limit exceeded.", { kind: "later", afterMs: MINUTE }],
@@ -83,6 +95,14 @@ describe("what the mail server says", () => {
     expect(logged[0]).not.toContain(words);
   });
 
+  it("is not misread because of the address that it repeats", async () => {
+    const server = await mailServer(at.recipient(refuse(550, "5.1.1 <storedrv.submission@example.com>: Recipient address rejected: User unknown")));
+    expect(await notify(server, { to: "storedrv.submission@example.com" })).toEqual(ADDRESS_REFUSED);
+  });
+  it.each([["454 4.7.0 TLS not available due to temporary reason", NOT_TAKEN], ["421 4.3.2 Service shutting down", { kind: "later", afterMs: MINUTE }]])("has no TLS for the moment, and nothing is wrong with its certificate: %s", async (reply, expected) => {
+    const server = await bareServer((socket, said) => socket.write(said.startsWith("EHLO") ? "250-mail\r\n250 STARTTLS\r\n" : `${reply}\r\n`));
+    expect([await notify(server), await check(server)]).toEqual([expected, expected]);
+  });
   it("refuses us at the door, which a check shows too", async () => {
     const server = await bareServer((socket) => socket.end(), "554 5.7.1 Client host [192.0.2.1] blocked\r\n"), blocked = { kind: "broken", code: "posting_forbidden", checkShows: true };
     expect([await notify(server), await check(server)]).toEqual([blocked, blocked]);
