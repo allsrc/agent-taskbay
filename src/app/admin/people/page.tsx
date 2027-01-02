@@ -6,6 +6,7 @@ import { Search, UserPlus } from "lucide-react";
 import { Page } from "@/components/console/page";
 import { useAdminData } from "@/components/admin/admin-data";
 import { ErrorLine, WhenLoaded } from "@/components/admin/admin-status";
+import { LinkedAccounts } from "@/components/admin/linked-accounts";
 import { useKnownAgents } from "@/components/admin/use-known-agents";
 import { Callout } from "@/components/patterns/data-display";
 import { PersonAvatar } from "@/components/patterns/person-avatar";
@@ -72,6 +73,7 @@ function Person({ view, member, manage }: { view: SecurityView; member: Member; 
   const self = member.id === view.identity.selfMembershipId;
   const teams = teamsOf(view, member.id);
   const grants = effectiveGrants(view, member.id, agents.ids);
+  const links = view.links.filter((link) => link.membershipId === member.id);
   const [allGrants, setAllGrants] = useState(false);
   // Asked first, because the arrow keys change a closed select at once.
   const changeRole = async (role: string) => {
@@ -115,10 +117,11 @@ function Person({ view, member, manage }: { view: SecurityView; member: Member; 
             <Button variant="ghost" size="xs" aria-expanded={allGrants} aria-label={allGrants ? `Show fewer grants of ${member.name}` : `Show all ${grants.length} grants of ${member.name}`} onClick={() => setAllGrants(!allGrants)}>{allGrants ? "Show fewer" : `Show all ${grants.length}`}</Button>
           )}
         </dd>
+        {links.length > 0 && <><dt className="text-muted-foreground flex min-h-6 items-center self-start">Linked</dt><dd className="min-w-0"><LinkedAccounts links={links} person={member.name} /></dd></>}
       </dl>
       {manage && !self && (
         <Button variant="outline" size="sm" disabled={busy} className="self-start" aria-label={`Deactivate ${member.name}`}
-          onClick={async () => { if (await confirm({ title: `Deactivate ${member.name}?`, description: "They are signed out now and can't sign in. Their tasks and audit history stay.", confirmLabel: "Deactivate", destructive: true })) void change({ action: "deactivateMember", membershipId: member.id }); }}>
+          onClick={async () => { if (await confirm({ title: `Deactivate ${member.name}?`, description: `They are signed out now and can't sign in.${links.length ? " Their linked accounts are removed." : ""} Their tasks and audit history stay.`, confirmLabel: "Deactivate", destructive: true })) void change({ action: "deactivateMember", membershipId: member.id }); }}>
           Deactivate
         </Button>
       )}
