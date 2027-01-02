@@ -3,6 +3,7 @@ import type { AuditEntryView, AuditGroup, AuditPageView } from "@/shared/audit-t
 import { stateLabel } from "@/shared/task-view";
 import { shortDigest } from "./approvals";
 import { DISCOVERY_MODES } from "./browse-tasks";
+import { channelField } from "./channel-view";
 import { formatDateTime } from "./format-time";
 import { heldReason } from "./held-reason";
 
@@ -126,7 +127,7 @@ const SENTENCE: Record<AuditAction, (words: Words) => string> = {
   "decision.delegate": (w) => `${w.actor} handed ${w.request} to ${w.whom("delegateMembershipId")}`,
   "decision.expired": ({ request }) => `${request} expired without a decision`,
   "decision.superseded": ({ request }) => `${request} was superseded and can no longer authorize anything`,
-  "channel.saved": (w) => `${w.actor} saved the settings of ${channel(w)}`,
+  "channel.saved": (w) => (w.has("turnedOn") && !w.has("changes") && !w.has("secrets") ? `${w.actor} turned on ${channel(w)}` : `${w.actor} saved the settings of ${channel(w)}`),
   "channel.turned_off": (w) => `${w.actor} turned off ${channel(w)}`,
   "channel.forgotten": (w) => `${w.actor} removed the settings, the secrets and all links of ${channel(w)}`,
   "channel.broken": (w) => `${w.actor} found that ${channel(w)} stopped working`,
@@ -169,6 +170,11 @@ function factsOf(entry: AuditEntryView): AuditDescription["facts"] {
   add("Command ID", text("commandId"));
   add("Via", entry.surface ? VIA[entry.surface] ?? entry.surface : undefined);
   add("Outside account", text("externalId"));
+  if (entry.kind === "channel.saved") {
+    const { changes, secrets } = entry.data, value = (stored: unknown) => (Array.isArray(stored) ? stored.join(", ") : String(stored ?? "")) || "none";
+    if (changes && typeof changes === "object") for (const [name, change] of Object.entries(changes as Record<string, { from?: unknown; to?: unknown }>)) add(channelField(name, text("channel")), `${value(change?.to)} (was ${value(change?.from)})`);
+    if (Array.isArray(secrets)) add("New secret", secrets.map((name) => channelField(String(name))).join(", "));
+  }
   add("Problem", text("problem"));
   const reason = text("reason");
   add("Reason", reason && REASON[reason]);
