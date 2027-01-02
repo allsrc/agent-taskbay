@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionProvider } from "@/components/session-context";
 import { BAR_TEXT } from "@/shared/bar-text";
-import type { DecisionDetail, ReviewerOption, ReviewerStanding } from "@/shared/decision-types";
+import type { AgentQuestion, DecisionDetail, ReviewerOption, ReviewerStanding } from "@/shared/decision-types";
 import type { InboxBlock, InboxItem } from "@/shared/inbox-types";
 import { useAgentStore } from "@/store/agent-store";
 import ApprovalPage from "./approvals/[decisionId]/page";
@@ -253,6 +253,44 @@ describe("the approval page", () => {
     expect(shown("body"), "the action, and both versions").toEqual([second, second, first]);
     await press("Approve…");
     expect(shown("[role=dialog]")).toEqual([second]);
+  });
+  describe("beside a proposal of a person", () => {
+    const asks = (text: string | null, extra: Partial<AgentQuestion> = {}) => detail(standing({ mayDecide: true }), { request: { requesterUserId: "bob" }, rest: { question: { mark: `mark of ${text}`, waiting: true, text, other: false, ...extra } } });
+    const asked = (within = "") => document.querySelector(`${within} [data-testid=agent-question]`)?.textContent;
+    it("shows what the agent asks now, with a warning if the text was written for another question", async () => {
+      await show(asks("Delete the staging copy?"));
+      expect(asked()).toBe("The agent asks nowDelete the staging copy?");
+      await press("Approve…");
+      expect(asked("[role=dialog]"), "the thread and the page show it already").toBeUndefined();
+      await press("Cancel");
+      approval = asks("Delete the PRODUCTION database?", { other: true });
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(asked()).toContain("Delete the PRODUCTION database?The proposal was not written for this question. Approved as it is, it is not sent. Edit it to answer this question, or request changes.");
+      await press("Approve…");
+      expect(asked("[role=dialog]")).toContain("Approved as it is, it is not sent.");
+      await press("Cancel");
+      approval = asks(null, { waiting: false });
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(asked()).toBeUndefined();
+    });
+    it("sends an edited text as the answer to the question that was read, and to no later one before it was read too", async () => {
+      await show(asks("Delete the staging copy?"));
+      await type("#rationale", "Shorter");
+      await press("Edit…");
+      await type("#edited-action", "Yes");
+      answer = () => Response.json({ error: { message: "The agent asks something else now than what you saw." } }, { status: 409 });
+      approval = asks("Delete the PRODUCTION database?", { other: true });
+      await press("Approve edited version");
+      expect(posts.at(-1)!.body).toMatchObject({ outcome: "edit", edit: { text: "Yes" }, question: "mark of Delete the staging copy?" });
+      // The refusal brought the new question. The text waits until they say that it answers that one.
+      expect(container.textContent).toContain("The agent changed its question while you were typing");
+      await type("#edited-action", "No");
+      expect(button("Approve edited version")!.getAttribute("aria-disabled")).toBe("true");
+      await press("Answer the new question");
+      await press("Approve edited version");
+      expect(posts.at(-1)!.body).toMatchObject({ edit: { text: "No" }, question: "mark of Delete the PRODUCTION database?" });
+      expect(posts).toHaveLength(2);
+    });
   });
   it("lets whoever opened a request withdraw it", async () => {
     await show(detail(standing({ barred: "requester" }), { request: { requesterUserId: "ada" } }));

@@ -103,6 +103,11 @@
   }
 }
 
+/* Nothing that is drawn in it reaches further than the marks of ordinary languages do above and below a line. */
+@utility own-box {
+  clip-path: inset(-0.35em);
+}
+
 /* ---------- Light ---------- */
 /* `.light-scope` lets a subtree render light inside a dark page (theme previews). */
 :root,

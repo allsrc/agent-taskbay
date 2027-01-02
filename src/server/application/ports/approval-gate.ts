@@ -8,8 +8,8 @@ export interface WaitingApproval { id: string; taskId: string; title: string; st
   fromAgent: boolean }
 /** The approval that a command brings to the agent. `editorUserId`: the reviewer, if they changed the text while they approved it. */
 export interface Delivery { requestId: string; reviewerMembershipId: string; editorUserId: string | null }
-/** The question that an approved text was written for: what the agent asked in this task at this moment. */
-export interface ApprovedQuestion { taskId: string; askedAt: Date }
+/** The question that an approved text was written for: what the agent asked in this task at this moment, or the one with the mark `shown`, which the reviewer read when they changed the text. */
+export interface ApprovedQuestion { taskId: string; askedAt: Date; shown?: string }
 /** What stands in the way of an answer to a task: an open request in its conversation, and the tasks there whose agent asked for an approval that is open or was not given. */
 export interface HeldTask { open: boolean; asked: string[] }
 /** The agent's answer to a message was lost. `readAgain`: the message named a task, which is read again, so more will be known soon. */
@@ -33,7 +33,8 @@ export interface ApprovalGate {
   delivery(commandId: string): Promise<Delivery | undefined>;
   /**
    * The question that the approved text of a command was written for. A request of the agent is its question from when it opened. A text of a person is
-   * about the question that stood there when they wrote the approved version, which is the time of the decision if the reviewer edited it.
+   * about the question that stood there when they wrote the approved version. If the reviewer edited it, it is about the question that they saw, or, if the
+   * decision does not say which, about the one of the version that they changed.
    */
   approvedQuestion(commandId: string): Promise<ApprovedQuestion | undefined>;
 }

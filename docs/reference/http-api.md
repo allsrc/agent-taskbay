@@ -682,9 +682,11 @@ Observed (development sign-in): a minimal body (`taskId`, `title`, `expiresAt`, 
 
 ### `GET /api/decisions/{decisionId}`
 
-`read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer", "origin" }`. `viewer` is `{ userId, membershipId, role, mayDecide, mayEdit, mayReject, barred, likely?, nobodyLeft? }`, as [above](#get-apidecisions). `origin` is `{ startedByUserId, outside }`: who started the task, or `outside: true` when it was started outside Taskbay by someone Taskbay does not know. `likely: true` is added when this person may have started it, but nobody knows for certain. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
+`read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer", "origin", "question"? }`. `viewer` is `{ userId, membershipId, role, mayDecide, mayEdit, mayReject, barred, likely?, nobodyLeft? }`, as [above](#get-apidecisions). `origin` is `{ startedByUserId, outside }`: who started the task, or `outside: true` when it was started outside Taskbay by someone Taskbay does not know. `likely: true` is added when this person may have started it, but nobody knows for certain. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
 Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer and delegate IDs, and `selfReview`: whether the reviewer had a part in the work (`false` on decisions made before this was recorded). Executions correlate each approval with the command it produced
 (`status`, `observedTaskState`). Reading refreshes execution status from the task. A non-UUID or invisible ID is `404 Decision request not found.`
+
+`question` is there while a request that a person opened can still be decided: `{ mark, waiting, text, other }`. `waiting` says whether the agent waits for an answer now, `text` is its question (`null` without one), and `other: true` means that the current revision was not written for this question, so it would not be sent if you approve it as it is. `mark` stays the same as long as the agent asks the same. Send it back with an edit.
 
 ### `POST /api/decisions/{decisionId}/revisions`
 
@@ -701,6 +703,7 @@ Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer
 | `expectedRevision` | yes | Must equal the request's current revision (`409 A newer revision exists; review it before deciding.`). |
 | `rationale` | required except for `approve` | At most 4000 characters. |
 | `edit` | with `edit` only | The edited action. May change values but not the form; must differ from the current proposal (`422`). |
+| `question` | no, with `edit` only | The `question.mark` that you read. The edited text then answers that question: `409` if the agent asks something else by now, and nothing is stored. Without it, the text is sent only if the agent still asks what the revision you edit was written for. |
 | `delegateMembershipId` | with `delegate` only | Not yourself; must be able to operate the agent and have had no part in the work (`422`). |
 
 Rules: the request must be `pending` and unexpired; the policy must allow the outcome (`403`), except `reject`, which is always allowed; an assigned request can be decided only by the assignee or an administrator. Someone who had a part in the work gets

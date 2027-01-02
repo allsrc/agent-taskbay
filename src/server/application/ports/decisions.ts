@@ -7,6 +7,7 @@ import type { ApprovalGate } from "./approval-gate";
 import type { AuditLog } from "./audit-log";
 import type { OrganizationRole } from "./identity";
 import type { NotificationEvent } from "../../domain/notification-model";
+import type { TaskEventRepository, TaskRepository } from "./persistence";
 
 export interface DecisionRequestFilter {
   status?: DecisionRequestStatus;
@@ -80,6 +81,8 @@ export interface DecisionPorts {
   tasks: { findById(organizationId: string, id: string): Promise<TaskRecord | undefined> };
   /** The task of a request the actor was already allowed to act on, whether or not they may read the task itself. */
   facts: { task(organizationId: string, id: string): Promise<TaskRecord | undefined> };
+  /** What the agent of such a task asks, now and at an earlier moment. */
+  questions: { tasks: Pick<TaskRepository, "findById" | "latestPrompt">; taskEvents: Pick<TaskEventRepository, "reportedAfter" | "findReportedUntil"> };
   commands: { findById(organizationId: string, id: string): Promise<TaskCommandRecord | undefined> };
   /** Throws an authorization error unless the actor may operate the agent/skill. */
   requireOperate(agentId: string, skillId: string | null): void;

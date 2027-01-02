@@ -11,6 +11,7 @@ import type { AuditAction } from "../../../shared/audit-actions";
 import { DELIVERY_ID_PREFIX } from "../../../shared/approval-block";
 import { NO_EDIT_TEXT, barText } from "../../../shared/bar-text";
 import { barFor, loadEditBlocks, loadInvolvement } from "./approval-gate";
+import { asksSomethingElse } from "./approved-question";
 import { authorize, isAdministrator } from "./authorization";
 import { eventDigest } from "./event-identity";
 import type { JsonValue } from "../../domain/persistence-model";
@@ -96,6 +97,8 @@ export interface DecideInput {
   expectedRevision: number;
   idempotencyKey: string;
   edit?: ProposedAction;
+  /** With an edit: the mark of the question that the reviewer saw. The changed text answers that one and no other. */
+  question?: string;
   delegateMembershipId?: string;
 }
 
@@ -254,10 +257,11 @@ export class DecisionService {
     if (input.outcome === "edit" && !input.edit) throw new DecisionError("An edit needs the edited action.", 400);
     if (input.outcome === "delegate" && !input.delegateMembershipId) throw new DecisionError("A delegation needs a delegate.", 400);
     if (input.outcome !== "edit" && input.edit) throw new DecisionError("Only an edit carries edited content.", 400);
+    if (input.outcome !== "edit" && input.question) throw new DecisionError("Only an edit says which question it answers.", 400);
     if (input.outcome !== "delegate" && input.delegateMembershipId) throw new DecisionError("Only a delegation names a delegate.", 400);
     const edit = input.edit ? validateAction(input.edit) : undefined;
     const inputDigest = eventDigest({ requestId: input.requestId, outcome: input.outcome, rationale: input.rationale,
-      expectedRevision: input.expectedRevision, edit: (edit ?? null) as JsonValue, delegate: input.delegateMembershipId ?? null });
+      expectedRevision: input.expectedRevision, edit: (edit ?? null) as JsonValue, delegate: input.delegateMembershipId ?? null, ...(input.question ? { question: input.question } : {}) });
 
     return this.work.run(input.principal, async (ports): Promise<DecideResult> => {
       const org = input.principal.organizationId;
@@ -308,6 +312,8 @@ export class DecisionService {
       if (edit && !sameForm(edit, revision.action))
         throw new DecisionError("An edit can change the values but not the form they answer.", 422);
       if (edit && actionDigest(edit) === revision.digest) throw new DecisionError("The edit does not change the proposal.", 422);
+      if (input.question && await asksSomethingElse(ports.questions, org, { taskId: request.taskId, askedAt: now, shown: input.question }))
+        throw new DecisionError("The agent asks something else now than what you saw. Read its question, then decide again.", 409);
 
       let nextStatus: DecisionRequestStatus = request.status;
       let nextRevision = request.currentRevision;
@@ -329,7 +335,7 @@ export class DecisionService {
         reviewerMembershipId: input.principal.membershipId, delegateMembershipId: input.delegateMembershipId ?? null,
         idempotencyKey: input.idempotencyKey, inputDigest, createdAt: now,
         // Stored whether or not it was allowed to matter, so the record shows it.
-        policy: { ...request.policy, selfReview: part !== null },
+        policy: { ...request.policy, selfReview: part !== null, ...(input.question ? { question: input.question } : {}) },
       });
       const updated = await ports.decisions.updateRequest({ ...request, status: nextStatus, currentRevision: nextRevision, assignedMembershipId: assigned, updatedAt: now });
 

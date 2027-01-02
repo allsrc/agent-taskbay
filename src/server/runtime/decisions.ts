@@ -18,6 +18,7 @@ import { accessFor } from "./access";
 import { understoodExtensions } from "./agent-extensions";
 import { selfReviewAllowed } from "./approval-policy";
 import { artifactStore } from "./artifact-store";
+import { shownQuestion } from "../application/services/shown-question";
 import { DecisionError, DecisionService, loadDecisionDetail, withRejection } from "../application/services/decisions";
 import type { DecisionPorts, DecisionUnitOfWork } from "../application/ports/decisions";
 import type { ProposedAction, DecisionExecutionRecord, DecisionRecord, DecisionRequestRecord, DecisionRevisionRecord } from "../domain/decision-model";
@@ -43,7 +44,7 @@ export const openDecisionSchema = z.object({
 }).strict();
 export const reviseDecisionSchema = z.object({ action: actionSchema, expectedRevision: z.number().int().min(1) }).strict();
 export const decideSchema = z.object({ outcome, rationale: z.string().max(4000).default(""), expectedRevision: z.number().int().min(1),
-  edit: actionSchema.optional(), delegateMembershipId: uuid.optional() }).strict();
+  edit: actionSchema.optional(), question: z.string().min(1).max(255).optional(), delegateMembershipId: uuid.optional() }).strict();
 
 /** The schema already bounds the action; this only narrows the parsed JSON for the domain type. */
 export const toAction = (action: z.infer<typeof actionSchema>): ProposedAction => action.kind === "send_data"
@@ -66,10 +67,11 @@ export function decisionPorts(em: EntityManagerLike, access: Access, store: Arti
   const shared = sharedPorts(em, access);
   const audit = new DatabaseAuditLog(em);
   const gate = new DatabaseApprovalGate(em);
+  const facts = createPersistenceRepositories(em, FACTS);
   const operators: DecisionPorts["operators"] = (organizationId, { agentId, skillId }, only) => eligibleMembers(em, organizationId, { agentId, skillId }, "operate", only);
   return {
     actor: access.actor, decisions: new MikroOrmDecisionRepository(em), tasks: repositories.tasks, commands: repositories.commands,
-    facts: { task: (organizationId, id) => createPersistenceRepositories(em, FACTS).tasks.findById(organizationId, id, false) },
+    facts: { task: (organizationId, id) => facts.tasks.findById(organizationId, id, false) }, questions: facts,
     requireOperate: (agentId, skillId) => access.require(agentId, "operate", skillId), canRead: (agentId, skillId) => access.allows(agentId, "read", skillId),
     mayOperate: (agentId, skillId) => access.allows(agentId, "operate", skillId),
     operators, gate,
@@ -194,7 +196,14 @@ export async function readDecision(actor: PersonActor, id: string, options: { or
   const fresh = await load();
   if (!fresh) return undefined;
   const context = (await withJobEntityManager((em) => contextFor(em, actor.organizationId, [fresh.request]), options.orm)).get(fresh.request.id);
-  return { ...fresh, context, people: await peopleFor(fresh, options.orm) };
+  return { ...fresh, context, people: await peopleFor(fresh, options.orm), question: await questionFor(fresh, actor, options) };
+}
+
+/** What the text of a person would answer, while somebody can still decide about it. A request of the agent is itself its question. */
+async function questionFor({ request, revisions }: { request: DecisionRequestRecord; revisions: DecisionRevisionRecord[] }, actor: PersonActor, options: { orm?: MikroORM; store?: ArtifactStore }) {
+  const written = revisions.find((revision) => revision.number === request.currentRevision);
+  if (!written || request.requesterUserId === null || !openRequest(request, new Date())) return undefined;
+  return decisionUnitOfWork(options).run(actor, ({ questions }) => shownQuestion(questions, request.organizationId, { taskId: request.taskId, askedAt: written.createdAt }));
 }
 
 /** Display names for the people named in a request, keyed by user ID and membership ID (same organization only). */
@@ -240,5 +249,5 @@ export async function listEligibleReviewers(actor: PersonActor, taskId: string, 
 export function detailView(detail: NonNullable<Awaited<ReturnType<typeof readDecision>>>, { userId, membershipId, role }: PersonActor): DecisionDetail {
   return { request: requestView(detail.request, detail.context), revisions: detail.revisions.map(revisionView),
     decisions: detail.decisions.map(decisionView), executions: detail.executions.map(executionView), people: detail.people,
-    viewer: { userId, membershipId, role, ...detail.viewer }, origin: detail.origin };
+    viewer: { userId, membershipId, role, ...detail.viewer }, origin: detail.origin, ...(detail.question ? { question: detail.question } : {}) };
 }

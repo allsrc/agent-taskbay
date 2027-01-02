@@ -1,13 +1,14 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { QUESTION_LABEL } from "@/components/approvals/agent-question";
 import { ReadingOrder, type NamedText } from "@/components/approvals/reading-order";
 import { FormFields } from "@/components/chat/structured-form";
 import { ValueList } from "@/components/chat/value-list";
 import { Textarea } from "@/components/ui/textarea";
 import { rowText, valueRows } from "@/lib/form-values";
 import { parseFormDefinition, validateForm, type FormValues } from "@/shared/structured-form";
-import type { DecisionRequestView, ProposedAction } from "@/shared/decision-types";
+import type { AgentQuestion as Question, DecisionRequestView, ProposedAction } from "@/shared/decision-types";
 
 /**
  * One renderer per typed action kind. A new kind adds an entry here (view and editor) and a server variant;
@@ -77,9 +78,9 @@ export const actionLabel = (action: ProposedAction) => rendererFor(action).label
 export const isActionValid = (action: ProposedAction) => rendererFor(action).isValid(action);
 export function ProposedActionView({ action }: { action: ProposedAction }) { return <>{rendererFor(action).view(action)}</>; }
 export const actionTexts = (action: ProposedAction) => rendererFor(action).texts(action);
-/** Belongs under the exact action wherever somebody decides on it. The title and the summary are read together with it, so a character in one can mislead about all. */
-export function ActionInOrder({ action, request: { title, summary }, className }: { action: ProposedAction; request: Pick<DecisionRequestView, "title" | "summary">; className?: string }) {
-  return <ReadingOrder className={className} texts={[["Title", title], ["Summary", summary], ...actionTexts(action)]} />;
+/** Belongs under the exact action wherever somebody decides on it. The title, the summary and the agent's question are read together with it, so a character in one can mislead about all. */
+export function ActionInOrder({ action, request: { title, summary }, question, className }: { action: ProposedAction; request: Pick<DecisionRequestView, "title" | "summary">; question?: Question; className?: string }) {
+  return <ReadingOrder className={className} texts={[["Title", title], ["Summary", summary], [QUESTION_LABEL, question?.text ?? ""], ...actionTexts(action)]} />;
 }
 export function ProposedActionEditor(props: { action: ProposedAction; onChange: (action: ProposedAction) => void; disabled?: boolean; id: string }) {
   return <>{rendererFor(props.action).editor(props)}</>;

@@ -118,7 +118,9 @@ onEachDatabase("rules about approvals that meet", (open) => {
     expect(await outcome((await w.decide(w.bob, second, "approve")).execution!.commandId)).toBe("approval_open");
     const third = await w.propose(w.alice, "folder", "No, not that one"); await ask(production); await ask(staging); await w.decide(w.carol, third, "request_changes");
     await ask(production); const { request: revised } = await w.service().revise({ principal: w.alice, requestId: third.id, action: { kind: "send_message", text: "Not that either" }, expectedRevision: 1 }); await ask(staging);
-    expect(await outcome((await w.decide(w.bob, revised, "edit", changed)).execution!.commandId)).toBe("succeeded");
+    const { question: read } = (await readDecision(w.bob, revised.id, w.options))!;
+    expect(read).toMatchObject({ text: staging, other: true });
+    expect(await outcome((await w.decide(w.bob, revised, "edit", { ...changed, question: read!.mark })).execution!.commandId)).toBe("succeeded");
   });
 
   it("sends the new version of a request that was sent back, although the agent repeated it under other IDs meanwhile", async () => {

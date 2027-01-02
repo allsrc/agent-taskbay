@@ -7,6 +7,7 @@ import { Chip, EmptyState, InfoCard } from "@/components/a2a/primitives";
 import { Page, PageMessage, ScreenFailed } from "@/components/console/page";
 import { Callout } from "@/components/patterns/data-display";
 import { DecisionStatusChip, RiskChip } from "@/components/approvals/badges";
+import { AgentQuestion } from "@/components/approvals/agent-question";
 import { DecisionButton } from "@/components/approvals/decision-button";
 import { ActionInOrder, actionLabel, actionTexts, isActionValid, ProposedActionEditor, ProposedActionView } from "@/components/approvals/proposed-action";
 import { ReadingOrder } from "@/components/approvals/reading-order";
@@ -46,7 +47,7 @@ export default function ApprovalReviewPage({ params }: { params: Promise<{ decis
 
 /** One approval: what is proposed, what the signed-in person may do about it, and the record. */
 function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; refresh: () => void; error?: string }) {
-  const { request, revisions, decisions, executions, people, viewer, origin } = detail;
+  const { request, revisions, decisions, executions, people, viewer, origin, question } = detail;
   const current = currentRevision(detail)!;
   const { decide, revise, busy, problem, dialog } = useDecision(request.id, refresh);
   const [rationale, setRationale] = useState("");
@@ -55,8 +56,8 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
   const status = useRef<HTMLSpanElement>(null);
   const [chosen, setMode] = useState<Mode>("none");
   // What the person typed, and the version they typed it for. The server cannot tell that a text was meant for an older one, so it is not
-  // used for a version that arrives meanwhile.
-  const [draft, setDraft] = useState<{ revision: number; action: ProposedAction } | null>(null);
+  // used for a version that arrives meanwhile. The same goes for the question that it answers, which the server can tell.
+  const [draft, setDraft] = useState<{ revision: number; action: ProposedAction; question?: string } | null>(null);
   const [delegate, setDelegate] = useState("");
 
   const expired = request.status === "expired" || (isOpen(request.status) && isExpired(request.expiresAt));
@@ -75,7 +76,8 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
   const allowed = (outcome: DecisionOutcome) => request.policy.allowedOutcomes.includes(outcome);
   const edited = draft?.revision === current.number ? draft.action : current.action;
   const outdated = live && draft && draft.revision !== current.number ? draft : null;
-  const change = (action: ProposedAction) => setDraft({ revision: current.number, action });
+  const change = (action: ProposedAction) => setDraft({ revision: current.number, action, question: draft?.revision === current.number ? draft.question : question?.mark });
+  const asksAnew = mode === "edit" && question?.waiting && draft?.revision === current.number && draft.question !== question.mark;
   const changed = JSON.stringify(edited) !== JSON.stringify(current.action);
   const rejectLabel = request.requesterUserId === viewer.userId ? "Withdraw" : "Reject";
   const agent = request.agentName ?? "the agent";
@@ -88,7 +90,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
       reasonField.current?.focus();
       return;
     }
-    const done = await decide(outcome, { detail, rationale, ...(outcome === "edit" ? { edit: edited } : {}), ...(outcome === "delegate" ? { delegateMembershipId: delegate } : {}) });
+    const done = await decide(outcome, { detail, rationale, ...(outcome === "edit" ? { edit: edited, question: draft?.question } : {}), ...(outcome === "delegate" ? { delegateMembershipId: delegate } : {}) });
     if (!done) return;
     setRationale(""); setDraft(null); setDelegate(""); setMode("none");
     // The buttons go away with the decision; its outcome is up here.
@@ -132,9 +134,10 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
       <div className="grid gap-4 2xl:grid-cols-3 2xl:items-start">
         <div className="space-y-4 2xl:col-span-2">
         <InfoCard label={`Proposed action · revision ${current.number}`}>
+          <AgentQuestion question={question} mayEdit={mayDecide && viewer.mayEdit && allowed("edit")} className="mb-4" />
           <p className="text-muted-foreground mb-2 text-xs">{actionLabel(current.action)}</p>
           <ProposedActionView action={current.action} />
-          <ActionInOrder action={current.action} request={request} />
+          <ActionInOrder action={current.action} request={request} question={question} />
           <div className="text-muted-foreground mt-4 space-y-1 border-t pt-3 text-xs">
             {mayDecide && <p>Approving sends exactly this content, once.</p>}
             <p data-testid="origin">
@@ -163,8 +166,14 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
                 <Label htmlFor="edited-action" className="mb-1.5">Edited action</Label>
                 <ProposedActionEditor id="edited-action" action={edited} onChange={change} disabled={busy !== null} />
                 {changed && <ReadingOrder texts={actionTexts(edited)} beside={[request.title, request.summary]} />}
+                {asksAnew && (
+                  <Callout tone="warning" title="The agent changed its question while you were typing" className="mt-3">
+                    <p className="mb-2">Read what it asks now, above. Your text is kept.</p>
+                    <Button size="sm" variant="outline" onClick={() => setDraft({ ...draft!, question: question!.mark })}>Answer the new question</Button>
+                  </Callout>
+                )}
                 <div className="mt-2 flex flex-wrap gap-2">
-                  <DecisionButton variant="default" disabled={busy !== null || !changed || !isActionValid(edited)} onClick={() => void submit("edit")}>{working("edit")} Approve edited version</DecisionButton>
+                  <DecisionButton variant="default" disabled={busy !== null || asksAnew || !changed || !isActionValid(edited)} onClick={() => void submit("edit")}>{working("edit")} Approve edited version</DecisionButton>
                   <Button variant="outline" onClick={() => { switchTo("none"); setDraft(null); }}>Cancel edit</Button>
                 </div>
                 {!changed && <p className="text-muted-foreground mt-1 text-[12px]">Change the content to enable this.</p>}
