@@ -153,6 +153,12 @@ When a limit is hit the route answers `429`, and `Retry-After` says how many sec
 | `POST /api/notifications/read` | read | Console | Mark notifications read |
 | `GET /api/notifications/channel` | administer | Console | Webhook channel status |
 | `POST /api/notifications/test` | administer | Console | Queue a test notification |
+| `GET /api/notifications/settings` | read | Console | The caller's links to Slack and email, choices and quiet hours |
+| `PUT /api/notifications/settings` | read | Console | Change one choice, or the quiet hours |
+| `POST /api/notifications/links` | read | Console | Ask for a code that links an account |
+| `POST /api/notifications/links/{accountId}/confirm` | read | Console | Link it with the code |
+| `POST /api/notifications/links/{accountId}/test` | read | Console | Send a test to one's own link |
+| `DELETE /api/notifications/links/{accountId}` | read | Console | End one's own link; for administrators anybody's |
 | `GET /api/audit` | read | Integration | Audit trail |
 | `GET /api/audit/export` | administer | Integration | One CSV page of the audit trail |
 | `GET /api/admin/security` | administer | Console | Teams, grants, credential metadata |
@@ -756,6 +762,38 @@ different decision is `409`. An outcome that needs a rationale and has none is `
 
 `administer`. Queues a `test` notification through the real pipeline, including the webhook. `202 { "queued": true }`.
 
+### `GET /api/notifications/settings`
+
+`read`. The caller's own settings for messages outside Taskbay: `{ anyAllowed, channels: [ { kind, accountId, pendingId, state, label, pendingLabel, problem, notify, how, domains, working } ], quietHours }`.
+
+- `anyAllowed` is `false`, and the rest empty, when `A2A_CHANNELS` opens no way to reach people.
+- `channels` has one entry for each channel that is set up. `accountId` is the link, `pendingId` one that waits for its code. Both are there while somebody links another account.
+- `state` is `not_linked`, `finding` (a worker looks for the account), `code_sent`, `linked`, `problem` (the code in `problem` says which) or `locked` (ten tries were used up within a day).
+- `notify` is `needs_me`, `all` or `off`. `domains` is what an email address has to end in. While `working` is `false` nothing is sent.
+- `quietHours` is `{ from, to, timeZone }`, for example `{ "from": "22:00", "to": "07:00", "timeZone": "Europe/Berlin" }`, or `null`.
+
+### `PUT /api/notifications/settings`
+
+`read`. Body `{ "accountId": "<uuid>", "notify": "needs_me" | "all" | "off" }` **or** `{ "quietHours": { from, to, timeZone } | null }`. Times that are equal or not of the form `HH:MM`, and a time zone that the server does not know, are `400`. Like every change below it answers with the settings as `GET` does.
+
+### `POST /api/notifications/links`
+
+`read`. Body `{ "kind": "slack" | "email", "typed": "<address or member ID>" }`. Always for the caller: there is no way to name another person. `202`; a worker then finds the account and sends it a code. It ends an earlier link that still waited for its code.
+`409` when the channel is not connected or does not work. `429` within a minute after a code was sent, and after ten tries in 24 hours on one channel. A try is a request for a code, also one that found nobody, or a wrong code.
+One account gets at most three codes an hour, whoever asks. After that `problem` is `too_many_codes`.
+
+### `POST /api/notifications/links/{accountId}/confirm`
+
+`read`. Body `{ "code": "1234 5678" }`; spaces and hyphens do not matter. `accountId` is the `pendingId` of the settings. `400` for a wrong code, `404` when it is not a link of the caller that waits for a code, `409` when the code is older than 15 minutes or the account is linked to somebody else, `429` after too many tries. Audit action: `channel.linked`.
+
+### `POST /api/notifications/links/{accountId}/test`
+
+`read`. Queues a `test` notification for this link alone. `202`, and `429` for a second one within a minute.
+
+### `DELETE /api/notifications/links/{accountId}`
+
+`read`. Ends one's own link, or one that waits for its code. An administrator may end anybody's. `404` for everyone else. Ending one that ended already changes nothing. Audit action: `channel.unlinked`.
+
 ## Audit
 
 ### `GET /api/audit`
@@ -786,7 +824,7 @@ The audit trail is append-only: database triggers reject updates and deletes.
 
 ### `GET /api/admin/security`
 
-`administer`. `{ organizationId, identity, inactiveMemberships, teams, memberships, teamMembers, grants, credentials }`. `identity` is `{ mode, issuer, selfMembershipId }`: `mode` is `development` or `oidc`, and `issuer` is the configured OIDC issuer (`null` in development). `inactiveMemberships` lists deactivated people with `id`, `name` and `role`. Credential entries show only `agentId`, `kind`, `enabled` and `updatedAt`; secrets are never returned.
+`administer`. `{ organizationId, identity, inactiveMemberships, teams, memberships, teamMembers, grants, links, credentials }`. `identity` is `{ mode, issuer, selfMembershipId }`: `mode` is `development` or `oidc`, and `issuer` is the configured OIDC issuer (`null` in development). `inactiveMemberships` lists deactivated people with `id`, `name` and `role`. `links` lists the accounts outside Taskbay that people linked: `{ id, membershipId, channel, label }`. Credential entries show only `agentId`, `kind`, `enabled` and `updatedAt`; secrets are never returned.
 
 ### `POST /api/admin/security`
 
@@ -808,7 +846,7 @@ The audit trail is append-only: database triggers reject updates and deletes.
 | `revokeGrant` | `grantId` |
 | `provisionMember` | `subject` (1 to 255), `displayName` (1 to 200), `role` (`admin`, `operator`, `viewer`). Uses the configured OIDC issuer; refused with a message when the console runs in development mode. Adding someone already provisioned changes their role and turns them back on. |
 | `changeRole` | `membershipId`, `role` |
-| `deactivateMember`, `reactivateMember` | `membershipId`. Deactivating ends the person's sessions at once and keeps their history. A person whose user account is disabled on the server cannot be reactivated here. |
+| `deactivateMember`, `reactivateMember` | `membershipId`. Deactivating ends the person's sessions and their links to Slack and email at once and keeps their history. A person whose user account is disabled on the server cannot be reactivated here. |
 
 You cannot add, change or deactivate yourself, and no change can take away the last enabled administrator whose account is enabled. Audit actions: `member.provisioned`, `member.role_changed`, `member.deactivated`, `member.reactivated`, `team.created`, `team.disabled`, `team.enabled`, `team.member_added`, `team.member_removed`, `access.granted`, `access.revoked`. A change that alters nothing writes no entry.
 

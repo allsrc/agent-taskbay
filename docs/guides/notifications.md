@@ -52,6 +52,45 @@ Rules that apply to all of them:
 
 Use the **All** and **Unread** tabs, **Mark all read**, and **Show older notifications** (30 per page). The same data is available at `GET /api/notifications` (query: `limit`, `cursor`, `unread=true`) and `POST /api/notifications/read` (`{"ids": [...]}` or `{"all": true}`). There, `resolved` says whether what a notification asked for is done ([details](../reference/http-api.md#get-apinotifications)). Only your own notifications can be read or marked.
 
+## Get them in Slack or by email
+
+If an administrator connected Slack or email, you can link your own account or address. Open **Settings**. Each channel has its own line there.
+
+1. Enter the email address you use in Slack, or your member ID (in Slack: your profile, **Copy member ID**). For email, enter your address. Choose **Send code**.
+2. Taskbay sends a code to that account. It has 8 digits and is valid for 15 minutes. The message says who asked for it. If that was not you, ignore it: without the code nothing is linked.
+3. Type the code into Taskbay and choose **Link**.
+
+You also get a notification that the link was made. Everybody links for themselves. Nobody can do it for you, and one account or address belongs to one person.
+
+Once it is linked:
+
+| Setting | What it does |
+| --- | --- |
+| **What needs me** | You get what asks you to do something. This is the start, or your last choice if you were linked before |
+| **Everything** | You also get what only tells you something, such as a finished task |
+| **Nothing** | You get nothing there. The link stays |
+| **Send me a test** | Sends one message, once a minute at most, whatever you chose. With an address that the mail server refused, it also tries whether the address works again |
+| **Unlink** | Ends the link at once. What is out there loses its text and buttons |
+| **Quiet hours** | New messages wait until the end, on all your channels. An approval that expires meanwhile is only in Taskbay |
+
+None of this changes what you see in Taskbay.
+
+| What you read | What to do |
+| --- | --- |
+| Nobody in this Slack workspace uses that address. | Look for a typing mistake, or use your member ID |
+| Only members of this workspace can link. | Guests, bots and people of another workspace cannot link. Use Taskbay itself |
+| Addresses must end in … | The administrator allows these domains only. Use an address there |
+| The mail server refused this address. | Look for a typing mistake. If the address is right, ask whoever runs your mail |
+| This code is not right. | Type it again. Only the code of the newest message counts |
+| This code is too old. Ask for a new one. | Choose **Send code** again |
+| A code was just sent. | Wait a minute before you ask for another one |
+| Too many codes were sent to this account. | An account gets three codes in an hour, whoever asks for them. Wait an hour |
+| Too many attempts. Try again tomorrow. | You asked for a code or typed a wrong one ten times in a day |
+| This Slack account is already linked to someone else in Taskbay. | That person has to unlink it first, or an administrator removes the link under **Administration → People** |
+| … does not work at the moment. | The administrators see why. Your link stays |
+
+Administrators see under **Administration → People** who linked what, and can remove a link. They cannot make one. Each link that is made or removed is in the [audit trail](use-the-console.md#audit), with the account.
+
 ## Set up the webhook
 
 1. Choose a receiver URL. It must have no query string, credentials or fragment. Production builds require HTTPS and an exact-origin entry in `A2A_ALLOWED_AGENT_ORIGINS` (the webhook origin shares the agent allowlist). Private addresses need `A2A_ALLOW_PRIVATE_NETWORKS=true` in production.
