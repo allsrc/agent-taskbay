@@ -81,7 +81,7 @@ The check runs when a message is accepted, again before a worker starts sending 
 - a person's proposal: what it asked when the approved version was written. If it asked nothing then and asks something before the text leaves, the text is held too;
 - a text that the reviewer edited: what it asked at the decision.
 
-So nobody can send a "Yes, delete it" as the answer to a question that its author never saw. The same words in a new message are the same question. An approval request that the agent repeats word for word is still the same request, unless a message was sent to the task in between, or to its conversation and was answered directly or not at all. If the agent is not waiting for an answer when the text leaves, the text is sent.
+So nobody can send a "Yes, delete it" as the answer to a question that its author never saw. The same words in a new message are the same question. An approval request that the agent repeats word for word is still the same request, unless a message was sent to the task in between, or to its conversation and was answered directly or not at all. If the agent is not waiting for an answer when the text leaves, the text is sent. Taskbay reads the question from the message of the task's status. A question that the agent asks somewhere else, for example in an artifact, can change without being noticed.
 
 **An approval that was not given is not permission.** When the agent's request expired, was rejected, sent back for changes or replaced, or its delivery failed, the people who caused the work still cannot answer the agent themselves (`409`, `approval_unanswered`). Someone else can, and the trail shows who did. The people who caused the work can propose a reply as an approval request (after "sent back", as a revised proposal on that request), cancel the task, or start a new conversation. An approved text that is still queued or on its way counts as not given, because its delivery may still fail. So does one whose outcome is `uncertain`: it may never have arrived. The question counts as answered once a message that was sent to the task after the request opened was delivered.
 
@@ -125,7 +125,7 @@ So a colleague's "How is it going?" frees nobody. If the agent answers it with a
 **Who started the task** is the person for whom the best of these is known:
 
 1. The task answered their message.
-2. The history of the task shows their message, and no answer to it is known.
+2. The history of the task shows their message, and no answer to it is known. This does not count if the message named another conversation that something in Taskbay belongs to.
 3. The history shows it, and the agent answered it directly.
 4. None of the above is known for anybody, and their message may have started the task: the history shows it although it belongs to another task, or it was lost or is on its way and was sent at most 24 hours before the task was found. Such a message counts if it named this conversation or none, or one that nothing in Taskbay belongs to, because the agent may have given the conversation an ID of its own.
 
