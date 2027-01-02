@@ -33,6 +33,8 @@ export const working = (id: string, contextId = `ctx-${id}`, state = "TASK_STATE
 export const asking = (id: string, title = `Approve ${id}`, options: { contextId?: string; messageId?: string; history?: JsonValue[] } = {}): JsonValue => ({
   task: { id, contextId: options.contextId ?? `ctx-${id}`, history: options.history ?? [], status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: options.messageId ?? randomUUID(), role: "ROLE_AGENT",
     parts: [{ text: "May I?" }, { data: { title, risk: "high", action: { kind: "send_message", text: `Yes: ${title}` } }, mediaType: APPROVAL_REQUEST_MEDIA_TYPE }] } } } });
+/** The same, from an agent that says when that was. */
+export const timed = (event: JsonValue, timestamp = new Date().toISOString()): JsonValue => { const { task } = event as { task: { status: object } }; return { task: { ...task, status: { ...task.status, timestamp } } } as JsonValue; };
 /** The agent answers directly, in a conversation that it names or not. */
 export const saying = (text: string, contextId?: string): JsonValue => ({ message: { messageId: randomUUID(), role: "ROLE_AGENT", ...(contextId ? { contextId } : {}), parts: [{ text }] } });
 /** The message of a command as an agent returns it in the history of a task. */

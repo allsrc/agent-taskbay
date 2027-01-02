@@ -1,5 +1,5 @@
 import { ArtifactAccessEntity } from "../adapters/db/entities";
-import { openAgentApprovalIfRequested } from "./agent-approvals";
+import { openApprovalAskedFor } from "./agent-approvals";
 import { externalizeBinary } from "../application/services/protocol-archive";
 import { loadPushCredentials } from "./push-config";
 import { randomUUID } from "node:crypto";
@@ -115,10 +115,8 @@ export function createTaskObserver(session: ObservationSession, options: {
       }
       await options.onObserved?.(view, archived.event, transaction);
       if (view.state.replace("TASK_STATE_", "") === "INPUT_REQUIRED") {
-        // Only the newest prompt can ask for an approval, so the rest of the content stays unread.
         const waiting = await ports.tasks.findById(organization.id, view.localId, false);
-        const prompt = waiting && await ports.tasks.latestPrompt(waiting);
-        await openAgentApprovalIfRequested(transaction, access, organization.id, { ...view, messages: prompt ? [prompt] : [], artifacts: [] }, store);
+        if (waiting) await openApprovalAskedFor(transaction, access, waiting, store);
       }
       if (options.manageSubscription !== false) {
         const task = await ports.tasks.findById(organization.id, view.localId, false);

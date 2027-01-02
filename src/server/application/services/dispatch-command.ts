@@ -145,7 +145,12 @@ export class CommandDispatcher {
       });
       if (!finished) return;
       await ports.commands.update(message.organizationId, message.aggregateId, { status, resultJson: null, lastError, errorKind, updatedAt: now });
-      if (!held) return;
+      if (!held) {
+        // The agent may have the message, and it may have asked the same again while that was on its way.
+        const sent = status === "uncertain" || status === "rejected" ? await ports.commands.findById(message.organizationId, message.aggregateId) : undefined;
+        if (sent?.action === "send" && sent.taskId) await ports.lookAgain(message.organizationId, sent.taskId);
+        return;
+      }
       const { command, delivery } = held;
       await ports.audit.append(command.organizationId, systemActor("command-dispatch"), { action: "task.send.held", targetId: command.id,
         eventKey: `held:${command.id}`, agentId: command.agentId, taskId: command.taskId ?? null, data: { errorKind } });

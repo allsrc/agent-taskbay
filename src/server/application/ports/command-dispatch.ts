@@ -10,6 +10,8 @@ export interface CommandPorts {
   agents: AgentRepository; commands: TaskCommandRepository; outbox: OutboxRepository; tasks: TaskRepository; taskEvents: TaskEventRepository; gate: ApprovalGate; audit: AuditLog;
   /** Whether this person may operate the agent (or skill) now. */
   mayOperate(organizationId: string, userId: string, target: { agentId: string; skillId: string | null }): Promise<boolean>;
+  /** Opens the approval that the agent asks for on this task, if it is a new request now that a message for the task is settled. */
+  lookAgain(organizationId: string, taskId: string): Promise<void>;
 }
 export interface CommandUnitOfWork { run<T>(work: (ports: CommandPorts) => Promise<T>): Promise<T> }
 export interface A2ACommandGateway {
