@@ -14,8 +14,8 @@ const answer = (status: number, body: unknown = null, headers: Record<string, st
 };
 
 /**
- * Slack and Teams call this, and so can anybody else. There is no session: a request counts only if the platform provably sent it, and nothing else about the caller is
- * looked at. Whoever is refused learns nothing but the status. A press is confirmed only after it was saved, and never with what became of it.
+ * Slack and Teams call this, and so can anybody else. There is no session: a request counts only if the platform provably sent it. Whoever is
+ * refused learns nothing but the status. A press is confirmed only after it was saved, and never with what became of it.
  */
 export async function POST(request: Request, context: { params: Promise<{ channelId: string }> }) {
   const { channelId } = await context.params;

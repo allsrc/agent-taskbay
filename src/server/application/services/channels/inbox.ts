@@ -121,29 +121,31 @@ export class ChannelInbox {
    * Throws `InboundRefused` when the channel takes no presses any more, and a `RateLimitError`.
    */
   async accept(channel: ChannelRecord, inbound: Inbound): Promise<Accepted> {
-    const { work, limit } = this.wiring;
+    const { work, limit } = this.wiring, now = this.now();
     const stillFits = async ({ channels }: ChannelPorts) => {
       const stored = await channels.findById(channel.id);
       if (stored?.version !== channel.version) return false;
       if (!PRESSES_COUNT.has(stored.state)) throw new InboundRefused(403);
       return true;
     };
-    // Before the limit, because a proof with a secret that was replaced must not use it up for the person it names.
-    if (!await work.run(async (ports) => { if (!await stillFits(ports)) return false; await ports.channels.heard(channel, this.now()); return true; })) return "prove_again";
-    switch (inbound.kind) {
-      case "ignored": return "saved";
-      case "click": {
-        await limit(channel.id, inbound.externalId);
-        const press: Click = storable({ ...inbound, reason: cut(storable(inbound.reason), MAX_REASON).trim() }), now = this.now();
-        return work.run(async (ports) => {
-          if (!await stillFits(ports)) return "prove_again";
-          // The ID is made of the platform's own name for this press, so a repeat writes nothing. Two presses on one card are acted on in the order they came.
-          await ports.outbox.enqueueOnce({ id: factId(CHANNEL_INBOUND_TOPIC, channel.id, inbound.delivery), organizationId: channel.organizationId, topic: CHANNEL_INBOUND_TOPIC, aggregateType: "channel", aggregateId: channel.id,
-            orderingKey: cut(press.clickKey, MAX_ORDERING_KEY), payloadJson: press as unknown as JsonValue, availableAt: now, attempts: 0, status: "pending", leaseOwner: null, leaseUntil: null, lastError: null, createdAt: now, processedAt: null });
-          return "saved";
-        });
-      }
-    }
+    // Made of the platform's own name for this press, so a repeat has the same one and is stored once.
+    const id = inbound.kind === "ignored" ? undefined : factId(CHANNEL_INBOUND_TOPIC, channel.id, inbound.delivery);
+    const known = await work.run(async (ports): Promise<Accepted | undefined> => {
+      if (!await stillFits(ports)) return "prove_again";
+      await ports.channels.heard(channel, now);
+      return !id || await ports.outbox.findById(channel.organizationId, id) ? "saved" : undefined;
+    });
+    if (known || !id || inbound.kind === "ignored") return known ?? "saved";
+    // Not before this: neither a repeat nor a proof with a secret that was replaced uses it up for the person it names.
+    await limit(channel.id, inbound.externalId);
+    const press: Click = storable({ ...inbound, reason: cut(storable(inbound.reason), MAX_REASON).trim() });
+    return work.run(async (ports) => {
+      if (!await stillFits(ports)) return "prove_again";
+      // Two presses on one card are acted on in the order they came.
+      await ports.outbox.enqueueOnce({ id, organizationId: channel.organizationId, topic: CHANNEL_INBOUND_TOPIC, aggregateType: "channel", aggregateId: channel.id, orderingKey: cut(press.clickKey, MAX_ORDERING_KEY),
+        payloadJson: press as unknown as JsonValue, availableAt: now, attempts: 0, status: "pending", leaseOwner: null, leaseUntil: null, lastError: null, createdAt: now, processedAt: null });
+      return "saved";
+    });
   }
 
   // ---- the worker
@@ -228,15 +230,13 @@ export class ChannelInbox {
 
   /** After a fault that may pass. Later presses on the same card wait behind it. */
   private async putOff(message: OutboxMessageRecord, owner: string) {
-    const { id, organizationId, attempts } = message, press = message.payloadJson as unknown as Click, now = this.now();
-    const over = attempts >= MAX_ATTEMPTS && isLate(message, now);
-    await this.wiring.work.run(async (ports) => {
-      if (over) {
-        const { card } = await this.find(ports, message, press);
-        if (card) await ports.channels.answered(card.id, await ports.decisionByKey(organizationId, CLICK_KEY + id) ? null : "failed", press.message, now);
-      }
-      await ports.outbox.finish(id, organizationId, owner, now, over ? { status: "failed", availableAt: now, processedAt: null, lastError: "The press could not be acted on, or recorded as too late." }
-        : { status: "pending", availableAt: new Date(now.getTime() + Math.min(MAX_RETRY_MS, 1000 * 2 ** (attempts - 1))), processedAt: null, lastError: "The press could not be acted on; retry scheduled." });
-    });
+    const { work } = this.wiring, { id, organizationId, attempts } = message, now = this.now(), over = attempts >= MAX_ATTEMPTS && isLate(message, now);
+    // By itself, because whatever goes wrong here as well, the press has to end.
+    if (over) await work.run(async (ports) => {
+      const press = message.payloadJson as unknown as Click, { card } = await this.find(ports, message, press);
+      if (card) await ports.channels.answered(card.id, await ports.decisionByKey(organizationId, CLICK_KEY + id) ? null : "failed", press.message, now);
+    }).catch(() => undefined);
+    await work.run(({ outbox }) => outbox.finish(id, organizationId, owner, now, over ? { status: "failed", availableAt: now, processedAt: null, lastError: "The press could not be acted on, or recorded as too late." }
+      : { status: "pending", availableAt: new Date(now.getTime() + Math.min(MAX_RETRY_MS, 1000 * 2 ** (attempts - 1))), processedAt: null, lastError: "The press could not be acted on; retry scheduled." }));
   }
 }

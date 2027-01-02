@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { SignedRequest } from "@/server/application/ports/channels";
 import { RateLimitError } from "@/server/application/ports/rate-limit";
 
-const received = vi.hoisted(() => ({ answer: async (_id: string, _request: unknown): Promise<unknown> => ({ status: 200, body: null }) }));
+const received = vi.hoisted((): { answer(id: string, request: unknown): Promise<unknown> } => ({ answer: async () => ({ status: 200, body: null }) }));
 vi.mock("@/server/runtime/channels/inbox", () => ({ receiveChannelRequest: (id: string, request: unknown) => received.answer(id, request) }));
 import * as route from "./route";
 

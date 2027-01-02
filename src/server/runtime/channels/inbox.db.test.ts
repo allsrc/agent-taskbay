@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { expect, it, vi } from "vitest";
 import { asking, onEachDatabase, working } from "../../adapters/db/approvals.test.support";
-import { DecisionEntity, MembershipEntity, OrganizationEntity, SecurityAuditEntity } from "../../adapters/db/entities";
+import { DecisionEntity, MembershipEntity, OrganizationEntity, SecurityAuditEntity, TaskEntity } from "../../adapters/db/entities";
 import type { PersonActor } from "../../application/ports/actor";
 import { RateLimitError } from "../../application/ports/rate-limit";
+import { DecisionError } from "../../application/services/decisions";
 import type { ClickRefusal } from "../../domain/card-view";
 import type { ChannelState } from "../../domain/channel-model";
 import { createDecisionService } from "../decisions";
@@ -141,6 +142,7 @@ onEachDatabase("a press on a card", (open) => {
       ["somebody sent it back", "already_decided", () => w.decide(w.carol, request, "request_changes")],
       ["it ran out a moment ago", "expired", () => w.runOut(request.id)],
       ["it ran out, and was closed", "expired", () => w.expire(request.id)],
+      ["the work is finished, and nobody closed the approval yet", "already_decided", async () => { const { remoteTaskId, remoteContextId } = await w.orm.em.fork().findOneOrFail(TaskEntity, { id: request.taskId }); await w.observe(working(remoteTaskId!, remoteContextId!, "TASK_STATE_COMPLETED")); }],
       ["nothing is shared any more", "console_only", () => s.share("never")],
       ["the same, and he says no", "console_only", () => s.share("never"), "reject"],
       ["the risk is high", "console_only", () => w.rewrite(request.id, "risk", "high")],
@@ -155,7 +157,7 @@ onEachDatabase("a press on a card", (open) => {
       const { refusals, ...after } = await s.became(request.id), counted = expected === "approve" || expected === "reject";
       expect(refusals.at(-1), name).toBe(counted ? undefined : expected);
       // A refused press changes nothing, apart from closing what had run out.
-      if (!counted) expect(after, name).toMatchObject({ decisions: before.decisions, commands: before.commands, recorded: [], ...(expected === "expired" ? {} : { status: before.status }) });
+      if (!counted) expect(after, name).toMatchObject({ decisions: before.decisions, commands: before.commands, recorded: [], ...(expected === "expired" || name.startsWith("the work is finished") ? {} : { status: before.status }) });
       await s.store.sql("delete from channel_deliveries"); await s.store.sql("delete from channel_accounts"); await w.tidy();
     }
   }, 60_000);
@@ -269,6 +271,14 @@ onEachDatabase("a press on a card", (open) => {
     }
   });
 
+  it("ends also when it cannot be read at all", async () => {
+    await both(); await s.press(s.card("U-BOB"));
+    await s.store.sql("update outbox_messages set payload_json = payload_json - 'message', attempts = 4, created_at = now() - interval '6 minutes' where topic = 'channel.inbound'");
+    await expect(s.inbox().runOne(new AbortController().signal)).rejects.toThrow();
+    expect((await s.saved())[0]).toMatchObject({ status: "failed", leaseOwner: null });
+    expect(await s.act()).toBe(0);
+  });
+
   it("is noted once when a worker that was slow comes back after another did its work", async () => {
     const request = await both(), real = createDecisionService(s.w.options);
     let go!: () => void, reached!: () => void;
@@ -280,6 +290,15 @@ onEachDatabase("a press on a card", (open) => {
     go();
     expect(await slow).toBe("Lease lost before completion.");
     expect(await s.became(request.id)).toEqual({ status: "approved", decisions: ["approve"], commands: 1, refusals: [], recorded: ["slack:approve"], waiting: 0 });
+  });
+
+  it("is never called refused once it is decided, whatever this worker was told", async () => {
+    const request = await both(), real = createDecisionService(s.w.options);
+    await s.press(s.card("U-BOB"));
+    // Another worker had decided it a moment before, and then the person lost their access.
+    expect(await s.act(s.inbox({ decisions: { decide: async (input) => { await real.decide(input); throw new DecisionError("Decision request not found.", 404, "not_found"); } } }))).toBe(1);
+    expect(await s.became(request.id)).toEqual({ status: "approved", decisions: ["approve"], commands: 1, refusals: [], recorded: ["slack:approve"], waiting: 0 });
+    expect((await s.rowOf(s.card("U-BOB"))).reply).toBeNull();
   });
 
   it("stays with a worker that is alive, however long the decision takes", async () => {

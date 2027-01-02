@@ -105,7 +105,7 @@ onEachDatabase("a request to the address of a channel", (open) => {
       const work: Parameters<typeof s.inbox>[0] = { work: { run: (run) => ++runs === broken ? Promise.reject(new Error("no database")) : s.work(run) } };
       await expect(s.inbox(work).receive(s.slack.id, from("U-BOB")), String(broken)).rejects.toThrow("no database");
     }
-    await expect(s.inbox({ work: { run: (run) => s.work(async (ports) => run({ ...ports, outbox: { ...ports.outbox, enqueueOnce: async () => { throw new Error("full"); } } as never })) } }).receive(s.slack.id, from("U-BOB"))).rejects.toThrow("full");
+    await expect(s.inbox({ work: { run: (run) => s.work(async (ports) => run({ ...ports, outbox: Object.assign(Object.create(ports.outbox) as typeof ports.outbox, { enqueueOnce: async () => { throw new Error("full"); } }) })) } }).receive(s.slack.id, from("U-BOB"))).rejects.toThrow("full");
     await expect(s.inbox({ channels: new ChannelList(async () => { throw new Error("no database"); }) }).receive(s.slack.id, from("U-BOB"))).rejects.toThrow("no database");
     expect([(await s.saved()).length, s.refused]).toEqual([0, []]);
   });
@@ -121,7 +121,10 @@ onEachDatabase("a request to the address of a channel", (open) => {
   it("is limited for each account, after the proof", async () => {
     const request = await ready(), inbox = s.inbox();
     for (let forged = 0; forged < 40; forged++) await inbox.receive(s.slack.id, from("U-BOB", { forge: "signature" }));
-    for (let press = 0; press < 30; press++) expect(await inbox.receive(s.slack.id, from("U-BOB")), String(press)).toEqual(OK);
+    const last = from("U-BOB");
+    for (let times = 0; times < 40; times++) expect(await inbox.receive(s.slack.id, last), "a repeat uses nothing up").toEqual(OK);
+    for (let press = 1; press < 30; press++) expect(await inbox.receive(s.slack.id, from("U-BOB")), String(press)).toEqual(OK);
+    for (let times = 0; times < 5; times++) expect(await inbox.receive(s.slack.id, last), "it was saved, so the platform hears that, however often it asks").toEqual(OK);
     const error = await inbox.receive(s.slack.id, from("U-BOB")).catch((caught: unknown) => caught);
     expect(error).toBeInstanceOf(RateLimitError);
     expect((await s.saved()).length, "what is refused is not saved").toBe(30);
