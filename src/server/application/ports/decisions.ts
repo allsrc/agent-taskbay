@@ -90,6 +90,8 @@ export interface DecisionPorts {
   mayOperate(agentId: string, skillId: string | null): boolean;
   /** The enabled members who may operate the agent (or skill) now; with `only`, just those of them. */
   operators(organizationId: string, target: { agentId: string; skillId: string | null }, only?: readonly string[]): Promise<Array<{ membershipId: string; userId: string; role: OrganizationRole }>>;
+  /** The name of a member, also of one who lost access. */
+  nameOf(organizationId: string, membershipId: string): Promise<string | undefined>;
   gate: ApprovalGate;
   /** Command intent and outbox row commit with the surrounding transaction. Refused when Taskbay itself is acting. */
   acceptCommand(input: DecisionCommandInput): Promise<TaskCommandRecord>;

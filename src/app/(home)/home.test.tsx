@@ -214,6 +214,12 @@ describe("the approval page", () => {
     expect(container.querySelector("[data-testid=blocked-reason]")!.textContent).toContain("Cancel the task and start a new conversation");
     expect(button("Submit revised proposal")).toBeUndefined();
   });
+  it("says to whom a request is assigned that nobody can decide because of that", async () => {
+    await show(detail(standing({ nobodyLeft: true, assignedTo: "Cy" }), { request: { assignedMembershipId: "m-bob", requesterUserId: "bob" } }));
+    expect(container.textContent).toContain("Assigned to someone who can no longer decide it");
+    expect(container.querySelector("[data-testid=blocked-reason]")!.textContent).toMatch(/^This request is assigned to Cy, who can no longer decide it\. Reject it/);
+    expect(container.textContent).not.toMatch(/nobody is left|access/i);
+  });
   it("does not offer Edit to someone who may only approve the text as it is, also when that changes while they edit", async () => {
     await show(detail(standing({ mayDecide: true })));
     await press("Edit…");

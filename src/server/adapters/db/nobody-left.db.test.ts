@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { PersonActor } from "../../application/ports/actor";
 import { detailView, listDecisions, listEligibleReviewers, readConversationApprovals, readDecision } from "../../runtime/decisions";
+import { whyNotYou } from "../../../lib/approvals";
 import { onEachDatabase, saying, working, type ApprovalWorld } from "./approvals.test.support";
 
 const HELPS = "start a new conversation, or have an administrator give somebody else access to the agent.";
@@ -68,6 +69,39 @@ onEachDatabase("when nobody is left who may approve", (open) => {
     const other = await w.propose(w.alice, "assigned-too", "Yes", { assignedMembershipId: w.bob.membershipId }); await w.enabled(w.bob, false);
     expect(await standing(w.carol, other)).not.toHaveProperty("nobodyLeft");
     await w.enabled(w.bob, true);
+  });
+
+  it("says to whom it is assigned when only that stands in the way, in the same words everywhere, and asking again helps", async () => {
+    await w.send(w.admin, "start"); await w.run(working("away"));
+    const request = await w.propose(w.alice, "away", "Yes", { assignedMembershipId: w.bob.membershipId });
+    await w.enabled(w.bob, false);
+    const refusal = (who: PersonActor, on: { id: string }) => w.decide(who, on, "approve").then(() => undefined, (error: { status: number; message: string }) => [error.status, error.message]);
+    const ROLES = [[w.alice, "You opened this request, and it is assigned to bob, who can no longer decide it. Withdraw it and request the approval again."],
+      [w.admin, "You started this work, and the request is assigned to bob, who can no longer decide it. Reject it and request the approval again."],
+      // She is the one who could approve it, so she should not be the one who asks.
+      [w.carol, "This request is assigned to bob, who can no longer decide it. Reject it, and let someone who had a part in the work request the approval again."]] as const;
+    for (const [who, text] of ROLES) {
+      const viewer = await standing(who, request);
+      expect(viewer, who.displayName).toMatchObject({ nobodyLeft: true, assignedTo: "bob" });
+      expect((await inConversation(who, request)).decisions, who.displayName).toMatchObject([{ viewer: { assignedTo: "bob" } }]);
+      expect(await listDecisions(who, { taskId: request.taskId }, w.options), who.displayName).toMatchObject([{ viewer: { assignedTo: "bob" } }]);
+      expect([whyNotYou({ ...request, viewer }), await refusal(who, request)], who.displayName).toEqual([text, [403, text]]);
+    }
+    await w.decide(w.alice, request, "reject");
+    const again = await w.propose(w.alice, "away", "Yes");
+    expect(await standing(w.carol, again)).toMatchObject({ mayDecide: true });
+    await w.decide(w.carol, again, "approve"); await w.run(working("away"));
+    await w.enabled(w.bob, true);
+  });
+
+  it("does not blame the assignment when nobody else could approve it either, or when somebody still can", async () => {
+    await after("no-help", [w.admin, w.bob, w.carol]); await w.decide(w.bob, await w.latest("no-help"), "reject");
+    const erik = await w.operator("erik"), request = await w.propose(w.alice, "no-help", "Yes", { assignedMembershipId: erik.membershipId });
+    for (const who of [w.carol, w.alice]) expect(await standing(who, request), who.displayName).not.toHaveProperty("assignedTo");
+    await w.enabled(erik, false);
+    const stuck = await standing(w.carol, request);
+    expect(stuck).toMatchObject({ nobodyLeft: true }); expect(stuck).not.toHaveProperty("assignedTo");
+    await expect(w.decide(w.carol, request, "approve")).rejects.toMatchObject({ status: 403, message: `You wrote in the conversation that led to this request, and nobody is left who may approve it. Reject it and ${HELPS}` });
   });
 
   it("does not count the author of a version that was sent back: somebody else may write the next one", async () => {

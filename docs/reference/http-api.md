@@ -653,9 +653,10 @@ An approval request asks a reviewer to approve one exact action on a task. The d
 A request has `id`, `requesterUserId` (`null` when the agent asked), `taskId`, `agentId`, `tenant`, `skillId`, `kind` (`send_message` or `send_data`), `status`, `title`, `summary`, `risk`,
 `policy` (`{ allowedOutcomes, separationOfDuties }`), `assignedMembershipId`, `currentRevision`, `expiresAt`, `createdAt`, `updatedAt`.
 
-With `taskId` or `conversationOf`, each request also has `viewer`: `{ mayDecide, mayEdit, mayReject, barred, likely?, nobodyLeft? }`, what you may do with it now. `barred` says why someone else must decide: `requester`, `author`, `starter`, `sender` or `null`. With `starter`, `likely: true` means that you may have started the work, but nobody knows for certain.
+With `taskId` or `conversationOf`, each request also has `viewer`: `{ mayDecide, mayEdit, mayReject, barred, likely?, nobodyLeft?, assignedTo? }`, what you may do with it now. `barred` says why someone else must decide: `requester`, `author`, `starter`, `sender` or `null`. With `starter`, `likely: true` means that you may have started the work, but nobody knows for certain.
 `mayEdit` is `false` when you may not decide, or may but not [change the text](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused). Neither looks at the outcomes that the policy allows.
 `nobodyLeft: true` means that nobody may approve an open request: everyone who may operate the agent had a part in the work, or the request is assigned to someone who may not decide it any more. It is left out otherwise.
+`assignedTo` comes with it when only the assignment stands in the way: the name of the person it is assigned to. Somebody else could approve the same request without an assignment, so close it and open it again. A refused decision (`403`) says so in the same words.
 
 `?conversationOf=<local task ID>` returns `{ "decisions": [ <request> ], "block": <block> | null }`: the open requests in that task's conversation that you may read, and why the server would refuse a message from you now
 (the same object as `error.details` [above](#messages-that-wait-for-an-approval)). `404 Task not found.` for a task you cannot read.
@@ -682,7 +683,7 @@ Observed (development sign-in): a minimal body (`taskId`, `title`, `expiresAt`, 
 
 ### `GET /api/decisions/{decisionId}`
 
-`read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer", "origin", "question"? }`. `viewer` is `{ userId, membershipId, role, mayDecide, mayEdit, mayReject, barred, likely?, nobodyLeft? }`, as [above](#get-apidecisions). `origin` is `{ startedByUserId, outside }`: who started the task, or `outside: true` when it was started outside Taskbay by someone Taskbay does not know. `likely: true` is added when this person may have started it, but nobody knows for certain. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
+`read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer", "origin", "question"? }`. `viewer` is `{ userId, membershipId, role, mayDecide, mayEdit, mayReject, barred, likely?, nobodyLeft?, assignedTo? }`, as [above](#get-apidecisions). `origin` is `{ startedByUserId, outside }`: who started the task, or `outside: true` when it was started outside Taskbay by someone Taskbay does not know. `likely: true` is added when this person may have started it, but nobody knows for certain. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
 Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer and delegate IDs, and `selfReview`: whether the reviewer had a part in the work (`false` on decisions made before this was recorded). Executions correlate each approval with the command it produced
 (`status`, `observedTaskState`). Reading refreshes execution status from the task. A non-UUID or invisible ID is `404 Decision request not found.`
 

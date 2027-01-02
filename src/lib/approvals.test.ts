@@ -36,6 +36,16 @@ describe("approval helpers", () => {
     expect(why("changes_requested", { mayReject: false })).toBe(`A reviewer asked for changes, and nobody is left who may approve a new version. Cancel the task ${helps}`);
     for (const status of ["pending", "changes_requested"] as const) expect(why(status)).not.toContain("someone else must");
   });
+  it("names the assignment when only that stands in the way, and what then helps", () => {
+    const why = (status: "pending" | "changes_requested", standing: Partial<ReviewerStanding> = {}, requesterUserId: string | null = "ada") => whyNotYou({ status, requesterUserId, viewer: { mayDecide: false, mayEdit: false, mayReject: true, barred: null, nobodyLeft: true, assignedTo: "Cy", ...standing } }, "Cy")!;
+    expect(why("pending", { mayReject: false }), "a reader").toBe("This request is assigned to Cy, who can no longer decide it. Someone who can work with the agent can reject it, and let someone who had a part in the work request the approval again.");
+    expect(why("pending", { barred: "starter", likely: true })).toBe("You may have started this work, and the request is assigned to Cy, who can no longer decide it. Reject it and request the approval again.");
+    const sentBack = "A reviewer asked for changes, and the request is assigned to Cy, who can no longer decide it.";
+    expect(why("changes_requested", { barred: "requester" })).toBe(`${sentBack} Withdraw it and request the approval again.`);
+    expect(why("changes_requested", { mayReject: false })).toBe(`${sentBack} Whoever opened it can withdraw it and request the approval again.`);
+    expect(why("changes_requested", { mayReject: false }, null), "the agent opened it, and nobody can withdraw that").toBe(`${sentBack} Cancel the task and start a new conversation.`);
+    for (const status of ["pending", "changes_requested"] as const) expect(why(status), "access for somebody else does not help").not.toContain("give somebody else access");
+  });
   it("does not say that someone started the work when nobody knows for certain", () => {
     const viewer: ReviewerStanding = { mayDecide: false, mayEdit: false, mayReject: true, barred: "starter", likely: true };
     expect(whyNotYou({ status: "pending", viewer })).toBe("You may have started this work, so someone else must decide it.");

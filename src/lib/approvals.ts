@@ -1,5 +1,5 @@
-import { barText, startOver } from "@/shared/bar-text";
-import type { DecisionDetail, DecisionExecutionView, DecisionOutcome, DecisionRequestView, DecisionRisk, DecisionStatus, DecisionView, ExecutionStatus, ReviewerOption, ReviewerStanding } from "@/shared/decision-types";
+import { barText, stuckRevisionText, stuckText } from "@/shared/bar-text";
+import type { DecisionDetail, DecisionExecutionView, DecisionOutcome, DecisionRequestView, DecisionRisk, DecisionStatus, DecisionView, ExecutionStatus, ReviewerOption } from "@/shared/decision-types";
 import { isolate } from "../shared/isolate";
 import type { Tone } from "../shared/tone";
 import { stateLabel } from "../shared/task-view";
@@ -28,13 +28,13 @@ export const currentRevision = ({ request, revisions }: Pick<DecisionDetail, "re
  * Why the signed-in person may not decide an open request, or null when they may. It words what the server answered in `viewer`.
  * `assignee` is the name of the person it is assigned to, for a screen that knows it and knows that it is someone else.
  */
-export function whyNotYou({ status, viewer }: { status: DecisionStatus; viewer?: ReviewerStanding }, assignee?: string): string | null {
+export function whyNotYou({ status, viewer, requesterUserId }: Pick<DecisionRequestView, "status" | "viewer" | "requesterUserId">, assignee?: string): string | null {
   if (viewer?.mayDecide) return null;
   // Only whoever opened it can close a request that was sent back.
-  if (status === "changes_requested") return viewer?.nobodyLeft ? `A reviewer asked for changes, and nobody is left who may approve a new version. ${startOver(viewer.mayReject ? "Withdraw it" : "Cancel the task")}`
+  if (status === "changes_requested") return viewer?.nobodyLeft ? stuckRevisionText({ ...viewer, fromPerson: Boolean(requesterUserId) })
     : "A reviewer asked for changes. It can be decided once there is a new version.";
   if (viewer?.barred) return barText({ ...viewer, barred: viewer.barred });
-  if (viewer?.nobodyLeft) return `Nobody is left who may approve it. ${viewer.mayReject ? startOver("Reject it") : "An administrator can give somebody else access to the agent."}`;
+  if (viewer?.nobodyLeft) return stuckText(viewer);
   if (assignee) return `This approval is assigned to ${isolate(assignee)}.`;
   return viewer?.mayReject ? "Someone else must decide it." : "Someone else must decide it. You can read it.";
 }

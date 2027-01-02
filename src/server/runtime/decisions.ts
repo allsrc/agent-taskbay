@@ -12,7 +12,7 @@ import { AuthorizationError } from "../application/ports/identity";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { AcceptCommandService } from "../application/services/accept-command";
-import { barFor, loadEditBlocks, loadInvolvement, mayApprove, reviewerStanding, sendBlock, withNobodyLeft } from "../application/services/approval-gate";
+import { barFor, loadEditBlocks, loadInvolvement, loadStuck, reviewerStanding, sendBlock } from "../application/services/approval-gate";
 import { SystemAccess, personAccess } from "../application/services/access-policy";
 import { accessFor } from "./access";
 import { understoodExtensions } from "./agent-extensions";
@@ -75,6 +75,10 @@ export function decisionPorts(em: EntityManagerLike, access: Access, store: Arti
     requireOperate: (agentId, skillId) => access.require(agentId, "operate", skillId), canRead: (agentId, skillId) => access.allows(agentId, "read", skillId),
     mayOperate: (agentId, skillId) => access.allows(agentId, "operate", skillId),
     operators, gate,
+    nameOf: async (organizationId, id) => {
+      const member = await em.findOne(MembershipEntity, { organizationId, id });
+      return member ? (await em.findOne(UserEntity, { id: member.userId }))?.displayName : undefined;
+    },
     freshen: shared.freshen, notify: shared.notify, audit,
     acceptCommand: (input) => new AcceptCommandService({ store, understoodExtensions: understoodExtensions(), selfReview: selfReviewAllowed() }).acceptWithin(
       { ...repositories, access: personAccess(access), audit, gate, operators },
@@ -128,7 +132,7 @@ export const executionView = (execution: DecisionExecutionRecord) => ({ id: exec
 const openRequest = (request: DecisionRequestRecord, now: Date) => ["pending", "changes_requested"].includes(request.status) && request.expiresAt > now;
 
 /** What the person these ports are bound to may do with each request, and who caused the work. The number of queries does not grow with the page. */
-async function standings({ actor, gate, decisions, mayOperate, operators }: DecisionPorts, organizationId: string, requests: readonly DecisionRequestRecord[]) {
+async function standings({ actor, gate, decisions, mayOperate, operators, nameOf }: DecisionPorts, organizationId: string, requests: readonly DecisionRequestRecord[]) {
   if (actor.kind !== "person") throw new AuthorizationError();
   const involved = await loadInvolvement({ gate, requests: decisions }, organizationId, requests);
   const selfReview = selfReviewAllowed(), now = new Date();
@@ -138,8 +142,8 @@ async function standings({ actor, gate, decisions, mayOperate, operators }: Deci
     part: involved.part(request, actor.userId), likely: involved.likely(request.taskId, actor.userId), editable: !notEditable?.has(request.taskId) });
   // Where this person may not decide, somebody else should be able to.
   const waiting = requests.filter((request) => openRequest(request, now) && !standing(request).mayDecide);
-  const stuck = await withNobodyLeft({ operators }, organizationId, waiting, (request, operator) => mayApprove(request, involved, selfReview, operator));
-  return { contributors: involved.contributors, of: (request: DecisionRequestRecord): ReviewerStanding => ({ ...standing(request), ...(stuck.has(request.id) ? { nobodyLeft: true } : {}) }) };
+  const stuck = await loadStuck({ operators, nameOf }, organizationId, waiting, involved, selfReview);
+  return { contributors: involved.contributors, of: (request: DecisionRequestRecord): ReviewerStanding => ({ ...standing(request), ...stuck.get(request.id) }) };
 }
 
 /** Visibility mirrors task access: administrators see all, others need a read grant for the request's agent/skill. With `taskId`, each says what the person may do. */

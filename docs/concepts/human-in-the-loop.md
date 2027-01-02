@@ -88,6 +88,8 @@ So nobody can send a "Yes, delete it" as the answer to a question that neither i
 
 **Sometimes nobody is left.** If everyone who may operate the agent had a part in the work, nobody can approve the request, answer the agent or approve a proposal. The approval, the conversation and the task's page then say so, and no proposal is offered (`nobodyLeft` in the API). Reject the request or cancel the task and start a new conversation, or have an administrator give somebody else access to the agent.
 
+A request can also be stuck because it is assigned to somebody who may not decide it any more, for example after they lost access. If somebody else could approve it without that, the same places name the person it is assigned to (`assignedTo` in the API). Then withdraw or reject the request, and open it again. Whoever asks again cannot approve it, so leave that to somebody who had a part in the work.
+
 **An answer that was lost is not a yes either.** When the outcome of a message is `uncertain`, the agent may have answered with a request that Taskbay never saw. The person who sent it cannot go on in that conversation until Taskbay knows more (`409`, `approval_unknown`):
 
 - The message named a task: that task was read again, which takes about 15 seconds while the agent answers, or it is finished. A read counts only if it began after the answer was lost. Taskbay does not store every read, for example if the task changed meanwhile. Such a read counts as well, unless it contradicts what is stored.

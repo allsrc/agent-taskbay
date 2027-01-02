@@ -21,6 +21,8 @@ export interface ReviewerStanding {
   likely?: boolean;
   /** Nobody may approve this request. Everyone who may operate the agent had a part in the work, or the request is assigned to someone who had. Left out while somebody can. */
   nobodyLeft?: boolean;
+  /** With `nobodyLeft`: only the assignment stands in the way. The name of the person it is assigned to, who may not decide it any more. */
+  assignedTo?: string;
 }
 
 export interface DecisionRequestView {

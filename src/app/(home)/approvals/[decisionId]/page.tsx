@@ -72,7 +72,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
   // Somebody can lose that while the editor is open.
   const mode = chosen === "edit" && !viewer.mayEdit ? "none" : chosen;
   const assignee = request.assignedMembershipId && request.assignedMembershipId !== viewer.membershipId ? people[request.assignedMembershipId] ?? "another reviewer" : undefined;
-  const why = live ? whyNotYou({ status: request.status, viewer }, assignee) : null;
+  const why = live ? whyNotYou({ ...request, viewer }, assignee) : null;
   // The list holds the people who may operate the agent, which is what a new version takes.
   const mayRevise = live && request.status === "changes_requested" && !viewer.nobodyLeft && reviewers.some((reviewer) => reviewer.self);
   const allowed = (outcome: DecisionOutcome) => request.policy.allowedOutcomes.includes(outcome);
@@ -210,7 +210,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
         )}
 
         {why && (
-          <InfoCard label={viewer.nobodyLeft ? "Nobody is left who may approve" : request.status === "changes_requested" ? "Waiting for a new version" : "Waiting for someone else"}>
+          <InfoCard label={viewer.assignedTo ? "Assigned to someone who can no longer decide it" : viewer.nobodyLeft ? "Nobody is left who may approve" : request.status === "changes_requested" ? "Waiting for a new version" : "Waiting for someone else"}>
             <p className="text-sm" data-testid="blocked-reason">{why}</p>
             {wanted?.rationale && (
               <blockquote className="mt-3 border-l-2 pl-3 text-sm" data-testid="wanted-changes">
