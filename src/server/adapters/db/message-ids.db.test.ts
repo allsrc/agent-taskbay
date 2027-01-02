@@ -115,6 +115,19 @@ onEachDatabase("message IDs", (open, postgres) => {
     await w.decide(w.carol, await w.latest("ahead"), "reject");
   });
 
+  // Some agents have one ID for approvals and one for questions. In the thread the message keeps its place, but it is what the agent asks now.
+  it("opens the approval of an agent that uses one of its own message IDs again, and sends no text that was approved for an earlier question", async () => {
+    await w.send(w.alice, "start"); await w.run(asking("fixed", "Delete staging", { messageId: "fixed-approval" })); await w.decide(w.bob, await w.latest("fixed"), "approve");
+    await w.run(question("fixed", "fixed-question", "ctx-fixed"));
+    await w.send(w.alice, "The first one", { taskId: "fixed" }); await w.run(asking("fixed", "Delete PRODUCTION", { messageId: "fixed-approval" }));
+    expect([(await w.latest("fixed")).title, await held(w.alice, "fixed")]).toEqual(["Delete PRODUCTION", ["pending", "approval_open"]]);
+    expect((await view("fixed")).messages.filter((message) => message.role === "agent").map((message) => message.id)).toEqual(["fixed-approval", "fixed-question"]);
+    // The agent goes back to its question while the approval is decided.
+    await w.observe(question("fixed", "fixed-question", "ctx-fixed"));
+    const { execution } = await w.decide(w.carol, await w.latest("fixed"), "approve"); await w.run(working("fixed"));
+    expect(await w.command(execution!.commandId)).toMatchObject({ status: "rejected", errorKind: "approval_open" });
+  });
+
   it("keeps a question that came while a message with its ID was on its way, and notices when it is asked again", async () => {
     // Without a timestamp, and read by a worker that knows a repeated answer.
     const read = createTaskObserver({ organizationId: w.org, agentId: w.agentId, sessionId: randomUUID(), requestId: randomUUID(), source: "reconcile" }, w.options);

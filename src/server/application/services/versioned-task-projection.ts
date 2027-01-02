@@ -1,16 +1,16 @@
 import { createHash } from "node:crypto";
 import { extractMessages, normalizeParts } from "../../../shared/content";
 import type { DurableTaskView } from "../../../shared/task-types";
+import { stateName } from "../../../shared/task-view";
 import type { JsonValue, TaskEventRecord, TaskRecord } from "../../domain/persistence-model";
 import { sameConversation } from "../../domain/conversation";
-import { terminalTask } from "../../domain/task-state";
+import { terminalTask, waitingTask } from "../../domain/task-state";
 import { eventDigest } from "./event-identity";
 import { ProjectionWork, type TouchedKeys } from "../ports/projection";
-import { eventSubject, object, projectTaskEvent, titleFrom } from "./task-projection";
+import { eventSubject, isUser, object, projectTaskEvent, question, titleFrom } from "./task-projection";
 
 export const TASK_PROJECTOR_VERSION = 2;
 const json = (value: unknown): JsonValue => JSON.parse(JSON.stringify(value));
-const isUser = (role: unknown) => ["user", "ROLE_USER"].includes(String(role));
 const text = (value: string) => createHash("sha256").update(value).digest("hex");
 
 /** True when a wire artifact carries something to show. An absent or empty one never erases what was received. */
@@ -21,6 +21,7 @@ function hasContent(artifact: Record<string, unknown>): boolean {
   });
 }
 
+const words = (message: Record<string, unknown>) => ({ parts: normalizeParts(message.parts) });
 const contentIdentity = (value: Record<string, unknown>) => eventDigest(json({
   role: isUser(value.role) ? "ROLE_USER" : "ROLE_AGENT", parts: normalizeParts(value.parts), metadata: value.metadata ?? null,
 }));
@@ -45,9 +46,11 @@ function readRow(work: ProjectionWork, row: TaskEventRecord) {
   }));
   const update = ["artifactUpdate", "taskArtifactUpdate"].includes(kind);
   const artifact = object(subject.artifact);
+  // Another question is another status, also within one turn or one second. Of other states only the first one counts there: progress arrives late too, and must not hide a question.
+  const asks = state !== undefined && waitingTask(state) ? question(state, words(object(status.message))) : undefined;
   return {
-    kind, subject, remoteTaskId, context, stamp, status, state, messages, update, artifact,
-    statusMark: subject.status ? eventDigest(json({ state, timestamp: status.timestamp ?? null, turn: stamp === -Infinity ? epoch : null })) : undefined,
+    kind, subject, remoteTaskId, context, stamp, status, state, asks, messages, update, artifact,
+    statusMark: subject.status ? eventDigest(json({ state, timestamp: status.timestamp ?? null, turn: stamp === -Infinity ? epoch : null, asks })) : undefined,
     chunkMark: update ? eventDigest(json({ artifact, append: Boolean(subject.append), lastChunk: Boolean(subject.lastChunk), turn: epoch })) : undefined,
     artifactIds: artifactIds(subject),
   };
@@ -91,6 +94,7 @@ export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: Task
   const stale = row.remoteTimestamp !== null && stamp < (work.state.watermark ?? -Infinity) || terminalTask(work.head.state) && state !== undefined && state !== work.head.state;
   // Old snapshots must not replace newer message or artifact content.
   if (stale && kind === "task") return;
+  const accept = statusMark !== undefined && !stale && work.mark("status", statusMark) === undefined;
 
   // Clocks are settled for the whole event before any message is projected.
   const prompt = object(status.message);
@@ -132,6 +136,8 @@ export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: Task
       // A status update can carry metadata about its message on the event (Google ADK puts `adk_author` there).
       const eventMetadata = ["statusUpdate", "taskStatusUpdate"].includes(kind) ? object(subject.metadata) : {};
       if (Object.keys(eventMetadata).length) projected.metadata = { ...eventMetadata, ...projected.metadata };
+      // A status that arrives once more, or late, does not say what the agent asks now.
+      if (!isUser(message.role) && (accept || !seen && stateName(String(state)) === stateName(work.head.state))) work.state.prompt = id;
     }
     work.setHead({ ...next, title: work.head.title });
     work.putMessage(projected);
@@ -144,7 +150,6 @@ export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: Task
   delete clean.history;
   if (statusMark) {
     const cleanStatus = { ...status }; delete cleanStatus.message;
-    const accept = !stale && work.mark("status", statusMark) === undefined;
     if (accept) { work.putMark("status", statusMark, true); if (stamp > (work.state.watermark ?? -Infinity)) work.state.watermark = stamp; }
     clean.status = accept ? cleanStatus : {};
   }

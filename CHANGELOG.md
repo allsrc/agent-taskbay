@@ -135,6 +135,7 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - The message about an agent address that is not allowed names the setting to change, `A2A_ALLOWED_AGENT_ORIGINS`.
 - A status of the agent that arrived after a newer one could replace the approval request that was open.
 - An agent that makes a new message ID whenever it is read replaced its own request every 15 seconds, so nobody could decide it. The same question is now the same request until a message was sent to the task.
+- An agent that uses its own message IDs again, for example one for every approval, could ask for an approval that nobody saw.
 - An approval request could be closed when a reviewer who could not see its task tried to decide it. One from an agent with very long message IDs was never opened.
 - Trying a decision again after a server error no longer makes a second decision. Text typed for one version of an approval is not carried over to a newer one.
 - Quick replies and form answers go to the task that asked, not to the one chosen under **Send to**. **Try again** sends a message to the same task as the first time.
