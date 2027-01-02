@@ -95,10 +95,15 @@ export function applyTaskEvent(work: ProjectionWork, task: TaskRecord, row: Task
   const stale = read !== "news" && row.remoteTimestamp !== null && stamp < (work.state.watermark ?? -Infinity) || terminalTask(work.head.state) && state !== undefined && state !== work.head.state;
   // Old snapshots must not replace newer message or artifact content.
   if (stale && kind === "task") return;
-  const accept = statusMark !== undefined && !stale && (read === "news" || work.mark("status", statusMark) === undefined);
+  const prompt = object(status.message);
+  // Webhooks are delivered late or twice, and without a time nothing says so. An earlier question that arrives once more in this way does not take the
+  // place of the one that the agent waits for now. If the agent really went back to it, the next read of the task says so.
+  const other = messages.find(({ id }) => id === prompt.messageId && id !== work.state.prompt), known = other && work.message(other.id);
+  const mayBeOld = stamp === -Infinity && (read === "overtaken" || !read && ["webhook", "stream"].includes(row.source));
+  const earlier = mayBeOld && asks !== undefined && waitingTask(work.head.state) && known?.fromStatus === true && question(state!, known) === asks;
+  const accept = statusMark !== undefined && !stale && !earlier && (read === "news" || work.mark("status", statusMark) === undefined);
 
   // Clocks are settled for the whole event before any message is projected.
-  const prompt = object(status.message);
   // Where one event has two messages under one ID, of a person and of the agent, the later one is meant.
   const byUser = new Map(messages.map(({ id, message }) => [id, isUser(message.role)]));
   const ofBoth = new Set(messages.flatMap(({ id, message }) => (isUser(message.role) && !byUser.get(id) ? [id] : [])));

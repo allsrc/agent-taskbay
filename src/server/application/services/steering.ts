@@ -75,14 +75,16 @@ export function computeSteering(input: SteeringInput): SteeringEntry[] {
   // The task state after each row, so a command that never reached the ledger can be placed in time.
   const timeline: Array<{ at: number; state: string }> = [];
   const found: Array<SteeringEntry & { index: number }> = [];
-  const activityAfter: number[] = [];
+  const activity: Array<{ index: number; at: number }> = [];
   const delivered = new Set<string>();
+  const stateAt = (moment: Date) => timeline.findLast(({ at }) => at <= moment.getTime())?.state ?? "";
   ordered.forEach((row, index) => {
     const { kind, subject } = eventSubject((object(row.payloadJson).event ?? row.payloadJson) as JsonValue);
     if (kind === "message" && isUser(subject.role)) {
       const messageId = typeof subject.messageId === "string" ? subject.messageId : "";
       const command = input.commands.get(messageId);
-      if (command && !delivered.has(messageId) && RUNNING.includes(position.state)) {
+      // A message is stored with its answer, so what the stream brought while it was on its way stands before it.
+      if (command && !delivered.has(messageId) && RUNNING.includes(command.dispatchedAt ? stateAt(command.dispatchedAt) : position.state)) {
         delivered.add(messageId);
         const base = outcomeForCommand(command.status);
         found.push({ messageId, commandId: command.id, sentAt: row.receivedAt.toISOString(), index,
@@ -90,18 +92,18 @@ export function computeSteering(input: SteeringInput): SteeringEntry[] {
       }
       return;
     }
-    if (agentActivity(row, position)) activityAfter.push(index);
+    if (agentActivity(row, position)) activity.push({ index, at: row.receivedAt.getTime() });
     timeline.push({ at: row.receivedAt.getTime(), state: position.state });
   });
   const entries: SteeringEntry[] = found.map(({ index, ...entry }) => {
-    if (entry.outcome === "delivered" && activityAfter.some((at) => at > index)) return { ...entry, outcome: "responded" as const };
+    const sentAt = input.commands.get(entry.messageId)?.dispatchedAt?.getTime() ?? Infinity;
+    if (entry.outcome === "delivered" && activity.some((seen) => seen.index > index || seen.at > sentAt)) return { ...entry, outcome: "responded" as const };
     return entry;
   });
   // Commands that never reached the ledger: placed by the time they were created.
   for (const { command, taskId, text } of input.unsettled) {
     if (!input.remoteTaskId || taskId !== input.remoteTaskId || delivered.has(command.messageId)) continue;
-    const before = [...timeline].reverse().find((point) => point.at <= command.createdAt.getTime());
-    if (!before || !RUNNING.includes(before.state)) continue;
+    if (!RUNNING.includes(stateAt(command.createdAt))) continue;
     const base = outcomeForCommand(command.status);
     if (base === "sent") continue;
     entries.push({ messageId: command.messageId, commandId: command.id, sentAt: command.createdAt.toISOString(), outcome: base,

@@ -6,8 +6,9 @@ import { takeRateLimit } from "../adapters/db/rate-limit";
 import { SdkReconciliationGateway } from "../adapters/a2a/reconciliation-gateway";
 import { agentCredentials } from "./agent-credentials";
 import { classifyRemoteError } from "../adapters/a2a/remote-error-map";
-import type { PersonActor } from "../application/ports/actor";
+import { systemActor, type PersonActor } from "../application/ports/actor";
 import { authorize } from "../application/services/authorization";
+import { judgeRead } from "../application/services/compare-read";
 import { accessFor } from "./access";
 import { validateReconciledTask } from "../application/services/reconcile-task";
 import type { A2AReconciliationGateway } from "../application/ports/reconciliation";
@@ -73,7 +74,14 @@ export async function refreshTaskHistory(actor: PersonActor, taskId: string, inp
 
   const before = new Set((context.task.contentJson as { messages?: { id: string }[] }).messages?.map((message) => message.id) ?? []);
   await createTaskObserver({ organizationId: context.organizationId, agentId: context.agent.id, tenant: context.task.tenant, sessionId: randomUUID(), requestId: randomUUID(),
-    source: "reconcile", historyRefresh: true }, { orm: options.orm, store: options.store ?? artifactStore })(event);
+    source: "reconcile", historyRefresh: true }, { orm: options.orm, store: options.store ?? artifactStore,
+    // It is compared with what is stored as the worker compares its reads, or a read that something newer overtook could bring back an earlier question.
+    beforeObserve: async (transaction, answer) => {
+      const ports = createPersistenceRepositories(transaction, await accessFor(transaction, systemActor("ingestion")));
+      const locked = await ports.tasks.getOrCreate(context.task, false);
+      if (locked.version !== context.task.version) throw new TaskHistoryError("The task changed while its history was loading. Nothing was stored. Try again.", 409, "task_changed");
+      return judgeRead(ports, locked, answer, false);
+    } })(event);
   const task = await withTaskQueries(actor, (queries, organizationId) => queries.detail(organizationId, context.task.id), options.orm);
   if (!task) throw new TaskHistoryError("Task not found.", 404, "task_not_found");
   const labelled = task.messages.filter((message) => message.origin === "agent-history");

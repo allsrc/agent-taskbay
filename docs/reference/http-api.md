@@ -552,6 +552,7 @@ A message that reached Taskbay only because the agent's history was loaded has `
 | `403` | | The caller cannot operate (a viewer, or a read-only grant). |
 | `404` | `task_not_found` | Unknown task, or one the caller has no access to. |
 | `409` | `no_remote_task` | A direct message: there is no task on the agent. |
+| `409` | `task_changed` | The task changed while the agent was asked. Nothing was stored. Try again. |
 | `409` | `task_not_found` | The agent no longer knows the task. Nothing changes. |
 | `409` | `unknown_agent` | The agent is disabled or removed. |
 | `429` | | More than 6 loads for this task in a minute (kept in the database, so it holds across instances). `Retry-After: 60`. |

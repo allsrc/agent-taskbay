@@ -45,6 +45,8 @@ export interface TaskObservation {
   finalRead?: boolean;
   /** The event is a read of a known task: what that is worth beside what is stored. */
   read?: ReadVerdict;
+  /** The event answers a message that left at this moment. */
+  sentAt?: Date | null;
   userMessagePayloadDigest?: string;
   userMessageOriginalObjectKey?: string;
   streamMetadata?: StreamMetadata;
@@ -115,6 +117,8 @@ export class ObserveTaskService {
     let lastUser = saved ? saved.state.lastUser ?? "no-user"
       : String((Array.isArray(content!.messages) ? content!.messages.map(object) : []).filter((message) => message.role === "user").at(-1)?.id ?? "no-user");
     let changed = false;
+    const asked = input.sentAt ? (await this.tasks.latestPrompt(task))?.timestamp : undefined;
+    const read = asked && Date.parse(asked) > input.sentAt!.getTime() ? "overtaken" : input.read;
     const append = async (event: JsonValue, source: TaskEventSource, sourceKey: string, digest = eventDigest(event), originalEventObjectKey?: string) => {
       const current = eventSubject(event);
       // A new user turn can repeat bytes or an untimestamped lifecycle prompt.
@@ -131,7 +135,7 @@ export class ObserveTaskService {
         payloadDigest: digest, payloadJson: {
           event, ...(originalEventObjectKey ? { originalEventObjectKey } : {}),
           ...(input.streamMetadata ? { streamMetadata: { ...input.streamMetadata } } : {}),
-          projectionContext: { turnId: lastUser, stableSourceIdentity: Boolean(input.stableSourceIdentity), projectorKey: sourceKey, ...(input.historyRefresh ? { historyRefresh: true } : {}), ...(input.finalRead ? { finalRead: true } : {}), ...(input.read ? { read: input.read } : {}) },
+          projectionContext: { turnId: lastUser, stableSourceIdentity: Boolean(input.stableSourceIdentity), projectorKey: sourceKey, ...(input.historyRefresh ? { historyRefresh: true } : {}), ...(input.finalRead ? { finalRead: true } : {}), ...(read ? { read } : {}) },
         },
         sessionId: input.sessionId, requestId: input.requestId, traceId: null, projectionVersion: TASK_PROJECTOR_VERSION,
       };

@@ -78,7 +78,7 @@ export function createCommandDispatcher(options: { orm?: MikroORM; store?: Artif
       const effectiveTenant = !command.tenant && userMessage && !((userMessage as { taskId?: unknown }).taskId) &&
         typeof (event as { tenant?: unknown }).tenant === "string" ? (event as { tenant: string }).tenant : command.tenant;
       await createTaskObserver({ organizationId: command.organizationId, agentId: command.agentId, tenant: effectiveTenant, sessionId: command.id,
-        requestId: command.id, source: "command_response", userMessage, skillId: command.skillId }, { orm: options.orm, store: options.store,
+        requestId: command.id, source: "command_response", userMessage, skillId: command.skillId, sentAt: command.dispatchedAt }, { orm: options.orm, store: options.store,
         // Callers choose the tenant, and one that means nothing to the agent must not give its task a second row, with approvals of its own.
         tenantOf: async (answer, transaction) => {
           const { subject, remoteTaskId } = eventSubject(answer);

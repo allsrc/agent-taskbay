@@ -25,7 +25,7 @@ export async function judgeRead({ tasks, commands }: { tasks: Prompts; commands:
   const read = shown(event), sameState = stateName(read.state) === stateName(task.state);
   const prompt = sameState && read.asked ? await tasks.latestPrompt(task) : undefined;
   if (prompt && question(read.state, read.asked) === question(task.state, prompt))
-    return read.asked!.id && read.asked!.id !== prompt.id && !await commands.sentSince(task.id, new Date(prompt.timestamp), { orLeaving: true }) ? "repeat" : undefined;
+    return read.asked!.id && read.asked!.id !== prompt.id && !await commands.sentSince(task.id, new Date(prompt.timestamp)) ? "repeat" : undefined;
   if (listed || sameState && !read.asked) return undefined;
   const stored = task.remoteUpdatedAt?.getTime();
   return Number.isNaN(read.at) || stored === undefined || read.at === stored || read.at === wholeSecond(stored) ? "news" : undefined;

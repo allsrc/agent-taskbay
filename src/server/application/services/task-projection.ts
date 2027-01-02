@@ -21,9 +21,12 @@ export function eventSubject(event: JsonValue) {
   throw new Error("Unsupported task observation.");
 }
 
-/** A mark of what the agent waits for, made of its own words. The message ID, the time and metadata are left out: some agents make new ones on every read. */
+/**
+ * A mark of what the agent waits for, made of its own words and files. The message ID, the time and metadata are left out: some agents make new ones on
+ * every read. The media type and the file name count. One makes an approval request of a piece of data, the other says which file a link leads to.
+ */
 export const question = (state: string, prompt: Pick<ThreadMessage, "parts"> | undefined) =>
-  eventDigest([stateName(state), ...(prompt?.parts ?? []).map(({ kind, value }) => [kind, (value ?? null) as JsonValue])]);
+  eventDigest([stateName(state), ...(prompt?.parts ?? []).map(({ kind, value, mediaType, filename }) => [kind, (value ?? null) as JsonValue, mediaType, filename ?? null])]);
 
 /** The title that is stored: what a person first wrote, as `taskTitle` reads it from the messages. One with only files or form values names nothing. */
 export function titleFrom(messages: ThreadMessage[]): string | undefined {
