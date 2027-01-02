@@ -4,7 +4,7 @@ import type { A2AReconciliationGateway, ReconciliationUnitOfWork } from "../appl
 import { SYNC_LEASE_MS } from "../application/ports/reconciliation";
 import { terminalTask } from "../domain/task-state";
 import { ReconciliationWorker, validateReconciledTask } from "../application/services/reconcile-task";
-import { agreesWithStored } from "../application/services/thrown-away-read";
+import { agreesWithStored, judgeRead } from "../application/services/compare-read";
 import { SdkReconciliationGateway } from "../adapters/a2a/reconciliation-gateway";
 import { agentCredentials } from "./agent-credentials";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
@@ -48,11 +48,14 @@ export function createReconciliationWorker(options: { orm?: MikroORM; store?: Ar
             const throwAway = async () => { throw new ThrownAway(await agreesWithStored(ports, locked, answer, readAt)); };
             if (locked.version !== task.version || !finalRead && terminalTask(locked.state)) await throwAway();
             validateReconciledTask(event, locked);
+            // Nothing was stored since the read began, or the version would be another one.
+            const read = await judgeRead(ports, locked, answer, cursor.taskId === null);
             const timestamp = (event as { task: { status: { timestamp?: string } } }).task.status.timestamp;
-            if (timestamp && locked.remoteUpdatedAt && Date.parse(timestamp) < locked.remoteUpdatedAt.getTime()) await throwAway();
+            if (read !== "news" && timestamp && locked.remoteUpdatedAt && Date.parse(timestamp) < locked.remoteUpdatedAt.getTime()) await throwAway();
             if (!(await ports.agents.findById(task.organizationId, task.agentId))?.enabled) throw new Error("Agent disabled.");
             const now = new Date();
             if (!await ports.syncCursors.renew(cursor, now, new Date(now.getTime() + SYNC_LEASE_MS))) throw new Error("Read lease lost.");
+            return read;
           },
           onObserved: async (view, _event, transaction) => {
             const ports = await portsFor(transaction);

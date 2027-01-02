@@ -15,7 +15,7 @@ import { NOTIFICATION_TOPIC } from "../../application/ports/notifications";
 import { eventDigest } from "../../application/services/event-identity";
 import { IGNORED_AT_ENDS_ESCAPED, conversationKey } from "../../domain/conversation";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
-import { asking, onEachDatabase, pause, saying, working, type ApprovalWorld, type Target } from "./approvals.test.support";
+import { asking, onEachDatabase, pause, saying, timed, working, type ApprovalWorld, type Target } from "./approvals.test.support";
 import { contextSql, laneSql } from "./conversation-sql";
 import { Migration0014_CommandAuthorship } from "./migrations/Migration0014_CommandAuthorship";
 import { AccessGrantEntity, DecisionExecutionEntity, DecisionRequestEntity, MembershipEntity, OutboxMessageEntity, SecurityAuditEntity, SyncCursorEntity, TaskCommandEntity } from "./entities";
@@ -525,6 +525,29 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
       expect((await requestsOn("once-more")).slice(2), JSON.stringify(to)).toEqual([...Array(round).fill("rejected"), "pending"]);
     }
     await w.decide(w.admin, await w.latest("once-more"), "reject");
+  });
+
+  it("lets the agent ask the same again after it answered somebody directly in the conversation, but not after a message to another task", async () => {
+    await w.decide(w.bob, await w.start(w.alice, "spoken"), "reject"); await w.observe(working("beside", "ctx-spoken"));
+    await w.send(w.carol, "Go on here", { taskId: "beside" }); await w.run(working("beside", "ctx-spoken")); await w.observe(asking("spoken"));
+    expect(await requestsOn("spoken")).toEqual(["rejected"]);
+    await w.send(w.bob, "Sorry, I was wrong. Please ask again", { contextId: "ctx-spoken" }); await w.run(saying("I ask again", "ctx-spoken")); await w.observe(asking("spoken"));
+    expect(await requestsOn("spoken")).toEqual(["rejected", "pending"]);
+    for (const who of [w.alice, w.bob, w.carol]) expect(await w.refused(who, { taskId: "spoken" })).toBe("approval_open");
+    await w.decide(w.admin, await w.latest("spoken"), "reject");
+  });
+
+  it.each<[string, (id: string) => JsonValue | Error]>([
+    ["answered directly", (id) => saying("Done, and the next one?", `ctx-${id}`)], ["answered with another task", (id) => working(`${id}-next`, `ctx-${id}`)],
+    ["lost", () => new Error("The connection broke.")], ["refused by the agent", () => new RemoteRejection("invalid_request", -32602)],
+  ])("opens what the agent asks again while a message is on its way as soon as that is %s", async (outcome, answer) => {
+    const id = `batch-${outcome.replaceAll(" ", "-")}`;
+    await w.decide(w.bob, await w.start(w.alice, id), "approve");
+    // The agent got the text, worked on it, and asks for the next one in the same words before the answer arrives.
+    let meanwhile: string[] = [];
+    await w.run(answer(id), async () => { await w.observe(timed(working(id))); await w.observe(timed(asking(id))); meanwhile = await requestsOn(id); });
+    expect([meanwhile, await requestsOn(id), await w.refused(w.alice, { taskId: id })]).toEqual([["approved"], ["approved", "pending"], "approval_open"]);
+    await w.decide(w.carol, await w.latest(id), "reject");
   });
 
   it("takes other words, another title or another risk for a new request", async () => {

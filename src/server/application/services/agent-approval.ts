@@ -38,8 +38,10 @@ export function parseAgentApprovalRequest(value: unknown): AgentApprovalRequest 
   return { title, summary, risk: (risk as DecisionRisk | undefined) ?? "medium", action: proposed, lifetimeMs };
 }
 
+/** What of a task says whether the agent asks for an approval. */
+export type AskingTask = Pick<DurableTaskView, "state" | "messages"> & { kind?: string };
 /** The approval request in the task's latest input request, if the agent sent one. Only the latest request can open one. */
-export function findAgentApprovalRequest(view: DurableTaskView): { messageId: string; request: AgentApprovalRequest } | undefined {
+export function findAgentApprovalRequest(view: AskingTask): { messageId: string; request: AgentApprovalRequest } | undefined {
   if (view.kind === "message" || view.state.replace("TASK_STATE_", "") !== "INPUT_REQUIRED") return undefined;
   const prompt = view.messages.filter((message) => message.role === "agent" && message.fromStatus).at(-1);
   if (!prompt) return undefined;

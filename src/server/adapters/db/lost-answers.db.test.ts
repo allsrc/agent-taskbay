@@ -115,15 +115,7 @@ onEachDatabase("an answer that did not get through", (open) => {
     await w.run(working("known"));
   });
 
-  /** The worker reads this task from the agent, now. `before` runs while the agent thinks about it. */
-  const read = async (id: string, answer: JsonValue, before?: () => Promise<unknown>) => {
-    const taskId = (await w.task(id)).id, cursors = () => w.orm.em.fork();
-    await cursors().nativeUpdate(SyncCursorEntity, { resourceKey: { $ne: taskId } }, { status: "stopped" });
-    await cursors().nativeUpdate(SyncCursorEntity, { taskId }, { status: "pending", availableAt: new Date() });
-    await createReconciliationWorker({ ...w.options, gateway: { get: async () => { await before?.(); return answer; }, list: async () => { throw new Error("not asked"); } } }).runOne("reader", new AbortController().signal);
-    await pause();
-    return (await cursors().findOneOrFail(SyncCursorEntity, { taskId })).lastSyncedAt?.getTime();
-  };
+  const read: ApprovalWorld["read"] = (...of) => w.read(...of);
 
   it("lets the sender go on in a known task as soon as it was read again", async () => {
     await w.send(w.alice, "start"); await w.run(working("read-again"));
@@ -166,8 +158,7 @@ onEachDatabase("an answer that did not get through", (open) => {
     await w.send(w.alice, "start"); await w.run(at("seconds", "WORKING", "2027-01-01T10:00:00.120Z"));
     await w.observe(at("seconds", "INPUT_REQUIRED", "2027-01-01T10:00:01.480Z", "Which region?"));
     await lose(w.alice, { taskId: "seconds" });
-    // Another question may be news, and a state from before it is none.
-    await read("seconds", at("seconds", "INPUT_REQUIRED", "2027-01-01T10:00:01Z", "Delete everything?")); expect(await refused(w.alice, { taskId: "seconds" })).toBe("approval_unknown");
+    // A state from before the question is no news.
     await read("seconds", at("seconds", "WORKING", "2027-01-01T10:00:00Z")); expect(await refused(w.alice, { taskId: "seconds" })).toBe("approval_unknown");
     await read("seconds", at("seconds", "INPUT_REQUIRED", "2027-01-01T10:00:01Z", "Which region?")); expect((await w.task("seconds")).remoteUpdatedAt).toEqual(new Date("2027-01-01T10:00:01.480Z"));
     expect(await refused(w.alice, { taskId: "seconds" })).toBeUndefined(); await w.run(at("seconds", "WORKING", "2027-01-01T10:00:02.700Z"));

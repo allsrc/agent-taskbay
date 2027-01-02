@@ -12,13 +12,14 @@ import { eventDigest } from "../../application/services/event-identity";
 import type { JsonValue } from "../../domain/persistence-model";
 import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
 import { createDecisionService } from "../../runtime/decisions";
+import { createReconciliationWorker } from "../../runtime/reconciliation";
 import { createTaskObserver } from "../../runtime/task-persistence";
 import { FilesystemArtifactStore } from "../blob/filesystem-artifact-store";
 import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { DatabaseApprovalGate } from "./approval-gate-repository";
 import type { DatabaseConfig } from "./config";
 import { bootstrapDefaultLocalOrganization } from "./default-organization";
-import { DecisionRequestEntity, MembershipEntity, TaskCommandEntity, TaskEntity } from "./entities";
+import { DecisionRequestEntity, MembershipEntity, SyncCursorEntity, TaskCommandEntity, TaskEntity } from "./entities";
 import { createGrant } from "./grant-repository";
 import { provisionIdentity } from "./identity-repository";
 import { createDatabaseOrm } from "./orm";
@@ -33,6 +34,8 @@ export const working = (id: string, contextId = `ctx-${id}`, state = "TASK_STATE
 export const asking = (id: string, title = `Approve ${id}`, options: { contextId?: string; messageId?: string; history?: JsonValue[] } = {}): JsonValue => ({
   task: { id, contextId: options.contextId ?? `ctx-${id}`, history: options.history ?? [], status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId: options.messageId ?? randomUUID(), role: "ROLE_AGENT",
     parts: [{ text: "May I?" }, { data: { title, risk: "high", action: { kind: "send_message", text: `Yes: ${title}` } }, mediaType: APPROVAL_REQUEST_MEDIA_TYPE }] } } } });
+/** The same, from an agent that says when that was. */
+export const timed = (event: JsonValue, timestamp = new Date().toISOString()): JsonValue => { const { task } = event as { task: { status: object } }; return { task: { ...task, status: { ...task.status, timestamp } } } as JsonValue; };
 /** The agent answers directly, in a conversation that it names or not. */
 export const saying = (text: string, contextId?: string): JsonValue => ({ message: { messageId: randomUUID(), role: "ROLE_AGENT", ...(contextId ? { contextId } : {}), parts: [{ text }] } });
 /** The message of a command as an agent returns it in the history of a task. */
@@ -99,6 +102,15 @@ export async function approvalWorld(config: DatabaseConfig, directory: string) {
     return ran;
   };
   const task = (remote: string) => orm.em.fork().findOneOrFail(TaskEntity, { remoteTaskId: remote });
+  /** The worker reads this task from the agent, now. `before` runs while the agent thinks about it. Answers when what was learned began. */
+  const read = async (remote: string, answer: JsonValue, before?: () => Promise<unknown>) => {
+    const taskId = (await task(remote)).id, cursors = () => orm.em.fork();
+    await cursors().nativeUpdate(SyncCursorEntity, { resourceKey: { $ne: taskId } }, { status: "stopped" });
+    await cursors().nativeUpdate(SyncCursorEntity, { taskId }, { status: "pending", availableAt: new Date() });
+    await createReconciliationWorker({ ...options, gateway: { get: async () => { await before?.(); return answer; }, list: async () => { throw new Error("not asked"); } } }).runOne("reader", new AbortController().signal);
+    await pause();
+    return (await cursors().findOneOrFail(SyncCursorEntity, { taskId })).lastSyncedAt?.getTime();
+  };
   const command = (id: string) => orm.em.fork().findOneOrFail(TaskCommandEntity, { id });
   const request = (id: string) => orm.em.fork().findOneOrFail(DecisionRequestEntity, { id });
   /** The newest request on a task. */
@@ -149,7 +161,7 @@ export async function approvalWorld(config: DatabaseConfig, directory: string) {
   const runOut = (id: string) => rewrite(id, "expires_at", new Date());
   const expire = async (id: string) => { await runOut(id); await service().expireDue(); await pause(); };
   const enabled = (who: PersonActor, on: boolean) => orm.em.fork().nativeUpdate(MembershipEntity, { id: who.membershipId }, { enabled: on });
-  return { orm, store, options, org, agentId: agent.id, admin, alice, bob, carol, person, operator, grant, enabled, registry, publish, at, another, delivered, send, run, observe, task, command, request, latest, causes, contributors, refused, aged, tidy, start, service, decide, propose, rewrite, runOut, expire };
+  return { orm, store, options, org, agentId: agent.id, admin, alice, bob, carol, person, operator, grant, enabled, registry, publish, at, another, delivered, send, run, observe, read, task, command, request, latest, causes, contributors, refused, aged, tidy, start, service, decide, propose, rewrite, runOut, expire };
 }
 export type ApprovalWorld = Awaited<ReturnType<typeof approvalWorld>>;
 

@@ -16,6 +16,7 @@ import { tenantToStoreUnder } from "../application/services/stored-task";
 import { CommandError } from "../application/services/task-command";
 import { eventSubject } from "../application/services/task-projection";
 import { accessFor } from "./access";
+import { lookAgain } from "./agent-approvals";
 import { agentCredentials } from "./agent-credentials";
 import { cardKeeper } from "./agent-discovery";
 import { selfReviewAllowed } from "./approval-policy";
@@ -68,7 +69,8 @@ export function createCommandDispatcher(options: { orm?: MikroORM; store?: Artif
         mayOperate: async (organizationId, userId, target) => {
           const membershipId = await membershipOfUser(organizationId, userId);
           return membershipId !== undefined && (await eligibleMembers(transaction, organizationId, target, "operate", [membershipId])).length > 0;
-        } });
+        },
+        lookAgain: (organizationId, taskId) => lookAgain(transaction, access, organizationId, taskId, options.store) });
     }), options.orm) };
   return new CommandDispatcher(work, options.gateway ?? new SdkCommandGateway(agentCredentials(options.orm), cardKeeper(options.orm)), options.store ?? artifactStore, {
     commit: async (message, command, event, userMessage) => {
@@ -85,7 +87,8 @@ export function createCommandDispatcher(options: { orm?: MikroORM; store?: Artif
           return tenantToStoreUnder(ports, { organizationId: command.organizationId, agentId: command.agentId, tenant: effectiveTenant, remoteTaskId }, String(subject.contextId ?? ""));
         },
         onObserved: async (view, safeEvent, transaction) => {
-          const ports = createPersistenceRepositories(transaction, await accessFor(transaction, systemActor("command-dispatch")));
+          const access = await accessFor(transaction, systemActor("command-dispatch"));
+          const ports = createPersistenceRepositories(transaction, access);
           // A message stays with the task it named, even when a direct message or another task answered it.
           const named = (userMessage as { taskId?: string } | undefined)?.taskId;
           const taskId = command.taskId ?? (named ? undefined : view.localId);
@@ -95,6 +98,7 @@ export function createCommandDispatcher(options: { orm?: MikroORM; store?: Artif
           await ports.commands.update(command.organizationId, command.id, { status: "succeeded", lastError: null, updatedAt: now,
             resultJson: { event: safeEvent, localId: view.localId, taskId: view.taskId, tenant: view.tenant },
             ...(taskId ? { taskId } : {}) });
+          if (taskId && taskId !== view.localId) await lookAgain(transaction, access, command.organizationId, taskId, options.store);
         },
       })(event);
     },

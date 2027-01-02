@@ -3,7 +3,14 @@ import type { DurableTaskView, ThreadMessage } from "../../../shared/task-types"
 import type { JsonValue, TaskEventRecord } from "../../domain/persistence-model";
 
 /** Raise when the meaning of the saved state changes; tasks saved with another version replay their ledger once. */
-export const PROJECTION_STATE_VERSION = 1;
+export const PROJECTION_STATE_VERSION = 2;
+
+/**
+ * What a read of a task says beside what is stored, where nothing else was stored since it began. It is kept with the event, so a replay decides the same.
+ * - `news`: the agent says something else now, though neither its time nor its words show that this is later.
+ * - `repeat`: it still waits for the answer to the stored question, now under another message ID, and was sent nothing since.
+ */
+export type ReadVerdict = "news" | "repeat";
 
 /** What the projector must remember between events and cannot read back from the projected content. Its size does not follow the event count. */
 export interface ProjectionState {
@@ -14,6 +21,8 @@ export interface ProjectionState {
   watermark: number | null;
   turn: string;
   lastUser: string | null;
+  /** The message with what the agent said last in a status, so its newest question. The last one in the thread can be another: agents use an ID again. */
+  prompt: string | null;
   remoteUpdatedAt: string | null;
   nextMessage: number;
   nextArtifact: number;
@@ -50,7 +59,7 @@ export class ProjectionWork {
   private constructor(public head: TaskHead, public readonly state: ProjectionState, public readonly complete: boolean) {}
 
   static empty(head: TaskHead) {
-    return new ProjectionWork(head, { v: PROJECTION_STATE_VERSION, sequence: 0, watermark: null, turn: "no-user", lastUser: null,
+    return new ProjectionWork(head, { v: PROJECTION_STATE_VERSION, sequence: 0, watermark: null, turn: "no-user", lastUser: null, prompt: null,
       remoteUpdatedAt: null, nextMessage: 0, nextArtifact: 0, references: [] }, true);
   }
   static resume(head: TaskHead, state: ProjectionState) { return new ProjectionWork(head, plain(state), false); }

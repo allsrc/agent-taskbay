@@ -1,11 +1,12 @@
 import type { EntityManager } from "@mikro-orm/core";
-import type { DurableTaskView } from "../../shared/task-types";
+import { stateName } from "../../shared/task-view";
+import type { TaskRecord } from "../domain/persistence-model";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import type { DecisionRepository } from "../application/ports/decisions";
 import type { ProposedAction } from "../domain/decision-model";
 import { AGENT_KEY, DecisionError, DecisionService, actionDigest, validateAction } from "../application/services/decisions";
 import { eventDigest } from "../application/services/event-identity";
-import { findAgentApprovalRequest } from "../application/services/agent-approval";
+import { findAgentApprovalRequest, type AskingTask } from "../application/services/agent-approval";
 import { asksSomethingElse } from "../application/services/approved-question";
 import { APPROVAL_REQUEST_EXTENSION_URI } from "../../shared/extensions/uris";
 import type { Access } from "../application/ports/access";
@@ -19,7 +20,7 @@ type Repositories = ReturnType<typeof createPersistenceRepositories>;
  * latest INPUT_REQUIRED message, a pending decision request is opened (idempotently, keyed by task and message). Content is
  * validated before any write, so a refusal never disturbs the observation; only infrastructure failures propagate.
  */
-export async function openAgentApprovalIfRequested(transaction: EntityManager, access: Access, organizationId: string, view: DurableTaskView, store?: ArtifactStore) {
+export async function openAgentApprovalIfRequested(transaction: EntityManager, access: Access, organizationId: string, view: AskingTask & { localId: string; agentId: string }, store?: ArtifactStore) {
   const found = findAgentApprovalRequest(view);
   if (!found) return;
   const repositories = createPersistenceRepositories(transaction, access);
@@ -39,6 +40,24 @@ export async function openAgentApprovalIfRequested(transaction: EntityManager, a
     // An invalid or conflicting request stays ordinary message content; it must not abort the observation.
     if (!(error instanceof DecisionError)) throw error;
   }
+}
+
+/** The same for what the agent asks now on a stored task. Only its newest question can ask for an approval, so the rest of the content stays unread. */
+export async function openApprovalAskedFor(transaction: EntityManager, access: Access, task: TaskRecord, store?: ArtifactStore) {
+  if (stateName(task.state) !== "INPUT_REQUIRED") return;
+  const prompt = await createPersistenceRepositories(transaction, access).tasks.latestPrompt(task);
+  if (prompt) await openAgentApprovalIfRequested(transaction, access, task.organizationId, { localId: task.id, agentId: task.agentId, kind: task.kind, state: task.state, messages: [prompt] }, store);
+}
+
+/**
+ * Looks at the question of a task once more, after a message for it was settled by something else than an answer of this task. While the message was
+ * on its way, the same question in the same words was the same request. Now it is a new one.
+ */
+export async function lookAgain(transaction: EntityManager, access: Access, organizationId: string, taskId: string, store?: ArtifactStore) {
+  const { tasks } = createPersistenceRepositories(transaction, access);
+  const known = await tasks.findById(organizationId, taskId, false);
+  // What arrives about the task meanwhile waits for this lock, so an older question never takes the place of a newer one.
+  if (known) await openApprovalAskedFor(transaction, access, await tasks.getOrCreate(known, false), store);
 }
 
 /**

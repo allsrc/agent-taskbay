@@ -128,13 +128,15 @@ This release needs **schema version 14**; 1.0.0 has version 9. Apply the migrati
 - **An agent's answer was lost, with any approval it asked for,** when it carried a file of more than about 3 MB, text that a database cannot hold or an ID of more than 512 characters, when your first message had an emoji exactly at character 500, or when you wrote without a skill to a task that has one. Everything is stored now. A file that is damaged or larger than 16 MB is replaced by a line that says so.
 - An agent's request for an approval was ignored when its title was longer than 300 characters or its summary longer than 4,000, for example because it quoted a long message. They are cut now.
 - Tracking a task, or writing to its conversation, under a tenant that its agent does not know stored it a second time, with approvals of its own. An agent that has several tenants should name them on its card.
-- Direct answers of an agent that numbers its messages in each conversation were taken for one another. The message ended as `uncertain` although it was answered, or its answer was stored in another conversation.
+- Direct answers of an agent that numbers its messages in each conversation were taken for one another. The message ended as `uncertain` although it was answered, its answer was stored in another conversation, or the new chats of two people became one in which the second answer replaced the first.
 - An approval said that a task was "started outside Taskbay" although someone in Taskbay had written in its conversation.
 - After an agent was removed and connected again, its open tasks were no longer polled, and automatic discovery found nothing. If you have such an agent, remove it and connect it once more.
 - An agent could be connected twice by spelling its address differently. Agents that exist twice stay until you remove one.
 - The message about an agent address that is not allowed names the setting to change, `A2A_ALLOWED_AGENT_ORIGINS`.
 - A status of the agent that arrived after a newer one could replace the approval request that was open.
-- An agent that makes a new message ID whenever it is read replaced its own request every 15 seconds, so nobody could decide it. The same question is now the same request until a message was sent to the task.
+- An agent that makes a new message ID whenever it is read replaced its own request every 15 seconds, so nobody could decide it. The same question is now the same request until the agent was sent a message, and the thread shows it once.
+- **Approvals of agents that give no times, or whole seconds, could stay closed.** If such an agent asked for a second approval, or for one after an answer got lost or within the same second, nothing opened, and whoever started the work could answer it. Taskbay now goes by what a read of the task shows.
+- An agent that uses its own message IDs again, for example one for every approval, could ask for an approval that nobody saw.
 - An approval request could be closed when a reviewer who could not see its task tried to decide it. One from an agent with very long message IDs was never opened.
 - Trying a decision again after a server error no longer makes a second decision. Text typed for one version of an approval is not carried over to a newer one.
 - Quick replies and form answers go to the task that asked, not to the one chosen under **Send to**. **Try again** sends a message to the same task as the first time.

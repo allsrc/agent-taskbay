@@ -115,6 +115,25 @@ onEachDatabase("message IDs", (open, postgres) => {
     await w.decide(w.carol, await w.latest("ahead"), "reject");
   });
 
+  // Some agents have one ID for approvals and one for questions. In the thread the message keeps its place, but it is what the agent asks now.
+  it("opens the approval of an agent that uses one of its own message IDs again, and sends no text that was approved for an earlier question", async () => {
+    await w.send(w.alice, "start"); await w.run(asking("fixed", "Delete staging", { messageId: "fixed-approval" })); await w.decide(w.bob, await w.latest("fixed"), "approve");
+    await w.run(question("fixed", "fixed-question", "ctx-fixed"));
+    await w.send(w.alice, "The first one", { taskId: "fixed" }); await w.run(asking("fixed", "Delete PRODUCTION", { messageId: "fixed-approval" }));
+    expect([(await w.latest("fixed")).title, await held(w.alice, "fixed")]).toEqual(["Delete PRODUCTION", ["pending", "approval_open"]]);
+    expect((await view("fixed")).messages.filter((message) => message.role === "agent").map((message) => message.id)).toEqual(["fixed-approval", "fixed-question"]);
+    // The agent goes back to its question while the approval is decided.
+    await w.observe(question("fixed", "fixed-question", "ctx-fixed"));
+    const { execution } = await w.decide(w.carol, await w.latest("fixed"), "approve"); await w.run(working("fixed"));
+    expect(await w.command(execution!.commandId)).toMatchObject({ status: "rejected", errorKind: "approval_open" });
+    // A rebuild keeps the thread alone, and the next read says again what the agent asks.
+    await w.observe(asking("fixed", "Delete the logs", { messageId: "fixed-approval" })); const request = await w.latest("fixed"); expect(request.title).toBe("Delete the logs");
+    await createProjectionRebuilder(w.options).rebuild(w.org, (await w.task("fixed")).id);
+    await w.read("fixed", asking("fixed", "Delete the logs", { messageId: "fixed-approval" }));
+    const last = await w.decide(w.carol, request, "approve"); await w.run(working("fixed"));
+    expect((await w.command(last.execution!.commandId)).status).toBe("succeeded");
+  });
+
   it("keeps a question that came while a message with its ID was on its way, and notices when it is asked again", async () => {
     // Without a timestamp, and read by a worker that knows a repeated answer.
     const read = createTaskObserver({ organizationId: w.org, agentId: w.agentId, sessionId: randomUUID(), requestId: randomUUID(), source: "reconcile" }, w.options);
@@ -143,6 +162,21 @@ onEachDatabase("message IDs", (open, postgres) => {
     await w.send(w.bob, "How is it going?", { contextId: "numbers-d" }); await w.run(asking("numbers", undefined, { contextId: "numbers-d" }));
     await expect(w.decide(w.alice, await w.latest("numbers"), "approve")).rejects.toMatchObject({ status: 403 });
     await w.decide(w.carol, await w.latest("numbers"), "reject");
+  });
+
+  it("keeps them apart too when neither the answer nor the message names a conversation", async () => {
+    // What an older release stored under the number alone stays as it is.
+    const older = (number: string) => { const hex = createHash("sha256").update(JSON.stringify([w.agentId, "", number])).digest("hex"); return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-8${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`; };
+    await w.orm.em.fork().insert(TaskEntity, { id: older("new-chat-1"), organizationId: w.org, agentId: w.agentId, tenant: "", remoteTaskId: null, remoteContextId: null, kind: "message", state: "MESSAGE_ONLY", createdAt: new Date(), updatedAt: new Date(), version: 1, contentJson: { messages: [], artifacts: [] } } as never);
+    const chat = async (who: PersonActor, text: string, said: string, messageId?: string) => {
+      const command = await w.send(who, text, messageId ? { messageId } : {});
+      await w.run({ message: { messageId: "new-chat-1", role: "ROLE_AGENT", parts: [{ text: said }] } });
+      return (await w.command(command.id)).resultJson as { localId: string };
+    };
+    const [first, second] = [await chat(w.alice, "My salary question", "For Alice"), await chat(w.bob, "Hello", "For Bob")];
+    const thread = async ({ localId }: { localId: string }) => (await withTaskQueries(w.admin, (queries, organizationId) => queries.detail(organizationId, localId), w.orm, w.store))!.messages.map((message) => message.parts[0].value);
+    expect([await thread(first), await thread(second)]).toEqual([["My salary question", "For Alice"], ["Hello", "For Bob"]]);
+    expect([(await w.orm.em.fork().findOneOrFail(TaskEntity, { id: older("new-chat-1") })).version, await thread({ localId: older("new-chat-1") })]).toEqual([1, []]);
   });
 
   it("uses the row of a direct answer again that an older release stored for the same conversation", async () => {

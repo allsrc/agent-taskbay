@@ -96,6 +96,23 @@ onEachDatabase("who counts when several things come together", (open) => {
     expect(await w.contributors("elsewhere")).toEqual(["alice: sender"]);
   });
 
+  it("looks up each message by itself, also while the database knows nothing about its tables, so that Home does not wait for seconds", async () => {
+    await w.start(w.alice, "looked-up"); const { id } = await w.task("looked-up");
+    const execute = vi.spyOn(w.orm.em.getConnection().constructor.prototype as { execute: (...args: unknown[]) => unknown }, "execute");
+    await w.contributors("looked-up");
+    const [statement, args] = execute.mock.calls.find(([sql]) => String(sql).includes("counted as")) as [string, unknown[]]; execute.mockRestore();
+    const em = w.orm.em.fork(), run = (sql: string, values: unknown[] = []) => em.getConnection().execute<Array<Record<string, string>>>(sql, values, "all", em.getTransactionContext());
+    await em.begin();
+    await run(`insert into task_commands (id, organization_id, agent_id, tenant, action, idempotency_key, message_id, payload_digest, payload_object_key, status, created_at, updated_at)
+      select gen_random_uuid(), ?::uuid, ?::uuid, '', 'send', 'other-' || i, 'other-' || i, repeat('a', 64), 'key', 'succeeded', now(), now() from generate_series(1, 2000) i`, [w.org, w.agentId]);
+    await run(`insert into message_projections (id, organization_id, task_id, projection_version, remote_message_id, position, content_json)
+      select gen_random_uuid(), ?::uuid, ?::uuid, 2, 'other-' || i, 10 + i, '{"role":"user"}' from generate_series(1, 2000) i`, [w.org, id]);
+    const plan = (await run(`explain ${statement}`, args)).map((row: Record<string, string>) => row["QUERY PLAN"]).join("\n");
+    await em.rollback();
+    expect(plan).toMatch(/idx_task_commands_agent_message on task_commands\s+\(.*\n\s+Index Cond: .*message_id/);
+    await w.decide(w.bob, await w.latest("looked-up"), "reject");
+  });
+
   it("finds the sender of a message although one with the same ID was held back in the task", async () => {
     await w.observe(working("same-id"), { origin: "discovered" });
     await w.send(w.bob, "never leaves", { taskId: "same-id", messageId: "1" }); await kept(new HeldMessage("sender_not_permitted", "Not sent."));

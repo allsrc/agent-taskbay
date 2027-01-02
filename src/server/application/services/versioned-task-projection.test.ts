@@ -145,6 +145,47 @@ describe("messages that only the agent's loaded history carries", () => {
   });
 });
 
+describe("what the agent asks now", () => {
+  const status = (state: string, text?: string, { id = `m-${text}`, second }: { id?: string; second?: number } = {}): JsonValue => ({ statusUpdate: { taskId: "remote", status: { state: `TASK_STATE_${state}`,
+    ...(second === undefined ? {} : { timestamp: new Date(second * 1000).toISOString() }), ...(text === undefined ? {} : { message: { messageId: id, role: "ROLE_AGENT", parts: [{ text }] } }) } } });
+  const asks = (text: string, options?: { id?: string; second?: number }) => status("INPUT_REQUIRED", text, options);
+  const news = (event: JsonValue) => ({ event, read: "news" });
+  /** The state, and what the agent said last in a status. */
+  const now = (...events: Array<JsonValue | { event: JsonValue; read: string }>) => {
+    const work = replayTaskLedger(task, "Agent", events.map((entry, index) => { const read = entry && typeof entry === "object" && "read" in entry ? entry as { event: JsonValue; read: string } : undefined, event = read?.event ?? entry as JsonValue;
+      return { ...row(index + 1, event), payloadJson: { event, projectionContext: { turnId: "no-user", ...(read ? { read: read.read } : {}) } } }; }));
+    return [work.head.state.replace("TASK_STATE_", ""), work.state.prompt === null ? null : work.message(work.state.prompt)?.parts[0].value];
+  };
+
+  it("is another question, also without a time or within one second, but not one that arrives again or late", () => {
+    for (const second of [undefined, 5]) {
+      const at = { second };
+      expect(now(asks("one", at), status("WORKING", undefined, at), asks("two", at)), String(second)).toEqual(["INPUT_REQUIRED", "two"]);
+      for (const late of [asks("one", at), status("WORKING", undefined, at), status("WORKING", "step 2", at)])
+        expect(now(asks("one", at), status("WORKING", undefined, at), asks("two", at), late), `${second}: ${JSON.stringify(late)}`).toEqual(["INPUT_REQUIRED", "two"]);
+    }
+  });
+
+  it("is the message that came last, also if the status around it is known", () => {
+    expect(now(status("WORKING", "step 1"), status("WORKING", "step 2"))).toEqual(["WORKING", "step 2"]);
+    expect(now(asks("one"), asks("two"), asks("one", { id: "again" }))).toEqual(["INPUT_REQUIRED", "one"]);
+  });
+
+  it("is a question under an ID that the agent used before", () => {
+    expect(now(asks("one", { id: "ask" }), asks("where", { id: "where" }), asks("two", { id: "ask" }))).toEqual(["INPUT_REQUIRED", "two"]);
+    expect(now(asks("one", { id: "ask", second: 1 }), asks("where", { id: "where", second: 2 }), asks("one", { id: "ask", second: 3 }))).toEqual(["INPUT_REQUIRED", "one"]);
+  });
+
+  it("is what a read shows, if that is news, unless the task is finished", () => {
+    expect(now(asks("one"), status("WORKING"), asks("one"))).toEqual(["WORKING", "one"]);
+    expect(now(asks("one"), status("WORKING"), news(asks("one")))).toEqual(["INPUT_REQUIRED", "one"]);
+    expect(now(asks("one"), asks("two"), news(asks("one")))).toEqual(["INPUT_REQUIRED", "one"]);
+    // Whole seconds look older than what was said within the same second, also under the same message ID.
+    expect(now(status("WORKING", "busy", { id: "only", second: 1.9 }), news(asks("one", { id: "only", second: 1 })))).toEqual(["INPUT_REQUIRED", "one"]);
+    expect(now(status("COMPLETED"), news(asks("one")))).toEqual(["COMPLETED", null]);
+  });
+});
+
 // People choose the IDs of their messages, and an agent that numbers its own makes it easy to guess the next one.
 describe("a person's message with the ID of a question of the agent", () => {
   const person = (id: string) => ({ messageId: id, role: "ROLE_USER", parts: [{ text: `text ${id}` }], metadata: { tone: "calm" } });
