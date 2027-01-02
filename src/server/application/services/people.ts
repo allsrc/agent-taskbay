@@ -2,6 +2,7 @@ import type { Actor } from "../ports/actor";
 import { AuthorizationError, type OrganizationRole } from "../ports/identity";
 import { AccessAdminError, type AccessAdministrationPorts, type AccessAdministrationUnitOfWork, type Member } from "../ports/people";
 import { authorize } from "./authorization";
+import { endLinksOf } from "./channels/my-channels";
 
 const ROLES: readonly OrganizationRole[] = ["admin", "operator", "viewer"];
 
@@ -59,7 +60,7 @@ export class PeopleService {
     await this.changeOne(actor, organizationId, membershipId, "change the role of", (member) => ({ role: next, enabled: member.enabled }));
   }
 
-  /** Ends the person's sessions now. Their tasks, approvals and audit entries stay. */
+  /** Ends the person's sessions and their links to Slack, email and the like now. Their tasks, approvals and audit entries stay. Who comes back links again. */
   async deactivate(actor: Actor, organizationId: string, membershipId: string): Promise<void> {
     await this.changeOne(actor, organizationId, membershipId, "deactivate", (member) => ({ role: member.role, enabled: false }));
   }
@@ -96,5 +97,6 @@ export class PeopleService {
       ports.audit.append(organizationId, ports.actor, { action, targetId: member.id, data: { userId: member.userId, ...data } });
     if (next.enabled !== member.enabled) await append(next.enabled ? "member.reactivated" : "member.deactivated", { role: next.role });
     if (next.role !== member.role) await append("member.role_changed", { previousRole: member.role, role: next.role });
+    if (member.enabled && !next.enabled) await endLinksOf(ports, ports.actor, organizationId, member.id, new Date());
   }
 }

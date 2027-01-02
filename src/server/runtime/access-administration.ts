@@ -1,6 +1,7 @@
 import type { MikroORM } from "@mikro-orm/core";
 import { loadAuthConfig } from "../adapters/auth/config";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
+import { DatabaseChannelRepository } from "../adapters/db/channel-repository";
 import { AccessGrantEntity, AgentCredentialEntity, MembershipEntity, TeamEntity, TeamMembershipEntity, UserEntity } from "../adapters/db/entities";
 import { DatabaseGrantRepository } from "../adapters/db/grant-repository";
 import { withJobEntityManager } from "../adapters/db/orm";
@@ -22,7 +23,7 @@ function unitOfWork({ orm }: Options): AccessAdministrationUnitOfWork {
     // Read after the lock, so an administrator who was demoted a moment ago no longer counts as one.
     const { actor: current } = await accessFor(tx, actor);
     return work({ actor: current, administrators, people: new DatabasePeopleRepository(tx), teams: new DatabaseTeamRepository(tx),
-      grants: new DatabaseGrantRepository(tx), audit: new DatabaseAuditLog(tx) });
+      grants: new DatabaseGrantRepository(tx), audit: new DatabaseAuditLog(tx), channels: new DatabaseChannelRepository(tx) });
   }), orm) };
 }
 

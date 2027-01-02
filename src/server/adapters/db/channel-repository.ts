@@ -190,6 +190,11 @@ export class DatabaseChannelRepository implements ChannelRepository {
   async lastChoice(channelId: string, membershipId: string) {
     return (await this.query<{ notify: NotifyChoice }>("select notify from channel_accounts where channel_id = ? and membership_id = ? and state <> 'pending' order by updated_at desc, id limit 1", [channelId, membershipId]))[0]?.notify;
   }
+  async triesToLink(channelId: string, membershipId: string, since: Date) {
+    // One row for each time somebody asked. It stays when the link ends, and a link that was made has no wrong codes left to count.
+    const [row] = await this.query<{ count: number; last: string | Date | null }>("select (count(*) + coalesce(sum(code_attempts), 0))::int as count, max(code_sent_at) as last from channel_accounts where channel_id = ? and membership_id = ? and created_at > ?", [channelId, membershipId, since]);
+    return { count: row!.count, lastCodeAt: date(row!.last) };
+  }
   async saveAccount(account: AccountRecord) {
     await this.lockChannels("organization_id = ?", [account.organizationId]);
     await this.query(`insert into channel_accounts (id, organization_id, channel_id, membership_id, state, external_id, label, address_json, notify, problem, pending_json, code_sent_at, code_attempts, created_at, updated_at)
