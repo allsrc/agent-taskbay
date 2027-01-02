@@ -75,7 +75,7 @@ What the providers write about their limits and prices changes. Follow the links
 - One mail holds up to 20 notices, each with its own link.
 - Taskbay sends at most 25 mails a minute.
 - An agent whose name looks like a link, such as `shop.example.com`, is called "an agent" in a mail, because mail programs would make a link of it.
-- If the connection breaks after the whole mail was handed over, nobody knows whether the server took it. Taskbay then sends it once more, with the same message ID. Some people may get it twice.
+- If the connection breaks while the mail is handed over, or before the server has answered, nobody knows whether the server took it. Taskbay then sends its notices once more, and some people may get them twice. The second mail has the same message ID as long as it holds the same notices. If another one was added meanwhile, it is a new mail.
 
 ## When it fails
 

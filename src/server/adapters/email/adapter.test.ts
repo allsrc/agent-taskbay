@@ -234,9 +234,9 @@ describe("the mail", () => {
     expect(Object.fromEntries([...headers].filter(([name]) => !["date", "mime-version", "content-type"].includes(name)))).toEqual({ from: expect.stringMatching(/^"?Müller, Approvals"? <taskbay@example\.com>$/), to: DANA, subject: "Approval needed",
       "message-id": "<9f1c9d1e-6f0b-4b52-9b5e-0c2f6d6f0a22@example.com>", "auto-submitted": "auto-generated", "x-auto-response-suppress": "OOF, AutoReply" });
   });
-  it("keeps its ID when it is sent again, and has another one when it says something else", async () => {
+  it("keeps its ID when it is sent again, in whatever order, and has another one when it says something else", async () => {
     const server = await mailServer(), [one, two, three] = ["1", "2", "3"].map((id) => notice({ id }));
-    for (const notices of [[one!], [one!, two!], [one!, two!], [one!, three!], [one!]]) await notify(server, { notices });
+    for (const notices of [[one!], [one!, two!], [two!, one!], [one!, three!], [one!]]) await notify(server, { notices });
     const [alone, both, again, others, aloneAgain] = server.mails.map(({ raw }) => readMail(raw).headers.get("message-id"));
     expect([again, aloneAgain]).toEqual([both, alone]); expect(new Set([alone, both, others]).size).toBe(3);
   });

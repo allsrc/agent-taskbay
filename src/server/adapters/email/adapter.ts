@@ -9,8 +9,8 @@ import { configOf, domainOf, errorNumbers, failureOf, login, send, smtpOptions }
 const ADDRESS = z.email().max(254).refine((address) => address.lastIndexOf("@") <= 64);
 const WRONG_DOMAIN: Failed = { kind: "unreachable", code: "wrong_domain" };
 const mayReceive = (channel: OpenChannel, address: string) => configOf(channel).domains.includes(domainOf(address));
-/** One notice has its own ID. Several have one of their own, so that only the same mail again looks like the same mail. */
-const idOf = (notices: readonly Notice[]) => notices.length === 1 ? notices[0]!.id : createHash("sha256").update(notices.map(({ id }) => id).join("\n")).digest("hex").slice(0, 32);
+/** One notice has its own ID. Several have one of their own, so that only the same mail again looks like the same mail, also when a repeat brings them in another order. */
+const idOf = (notices: readonly Notice[]) => notices.length === 1 ? notices[0]!.id : createHash("sha256").update(notices.map(({ id }) => id).sort().join("\n")).digest("hex").slice(0, 32);
 
 /**
  * Mail over SMTP, for notices only. It says that there is something to do and links to it. Nothing can be decided from a mail, and "sent" means
