@@ -51,7 +51,7 @@ export function FormFields({ form, values, errors, disabled, onChange }: {
               <label htmlFor={id} className="own-box flex items-center gap-2 text-sm">
                 <input id={id} type="checkbox" className="size-4 accent-brand" checked={values[field.key] === true} disabled={disabled}
                   onChange={(event) => onChange(field.key, event.target.checked)} />
-                <bdi>{field.label}</bdi>
+                <bdi className="min-w-0">{field.label}</bdi>
               </label>
             ) : (
               <label htmlFor={id} className="own-box text-sm font-medium"><bdi>{field.label}</bdi>{field.required && <span aria-hidden className="text-brand-text"> *</span>}</label>

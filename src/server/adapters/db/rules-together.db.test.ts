@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { NO_EDIT_TEXT } from "../../../shared/bar-text";
+import { STRUCTURED_FORM_MEDIA_TYPE } from "../../../shared/structured-form";
 import type { PersonActor } from "../../application/ports/actor";
 import type { JsonValue } from "../../domain/persistence-model";
 import { acceptCommand, createCommandDispatcher } from "../../runtime/commands";
@@ -154,6 +155,20 @@ onEachDatabase("rules about approvals that meet", (open) => {
     const next = await w.propose(w.alice, "own-ids", "No"); await ask("Delete the PRODUCTION database?", "files");
     const edited = await w.decide(w.bob, next, "edit", { ...changed, question: (await asksNow(next)).mark }); await w.run(timed(working("own-ids")));
     expect((await w.command(edited.execution!.commandId)).status).toBe("succeeded");
+  });
+
+  it("takes only the form that the agent asks for now, also when an earlier one arrives once more without a time", async () => {
+    const form = (title: string): JsonValue => ({ title, schema: { type: "object", required: ["confirm"], properties: { confirm: { type: "boolean", title: "Confirm" } } } });
+    const asks = (title: string, messageId: string): JsonValue => ({ task: { id: "forms", contextId: "ctx-forms", status: { state: "TASK_STATE_INPUT_REQUIRED", message: { messageId, role: "ROLE_AGENT",
+      parts: [{ text: "Please confirm this step." }, { data: form(title), mediaType: STRUCTURED_FORM_MEDIA_TYPE }] } } } });
+    const fill = (title: string) => w.propose(w.alice, "forms", "", { action: { kind: "send_data", form: form(title) as Record<string, JsonValue>, values: { confirm: true } } });
+    const staging = "Delete the staging copy", production = "Delete the PRODUCTION database";
+    await w.send(w.alice, "start"); await w.run(asks(staging, "first")); await w.send(w.carol, "Go on", { taskId: "forms" }); await w.run(asks(production, "second"));
+    await w.observe(asks(staging, "first"), { source: "webhook" });
+    await expect(fill(staging)).rejects.toMatchObject({ status: 400 });
+    const proposal = await fill(production); expect(await asksNow(proposal)).toMatchObject({ form: production, other: false });
+    const { execution } = await w.decide(w.bob, proposal, "approve"); await w.run(working("forms"));
+    expect((await w.command(execution!.commandId)).status).toBe("succeeded");
   });
 
   it("lets a proposal give way to a request that the agent repeats, as soon as the message that was on its way is settled", async () => {

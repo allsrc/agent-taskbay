@@ -49,7 +49,7 @@ async function contract(config: DatabaseConfig, directory: string) {
     // Operational revisions and caller-specific detail fields are not part of the rebuilt content.
     const read = async (id: string = legacyId, organizationId: string = org.id) => {
       const view = await withTaskQueries(admin, (queries) => queries.detail(organizationId, id), orm);
-      if (view) { delete view.version; delete view.contextSiblings; delete view.steering; delete view.related; delete view.canOperate; delete view.cancelable; }
+      if (view) { delete view.version; delete view.contextSiblings; delete view.steering; delete view.related; delete view.canOperate; delete view.cancelable; delete view.promptId; }
       return view;
     };
     expect(await read()).toMatchObject({ messages: [], artifacts: [] });

@@ -81,7 +81,7 @@ export function ProposedActionView({ action }: { action: ProposedAction }) { ret
 export const actionTexts = (action: ProposedAction) => rendererFor(action).texts(action);
 /** Belongs under the exact action wherever somebody decides on it. The title, the summary and the agent's question are read together with it, so a character in one can mislead about all. */
 export function ActionInOrder({ action, request: { title, summary }, question, className }: { action: ProposedAction; request: Pick<DecisionRequestView, "title" | "summary">; question?: Question; className?: string }) {
-  return <ReadingOrder className={className} texts={[["Title", title], ["Summary", summary], [QUESTION_LABEL, question?.text ?? ""], ...actionTexts(action)]} />;
+  return <ReadingOrder className={className} texts={[["Title", title], ["Summary", summary], [QUESTION_LABEL, [question?.text, question?.form].filter(Boolean).join("\n")], ...actionTexts(action)]} />;
 }
 export function ProposedActionEditor(props: { action: ProposedAction; onChange: (action: ProposedAction) => void; disabled?: boolean; id: string }) {
   return <>{rendererFor(props.action).editor(props)}</>;

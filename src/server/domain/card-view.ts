@@ -126,8 +126,8 @@ export function exactAction(action: ProposedAction): Blocks | null {
 /** Everything that is read before a decision, or null when only Taskbay can show it. */
 function toRead({ request, action, question }: Pick<CardFacts, "request" | "action" | "question">): Blocks | null {
   const exact = exactAction(action), asks = question?.waiting ? question.text : undefined;
-  // The agent waits, and nobody can tell from its words for what.
-  if (!exact || asks === null) return null;
+  // The agent waits, and its words are not all that it asks: there are none, or data, a file or a form came with them.
+  if (!exact || asks === null || question?.waiting && (question.more || question.form)) return null;
   const answer: Blocks = asks === undefined ? exact : [["The agent asks now", asks], ...exact];
   const all: Blocks = request.summary ? [[request.requesterUserId ? "Written by the person who asks" : "Written by the agent", request.summary], ...answer] : answer;
   return all.every(([, text]) => clear(text)) ? all : null;
