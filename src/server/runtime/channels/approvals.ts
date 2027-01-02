@@ -11,16 +11,15 @@ import type { PersonActor } from "../../application/ports/actor";
 import type { ToldRow } from "../../application/ports/channels";
 import { isAdministrator } from "../../application/services/authorization";
 import { audienceFor } from "../../domain/audience";
-import { kindAllowed, MAX_OUTSIDE, wants, type ChannelsAllowed, type PersonalChannelKind } from "../../domain/channel-model";
+import { MAX_OUTSIDE, wants, type ChannelsAllowed } from "../../domain/channel-model";
 import { openRequest } from "../../domain/decision-model";
 import { accessFor } from "../access";
 import { approvalTeam, eligibleMembers } from "../reviewers";
-import { channelsAllowed } from "./config";
+import { channelsAllowed, personalKinds } from "./config";
 import { channelPorts } from "./ports";
 
 type Options = { orm?: MikroORM; allowed?: ChannelsAllowed };
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const PERSONAL: readonly PersonalChannelKind[] = ["slack", "teams", "email"];
 
 /**
  * Who would be told now about a new approval of an agent, by the rule that the fan-out follows, and what an administrator set for it. For people
@@ -34,7 +33,7 @@ export async function readApprovalAudience(actor: PersonActor, agentId: string, 
     const agent = await createPersistenceRepositories(em, access).agents.findById(organizationId, agentId);
     if (!agent?.enabled || !access.discovers(agentId)) return undefined;
     access.require(agentId, "operate");
-    const kinds = PERSONAL.filter((kind) => kindAllowed(allowed, kind));
+    const kinds = personalKinds(allowed);
     if (!kinds.length && !agent.approvalTeamId) return null;
 
     const may = await eligibleMembers(em, organizationId, { agentId, skillId: null }, "operate"), names = new Map(may.map((member) => [member.membershipId, member.displayName]));
@@ -71,7 +70,7 @@ export async function readTold(actor: PersonActor, requestId: string, { orm, all
     if (!request || !access.allows(request.agentId, "read", request.skillId)) return undefined;
     access.require(request.agentId, "operate", request.skillId);
     const ports = channelPorts(em), rows = await ports.channels.told(organizationId, requestId);
-    if (!rows.length && !PERSONAL.some((kind) => kindAllowed(allowed, kind))) return null;
+    if (!rows.length && !personalKinds(allowed).length) return null;
     const waits = request.status === "pending" && openRequest(request, new Date()) && !request.assignedMembershipId;
     return {
       sent: rows.map((row) => ({ name: row.name, channel: row.kind, version: row.revision, state: stateOf(row), sentAt: row.sentAt?.toISOString() ?? null, dueAt: row.dueAt?.toISOString() ?? null, errorCode: row.errorCode })),

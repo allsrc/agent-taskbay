@@ -19,6 +19,7 @@ import { NativeSelect } from "@/components/ui/native-select";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { currentRevision, executionSummary, expiryLabel, isExpired, isOpen, outcomeLabel, reviewerLabel, selfReviewNote, shortDigest, whyNotYou } from "@/lib/approvals";
+import { CHANNEL_NAME } from "@/lib/channel-view";
 import { formatDateTime } from "@/lib/format-time";
 import { NO_EDIT_TEXT } from "@/shared/bar-text";
 import { isolate } from "@/shared/isolate";
@@ -30,7 +31,6 @@ import { Identifier } from "@/components/patterns/identifier";
 import { cn } from "@/lib/utils";
 
 type Mode = "none" | "edit" | "delegate";
-const CHAT = { slack: "Slack", teams: "Teams" } as const;
 /** Saying no authorizes nothing, so it should never be hard. */
 const NEEDS_NO_REASON: ReadonlySet<DecisionOutcome> = new Set(["approve", "reject"]);
 
@@ -279,7 +279,7 @@ function ApprovalReview({ detail, refresh, error }: { detail: DecisionDetail; re
               <div key={decision.id} className="border-border border-t py-2 first:border-t-0 first:pt-0 last:pb-0">
                 <div className="flex items-baseline gap-2"><span className="text-sm font-medium">{outcomeLabel(decision, request)}</span>
                   <span className="text-muted-foreground ml-auto font-mono text-[11px]">{formatDateTime(decision.createdAt)}</span></div>
-                <p className="text-[12px]">by <bdi>{person(decision.reviewerUserId)}</bdi>{decision.via && ` in ${CHAT[decision.via.surface]}`}{decision.delegateMembershipId && <> → <bdi>{person(decision.delegateMembershipId)}</bdi></>} · revision {revision?.number ?? "?"} ({shortDigest(decision.revisionDigest)})</p>
+                <p className="text-[12px]">by <bdi>{person(decision.reviewerUserId)}</bdi>{decision.via && ` in ${CHANNEL_NAME[decision.via.surface]}`}{decision.delegateMembershipId && <> → <bdi>{person(decision.delegateMembershipId)}</bdi></>} · revision {revision?.number ?? "?"} ({shortDigest(decision.revisionDigest)})</p>
                 {selfReviewNote(decision) && <p className={cn("mt-0.5 text-[12px]", decision.outcome === "reject" ? "text-muted-foreground" : "text-warning")} data-testid="self-review">{selfReviewNote(decision)}</p>}
                 {decision.rationale ? <TheirText className="mt-0.5 text-[13px]">{decision.rationale}</TheirText>
                   : decision.outcome === "reject" && <p className="text-muted-foreground mt-0.5 text-[13px]">No reason given.</p>}

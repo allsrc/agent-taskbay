@@ -73,7 +73,7 @@ If your installation can write to people in Slack or by email, the page has a ca
 | "waiting until 7:00 AM (quiet hours)" | This person wants no messages before then. |
 | "waiting until 3:10 PM (this agent sent 20 in an hour)" | One agent can send one person 20 cards an hour. The next ones wait. |
 | "waiting" | It is sent as soon as possible. If that takes long, an administrator can look at the channel. |
-| "not needed any more" | The approval was settled, or the person lost access, before the message went out. |
+| "not needed any more" | The approval was settled, a newer message took its place, or the person lost access before it went out. |
 | "not sent: …" | The channel refused it, for the reason that follows. |
 | "Everyone else after 3:01 PM" | Only the agent's approval team was told so far. The others are told then, unless somebody decides first. |
 | "Told in Taskbay only." | Nobody got a message outside Taskbay, for example because nobody has linked an account. |

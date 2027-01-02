@@ -746,7 +746,7 @@ Who was written to about this request outside Taskbay. `403` without access to o
 | --- | --- |
 | `name`, `channel` | The person, and `slack`, `teams` or `email`. The outside account is not named. |
 | `version` | The revision on the card. `null` for a line without one, as by email. |
-| `state` | `waiting`, `sent`, `not_needed` (settled before it went out) or `not_sent`. For email, `sent` means that the mail server accepted it. |
+| `state` | `waiting`, `sent`, `not_needed` (settled, replaced by a newer one or not theirs any more before it went out) or `not_sent`. For email, `sent` means that the mail server accepted it. |
 | `sentAt`, `dueAt` | When it first went out, and when it, or a change of it, goes out next. Both can be `null`. |
 | `errorCode` | Why it was not sent, or why it waits, for example `person_gone`, `quiet_hours` or `many_cards`. |
 

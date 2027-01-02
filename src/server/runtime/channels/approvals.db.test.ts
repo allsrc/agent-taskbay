@@ -1,99 +1,84 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { asking, onEachDatabase, type ApprovalWorld } from "../../adapters/db/approvals.test.support";
-import { channelStore } from "../../adapters/db/channels.test.support";
-import { AccessGrantEntity } from "../../adapters/db/entities";
-import { createPersistenceRepositories } from "../../adapters/db/repositories";
 import type { PersonActor } from "../../application/ports/actor";
-import { NOTIFICATION_TOPIC } from "../../application/ports/notifications";
-import type { ChannelPorts, NewDelivery, Settlement } from "../../application/ports/channels";
-import { unansweredId } from "../../application/services/event-identity";
 import { MAX_OUTSIDE, type ChannelRecord, type ChannelsAllowed } from "../../domain/channel-model";
-import { createNotificationFanout } from "../notification-delivery";
 import { readApprovalAudience, readTold } from "./approvals";
-import { channelUnitOfWork } from "./ports";
+import { ALLOWED, channelEnvironment, channelWorld, HOUR, MINUTE, type ChannelWorld } from "./channels.test.support";
 
-const HOUR = 3_600_000;
-const NONE: ChannelsAllowed = { webhook: false, slack: false, teams: false, emailHosts: [], testOrigin: null }, ALLOWED: ChannelsAllowed = { ...NONE, slack: true, emailHosts: ["smtp.example.com"] };
+const NONE: ChannelsAllowed = { webhook: false, slack: false, teams: false, emailHosts: [], testOrigin: null };
 
+/** What people read about who hears of an approval, and who then really hears of it: from the fan-out and the delivery to the fake platforms. */
 onEachDatabase("who is told about an approval", (open) => {
-  let w: ApprovalWorld, close: () => Promise<void>, store: ReturnType<typeof channelStore>, slack: ChannelRecord, email: ChannelRecord, started: PersonActor[];
-  beforeAll(async () => { ({ world: w, close } = await open()); store = channelStore(w.orm, w.org); started = [w.admin, w.alice, w.bob, w.carol]; }, 120_000);
+  let w: ApprovalWorld, close: () => Promise<void>, c: ChannelWorld, slack: ChannelRecord, email: ChannelRecord, started: PersonActor[];
+  beforeAll(async () => { channelEnvironment(); ({ world: w, close } = await open()); started = [w.admin, w.alice, w.bob, w.carol]; }, 120_000);
   afterAll(async () => { vi.unstubAllEnvs(); await close?.(); });
   beforeEach(async () => {
-    vi.stubEnv("A2A_AUTH_MODE", "oidc"); vi.stubEnv("A2A_APPROVAL_SELF_REVIEW", "");
-    for (const table of ["channel_deliveries", "channel_accounts", "channels"]) await store.sql(`delete from ${table}`);
-    await store.sql(`update memberships set enabled = (id in (${started.map(() => "?").join(", ")})), quiet_hours_json = null`, started.map((who) => who.membershipId));
-    await store.sql("update agents set approval_team_id = null, share_action = 'never'");
-    await store.sql("update outbox_messages set status = 'processed' where status = 'pending'");
-    slack = await store.channel("slack"); email = await store.channel("email");
+    channelEnvironment(); await w.tidy(); c = await channelWorld(w); slack = await c.open("slack"); email = await c.open("email");
+    // The people of other tests are gone.
+    await c.store.sql(`update memberships set enabled = (id in (${started.map(() => "?").join(", ")}))`, started.map((who) => who.membershipId));
   });
 
-  const work = <T>(run: (ports: ChannelPorts) => Promise<T>) => channelUnitOfWork({ orm: w.orm }).run(run);
   const audience = (who = w.admin, allowed = ALLOWED, agentId = w.agentId) => readApprovalAudience(who, agentId, { orm: w.orm, allowed });
   const told = (who: PersonActor, id: string, allowed = ALLOWED) => readTold(who, id, { orm: w.orm, allowed });
-  const setApprovals = (change: { approvalTeamId?: string | null }) => w.orm.em.fork().transactional((tx) => createPersistenceRepositories(tx).agents.setApprovals(w.org, w.agentId, change, new Date()));
-  const team = async (name: string, ...members: PersonActor[]) => {
-    const id = randomUUID(); await store.sql("insert into teams (id, organization_id, name, enabled) values (?, ?, ?, true)", [id, w.org, name]);
-    for (const member of members) await store.sql("insert into team_memberships (id, team_id, membership_id) values (?, ?, ?)", [randomUUID(), id, member.membershipId]);
-    await setApprovals({ approvalTeamId: id });
-    return id;
+  const names = (rows: Array<{ who: string } | { name: string }>) => [...new Set(rows.map((row) => "who" in row ? row.who : row.name))].sort();
+  /** The agent asks for an approval in a task that nobody here started, so that nobody is left out. */
+  const asked = async () => { const id = `told-${randomUUID()}`; await w.observe(asking(id, undefined, { risk: "low" }), { origin: "discovered" }); return (await w.latest(id))!; };
+
+  /** Reads the page of the agent, lets the agent ask, and compares everything the page said with what then happened. */
+  const agree = async () => {
+    const view = (await audience())!, before = { slack: (await c.rows()).length, email: (await c.rows("email")).length };
+    const request = await asked(); await c.fan();
+    const inbox = names(await c.inbox("approval.requested", request.id)), cards = names((await c.rows()).slice(before.slack)), mails = names((await c.rows("email")).slice(before.email));
+    expect(view.total).toBe(inbox.length);
+    if (view.total <= MAX_OUTSIDE) expect(names(view.people)).toEqual(inbox);
+    const reached = (kind: "slack" | "email") => names(view.people.filter(({ channels }) => channels.includes(kind)));
+    expect([reached("slack"), reached("email"), view.outside]).toEqual([cards, mails, new Set([...cards, ...mails]).size]);
+    const page = (await told(w.bob, request.id))!;
+    expect([names(page.sent), page.everyoneElseAt !== null]).toEqual([[...new Set([...cards, ...mails])].sort(), view.others > 0]);
+    c.pass(HOUR + MINUTE); await c.fan();
+    expect((await c.inbox("approval.unanswered", request.id)).length).toBe(view.others);
+    return view;
   };
-  /** The agent asks for an approval in a task that nobody here started. */
-  const asked = async () => { const id = `told-${randomUUID()}`; await w.observe(asking(id), { origin: "discovered" }); return (await w.latest(id))!; };
-  /** Who got this approval in Taskbay, by name. */
-  const inbox = async (requestId: string) => (await store.sql<{ name: string }>(`select u.display_name as name from notification_recipients r join notifications n on n.id = r.notification_id join memberships m on m.id = r.membership_id join users u on u.id = m.user_id
-    where n.subject_id = ? and n.kind = 'approval.requested' order by u.display_name`, [requestId])).map(({ name }) => name);
-  const fan = async () => { const fanout = createNotificationFanout({ orm: w.orm }); while (await fanout.runOne()) { /* All of them. */ } };
-  const names = (view: { people: Array<{ name: string }> } | null | undefined) => view!.people.map(({ name }) => name);
 
-  it("names exactly the people who are told about the next approval", async () => {
-    const dora = await w.operator(`dora-${randomUUID()}`), reader = await w.person(`reader-${randomUUID()}`); await w.grant(reader, null, "read");
-    const viewer = await w.person(`viewer-${randomUUID()}`, "viewer"); await w.grant(viewer);
-    const agree = async (expected: string[]) => { const view = await audience(), request = await asked(); await fan(); expect([names(view), view!.total]).toEqual([expected, expected.length]); expect(await inbox(request.id)).toEqual(expected); };
-    await agree(["admin", "alice", "bob", "carol", dora.displayName]);
-    await w.enabled(dora, false); await w.orm.em.fork().nativeUpdate(AccessGrantEntity, { subjectId: w.carol.membershipId }, { enabled: false });
-    await agree(["admin", "alice", "bob"]);
-    await w.orm.em.fork().nativeUpdate(AccessGrantEntity, { subjectId: w.carol.membershipId }, { enabled: true });
-  });
+  it("names exactly the people who are told about the next approval, and where", async () => {
+    for (const who of [w.admin, w.alice, w.carol]) await c.link(slack, who);
+    await c.link(slack, w.bob, { notify: "off" }); await c.link(email, w.bob); await c.link(email, w.carol, { problem: "address_refused" });
+    expect(await agree()).toMatchObject({ why: "everyone", total: 4, others: 0 });
+    const team = await c.team(w.bob, w.carol);
+    expect(await agree()).toMatchObject({ why: "team", total: 2, others: 2 });
+    await c.store.sql("update teams set enabled = false where id = ?", [team]);
+    expect(await agree()).toMatchObject({ why: "everyone", total: 4, choice: { team: { id: team, enabled: false } } });
+    expect((await audience())!.choice!.teams.map(({ id }) => id), "nobody can choose it").not.toContain(team);
+    await c.team(await w.person(`stranger-${randomUUID()}`));
+    expect(await agree()).toMatchObject({ why: "everyone", total: 4, choice: { team: { enabled: true } } });
+    await w.enabled(w.carol, false);
+    const reader = await w.person(`reader-${randomUUID()}`), viewer = await w.person(`viewer-${randomUUID()}`, "viewer"); await w.grant(reader, null, "read"); await w.grant(viewer);
+    expect(names((await agree()).people)).toEqual(["admin", "alice", "bob"]);
+  }, 120_000);
 
-  it("names the team first, and everyone if the team cannot review or is disabled", async () => {
-    const outsider = await w.person(`outsider-${randomUUID()}`);
-    const finance = await team("Finance", w.bob, outsider);
-    expect(await audience()).toMatchObject({ why: "team", people: [{ name: "bob" }], total: 1, others: 3, choice: { team: { id: finance, name: "Finance", enabled: true } } });
-    await store.sql("update teams set enabled = false where id = ?", [finance]);
-    expect(await audience()).toMatchObject({ why: "everyone", total: 4, others: 0, choice: { team: { name: "Finance", enabled: false } } });
-    expect((await audience())!.choice!.teams.map(({ id }) => id), "nobody can choose it").not.toContain(finance);
-    await team("Strangers", outsider);
-    expect(await audience()).toMatchObject({ why: "everyone", total: 4, choice: { team: { name: "Strangers", enabled: true } } });
-  });
+  it("reaches nobody outside when that were too many, except the team, and says how many come later", async () => {
+    await c.link(slack, w.bob);
+    for (let index = 0; index < MAX_OUTSIDE; index++) await w.operator(`many-${index}-${randomUUID()}`);
+    const all = MAX_OUTSIDE + 4, view = await agree();
+    expect(view).toMatchObject({ why: "everyone", total: all, outside: 0, others: 0 }); expect(view.people).toHaveLength(MAX_OUTSIDE);
+    await c.team(w.bob);
+    expect(await agree()).toMatchObject({ why: "team", total: 1, outside: 1, others: all - 1 });
+  }, 120_000);
 
-  it("counts as reached only who has a link that works and wants such messages", async () => {
-    await store.linked(slack.id, w.alice.membershipId, "U-ALICE"); await store.linked(slack.id, w.bob.membershipId, "U-BOB", { notify: "off" }); await store.linked(email.id, w.alice.membershipId, "alice@example.com"); await store.linked(email.id, w.admin.membershipId, "admin@example.com");
-    await store.linked(email.id, w.carol.membershipId, "carol@example.com"); await store.sql("update channel_accounts set problem = 'address_refused' where external_id = 'carol@example.com'");
+  it("counts nobody as reached on a channel that the operator does not allow any more, or that is off", async () => {
+    await c.link(slack, w.alice); await c.link(email, w.alice); await c.link(email, w.admin);
     const reached = async (allowed = ALLOWED) => { const view = await audience(w.admin, allowed); return [view!.outside, ...view!.people.filter(({ channels }) => channels.length).map(({ name, channels }) => `${name}: ${channels.join(", ")}`)]; };
     expect(await reached()).toEqual([2, "admin: email", "alice: slack, email"]);
-    expect(await reached({ ...ALLOWED, emailHosts: [] }), "what the operator does not allow any more reaches nobody").toEqual([1, "alice: slack"]);
-    await store.sql("update channels set state = 'off'");
+    expect(await reached({ ...ALLOWED, emailHosts: [] })).toEqual([1, "alice: slack"]);
+    await c.store.sql("update channels set state = 'off'");
     expect(await reached()).toEqual([0]);
   });
 
-  it("reaches nobody outside when that were too many, except the team, and says how many come later", async () => {
-    const many = await Promise.all(Array.from({ length: MAX_OUTSIDE }, (_, index) => w.operator(`many-${index}-${randomUUID()}`)));
-    for (const who of [w.bob, many[0]!]) await store.linked(slack.id, who.membershipId, `U-${who.membershipId}`);
-    const all = MAX_OUTSIDE + 4;
-    expect(await audience()).toMatchObject({ why: "everyone", total: all, outside: 0, others: 0 });
-    expect((await audience())!.people).toHaveLength(MAX_OUTSIDE);
-    await team("Few", w.bob, w.carol);
-    expect(await audience()).toMatchObject({ why: "team", total: 2, outside: 1, others: all - 2, people: [{ name: "bob", channels: ["slack"] }, { name: "carol", channels: [] }] });
-    await team("Most", ...many, w.bob);
-    expect(await audience()).toMatchObject({ why: "team", total: MAX_OUTSIDE + 1, outside: 0 });
-  }, 120_000);
-
   it("is for people who may operate the agent, and names the teams only to administrators", async () => {
-    await team("Finance", w.bob);
-    expect(Object.keys((await audience(w.alice))!)).not.toContain("choice");
-    expect(JSON.stringify(await audience(w.alice))).not.toContain("Finance");
+    const team = await c.team(w.bob), { name } = (await audience())!.choice!.team!;
+    expect([(await audience())!.choice!.teams.map(({ id }) => id).includes(team), Object.keys((await audience(w.alice))!).includes("choice")]).toEqual([true, false]);
+    expect(JSON.stringify(await audience(w.alice))).not.toContain(name);
     const one = await w.person(`one-skill-${randomUUID()}`), reader = await w.person(`reads-${randomUUID()}`), nobody = await w.person(`nobody-${randomUUID()}`);
     expect((await audience())!.skillOnly).toBe(false);
     await w.grant(one, "public"); await w.grant(reader, null, "read");
@@ -104,62 +89,55 @@ onEachDatabase("who is told about an approval", (open) => {
 
   it("has nothing to say where no channel reaches people, unless a team is set that somebody may want to remove", async () => {
     expect([await audience(w.admin, NONE), await audience(w.admin, { ...NONE, webhook: true })]).toEqual([null, null]);
-    await team("Finance", w.bob);
-    expect(await audience(w.admin, NONE)).toMatchObject({ kinds: [], why: "team", outside: 0, choice: { team: { name: "Finance" } } });
+    await c.team(w.bob);
+    expect(await audience(w.admin, NONE)).toMatchObject({ kinds: [], why: "team", outside: 0, choice: { team: { enabled: true } } });
   });
 
   it("says who was written to, when, and why not, and nothing else about them", async () => {
-    const request = await asked(), now = new Date();
-    const names = ["ada", "ben", "cem", "dee"], people = await Promise.all(names.map((name) => w.operator(`${name}-${randomUUID()}`)));
-    const links = await Promise.all(people.map((who, index) => store.linked(slack.id, who.membershipId, `U-${names[index]}`)));
-    const plan = (...rows: NewDelivery[]) => work(({ channels }) => channels.plan(rows, now)), card = (index: number, over: Partial<NewDelivery> = {}) => store.card({ channelId: slack.id, accountId: links[index]! }, request.id, { availableAt: now, ...over });
-    const settle = (row: Settlement["row"]) => work(async ({ channels }) => { const [taken] = await channels.claim("slack", "w", now, new Date(now.getTime() + 60_000), { pace: { postMs: 0, updateMs: 0 }, notices: 1 }); return channels.settle("w", taken!, { row }, now); });
-    await plan(card(0)); await settle({ status: "sent", message: { conversation: "D-U-ada", message: "1.1" } });
-    await plan(card(1)); await settle({ status: "failed", errorCode: "person_gone" });
-    await plan(card(2)); await settle({ status: "skipped" });
-    const seven = new Date(now.getTime() + 9 * HOUR); await plan(card(3, { availableAt: seven, waits: "quiet_hours" }));
-    const view = (await told(w.bob, request.id))!, of = (index: number) => view.sent.find(({ name }) => name === people[index]!.displayName);
-    expect([0, 1, 2, 3].map(of)).toEqual([
-      { name: people[0]!.displayName, channel: "slack", version: 1, state: "sent", sentAt: now.toISOString(), dueAt: null, errorCode: null },
-      { name: people[1]!.displayName, channel: "slack", version: 1, state: "not_sent", sentAt: null, dueAt: null, errorCode: "person_gone" },
-      { name: people[2]!.displayName, channel: "slack", version: 1, state: "not_needed", sentAt: null, dueAt: null, errorCode: null },
-      { name: people[3]!.displayName, channel: "slack", version: 1, state: "waiting", sentAt: null, dueAt: seven.toISOString(), errorCode: "quiet_hours" }]);
-    const secrets = (await store.sql<{ click_key: string; id: string; account_id: string }>("select click_key, id, account_id from channel_deliveries")).flatMap(Object.values) as string[];
-    for (const secret of [...secrets, ...names.map((name) => `U-${name}`), "1.1"]) expect(JSON.stringify(view)).not.toContain(secret);
+    for (const who of [w.admin, w.bob, w.carol]) await c.link(slack, who); await c.link(email, w.alice);
+    const quiet = { from: `${String((c.clock.now().getUTCHours() + 23) % 24).padStart(2, "0")}:00`, to: `${String((c.clock.now().getUTCHours() + 5) % 24).padStart(2, "0")}:00`, timeZone: "UTC" };
+    await c.store.run((channels) => channels.setQuietHours(w.org, w.carol.membershipId, quiet));
+    const request = await asked(); await c.fan();
+    const of = async (name: string) => (await told(w.bob, request.id))!.sent.find((row) => row.name === name);
+    expect(await of("bob")).toEqual({ name: "bob", channel: "slack", version: 1, state: "waiting", sentAt: null, dueAt: expect.any(String), errorCode: null });
+    // The first call is for one of the two whose message is due, and this person is gone there.
+    c.slack.platform.fail("person-gone"); await c.deliver();
+    const [gone, reached] = (await of("bob"))!.state === "sent" ? ["admin", "bob"] : ["bob", "admin"];
+    expect(await of(gone!)).toEqual({ name: gone, channel: "slack", version: 1, state: "not_sent", sentAt: null, dueAt: null, errorCode: "person_gone" });
+    expect(await of(reached!)).toEqual({ name: reached, channel: "slack", version: 1, state: "sent", sentAt: expect.any(String), dueAt: null, errorCode: null });
+    const carol = (await of("carol"))!;
+    expect(carol).toMatchObject({ state: "waiting", sentAt: null, errorCode: "quiet_hours" }); expect(carol.dueAt).toMatch(new RegExp(`T${quiet.to}:00`));
+    expect(await of("alice"), "a mail names no version").toMatchObject({ channel: "email", version: null, state: "waiting", sentAt: null });
+    c.pass(MINUTE); await c.deliver("email");
+    expect(await of("alice")).toMatchObject({ channel: "email", version: null, state: "sent", sentAt: expect.any(String) });
 
-    // A card that is out and waits for a change was sent all the same.
-    await work(({ channels }) => channels.refreshRequest(w.org, request.id, new Date()));
-    expect((await told(w.bob, request.id))!.sent.find(({ name }) => name === people[0]!.displayName)).toMatchObject({ state: "sent", sentAt: now.toISOString(), dueAt: expect.any(String) });
+    const view = JSON.stringify(await told(w.bob, request.id)), stored = await c.store.sql<{ click_key: string; id: string; account_id: string; messages_json: Array<{ message: string; conversation: string }> }>("select click_key, id, account_id, messages_json from channel_deliveries");
+    for (const secret of [...stored.flatMap((row) => [row.click_key, row.id, row.account_id, ...row.messages_json.flatMap(({ message, conversation }) => [message, conversation])]), "U-bob", "U-admin", "alice@example.com"]) expect(view).not.toContain(secret);
+
+    // A card that is out and waits for a change was sent all the same, and one that nobody needs any more is not a failure.
+    await w.decide(w.bob, request, "reject"); await c.fan();
+    expect(await of(reached!)).toMatchObject({ state: "sent", dueAt: expect.any(String) });
+    c.pass(7 * HOUR); await c.deliver();
+    expect([(await of(reached!))!.dueAt, (await of("carol"))!]).toMatchObject([null, { state: "not_needed", sentAt: null, dueAt: null }]);
   }, 120_000);
 
-  it("shows a line by mail without a version", async () => {
-    await store.linked(email.id, w.bob.membershipId, "bob@example.com");
-    const request = await asked(); await fan();
-    const [notification] = await store.sql<{ id: string }>("select id from notifications where subject_id = ? and kind = 'approval.requested'", [request.id]);
-    await work(async ({ channels }) => { const [link] = await channels.destinations(w.org, [w.bob.membershipId]); await channels.plan([{ ...store.card(link!, request.id), kind: "notice", requestId: null, revision: null, notificationId: notification!.id }], new Date()); });
-    expect((await told(w.alice, request.id))!.sent).toMatchObject([{ name: "bob", channel: "email", version: null, state: "waiting" }]);
-  });
-
   it("says when everyone else is told, only while that will happen", async () => {
-    const at = new Date(Date.now() + HOUR), later = async (requestId: string, revision: number) => work(({ outbox }) => outbox.enqueueOnce({ id: unansweredId(requestId, revision), organizationId: w.org, topic: NOTIFICATION_TOPIC, aggregateType: "notification", aggregateId: requestId,
-      payloadJson: {}, availableAt: at, attempts: 0, status: "pending", leaseOwner: null, leaseUntil: null, lastError: null, createdAt: new Date(), processedAt: null }));
-    const [first, second] = [await asked(), await asked()];
-    expect(await told(w.bob, first.id)).toEqual({ sent: [], everyoneElseAt: null });
-    for (const { id } of [first, second]) await later(id, 1);
-    expect(await told(w.bob, first.id)).toEqual({ sent: [], everyoneElseAt: at.toISOString() });
-    await w.decide(w.bob, first, "delegate", { delegateMembershipId: w.carol.membershipId });
-    await w.decide(w.bob, second, "reject");
-    for (const { id } of [first, second]) expect((await told(w.bob, id))!.everyoneElseAt).toBeNull();
-    const ranOut = await asked(); await later(ranOut.id, 1); await w.runOut(ranOut.id);
-    expect((await told(w.bob, ranOut.id))!.everyoneElseAt, "no worker has closed it yet").toBeNull();
+    await c.link(slack, w.bob); await c.team(w.bob);
+    const [delegated, decided, ranOut] = [await asked(), await asked(), await asked()]; await c.fan();
+    const later = async (id: string) => (await told(w.bob, id))!.everyoneElseAt;
+    expect(Math.round((Date.parse((await later(delegated.id))!) - Date.now()) / MINUTE)).toBe(60);
+    await w.decide(w.bob, delegated, "delegate", { delegateMembershipId: w.carol.membershipId }); await w.decide(w.bob, decided, "reject"); await w.runOut(ranOut.id);
+    expect([await later(delegated.id), await later(decided.id), await later(ranOut.id)], "assigned, decided, and run out before a worker closed it").toEqual([null, null, null]);
+    const open = await asked(); await c.fan(); c.pass(HOUR + MINUTE); await c.fan();
+    expect(await later(open.id), "it happened").toBeNull();
   });
 
   it("is for people who may operate the agent, and has nothing to say without channels", async () => {
     const request = await asked(), reader = await w.person(`looks-${randomUUID()}`), nobody = await w.person(`none-${randomUUID()}`); await w.grant(reader, null, "read");
     await expect(told(reader, request.id)).rejects.toMatchObject({ status: 403 });
     expect([await told(nobody, request.id), await told(w.admin, randomUUID()), await told(w.admin, "nope")]).toEqual([undefined, undefined, undefined]);
-    expect(await told(w.bob, request.id, NONE)).toBeNull();
-    const account = await store.linked(slack.id, w.bob.membershipId, "U-BOB"); await work(({ channels }) => channels.plan([store.card({ channelId: slack.id, accountId: account }, request.id)], new Date()));
+    expect([await told(w.bob, request.id, NONE), await told(w.bob, request.id)]).toEqual([null, { sent: [], everyoneElseAt: null }]);
+    await c.link(slack, w.bob); await c.fan();
     expect((await told(w.bob, request.id, NONE))!.sent, "what was sent stays on record").toHaveLength(1);
   });
 });
