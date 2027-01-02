@@ -15,6 +15,7 @@ import * as agentExtensions from "../../runtime/agent-extensions";
 import * as agUi from "../../runtime/ag-ui";
 import * as artifacts from "../../runtime/artifacts";
 import * as audit from "../../runtime/audit";
+import * as channelsApprovals from "../../runtime/channels/approvals";
 import * as channelsInbox from "../../runtime/channels/inbox";
 import * as channelsPorts from "../../runtime/channels/ports";
 import * as channelsWiring from "../../runtime/channels/wiring";
@@ -110,6 +111,7 @@ function suite(open: (directory: string) => DatabaseConfig) {
   describe("every runtime function", () => {
     const remote = { get: async () => working("shared") };
     const agent = { list: async () => ({ tasks: [], nextPageToken: "" }), get: async (_agent: unknown, _tenant: string, id: string) => working(id) };
+    const allowed = { webhook: false, slack: true, teams: false, emailHosts: [], testOrigin: null };
     const body = (key: string) => ({ threadId: "thread", runId: key, messages: [{ id: "m", role: "user", content: "Hi" }] });
     const send = (input: object) => (who: PersonActor) => commands.acceptCommand(who, agentId, input, randomUUID(), options());
     /** What a person gets with no grant, with a read grant, with an operate grant, and as administrator of another organization. */
@@ -156,6 +158,8 @@ function suite(open: (directory: string) => DatabaseConfig) {
       ["createWorkflowService: release", (who) => work().release(who, task.localId), [404, 403, "answered", 404]],
       ["createWorkflowService: setPolicy", (who) => work().setPolicy(who, { agentId: null, targetMembershipId: who.membershipId, enabled: false }), [403, 403, 403, "answered"]], // Their own organization's.
       ["listPolicies", (who) => workflow.listPolicies(who, { orm }), [403, 403, 403, "answered"]],
+      ["readApprovalAudience", (who) => channelsApprovals.readApprovalAudience(who, agentId, { orm, allowed }), ["nothing", 403, "answered", "nothing"]],
+      ["readTold", async (who) => channelsApprovals.readTold(who, (await request(admin, task.localId)).id, { orm, allowed }), ["nothing", 403, "answered", "nothing"]],
       ["workflowTaskIds", (who) => workflow.workflowTaskIds(who, "unassigned", { orm }), ["nothing", "answered", "answered", "nothing"]],
       ["workflowSummaries", async (who) => [...(await workflow.workflowSummaries(who, [owned.localId], { orm })).keys()], ["nothing", "answered", "answered", "nothing"]],
     ];
@@ -170,7 +174,7 @@ function suite(open: (directory: string) => DatabaseConfig) {
       await membership(former, { enabled: true });
     });
 
-    const COVERED = { "ag-ui": agUi, "agent-extensions": agentExtensions, artifacts, audit, "channels/inbox": channelsInbox, "channels/ports": channelsPorts, "channels/wiring": channelsWiring, commands, decisions, discovery, "discovery-cursors": discoveryCursors, freshness, inbox, "notification-delivery": notificationDelivery,
+    const COVERED = { "ag-ui": agUi, "agent-extensions": agentExtensions, artifacts, audit, "channels/approvals": channelsApprovals, "channels/inbox": channelsInbox, "channels/ports": channelsPorts, "channels/wiring": channelsWiring, commands, decisions, discovery, "discovery-cursors": discoveryCursors, freshness, inbox, "notification-delivery": notificationDelivery,
       notifications, "projection-rebuild": projectionRebuild, push, reconciliation, subscriptions, "task-history": taskHistory, "task-persistence": taskPersistence, workflow };
     const ELSEWHERE = [
       // Covered by their own tests: people and agents under administration.

@@ -10,7 +10,7 @@ import { DatabaseAgentRegistry } from "../../runtime/agent-registry";
 import { personActor, systemActor } from "../../application/ports/actor";
 import { provisionIdentity } from "./identity-repository";
 import { createGrant } from "./grant-repository";
-import { MembershipEntity, SecurityAuditEntity, SyncCursorEntity } from "./entities";
+import { MembershipEntity, SecurityAuditEntity, SyncCursorEntity, TeamEntity } from "./entities";
 import { agentSettingsSchema, changeAgentSettings, readDiscoveryStatus } from "../../runtime/agent-settings";
 
 afterEach(() => { delete process.env.A2A_TASK_DISCOVERY; });
@@ -95,10 +95,28 @@ async function contract(config: DatabaseConfig, directory: string) {
     expect((await orm.em.fork().find(SecurityAuditEntity, { action: "agent.nickname.set" }, { orderBy: { createdAt: "asc" } }))[0])
       .toMatchObject({ agentId: agent.id, actorUserId: admin.userId, surface: "web", dataJson: { nickname: "Support (LangGraph)" } });
 
+    // Who hears of approvals first, and what a chat may show of them. Each real change is audited once, with what it was before.
+    const team = async (name: string, enabled = true, organizationId = org.id) => { const id = randomUUID(); await orm.em.fork().insert(TeamEntity, { id, organizationId, name, enabled }); return id; };
+    const finance = await team("Finance"), ops = await team("Operations"), old = await team("Old", false);
+    const set = (change: Parameters<typeof changeAgentSettings>[2]) => changeAgentSettings(admin, agent.id, change, orm);
+    expect(await stored()).toMatchObject({ approvalTeamId: null, shareAction: "never" });
+    for (let again = 0; again < 2; again++) await set({ approvalTeamId: finance, shareAction: "stated" });
+    expect(await stored()).toMatchObject({ approvalTeamId: finance, shareAction: "stated" });
+    await set({ approvalTeamId: ops }); await set({ shareAction: "never" });
+    await orm.em.fork().nativeUpdate(TeamEntity, { id: ops }, { enabled: false });
+    await set({ approvalTeamId: ops }); // Nothing changes, so nothing is refused.
+    await set({ approvalTeamId: null });
+    const facts = async (action: string) => (await orm.em.fork().find(SecurityAuditEntity, { action }, { orderBy: { createdAt: "asc" } })).map((row) => [row.actorUserId, row.agentId, row.dataJson]);
+    expect(await facts("agent.approval_team_changed")).toEqual([{ teamId: finance, teamName: "Finance" }, { teamId: ops, teamName: "Operations", previousTeamId: finance, previousName: "Finance" }, { previousTeamId: ops, previousName: "Operations" }].map((data) => [admin.userId, agent.id, data]));
+    expect(await facts("agent.share_action_changed")).toEqual([{ from: "never", to: "stated" }, { from: "stated", to: "never" }].map((data) => [admin.userId, agent.id, data]));
+    await expect(set({ approvalTeamId: old })).rejects.toMatchObject({ status: 409, kind: "team_disabled" });
+    await expect(set({ approvalTeamId: randomUUID() })).rejects.toMatchObject({ status: 404, kind: "unknown_team" });
+
     // Only an administrator may change settings, whoever calls the function, and the role that counts is the one they have now.
-    const everySetting = { nickname: "Mine", streamReplaysChunks: true, extensionOverride: true, taskDiscovery: "off" as const };
+    const everySetting = { nickname: "Mine", streamReplaysChunks: true, extensionOverride: true, taskDiscovery: "off" as const, approvalTeamId: finance, shareAction: "unstated" as const };
     const settled = await stored();
     for (const who of [viewer, whole]) await expect(changeAgentSettings(who, agent.id, everySetting, orm)).rejects.toMatchObject({ status: 403 });
+    for (const change of [{ approvalTeamId: finance }, { shareAction: "stated" as const }]) await expect(changeAgentSettings(whole, agent.id, change, orm)).rejects.toMatchObject({ status: 403 });
     const demoted = await person("demoted", "admin");
     await orm.em.fork().nativeUpdate(MembershipEntity, { id: demoted.membershipId }, { role: "viewer" });
     await expect(changeAgentSettings(demoted, agent.id, everySetting, orm)).rejects.toMatchObject({ status: 403 });
@@ -113,6 +131,8 @@ async function contract(config: DatabaseConfig, directory: string) {
     const foreign = await person("foreign", "admin", other.id);
     await expect(changeAgentSettings(foreign, agent.id, { taskDiscovery: "off" }, orm)).rejects.toMatchObject({ status: 404 });
     expect(await readDiscoveryStatus(foreign, agent.id, orm)).toBeUndefined();
+    // And so is its team.
+    await expect(set({ approvalTeamId: await team("Theirs", true, other.id) })).rejects.toMatchObject({ status: 404, kind: "unknown_team" });
 
     // An agent that cannot list tasks is remembered from its list cursor.
     await orm.em.fork().nativeUpdate(SyncCursorEntity, { organizationId: org.id, agentId: agent.id, resourceKey: "" }, { status: "unsupported" });
@@ -136,7 +156,8 @@ describe("agentSettingsSchema", () => {
   it("accepts the supported settings and refuses anything else", () => {
     expect(agentSettingsSchema.safeParse({ taskDiscovery: "browse", taskDiscoveryHistoryDays: 90 }).success).toBe(true);
     expect(agentSettingsSchema.safeParse({ nickname: null }).success).toBe(true);
-    for (const body of [{}, { taskDiscovery: "on" }, { taskDiscoveryHistoryDays: -1 }, { taskDiscoveryHistoryDays: 91 }, { taskDiscoveryHistoryDays: 1.5 }, { surprise: true }, { taskDiscovery: "off", extra: 1 }])
+    for (const body of [{ approvalTeamId: null }, { approvalTeamId: randomUUID() }, { shareAction: "unstated" }]) expect(agentSettingsSchema.safeParse(body).success, JSON.stringify(body)).toBe(true);
+    for (const body of [{}, { taskDiscovery: "on" }, { taskDiscoveryHistoryDays: -1 }, { taskDiscoveryHistoryDays: 91 }, { taskDiscoveryHistoryDays: 1.5 }, { surprise: true }, { approvalTeamId: "Finance" }, { shareAction: "always" }, { shareAction: null }, { taskDiscovery: "off", extra: 1 }])
       expect(agentSettingsSchema.safeParse(body).success, JSON.stringify(body)).toBe(false);
   });
 });
