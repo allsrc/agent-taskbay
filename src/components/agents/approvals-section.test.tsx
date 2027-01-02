@@ -26,6 +26,8 @@ const show = async (next: AgentApprovalsView | null) => { stored = next; await a
 const button = (label: string) => [...document.querySelectorAll("button")].find((candidate) => candidate.textContent?.trim() === label)!;
 const press = (label: string) => act(async () => button(label).click());
 const audience = () => container.querySelector("[data-testid=audience]")!.textContent;
+/** It keeps the focus while it is off, so that somebody at the keyboard goes on from there. */
+const off = () => button("Save").getAttribute("aria-disabled");
 const radio = (label: string) => container.querySelector<HTMLElement>(`[role=radio][aria-label="${label}"]`)!;
 const pick = (label: string) => act(async () => radio(label).click());
 const checked = () => container.querySelector("[role=radio][aria-checked=true]")?.getAttribute("aria-label");
@@ -44,9 +46,9 @@ it("lets an administrator choose a team, saves it only on Save, and says who is 
   expect(audience()).toBe("Now this tells Ada, Ben and 2 others. 1 of them is reached in Slack.");
   expect([...container.querySelectorAll("details li")].map((person) => person.textContent)).toEqual(["Ada · Slack", "Ben · Taskbay only", "Cy · Taskbay only", "Di · Taskbay only"]);
   expect([...container.querySelectorAll("option")].map((option) => option.textContent)).toEqual(["Everyone who can review", "Finance", "Operations"]);
-  expect(button("Save").disabled).toBe(true);
+  expect(off()).toBe("true");
   await choose("fin");
-  expect([changes, button("Save").disabled]).toEqual([[], false]);
+  expect([changes, off(), audience()], "nothing about who was told before the choice").toEqual([[], "false", "Save to see whom this tells."]);
   stored = view({ why: "team", total: 1, people: [{ name: "Ben", channels: [] }], others: 3, choice: { team: { ...TEAMS[0], enabled: true }, teams: TEAMS } });
   await press("Save");
   expect(audience()).toBe("Now this tells Ben. Not reached outside Taskbay yet.");

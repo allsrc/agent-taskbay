@@ -5,9 +5,9 @@ import Link from "next/link";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { InfoCard } from "@/components/a2a/primitives";
+import { DecisionButton } from "@/components/approvals/decision-button";
 import { useConfirm } from "@/components/patterns/confirm-dialog";
 import { Callout } from "@/components/patterns/data-display";
-import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { NativeSelect } from "@/components/ui/native-select";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
@@ -52,7 +52,7 @@ function ApprovalSettings({ agentId, view, choice: { team, teams }, onChanged }:
   }
   async function chooseShare(next: ShareAction) {
     if (saving || next === share) return;
-    if (share === "never" && !await confirm({ title: "Show titles and actions of this agent in Slack and Teams?", description: "People can then approve and reject there. What was shown stays in your chat history, also if you turn this off later.", confirmLabel: "Show them" })) return;
+    if (share === "never" && !await confirm({ title: "Show titles and actions of this agent in Slack and Teams?", description: "People can then approve and reject there. What was shown stays in your chat history, also if you turn this off later.", confirmLabel: "Show them", irreversible: true })) return;
     setChosen({ ...now, share: next, over: view });
     if (!await save({ shareAction: next })) setChosen(null);
   }
@@ -65,19 +65,24 @@ function ApprovalSettings({ agentId, view, choice: { team, teams }, onChanged }:
           <form onSubmit={(event) => void saveTeam(event)}>
             <Label htmlFor="tell-first" className="mb-1.5">Tell first</Label>
             <div className="flex gap-2">
-              <NativeSelect id="tell-first" value={first} onChange={(event) => setChosen({ ...now, team: event.target.value, over: view })} aria-describedby="tell-first-help">
+              <NativeSelect id="tell-first" value={first} onChange={(event) => setChosen({ ...now, team: event.target.value, over: view })} aria-describedby={first ? "tell-first-help" : undefined}>
                 <option value="">Everyone who can review</option>
                 {team && !team.enabled && <option value={team.id}>{isolate(team.name)} (disabled)</option>}
                 {teams.map(({ id, name }) => <option key={id} value={id}>{isolate(name)}</option>)}
               </NativeSelect>
-              <Button type="submit" disabled={saving || first === stored}>{saving && first !== stored && <Loader2 className="animate-spin" />} Save</Button>
+              <DecisionButton type="submit" disabled={saving || first === stored}>{saving && first !== stored && <Loader2 className="animate-spin" />} Save</DecisionButton>
             </div>
-            <p id="tell-first-help" className="mt-1.5 text-muted-foreground">If a team has not decided after an hour, or half of the time if that is shorter, everyone who can review is told. They can always decide in Taskbay.</p>
+            {first && <p id="tell-first-help" className="mt-1.5 text-muted-foreground">If nobody has decided after an hour, or half of the time if that is shorter, everyone who can review is told. They can always decide in Taskbay.</p>}
           </form>
         ) : <p className="text-muted-foreground">Everyone who can review is told. To tell a few of them first, <Link href="/admin/teams" className="text-foreground underline underline-offset-4">create a team</Link>.</p>}
-        <p className="own-box mt-3 break-words" data-testid="audience">{audienceText(view, true)}{later && ` ${later}`}</p>
-        <Everybody view={view} />
-        {warning && <Callout tone="warning" className="mt-3"><span className="own-box break-words">{warning}</span></Callout>}
+        {/* It is about what is stored, and must never be read as being about a team that is not saved yet. */}
+        {first !== stored ? <p className="mt-3" data-testid="audience">Save to see whom this tells.</p> : (
+          <>
+            <p className="own-box mt-3 break-words" data-testid="audience">{audienceText(view, true)}{later && ` ${later}`}</p>
+            <Everybody view={view} />
+            {warning && <Callout tone="warning" className="mt-3"><p className="own-box break-words">{warning}</p></Callout>}
+          </>
+        )}
       </div>
       {chatsOf(view).length > 0 && (
         <div className="border-t pt-4">
