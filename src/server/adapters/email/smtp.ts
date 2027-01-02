@@ -11,14 +11,14 @@ export const domainOf = (address: string) => address.slice(address.lastIndexOf("
 
 /**
  * How one call reaches the mail server. Always over TLS with a certificate that is checked, and with the login whenever there is one: a server
- * that offers neither gets nothing. Nobody can turn that off. `testOrigin` stands in for every mail server, which still has to prove its own name.
+ * that offers neither gets nothing. Nobody can turn that off, NODE_TLS_REJECT_UNAUTHORIZED included. `testOrigin` stands in for every mail server, which still has to prove its own name.
  */
 export function smtpOptions(channel: OpenChannel, testOrigin: string | null): SMTPTransport.Options {
   const { host, port, user, from } = configOf(channel), standIn = testOrigin === null ? null : new URL(testOrigin);
   return {
     ...(standIn ? { host: standIn.hostname.replace(/^\[|\]$/g, ""), port: Number(standIn.port), servername: host } : { host, port }),
     // The name we greet with. The default would tell the name of this computer.
-    name: domainOf(from), secure: port === 465, requireTLS: true, tls: { minVersion: "TLSv1.2" },
+    name: domainOf(from), secure: port === 465, requireTLS: true, tls: { minVersion: "TLSv1.2", rejectUnauthorized: true },
     // Shorter than the time a worker has for one message, and the last one longer than the others, or a missing greeting looks like a lost answer.
     dnsTimeout: 10_000, greetingTimeout: 15_000, connectionTimeout: 30_000, socketTimeout: 120_000,
     disableFileAccess: true, disableUrlAccess: true, maxRecipients: 1,

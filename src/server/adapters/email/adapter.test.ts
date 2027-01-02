@@ -25,7 +25,7 @@ const NOT_TAKEN: Failed = { kind: "retry", code: "no_answer", mayHaveArrived: fa
 const closing: Array<() => Promise<void>> = [];
 let logged: string[];
 beforeEach(() => { logged = []; vi.spyOn(console, "warn").mockImplementation((line: string) => { logged.push(line); }); });
-afterEach(async () => { vi.restoreAllMocks(); for (const close of closing.splice(0)) await close(); });
+afterEach(async () => { vi.restoreAllMocks(); vi.unstubAllEnvs(); for (const close of closing.splice(0)) await close(); });
 
 const mailServer = async (options: Parameters<typeof startMailServer>[0] = {}) => { const server = await startMailServer({ ...certificate, ...options }); closing.push(server.close); return server; };
 /** A server that says only what `talk` makes it say, before any TLS. `heard` is everything that came over the open line. */
@@ -146,6 +146,14 @@ describe("a connection that nobody reads along", () => {
       const server = await mailServer({ ...options, secure });
       expect(await notify(server, { channel: channel({ port: secure ? 465 : 587 }) }), secure ? "465" : "587").toEqual(INSECURE);
       expect(server.mails).toEqual([]);
+    }
+  });
+  it("is refused also where the operator switched that check off for the whole process", async () => {
+    vi.stubEnv("NODE_TLS_REJECT_UNAUTHORIZED", "0"); vi.spyOn(process, "emitWarning").mockImplementation(() => undefined);
+    for (const secure of [false, true]) {
+      const logins: string[] = [], server = await mailServer({ ...certificateFor("smtp.elsewhere.test"), secure, onAuth: ({ username }, _session, done) => { logins.push(username!); done(null, { user: username }); } }), open = channel({ port: secure ? 465 : 587 });
+      expect([await notify(server, { channel: open }), await check(server, open)], secure ? "465" : "587").toEqual([INSECURE, INSECURE]);
+      expect([server.mails, logins]).toEqual([[], []]);
     }
   });
   it("starts with TLS at port 465, and changes to it at port 587", async () => {

@@ -25,7 +25,7 @@ A2A_CHANNELS=email:smtp.example.com
 
 To offer a choice of servers, repeat it: `email:smtp.example.com,email:smtp.example.net`.
 
-If your own certificate authority signed the certificate of the server, start the worker with Node's `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`. There is no switch that skips the check.
+If your own certificate authority signed the certificate of the server, start the worker with Node's `NODE_EXTRA_CA_CERTS=/path/to/ca.pem`. There is no switch that skips the check. `NODE_TLS_REJECT_UNAUTHORIZED=0` changes nothing here.
 
 ## 2. Enter the settings
 
