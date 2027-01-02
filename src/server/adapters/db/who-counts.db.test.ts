@@ -90,6 +90,12 @@ onEachDatabase("who counts when several things come together", (open) => {
     expect(await w.contributors("renamed-too")).toEqual(["alice: starter"]);
   });
 
+  it("does not take the author of an approved text for the starter of a task that began elsewhere", async () => {
+    await w.observe(working("elsewhere"), { origin: "discovered" });
+    await w.decide(w.carol, await w.propose(w.alice, "elsewhere", "Delete the archive"), "approve"); await w.run(asking("elsewhere"));
+    expect(await w.contributors("elsewhere")).toEqual(["alice: sender"]);
+  });
+
   it("finds the sender of a message although one with the same ID was held back in the task", async () => {
     await w.observe(working("same-id"), { origin: "discovered" });
     await w.send(w.bob, "never leaves", { taskId: "same-id", messageId: "1" }); await kept(new HeldMessage("sender_not_permitted", "Not sent."));
