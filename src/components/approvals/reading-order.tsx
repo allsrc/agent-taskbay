@@ -1,13 +1,12 @@
 import { Callout } from "@/components/patterns/data-display";
+import { MARK_PILE } from "@/shared/mark-pile";
 import { orderMayMislead } from "@/shared/reading-order";
 
 export type NamedText = [label: string, text: string];
 
 /** Control characters that nobody sees. A line break and a tab are left as they are. */
 const UNSEEN = "(?![\\n\\t]|\\r\\n)\\p{Cc}|(?=\\p{Default_Ignorable_Code_Point})\\p{Cf}";
-/** Marks that no language needs on one letter: the seventh in a row, or the fifth without a width of its own. Such a pile is painted over the lines around it. */
-const TOO_MANY = "(?<=\\p{M}{6})\\p{M}|(?<=(?:[\\p{Mn}\\p{Me}]\\p{Mc}*){4})[\\p{Mn}\\p{Me}]";
-const PILE = new RegExp(TOO_MANY, "u"), NAMED = new RegExp(`${UNSEEN}|${TOO_MANY}`, "gu");
+const PILE = new RegExp(MARK_PILE, "u"), NAMED = new RegExp(`${UNSEEN}|${MARK_PILE}`, "gu");
 const withNames = (text: string) => text.replace(NAMED, (character) => `[U+${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}]`);
 
 /** Letters in a row that are written from right to left, with their points. The blocks are those of `orderMayMislead`. Digits are left out: they run from left to right. */

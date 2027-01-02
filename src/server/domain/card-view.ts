@@ -1,3 +1,5 @@
+import { isolate } from "../../shared/isolate";
+import { MARK_PILE } from "../../shared/mark-pile";
 import { orderMayMislead } from "../../shared/reading-order";
 import { sharesText, type ShareAction } from "./channel-model";
 import type { DecisionOutcome, DecisionRequestRecord, DecisionRisk, ExecutionStatus, ProposedAction } from "./decision-model";
@@ -41,11 +43,11 @@ export interface CardView {
  * "other" (controls, format characters, private use, what this release of Unicode does not know), every space but the plain one, what may be
  * ignored, and the rest that draws a blank by definition: a Braille pattern without dots, the place of an object, the blanks and the mirror
  * of hieroglyphs, a Khitan filler, a shorthand selector and a note without a head. Marks that join letters, as in Khmer, are normal text. Not
- * so a mark with nothing or a space before it, which is drawn outside its line or leaves it looking empty. A pile of marks is not either, because
- * it paints over the lines around it: a seventh mark in a row, or a fifth of those without a width of their own, whatever stands between them.
- * Nor is a mark without a width on a digit, where it can look like a comma. Only the frame of a key belongs there.
+ * so a mark with nothing or a space before it, which is drawn outside its line or leaves it looking empty. A pile of marks is not either, nor is a
+ * mark without a width on a digit, where it can look like a comma. Only the frame of a key belongs there.
  */
-const HIDDEN = /[^\P{C}\n]|\p{Zl}|\p{Zp}|(?! )\p{Zs}|\p{Default_Ignorable_Code_Point}|[\u2800\uFFFC\u{13440}-\u{13442}\u{16FE4}\u{1BC9D}\u{1D159}]|(?<![^\n\p{Zs}])\p{M}|(?<=\p{M}{6})\p{M}|(?<=(?:[\p{Mn}\p{Me}]\p{Mc}*){4})[\p{Mn}\p{Me}]|(?<=\p{N})(?!\u20E3)[\p{Mn}\p{Me}\u{1D165}-\u{1D172}]/u;
+const HIDDEN = new RegExp(["[^\\P{C}\\n]|\\p{Zl}|\\p{Zp}|(?! )\\p{Zs}|\\p{Default_Ignorable_Code_Point}|[\\u2800\\uFFFC\\u{13440}-\\u{13442}\\u{16FE4}\\u{1BC9D}\\u{1D159}]",
+  "(?<![^\\n\\p{Zs}])\\p{M}", MARK_PILE, "(?<=\\p{N})(?!\\u20E3)[\\p{Mn}\\p{Me}\\u{1D165}-\\u{1D172}]"].join("|"), "u");
 /**
  * Every picture that Unicode recommends, with the selectors, joiners and tags inside it: a fixed list. One that is in color by itself may have the
  * selector for color all the same, as many people type it; a joined one that lacks a selector stays refused. Not a literal, because the compiler
@@ -77,8 +79,7 @@ function named(text: string): string {
   return next === text ? text : named(next);
 }
 /** Whether it would turn our words and numbers around if it stood among them. */
-const turns = (line: string) => orderMayMislead("our words", line);
-const apart = (line: string) => turns(line) ? `\u2068${line}\u2069` : line;
+const turns = (line: string) => isolate(line) !== line;
 const CHARACTERS = new Intl.Segmenter("en", { granularity: "grapheme" });
 /** As many whole characters as there is room for, counted the way a person sees them. A joiner at the end joins nothing. */
 const start = (line: string, room: number) => line.slice(0, CHARACTERS.segment(line).containing(Math.max(0, room))?.index).replace(/\u200C$/, "");
@@ -91,13 +92,13 @@ const start = (line: string, room: number) => line.slice(0, CHARACTERS.segment(l
 export function oneLine(text: string, max = Infinity): string {
   // Every second part looks like one that it kept apart before.
   let parts = text.split(/(\u2068[^\u2068\u2069]*\u2069)/).map((part, index) => index % 2 ? part : named(part));
-  if (!parts.every((part, index) => index % 2 ? apart(named(part.slice(1, -1))) === part : !turns(part))) { const line = named(text); parts = turns(line) ? ["", apart(line)] : [line]; }
+  if (!parts.every((part, index) => index % 2 ? isolate(named(part.slice(1, -1))) === part : !turns(part))) { const line = named(text); parts = turns(line) ? ["", isolate(line)] : [line]; }
   const whole = parts.join("");
   if (whole.length <= max) return whole;
   let short = "";
   for (const [index, part] of parts.entries()) {
     const room = max - 1 - short.length;
-    if (part.length > room) return short + apart(`${index % 2 ? start(part.slice(1, -1), room - 2) : start(part, room)}…`);
+    if (part.length > room) return short + isolate(`${index % 2 ? start(part.slice(1, -1), room - 2) : start(part, room)}…`);
     short += part;
   }
   return short;

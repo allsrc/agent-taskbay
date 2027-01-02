@@ -75,10 +75,7 @@ export function decisionPorts(em: EntityManagerLike, access: Access, store: Arti
     requireOperate: (agentId, skillId) => access.require(agentId, "operate", skillId), canRead: (agentId, skillId) => access.allows(agentId, "read", skillId),
     mayOperate: (agentId, skillId) => access.allows(agentId, "operate", skillId),
     operators, gate,
-    nameOf: async (organizationId, id) => {
-      const member = await em.findOne(MembershipEntity, { organizationId, id });
-      return member ? (await em.findOne(UserEntity, { id: member.userId }))?.displayName : undefined;
-    },
+    nameOf: async (organizationId, id) => (await shared.names(organizationId, [], [id]))[id],
     chat: async (organizationId, agentId, membershipId) => {
       const agent = await repositories.agents.findById(organizationId, agentId);
       return { agent: { name: await shared.agentName(organizationId, agentId), shareAction: (agent?.enabled ? agent.shareAction : undefined) ?? "never" },
