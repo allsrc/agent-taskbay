@@ -139,11 +139,12 @@ onEachDatabase("the channel repository", (open, postgres) => {
     const request = randomUUID();
     expect([(await plan(alice, request)).size, (await plan(alice, request)).size, (await plan(bob, request, { waits: "quiet_hours" })).size], "it has not been sent, and it will say what is true then").toEqual([0, 0, 0]);
     expect((await row(bob, request)).error_code).toBe("quiet_hours");
-    const sent = randomUUID(); await plan(alice, sent);
+    // Due before the others, which are due at the same moment.
+    const sent = randomUUID(); await plan(alice, sent, { availableAt: at(-1) });
     const [taken] = await claim(0);
-    expect([...await plan(alice, taken!.requestId!)], "it is being sent").toEqual([alice]);
+    expect([...await plan(alice, sent)], "it is being sent").toEqual([alice]);
     await settle(taken!, { status: "sent", message: { conversation: "D", message: "1" } }, 0);
-    expect([...await plan(alice, taken!.requestId!)], "it is there").toEqual([alice]);
+    expect([...await plan(alice, sent)], "it is there").toEqual([alice]);
     await store.sql("update channel_deliveries set status = 'skipped' where account_id = ?", [alice]);
     expect([(await plan(alice, request)).size, (await row(alice, request)).status]).toEqual([0, "pending"]);
     expect((await plan(alice, request, { revision: 2 })).size, "a new version is a new card").toBe(0);

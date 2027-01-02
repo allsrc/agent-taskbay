@@ -16,7 +16,8 @@ onEachDatabase("sending a message", (open) => {
   let w: ApprovalWorld, close: () => Promise<void>, c: ChannelWorld, slack: ChannelRecord, logged: MockInstance<typeof console.error>;
   beforeAll(async () => { channelEnvironment(); ({ world: w, close } = await open()); }, 120_000);
   afterAll(async () => { vi.unstubAllEnvs(); await close?.(); });
-  beforeEach(async () => { channelEnvironment(); vi.restoreAllMocks(); logged = vi.spyOn(console, "error").mockImplementation(() => undefined); vi.spyOn(console, "warn").mockImplementation(() => undefined); await w.tidy(); c = await channelWorld(w); slack = await c.open("slack"); });
+  // The mock keeps the answers that nobody asked for, also from the other database, until it is reset.
+  beforeEach(async () => { channelEnvironment(); vi.restoreAllMocks(); vi.mocked(sendCode).mockReset(); logged = vi.spyOn(console, "error").mockImplementation(() => undefined); vi.spyOn(console, "warn").mockImplementation(() => undefined); await w.tidy(); c = await channelWorld(w); slack = await c.open("slack"); });
 
   const state = async () => { const { state, problem, failures } = await c.channelNow(slack.id); return { state, problem, failures }; };
   const row = async (who = "bob") => (await c.rows()).filter((found) => found.who === who).at(-1)!;

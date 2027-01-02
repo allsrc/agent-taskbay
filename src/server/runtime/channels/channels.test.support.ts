@@ -61,7 +61,8 @@ export async function channelWorld(w: ApprovalWorld) {
   const deliver = async (kind: PersonalChannelKind = "slack") => {
     for (let sent = 0, empty = 0; ;) { if (sent > 200) throw new Error("The same messages are sent again and again."); if (await delivery.runOne(kind, still)) { sent++; empty = 0; } else if (++empty > 1) return sent; else pass(1100); }
   };
-  const raise = (event: NotificationEvent) => w.orm.em.fork().transactional((tx) => enqueueNotificationEvent(createPersistenceRepositories(tx).outbox, w.org, event, new Date()));
+  /** The queue knows no order between two events of the same millisecond, so the next one comes later. */
+  const raise = async (event: NotificationEvent) => { await w.orm.em.fork().transactional((tx) => enqueueNotificationEvent(createPersistenceRepositories(tx).outbox, w.org, event, new Date())); await pause(); };
   /** Alice starts a task, and the agent asks for an approval. */
   const asked = async (title = "Refund order 1234", risk = "medium") => { const id = `ask-${randomUUID()}`; await w.send(w.alice, "start"); await w.run(asking(id, title, { risk })); return (await w.latest(id))!; };
   const share = (shareAction: ShareAction) => w.orm.em.fork().transactional((tx) => createPersistenceRepositories(tx).agents.setApprovals(w.org, w.agentId, { shareAction }, new Date()));
