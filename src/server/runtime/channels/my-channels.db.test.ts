@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { asking, onEachDatabase, type ApprovalWorld } from "../../adapters/db/approvals.test.support";
+import { asking, onEachDatabase, pause, type ApprovalWorld } from "../../adapters/db/approvals.test.support";
 import { channelStore } from "../../adapters/db/channels.test.support";
 import { VaultSecretBox } from "../../adapters/db/secret-box";
 import { fakeChannel, type FakeChannel } from "../../adapters/testing/fake-channel";
@@ -15,7 +15,7 @@ import { cardView } from "../../domain/card-view";
 import type { ChannelRecord, ChannelsAllowed, ChannelState, DeliveryRecord, PersonalChannelKind } from "../../domain/channel-model";
 import { peopleService, readAccessAdministration } from "../access-administration";
 import { channelUnitOfWork } from "./ports";
-import { createMyChannels } from "./my-channels";
+import { confirmLinkSchema, createMyChannels, myChoiceSchema, parseLinkId, startLinkSchema } from "./my-channels";
 import { channelWiring } from "./wiring";
 
 const ALLOWED: ChannelsAllowed = { webhook: false, slack: true, teams: false, emailHosts: ["smtp.example.com"], testOrigin: null };
@@ -368,6 +368,29 @@ onEachDatabase("linking an account", (open) => {
       expect([...seen].every((answer) => ["fine", 401, 404].includes(answer as string))).toBe(true);
     });
 
+    it("is known to whoever waits for the channels, and a link made in that time is known to whoever deactivates", async () => {
+      const waiting = () => pause(300), turn = (enabled: boolean) => "update memberships set enabled = " + enabled + " where id = ?";
+      // They ask for a code, and are gone before it is their turn.
+      const asked = await store.run(async (channels, em) => {
+        await channels.lockChannel(w.org, "slack");
+        const attempt = refusal(mine().startLink(w.bob, "slack", "bob@example.com")); await waiting();
+        await em.getConnection().execute(turn(false), [w.bob.membershipId], "all", em.getTransactionContext());
+        return { attempt };
+      });
+      expect([await asked.attempt, (await store.sql("select id from channel_accounts")).length]).toEqual([401, 0]);
+      await w.enabled(w.bob, true);
+      // Somebody deactivates them, and another tab has a new link by the time it is that one's turn.
+      const left = await store.run(async (channels) => {
+        await channels.lockChannel(w.org, "slack");
+        const attempt = refusal(peopleService({ orm: w.orm }).deactivate(w.admin, w.org, w.bob.membershipId)); await waiting();
+        const account = store.newAccount(slack.id, w.bob.membershipId); await channels.saveAccount(account);
+        await channels.link(account.id, { externalId: "U-BOB", address: { conversation: "D-U-BOB" }, label: "Bob" }, clock.now());
+        return { attempt, id: account.id };
+      });
+      expect(await left.attempt).toBe("fine");
+      expect([await live(w.bob), (await audit(left.id)).map(({ action }) => action)]).toEqual([[], ["channel.unlinked"]]);
+    });
+
     it("can neither read nor change anything with a request that was on its way", async () => {
       const link = await links(w.bob, "bob@example.com");
       await w.enabled(w.bob, false);
@@ -423,6 +446,17 @@ onEachDatabase("linking an account", (open) => {
       expect((await events("test")).length).toBe(1);
       await store.sql("delete from security_rate_buckets"); await store.sql("update channels set state = 'broken'");
       await expect(mine().test(w.alice, link)).rejects.toMatchObject({ status: 409 });
+    });
+  });
+
+  describe("what a request may say", () => {
+    it("names a channel, a link and a choice, and never another person", () => {
+      const takes = (schema: { safeParse(value: unknown): { success: boolean } }, value: unknown) => schema.safeParse(value).success, id = randomUUID();
+      expect([takes(startLinkSchema, { kind: "slack", typed: "x" }), takes(startLinkSchema, { kind: "webhook", typed: "x" }), takes(startLinkSchema, { kind: "slack", typed: "x", membershipId: id })]).toEqual([true, false, false]);
+      expect([takes(confirmLinkSchema, { code: "1234 5678" }), takes(confirmLinkSchema, {}), takes(confirmLinkSchema, { code: 12345678 }), takes(confirmLinkSchema, { code: "1".repeat(101) })]).toEqual([true, true, false, false]);
+      expect([takes(myChoiceSchema, { accountId: id, notify: "off" }), takes(myChoiceSchema, { quietHours: null }), takes(myChoiceSchema, { accountId: id, notify: "off", quietHours: null }), takes(myChoiceSchema, { accountId: "x", notify: "off" }), takes(myChoiceSchema, { accountId: id, notify: "loud" })]).toEqual([true, true, false, false, false]);
+      expect(parseLinkId(id)).toBe(id);
+      expect(() => parseLinkId("1' or true")).toThrow(expect.objectContaining({ status: 404 }));
     });
   });
 
