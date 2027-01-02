@@ -168,7 +168,7 @@ Other worker timings (leases, polling intervals, retry backoff) are constants in
 | `A2A_NOTIFY_WEBHOOK_SECRET` | none | At least 32 characters | Required with the URL (`A2A_NOTIFY_WEBHOOK_SECRET must be at least 32 characters when A2A_NOTIFY_WEBHOOK_URL is set.`). Signs each delivery: header `X-Agent-Taskbay-Signature: v1=<hex HMAC-SHA-256 of "<timestamp>.<body>">`, with `X-Agent-Taskbay-Timestamp` (Unix seconds) and `X-Agent-Taskbay-Delivery` (notification ID, for de-duplication). |
 | `A2A_NOTIFY_WEBHOOK_ORGANIZATION` | `local` | Organization slug | The one organization whose notifications are sent. Set it to your `A2A_AUTH_ORGANIZATION_SLUG` when you use OIDC. |
 
-Delivery is at least once with a 10-second timeout per attempt. Setup and a verification snippet: [Notifications](../guides/notifications.md).
+Delivery is at least once with a 10-second timeout per attempt. Setup and a verification snippet: [Notifications](../guides/notifications.md). Setting up email: [Connect email](../guides/connect-email.md).
 When `A2A_AUTH_ORIGIN` is set, links in webhook messages are absolute URLs on that origin.
 
 ## Catalog and extensions
