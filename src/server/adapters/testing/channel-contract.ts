@@ -6,7 +6,9 @@ import { InboundRefused, type Accepted, type ChannelAdapter, type Failed, type I
 
 /**
  * What goes wrong with the next call. `wait`: the platform asks for `WAIT_MS`. `accepted-then-lost`: it does the work, and its answer is lost.
- * `silent`: it takes the request and never answers. `posting-forbidden`: the login is fine, and messages are not allowed.
+ * `silent`: it takes the request and never answers. `posting-forbidden`: the login is fine, and messages are not allowed. `server-error`, `silent` and a
+ * call that is stopped mean: after the message was handed over, so that it may have arrived. An adapter that can tell whether it was handed over
+ * needs a stand-in that fails that late, as the one for mail does.
  */
 export type Fault = "wait" | "accepted-then-lost" | "server-error" | "silent" | "not-connected" | "login-refused" | "posting-forbidden" | "person-gone" | "message-refused" | "message-gone" | "conversation-gone";
 export const WAIT_MS = 7000;
@@ -85,6 +87,8 @@ const NORMAL = ["Refund 40 EUR", "Größe über 40 €", "承認してくださ�
   "\u{1F468}\u200D\u{1F469}\u200D\u{1F467} \u{1F469}\u{1F3FD}\u200D\u{1F4BB} \u{1F3F3}\uFE0F\u200D\u{1F308}", "\u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645 40", "\u0915\u094D\u200D\u0937", "\u0DC1\u0DCA\u200D\u0DBB\u0DD3", "cafe\u0301"];
 /** Where a person is not there, each platform has a word of its own. */
 const UNREACHABLE: Partial<Failed>[] = (["person_gone", "address_refused", "not_installed"] as const).map((code) => ({ kind: "unreachable", code }));
+/** A change of a message that cannot be reached any more is over. Where the next new message goes is another question. */
+const GONE: Failed = { kind: "refused", code: "message_gone" };
 const NO_CHAT = "This adapter has no cards and no presses.";
 const DECIDING: readonly Button[] = ["approve", "reject"];
 const HOUR = 3_600_000;
@@ -183,13 +187,13 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       const all = await ways(), reads = { check: ["wait", "accepted-then-lost", "server-error", "not-connected", "login-refused"], locate: ["wait", "accepted-then-lost", "server-error", "not-connected", "login-refused", "person-gone"] };
       // Once the fault lasts, and once a second call would succeed.
       for (const times of [Infinity, 1]) for (const [name, call] of all) {
-        const isRead = name === "check" || name === "locate";
+        const isRead = name === "check" || name === "locate", right = name === "update" && (fault === "conversation-gone" || fault === "person-gone") ? [GONE] : expected;
         if (isRead && !reads[name].includes(fault)) continue;
         h.platform.fail(fault, times);
         const before = h.platform.calls(), result = await call(signal()), made = h.platform.calls() - before;
         if (result.kind === "later") { expect(result.afterMs, name).toBeGreaterThan(0); if (!h.namesWait) result.afterMs = WAIT_MS; }
         // Nothing has arrived twice when a question is asked again.
-        expect(expected.map((one) => expect.objectContaining(isRead && one.kind === "retry" ? { kind: "retry", code: one.code } : one)), `${name}: ${JSON.stringify(result)}`).toContainEqual(result);
+        expect(right.map((one) => expect.objectContaining(isRead && one.kind === "retry" ? { kind: "retry", code: one.code } : one)), `${name}: ${JSON.stringify(result)}`).toContainEqual(result);
         expect(fault === "not-connected" ? Math.max(made, 1) : made, `calls of ${name}`).toBe(1);
       }
     });
@@ -353,7 +357,7 @@ export function channelAdapterContract(name: string, start: () => Promise<Adapte
       expect(shown(ref).text).toContain("Approved"); expect(shown(ref).text).toContain("Anna Weber"); expect(shown(ref).text).not.toContain("Refund 40 EUR");
       h.platform.fail("message-gone", 1);
       const made = h.platform.calls();
-      expect([(await chat()!.update(h.channel, ref, sampleCard(h.adapter), signal())).kind, h.platform.calls() - made]).toEqual(["refused", 1]);
+      expect([await chat()!.update(h.channel, ref, sampleCard(h.adapter), signal()), h.platform.calls() - made]).toEqual([GONE, 1]);
     });
 
     const receive = (request: SignedRequest, channel = h.channel): Promise<Inbound> => chat()!.receive(channel, request, now());

@@ -130,7 +130,10 @@ export function fakeChannel(kind: PersonalChannelKind = "slack", { people = { "d
   const chat: ChatAdapter = {
     shows: (text) => text.length <= LIMIT - 300 && !EMOJI.test(text),
     post: (open, address, view, signal) => publish(open, address.conversation, card(view), signal),
-    update: (open, message, view, signal) => publish(open, message.conversation, card(view), signal, message),
+    update: async (open, message, view, signal) => {
+      const result = await publish(open, message.conversation, card(view), signal, message);
+      return result.kind === "moved" || result.kind === "unreachable" ? { kind: "refused", code: "message_gone" } : result;
+    },
     async receive(open, request, now) {
       const secret = open.secret.signing, time = request.header("x-fake-time") ?? "", given = Buffer.from(request.header("x-fake-signature") ?? "");
       if (typeof secret !== "string" || !secret) return refuse();
