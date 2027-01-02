@@ -17,7 +17,7 @@ describe("chat bubble parts", () => {
     expect(html).toContain('data-testid="approval-request-part"');
     expect(html).toContain("Asked for approval:");
     expect(html).toContain("Delete the staging cluster");
-    expect(html).toContain("high risk");
+    expect(html).toContain("<bdi>high</bdi> risk");
     expect(html).toContain("<details");
     expect(html).toContain("Show the request as sent");
   });
@@ -49,7 +49,7 @@ describe("forms and controls in words", () => {
   });
   it("shows an answer with the names, labels and order of its form", () => {
     const html = renderToStaticMarkup(<BubblePart part={answer} onUser form={answeredForm(thread, 1)} />);
-    expect(words(html)).toBe("Filled in: Deploy request Environment Staging Dry run No");
+    expect(words(html)).toBe("Filled in: Deploy request Environment Staging sent as stg Dry run No");
     expect(html).toContain("Show the answer as sent");
   });
   it("does not credit values to a form they do not fit", () => {

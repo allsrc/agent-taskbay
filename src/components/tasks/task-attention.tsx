@@ -9,12 +9,13 @@ import { whyNotYou } from "@/lib/approvals";
 import { conversationKey } from "@/lib/conversations";
 import { cn } from "@/lib/utils";
 import { startOver } from "@/shared/bar-text";
+import { isolate } from "@/shared/isolate";
 import { firstText, isActiveState, needsYou, stateName } from "@/shared/task-view";
 import type { DurableTaskView } from "@/shared/task-types";
 
 interface AttentionLink { label: string; href: string }
 export interface Attention {
-  title: string; text: string; /** It is this person's turn. */ yours: boolean;
+  title: string; text: string; /** The text is the agent's own question. */ quoted?: boolean; /** It is this person's turn. */ yours: boolean;
   action?: AttentionLink;
   /** What led here, beside the way on. */
   background?: AttentionLink;
@@ -29,7 +30,7 @@ export function attentionOf(task: DurableTaskView, approvals: ConversationApprov
   const own = decisions.find((decision) => decision.taskId === task.localId);
   if (own) {
     const why = whyNotYou(own);
-    return { title: why ? "Waiting for an approval" : "Waiting for your approval", text: `“${own.title}”${why ? `. ${why}` : ""}`, yours: !why, action: { label: why ? "Open approval" : "Review approval", href: `/approvals/${own.id}` } };
+    return { title: why ? "Waiting for an approval" : "Waiting for your approval", text: `“${isolate(own.title)}”${why ? `. ${why}` : ""}`, yours: !why, action: { label: why ? "Open approval" : "Review approval", href: `/approvals/${own.id}` } };
   }
   if (!needsYou(task.state) || last === undefined) return null;
   if (last && isOnItsWay(last))
@@ -57,15 +58,15 @@ export function attentionOf(task: DurableTaskView, approvals: ConversationApprov
     return { title: "Waiting for your input", text: `${whatBecameOf(last)} ${last.delivery === "uncertain" ? "Look at what the agent did before you answer." : "The agent still waits for an answer."}`, yours: true, action: answer, background: { label: "Open approval", href: `/approvals/${last.id}` } };
   const said = task.messages.at(-1);
   const question = said?.role === "agent" ? firstText([said]) : undefined;
-  return { title: access ? "Waiting for you to give the agent access" : "Waiting for your input", text: question ?? "The agent's question is in the chat.", yours: true, action: answer };
+  return { title: access ? "Waiting for you to give the agent access" : "Waiting for your input", text: question ?? "The agent's question is in the chat.", ...(question ? { quoted: true } : {}), yours: true, action: answer };
 }
 
 /** At the top of a task: what it waits for, with the way to settle it. */
-export function TaskAttention({ attention: { title, text, yours, action, background, propose }, onOpen, onPropose }: { attention: Attention; onOpen?: () => void; onPropose?: () => void }) {
+export function TaskAttention({ attention: { title, text, quoted, yours, action, background, propose }, onOpen, onPropose }: { attention: Attention; onOpen?: () => void; onPropose?: () => void }) {
   return (
     <Callout tone={yours ? "warning" : "info"} icon={action?.href.startsWith("/approvals/") ? ShieldAlert : CircleHelp} title={title} className="mb-4">
       {/* A question of the agent can be long; Taskbay's own words say what helps, so they are never cut. */}
-      <p className={cn("break-words whitespace-pre-wrap", yours && "line-clamp-3")}>{text}</p>
+      <p dir={quoted ? "auto" : undefined} className={cn("break-words whitespace-pre-wrap", quoted && "own-box [unicode-bidi:plaintext]", yours && "line-clamp-3")}>{text}</p>
       {(action || propose) && (
         <div className="mt-2.5 flex flex-wrap gap-2">
           {propose && onPropose && <Button size="sm" onClick={onPropose}>Propose a reply</Button>}

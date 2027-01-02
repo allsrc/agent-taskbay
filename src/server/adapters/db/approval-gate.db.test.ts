@@ -363,7 +363,8 @@ onEachDatabase("an open approval holds its conversation", (open, postgres) => {
       await w.observe(question(id, "Delete the staging copy?")); const proposal = await w.propose(w.alice, id, "Yes, delete it");
       await w.observe(question(id, "Delete the PRODUCTION database?"));
       if (by === "author") { await w.service().revise({ principal: w.alice, requestId: proposal.id, action: text, expectedRevision: 1 }); await pause(); }
-      const { execution } = await w.decide(w.bob, { id: proposal.id, currentRevision: by === "author" ? 2 : 1 }, by === "author" ? "approve" : "edit", by === "author" ? {} : { edit: text });
+      // The reviewer says which question they read.
+      const { execution } = await w.decide(w.bob, { id: proposal.id, currentRevision: by === "author" ? 2 : 1 }, by === "author" ? "approve" : "edit", by === "author" ? {} : { edit: text, question: (await readDecision(w.bob, proposal.id, w.options))!.question!.mark });
       await w.run(working(id));
       expect([(await w.command(execution!.commandId)).status, w.delivered.at(-1)!.text], by).toEqual(["succeeded", text.text]);
     }

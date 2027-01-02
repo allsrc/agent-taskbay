@@ -80,7 +80,7 @@ Raw events that contain inline binary parts keep their complete original JSON in
 | --- | --- | --- |
 | `decision_requests` | A request for a reviewer to approve one action on a task | `status` (`pending`, `approved`, `rejected`, `changes_requested`, `expired`, `superseded`), `kind` (`send_message`, `send_data`), `risk`, `policy_json`, `requester_user_id` (null when the agent asked), `assigned_membership_id`, `current_revision`, `expires_at`. Unique `(organization_id, request_key)`. |
 | `decision_revisions` | Numbered, immutable versions of the proposed action | `action_json`, `digest` (SHA-256 of the canonical action), `author_type` (`agent`, `user`, `system`). Unique `(request_id, number)`. |
-| `decisions` | One recorded outcome | `outcome` (`approve`, `reject`, `edit`, `request_changes`, `delegate`), `rationale`, `revision_id`, `revision_digest`, reviewer user and membership, optional delegate, `idempotency_key` (unique per organization). |
+| `decisions` | One recorded outcome | `outcome` (`approve`, `reject`, `edit`, `request_changes`, `delegate`), `rationale`, `revision_id`, `revision_digest`, reviewer user and membership, optional delegate, `idempotency_key` (unique per organization), `policy_json` (the policy in force, whether the reviewer had a part in the work, and with an edit the mark of the question that they saw). |
 | `decision_executions` | Correlates an approval with the command it sent and the outcome observed | `command_id`, `message_id`, `status`, `observed_task_state`. One per approving decision. |
 
 ### Ownership and notifications

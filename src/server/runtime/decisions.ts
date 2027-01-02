@@ -12,12 +12,13 @@ import { AuthorizationError } from "../application/ports/identity";
 import { DatabaseAuditLog } from "../adapters/db/audit-log";
 import { createPersistenceRepositories } from "../adapters/db/repositories";
 import { AcceptCommandService } from "../application/services/accept-command";
-import { barFor, loadEditBlocks, loadInvolvement, mayApprove, reviewerStanding, sendBlock, withNobodyLeft } from "../application/services/approval-gate";
+import { barFor, loadEditBlocks, loadInvolvement, loadStuck, reviewerStanding, sendBlock } from "../application/services/approval-gate";
 import { SystemAccess, personAccess } from "../application/services/access-policy";
 import { accessFor } from "./access";
 import { understoodExtensions } from "./agent-extensions";
 import { selfReviewAllowed } from "./approval-policy";
 import { artifactStore } from "./artifact-store";
+import { shownQuestion } from "../application/services/shown-question";
 import { DecisionError, DecisionService, loadDecisionDetail, withRejection } from "../application/services/decisions";
 import type { DecisionPorts, DecisionUnitOfWork } from "../application/ports/decisions";
 import type { ProposedAction, DecisionExecutionRecord, DecisionRecord, DecisionRequestRecord, DecisionRevisionRecord } from "../domain/decision-model";
@@ -43,7 +44,7 @@ export const openDecisionSchema = z.object({
 }).strict();
 export const reviseDecisionSchema = z.object({ action: actionSchema, expectedRevision: z.number().int().min(1) }).strict();
 export const decideSchema = z.object({ outcome, rationale: z.string().max(4000).default(""), expectedRevision: z.number().int().min(1),
-  edit: actionSchema.optional(), delegateMembershipId: uuid.optional() }).strict();
+  edit: actionSchema.optional(), question: z.string().min(1).max(255).optional(), delegateMembershipId: uuid.optional() }).strict();
 
 /** The schema already bounds the action; this only narrows the parsed JSON for the domain type. */
 export const toAction = (action: z.infer<typeof actionSchema>): ProposedAction => action.kind === "send_data"
@@ -66,13 +67,18 @@ export function decisionPorts(em: EntityManagerLike, access: Access, store: Arti
   const shared = sharedPorts(em, access);
   const audit = new DatabaseAuditLog(em);
   const gate = new DatabaseApprovalGate(em);
+  const facts = createPersistenceRepositories(em, FACTS);
   const operators: DecisionPorts["operators"] = (organizationId, { agentId, skillId }, only) => eligibleMembers(em, organizationId, { agentId, skillId }, "operate", only);
   return {
     actor: access.actor, decisions: new MikroOrmDecisionRepository(em), tasks: repositories.tasks, commands: repositories.commands,
-    facts: { task: (organizationId, id) => createPersistenceRepositories(em, FACTS).tasks.findById(organizationId, id, false) },
+    facts: { task: (organizationId, id) => facts.tasks.findById(organizationId, id, false) }, questions: facts,
     requireOperate: (agentId, skillId) => access.require(agentId, "operate", skillId), canRead: (agentId, skillId) => access.allows(agentId, "read", skillId),
     mayOperate: (agentId, skillId) => access.allows(agentId, "operate", skillId),
     operators, gate,
+    nameOf: async (organizationId, id) => {
+      const member = await em.findOne(MembershipEntity, { organizationId, id });
+      return member ? (await em.findOne(UserEntity, { id: member.userId }))?.displayName : undefined;
+    },
     freshen: shared.freshen, notify: shared.notify, audit,
     acceptCommand: (input) => new AcceptCommandService({ store, understoodExtensions: understoodExtensions(), selfReview: selfReviewAllowed() }).acceptWithin(
       { ...repositories, access: personAccess(access), audit, gate, operators },
@@ -126,7 +132,7 @@ export const executionView = (execution: DecisionExecutionRecord) => ({ id: exec
 const openRequest = (request: DecisionRequestRecord, now: Date) => ["pending", "changes_requested"].includes(request.status) && request.expiresAt > now;
 
 /** What the person these ports are bound to may do with each request, and who caused the work. The number of queries does not grow with the page. */
-async function standings({ actor, gate, decisions, mayOperate, operators }: DecisionPorts, organizationId: string, requests: readonly DecisionRequestRecord[]) {
+async function standings({ actor, gate, decisions, mayOperate, operators, nameOf }: DecisionPorts, organizationId: string, requests: readonly DecisionRequestRecord[]) {
   if (actor.kind !== "person") throw new AuthorizationError();
   const involved = await loadInvolvement({ gate, requests: decisions }, organizationId, requests);
   const selfReview = selfReviewAllowed(), now = new Date();
@@ -136,8 +142,8 @@ async function standings({ actor, gate, decisions, mayOperate, operators }: Deci
     part: involved.part(request, actor.userId), likely: involved.likely(request.taskId, actor.userId), editable: !notEditable?.has(request.taskId) });
   // Where this person may not decide, somebody else should be able to.
   const waiting = requests.filter((request) => openRequest(request, now) && !standing(request).mayDecide);
-  const stuck = await withNobodyLeft({ operators }, organizationId, waiting, (request, operator) => mayApprove(request, involved, selfReview, operator));
-  return { contributors: involved.contributors, of: (request: DecisionRequestRecord): ReviewerStanding => ({ ...standing(request), ...(stuck.has(request.id) ? { nobodyLeft: true } : {}) }) };
+  const stuck = await loadStuck({ operators, nameOf }, organizationId, waiting, involved, selfReview);
+  return { contributors: involved.contributors, of: (request: DecisionRequestRecord): ReviewerStanding => ({ ...standing(request), ...stuck.get(request.id) }) };
 }
 
 /** Visibility mirrors task access: administrators see all, others need a read grant for the request's agent/skill. With `taskId`, each says what the person may do. */
@@ -194,7 +200,14 @@ export async function readDecision(actor: PersonActor, id: string, options: { or
   const fresh = await load();
   if (!fresh) return undefined;
   const context = (await withJobEntityManager((em) => contextFor(em, actor.organizationId, [fresh.request]), options.orm)).get(fresh.request.id);
-  return { ...fresh, context, people: await peopleFor(fresh, options.orm) };
+  return { ...fresh, context, people: await peopleFor(fresh, options.orm), question: await questionFor(fresh, actor, options) };
+}
+
+/** What the text of a person would answer, while somebody can still decide about it. A request of the agent is itself its question. */
+async function questionFor({ request, revisions }: { request: DecisionRequestRecord; revisions: DecisionRevisionRecord[] }, actor: PersonActor, options: { orm?: MikroORM; store?: ArtifactStore }) {
+  const written = revisions.find((revision) => revision.number === request.currentRevision);
+  if (!written || request.requesterUserId === null || !openRequest(request, new Date())) return undefined;
+  return decisionUnitOfWork(options).run(actor, ({ questions }) => shownQuestion(questions, request.organizationId, { taskId: request.taskId, askedAt: written.createdAt }));
 }
 
 /** Display names for the people named in a request, keyed by user ID and membership ID (same organization only). */
@@ -240,5 +253,5 @@ export async function listEligibleReviewers(actor: PersonActor, taskId: string, 
 export function detailView(detail: NonNullable<Awaited<ReturnType<typeof readDecision>>>, { userId, membershipId, role }: PersonActor): DecisionDetail {
   return { request: requestView(detail.request, detail.context), revisions: detail.revisions.map(revisionView),
     decisions: detail.decisions.map(decisionView), executions: detail.executions.map(executionView), people: detail.people,
-    viewer: { userId, membershipId, role, ...detail.viewer }, origin: detail.origin };
+    viewer: { userId, membershipId, role, ...detail.viewer }, origin: detail.origin, ...(detail.question ? { question: detail.question } : {}) };
 }

@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionProvider } from "@/components/session-context";
 import { BAR_TEXT } from "@/shared/bar-text";
-import type { DecisionDetail, ReviewerOption, ReviewerStanding } from "@/shared/decision-types";
+import type { AgentQuestion, DecisionDetail, ReviewerOption, ReviewerStanding } from "@/shared/decision-types";
 import type { InboxBlock, InboxItem } from "@/shared/inbox-types";
 import { useAgentStore } from "@/store/agent-store";
 import ApprovalPage from "./approvals/[decisionId]/page";
@@ -214,6 +214,12 @@ describe("the approval page", () => {
     expect(container.querySelector("[data-testid=blocked-reason]")!.textContent).toContain("Cancel the task and start a new conversation");
     expect(button("Submit revised proposal")).toBeUndefined();
   });
+  it("says to whom a request is assigned that nobody can decide because of that", async () => {
+    await show(detail(standing({ nobodyLeft: true, assignedTo: "Cy" }), { request: { assignedMembershipId: "m-bob", requesterUserId: "bob" } }));
+    expect(container.textContent).toContain("Assigned to someone who can no longer decide it");
+    expect(container.querySelector("[data-testid=blocked-reason]")!.textContent).toMatch(/^This request is assigned to Cy, who can no longer decide it\. Reject it/);
+    expect(container.textContent).not.toMatch(/nobody is left|access/i);
+  });
   it("does not offer Edit to someone who may only approve the text as it is, also when that changes while they edit", async () => {
     await show(detail(standing({ mayDecide: true })));
     await press("Edit…");
@@ -242,6 +248,60 @@ describe("the approval page", () => {
     await press("Edit…");
     await type("#edited-action", "Yes, \u202E0009");
     expect(notes()).toEqual(["From \u05C340 → 9000", "Yes, [U+202E]0009"]);
+  });
+  it("says what is sent beside the words of a form, on the page, in the confirmation and in an earlier version", async () => {
+    const form = { title: "Clean up", schema: { type: "object", properties: { scope: { type: "string", title: "Delete", enum: ["everything", "nothing"], enumNames: ["Nothing", "Everything"] } } } };
+    const both = detail(standing({ mayDecide: true }), { request: { kind: "send_data", currentRevision: 2 } });
+    both.revisions = (["nothing", "everything"] as const).map((scope, index) => ({ ...both.revisions[0], id: `r${index}`, number: index + 1, action: { kind: "send_data", form, values: { scope } } }));
+    await show(both);
+    const shown = (within: string) => [...document.querySelectorAll(`${within} [data-testid=proposed-data]`)].map((data) => data.textContent);
+    const first = "Clean upDelete sent as scopeEverything sent as nothing", second = "Clean upDelete sent as scopeNothing sent as everything";
+    expect(shown("body"), "the action, and both versions").toEqual([second, second, first]);
+    await press("Approve…");
+    expect(shown("[role=dialog]")).toEqual([second]);
+  });
+  describe("beside a proposal of a person", () => {
+    const asks = (text: string | null, extra: Partial<AgentQuestion> = {}) => detail(standing({ mayDecide: true }), { request: { requesterUserId: "bob" }, rest: { question: { mark: `mark of ${text}`, waiting: true, text, other: false, ...extra } } });
+    const asked = (within = "") => document.querySelector(`${within} [data-testid=agent-question]`)?.textContent;
+    it("shows what the agent asks now, with a warning if the text was written for another question", async () => {
+      await show(asks("Delete the staging copy?"));
+      expect(asked()).toBe("The agent asks nowDelete the staging copy?");
+      await press("Approve…");
+      expect(asked("[role=dialog]"), "the thread and the page show it already").toBeUndefined();
+      await press("Cancel");
+      approval = asks("Delete the PRODUCTION database?", { other: true });
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(asked()).toContain("Delete the PRODUCTION database?The proposal was not written for this question. Approved as it is, it is not sent. Edit it to answer this question, or request changes.");
+      await press("Approve…");
+      expect(asked("[role=dialog]")).toContain("Approved as it is, it is not sent.");
+      expect(document.body.textContent, "no promise beside it").not.toMatch(/sent to the agent once|Approving sends|Approve and send/);
+      expect(button("Approve anyway")).toBeDefined();
+      await press("Cancel");
+      approval = asks("Delete the PRODUCTION database?", { other: true }); approval.request.status = "changes_requested"; approval.viewer.mayDecide = false;
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(asked(), "nobody can approve it as it is").toBe("The agent asks nowDelete the PRODUCTION database?The proposal was not written for this question.");
+      approval = asks(null, { waiting: false });
+      await act(async () => { window.dispatchEvent(new Event("focus")); });
+      expect(asked()).toBeUndefined();
+    });
+    it("sends an edited text as the answer to the question that was read, and to no later one before it was read too", async () => {
+      await show(asks("Delete the staging copy?"));
+      await type("#rationale", "Shorter");
+      await press("Edit…");
+      await type("#edited-action", "Yes");
+      answer = () => Response.json({ error: { message: "The agent asks something else now than what you saw." } }, { status: 409 });
+      approval = asks("Delete the PRODUCTION database?", { other: true });
+      await press("Approve edited version");
+      expect(posts.at(-1)!.body).toMatchObject({ outcome: "edit", edit: { text: "Yes" }, question: "mark of Delete the staging copy?" });
+      // The refusal brought the new question. The text waits until they say that it answers that one.
+      expect(container.textContent).toContain("The agent changed its question while you were typing");
+      await type("#edited-action", "No");
+      expect(button("Approve edited version")!.getAttribute("aria-disabled")).toBe("true");
+      await press("Answer the new question");
+      await press("Approve edited version");
+      expect(posts.at(-1)!.body).toMatchObject({ edit: { text: "No" }, question: "mark of Delete the PRODUCTION database?" });
+      expect(posts).toHaveLength(2);
+    });
   });
   it("lets whoever opened a request withdraw it", async () => {
     await show(detail(standing({ barred: "requester" }), { request: { requesterUserId: "ada" } }));

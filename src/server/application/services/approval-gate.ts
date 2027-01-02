@@ -37,25 +37,25 @@ export const heldBehindLost = ({ readAgain }: LostAnswer) =>
 type Operator = Awaited<ReturnType<DecisionPorts["operators"]>>[number];
 /** Of these requests, those that nobody can settle: `may` is true of none of the people who may operate the agent. They are read once for each agent and skill. */
 export async function withNobodyLeft<Request extends { id: string; agentId: string; skillId: string | null }>({ operators }: Pick<DecisionPorts, "operators">, organizationId: string,
-  requests: readonly Request[], may: (request: Request, operator: Operator) => boolean): Promise<ReadonlySet<string>> {
-  const read = new Map<string, Operator[]>(), stuck = new Set<string>();
+  requests: readonly Request[], may: (request: Request, operator: Operator) => boolean): Promise<ReadonlyMap<string, readonly Operator[]>> {
+  const read = new Map<string, Operator[]>(), stuck = new Map<string, readonly Operator[]>();
   for (const request of requests) {
     const scope = `${request.agentId}:${request.skillId}`;
     const people = read.get(scope) ?? await operators(organizationId, request);
     read.set(scope, people);
-    if (!people.some((operator) => may(request, operator))) stuck.add(request.id);
+    if (!people.some((operator) => may(request, operator))) stuck.set(request.id, people);
   }
   return stuck;
 }
 
 /**
- * Why this person may not send to the target now, or null. While an approval is open nobody may (D7). When the agent asked for one and
- * did not get it, the people who caused the work may not answer in its place (D13), unless the installation lets people review their own work.
+ * Why this person may not send to the target now, or null. While an approval is open nobody may. When the agent asked for one and
+ * did not get it, the people who caused the work may not answer in its place, unless the installation lets people review their own work.
  * When its answer to this person was lost, it may have asked too: they wait until Taskbay knows.
  */
 export async function sendBlock({ gate, access, operators }: { gate: ApprovalGate; access: PersonAccess } & Pick<DecisionPorts, "operators">, selfReview: boolean, agentId: string, target: SendTarget, now: Date): Promise<ApprovalBlock | null> {
   const { organizationId, userId } = access.actor;
-  const block = (kind: ApprovalBlock["kind"], found: WaitingApproval[], stuck?: ReadonlySet<string>): ApprovalBlock => {
+  const block = (kind: ApprovalBlock["kind"], found: WaitingApproval[], stuck?: ReadonlyMap<string, unknown>): ApprovalBlock => {
     // Someone may send here without being allowed to read every task in the conversation. Then they learn only that there is a request.
     const readable = found.filter((request) => access.allows(request.agentId, "read", request.skillId));
     return { kind, hidden: found.length - readable.length, requests: readable.map(({ id, taskId, title, status, expiresAt }) =>
@@ -131,6 +131,17 @@ export function requestBlock(request: DecisionRequestRecord, { access, barred }:
 export function mayApprove(request: DecisionRequestRecord, involved: Involvement, selfReview: boolean, { userId, membershipId, role }: Operator): boolean {
   const part = request.status === "changes_requested" ? involvement(userId, { requesterUserId: request.requesterUserId, authorUserId: null }, involved.contributors(request.taskId)) : involved.part(request, userId);
   return !barFor(request, part, selfReview) && (request.assignedMembershipId === null || request.assignedMembershipId === membershipId || role === "admin");
+}
+
+/** What a standing says about each of these open requests that nobody may approve: also whom it is assigned to, if only that stands in the way. */
+export async function loadStuck(ports: Pick<DecisionPorts, "operators" | "nameOf">, organizationId: string, requests: readonly DecisionRequestRecord[], involved: Involvement, selfReview: boolean): Promise<ReadonlyMap<string, Pick<ReviewerStanding, "nobodyLeft" | "assignedTo">>> {
+  const stuck = await withNobodyLeft(ports, organizationId, requests, (request, operator) => mayApprove(request, involved, selfReview, operator));
+  const found = new Map<string, Pick<ReviewerStanding, "nobodyLeft" | "assignedTo">>();
+  for (const request of requests.filter(({ id }) => stuck.has(id))) {
+    const another = request.assignedMembershipId !== null && stuck.get(request.id)!.some((operator) => mayApprove({ ...request, assignedMembershipId: null }, involved, selfReview, operator));
+    found.set(request.id, { nobodyLeft: true, ...(another ? { assignedTo: await ports.nameOf(organizationId, request.assignedMembershipId!) ?? "someone" } : {}) });
+  }
+  return found;
 }
 
 /** What a person may do with a request now. `decide` enforces the same rules. */

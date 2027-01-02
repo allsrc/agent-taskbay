@@ -417,7 +417,7 @@ An agent and Taskbay recognize a message by its `messageId`. Leave it out, or us
 
 - An ID may be used again in a conversation that is known to be another one. While the conversation of the earlier message is not known, for example because it started one and has no answer yet, the ID counts as used.
 - You may correct a message and send it again with the same ID when the first one certainly never reached the agent: its command is `failed`, or `rejected` with `errorKind` `approval_open`, `approval_unknown` or `sender_not_permitted`. A message that the agent refused counts as used, because the agent may have kept it.
-- If the agent asks something under the ID of your message, the thread shows its question in place of your text. Taskbay keeps what you sent with the command.
+- If the agent asks something under the ID of your message, the thread shows its question in place of your text. No screen and no API answer shows your text then. An operator can find it in the archived input of the command.
 - A retry with the same idempotency key is not a second message. It returns the first command.
 
 #### Messages that wait for an approval
@@ -653,9 +653,10 @@ An approval request asks a reviewer to approve one exact action on a task. The d
 A request has `id`, `requesterUserId` (`null` when the agent asked), `taskId`, `agentId`, `tenant`, `skillId`, `kind` (`send_message` or `send_data`), `status`, `title`, `summary`, `risk`,
 `policy` (`{ allowedOutcomes, separationOfDuties }`), `assignedMembershipId`, `currentRevision`, `expiresAt`, `createdAt`, `updatedAt`.
 
-With `taskId` or `conversationOf`, each request also has `viewer`: `{ mayDecide, mayEdit, mayReject, barred, likely?, nobodyLeft? }`, what you may do with it now. `barred` says why someone else must decide: `requester`, `author`, `starter`, `sender` or `null`. With `starter`, `likely: true` means that you may have started the work, but nobody knows for certain.
+With `taskId` or `conversationOf`, each request also has `viewer`: `{ mayDecide, mayEdit, mayReject, barred, likely?, nobodyLeft?, assignedTo? }`, what you may do with it now. `barred` says why someone else must decide: `requester`, `author`, `starter`, `sender` or `null`. With `starter`, `likely: true` means that you may have started the work, but nobody knows for certain.
 `mayEdit` is `false` when you may not decide, or may but not [change the text](../concepts/human-in-the-loop.md#nobody-approves-work-they-caused). Neither looks at the outcomes that the policy allows.
 `nobodyLeft: true` means that nobody may approve an open request: everyone who may operate the agent had a part in the work, or the request is assigned to someone who may not decide it any more. It is left out otherwise.
+`assignedTo` comes with it when only the assignment stands in the way: the name of the person it is assigned to. Somebody else could approve the same request without an assignment, so close it and open it again. A refused decision (`403`) says so in the same words.
 
 `?conversationOf=<local task ID>` returns `{ "decisions": [ <request> ], "block": <block> | null }`: the open requests in that task's conversation that you may read, and why the server would refuse a message from you now
 (the same object as `error.details` [above](#messages-that-wait-for-an-approval)). `404 Task not found.` for a task you cannot read.
@@ -671,7 +672,7 @@ With `taskId` or `conversationOf`, each request also has `viewer`: `{ mayDecide,
 | `title` | yes | 1 to 300 characters. |
 | `summary` | no | At most 4000 characters. |
 | `risk` | no | `low`, `medium` (default), `high`. |
-| `action` | yes | `{ "kind": "send_message", "text": "<1-20000 chars>", "data": { } }` or `{ "kind": "send_data", "form": { ... }, "values": { ... } }`. For `send_data` the `form` must be in the [structured-form subset](extensions/structured-form.md) (at most 64 KB) and `values` must validate against it. Message `data` is at most 64 KB. |
+| `action` | yes | `{ "kind": "send_message", "text": "<1-20000 chars>", "data": { } }` or `{ "kind": "send_data", "form": { ... }, "values": { ... } }`. For `send_data` the `form` must be one that the agent sent in this task with a status message, in the [structured-form subset](extensions/structured-form.md) (at most 64 KB; the order of its keys does not matter), and `values` must validate against it. Any other form is `400`: its names could say something else than what is sent. Message `data` is at most 64 KB. |
 | `expiresAt` | yes | ISO datetime in the future and at most 30 days ahead. |
 | `assignedMembershipId` | no | A person who can operate the agent and had no part in the work (`422` otherwise). |
 | `policy` | no | `{ "allowedOutcomes": [...], "separationOfDuties": true }`. Outcomes are `approve`, `reject`, `edit`, `request_changes`, `delegate`; at least `approve` or `edit` must be allowed, and `reject` is always added. `separationOfDuties: true` keeps you from deciding your own request. It is the default, and `false` is `403`, unless the installation allows self-review; then it defaults to `false`. |
@@ -682,14 +683,16 @@ Observed (development sign-in): a minimal body (`taskId`, `title`, `expiresAt`, 
 
 ### `GET /api/decisions/{decisionId}`
 
-`read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer", "origin" }`. `viewer` is `{ userId, membershipId, role, mayDecide, mayEdit, mayReject, barred, likely?, nobodyLeft? }`, as [above](#get-apidecisions). `origin` is `{ startedByUserId, outside }`: who started the task, or `outside: true` when it was started outside Taskbay by someone Taskbay does not know. `likely: true` is added when this person may have started it, but nobody knows for certain. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
+`read`. `{ "request", "revisions", "decisions", "executions", "people", "viewer", "origin", "question"? }`. `viewer` is `{ userId, membershipId, role, mayDecide, mayEdit, mayReject, barred, likely?, nobodyLeft?, assignedTo? }`, as [above](#get-apidecisions). `origin` is `{ startedByUserId, outside }`: who started the task, or `outside: true` when it was started outside Taskbay by someone Taskbay does not know. `likely: true` is added when this person may have started it, but nobody knows for certain. Revisions carry `number`, `action`, `digest`, `authorType` (`agent`, `user`, `system`).
 Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer and delegate IDs, and `selfReview`: whether the reviewer had a part in the work (`false` on decisions made before this was recorded). Executions correlate each approval with the command it produced
 (`status`, `observedTaskState`). Reading refreshes execution status from the task. A non-UUID or invisible ID is `404 Decision request not found.`
+
+`question` is there while a request that a person opened can still be decided: `{ mark, waiting, text, other }`. `waiting` says whether the agent waits for an answer now, `text` is its question (`null` without one), and `other: true` means that the current revision was not written for this question, so it would not be sent if you approve it as it is. `mark` stays the same as long as the agent asks the same. Send it back with an edit.
 
 ### `POST /api/decisions/{decisionId}/revisions`
 
 `operate`. `{ "action": <action>, "expectedRevision": <int >= 1> }`. Adds a revision (same action kind), resets the request to `pending` and voids earlier reviews. `201 { "decision": <request>, "revision": { id, number, action, digest, authorType, authorUserId, createdAt } }`.
-`409` when closed, expired or `expectedRevision` is stale; `422` for a different kind.
+`409` when closed, expired or `expectedRevision` is stale; `422` for a different kind, or for another form than the version before.
 
 ### `POST /api/decisions/{decisionId}/decisions`
 
@@ -701,6 +704,7 @@ Decisions carry `outcome`, `rationale`, `revisionId`, `revisionDigest`, reviewer
 | `expectedRevision` | yes | Must equal the request's current revision (`409 A newer revision exists; review it before deciding.`). |
 | `rationale` | required except for `approve` | At most 4000 characters. |
 | `edit` | with `edit` only | The edited action. May change values but not the form; must differ from the current proposal (`422`). |
+| `question` | no, with `edit` only | The `question.mark` that you read. The edited text then answers that question: `409` if the agent asks something else by now, and nothing is stored. Without it, the text is sent only if the agent still asks what the revision you edit was written for. |
 | `delegateMembershipId` | with `delegate` only | Not yourself; must be able to operate the agent and have had no part in the work (`422`). |
 
 Rules: the request must be `pending` and unexpired; the policy must allow the outcome (`403`), except `reject`, which is always allowed; an assigned request can be decided only by the assignee or an administrator. Someone who had a part in the work gets

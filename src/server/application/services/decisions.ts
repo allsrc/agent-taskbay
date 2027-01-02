@@ -9,8 +9,9 @@ import type { DecisionPorts, DecisionUnitOfWork } from "../ports/decisions";
 import type { Clock } from "../ports/clock";
 import type { AuditAction } from "../../../shared/audit-actions";
 import { DELIVERY_ID_PREFIX } from "../../../shared/approval-block";
-import { NO_EDIT_TEXT, barText } from "../../../shared/bar-text";
-import { barFor, loadEditBlocks, loadInvolvement } from "./approval-gate";
+import { NO_EDIT_TEXT, barText, stuckText } from "../../../shared/bar-text";
+import { barFor, loadEditBlocks, loadInvolvement, loadStuck } from "./approval-gate";
+import { asksSomethingElse } from "./approved-question";
 import { authorize, isAdministrator } from "./authorization";
 import { eventDigest } from "./event-identity";
 import type { JsonValue } from "../../domain/persistence-model";
@@ -42,7 +43,8 @@ export function actionDigest(action: ProposedAction) {
 }
 
 const MAX_FORM_BYTES = 64 * 1024;
-const formDigest = (action: Extract<ProposedAction, { kind: "send_data" }>) => eventDigest(action.form);
+/** Whether one form fits both actions. The order of its keys does not matter: a database keeps none. */
+const sameForm = (a: ProposedAction, b: ProposedAction) => a.kind !== "send_data" || b.kind !== "send_data" || eventDigest(a.form) === eventDigest(b.form);
 
 export function validateAction(action: ProposedAction): ProposedAction {
   if (action?.kind === "send_data") {
@@ -95,6 +97,8 @@ export interface DecideInput {
   expectedRevision: number;
   idempotencyKey: string;
   edit?: ProposedAction;
+  /** With an edit: the mark of the question that the reviewer saw. The changed text answers that one and no other. */
+  question?: string;
   delegateMembershipId?: string;
 }
 
@@ -141,6 +145,9 @@ export class DecisionService {
       if (task.kind !== "task" || !task.remoteTaskId) throw new DecisionError("Decisions apply only to A2A tasks.", 409);
       ports.requireOperate(task.agentId, task.skillId ?? null);
       if (finishedTask(task)) throw new DecisionError("The task is already finished.", 409);
+      // The form gives the values their names. A reviewer reads those, so nobody may bring names of their own.
+      if (action.kind === "send_data" && !(await ports.decisions.askedForms(task)).some((form) => sameForm(action, { ...action, form })))
+        throw new DecisionError("The agent did not ask to fill in this form on this task. Use one that it asked for, or propose a text.", 400);
       if (input.assignedMembershipId) {
         const [assignee] = await ports.operators(task.organizationId, { agentId: task.agentId, skillId: task.skillId ?? null }, [input.assignedMembershipId]);
         if (!assignee) throw new DecisionError("The assignee cannot operate this agent.", 422);
@@ -227,6 +234,8 @@ export class DecisionService {
       if (now >= request.expiresAt) throw new DecisionError("This request has expired.", 409);
       if (input.expectedRevision !== request.currentRevision) throw new DecisionError("The request changed; reload it.", 409);
       if (action.kind !== request.kind) throw new DecisionError("A revision cannot change the kind of action.", 422);
+      const before = (await ports.decisions.revisions(request.organizationId, request.id)).find((candidate) => candidate.number === request.currentRevision);
+      if (before && !sameForm(action, before.action)) throw new DecisionError("A revision can change the values but not the form they answer.", 422);
       const revision: DecisionRevisionRecord = { id: randomUUID(), organizationId: request.organizationId, requestId: request.id,
         number: request.currentRevision + 1, action, digest: actionDigest(action), authorType: "user",
         authorUserId: input.principal.userId, createdAt: now };
@@ -248,10 +257,11 @@ export class DecisionService {
     if (input.outcome === "edit" && !input.edit) throw new DecisionError("An edit needs the edited action.", 400);
     if (input.outcome === "delegate" && !input.delegateMembershipId) throw new DecisionError("A delegation needs a delegate.", 400);
     if (input.outcome !== "edit" && input.edit) throw new DecisionError("Only an edit carries edited content.", 400);
+    if (input.outcome !== "edit" && input.question) throw new DecisionError("Only an edit says which question it answers.", 400);
     if (input.outcome !== "delegate" && input.delegateMembershipId) throw new DecisionError("Only a delegation names a delegate.", 400);
     const edit = input.edit ? validateAction(input.edit) : undefined;
     const inputDigest = eventDigest({ requestId: input.requestId, outcome: input.outcome, rationale: input.rationale,
-      expectedRevision: input.expectedRevision, edit: (edit ?? null) as JsonValue, delegate: input.delegateMembershipId ?? null });
+      expectedRevision: input.expectedRevision, edit: (edit ?? null) as JsonValue, delegate: input.delegateMembershipId ?? null, ...(input.question ? { question: input.question } : {}) });
 
     return this.work.run(input.principal, async (ports): Promise<DecideResult> => {
       const org = input.principal.organizationId;
@@ -284,9 +294,11 @@ export class DecisionService {
       const part = involved.part(request, input.principal.userId);
       // A rejection authorizes nothing, so neither a part in the work nor an assignment stands in its way. No request can lock a conversation.
       const barred = barFor(request, part, this.selfReview);
-      if (barred && !rejects) throw new DecisionError(barText({ barred, likely: involved.likely(request.taskId, input.principal.userId) }), 403);
-      if (request.assignedMembershipId && request.assignedMembershipId !== input.principal.membershipId && !isAdministrator(ports.actor) && !rejects)
-        throw new DecisionError("This request is assigned to someone else.", 403);
+      const assignedToOther = request.assignedMembershipId && request.assignedMembershipId !== input.principal.membershipId && !isAdministrator(ports.actor);
+      if ((barred || assignedToOther) && !rejects) {
+        const stuck = (await loadStuck(ports, org, [request], involved, this.selfReview)).get(request.id);
+        throw new DecisionError(barred ? barText({ barred, likely: involved.likely(request.taskId, input.principal.userId), ...stuck }) : stuck ? stuckText({ ...stuck, mayReject: true }) : "This request is assigned to someone else.", 403);
+      }
       if (edit && !this.selfReview && (await loadEditBlocks(ports.gate, org, [request.taskId], input.principal.userId, now)).has(request.taskId)) throw new DecisionError(NO_EDIT_TEXT, 403);
       if (input.expectedRevision !== request.currentRevision) throw new DecisionError("A newer revision exists; review it before deciding.", 409);
 
@@ -299,9 +311,11 @@ export class DecisionService {
         if (barFor(request, involved.part(request, delegate.userId), this.selfReview)) throw new DecisionError(BARRED_REVIEWER, 422);
       }
       if (edit && edit.kind !== revision.action.kind) throw new DecisionError("An edit cannot change the kind of action.", 422);
-      if (edit && edit.kind === "send_data" && revision.action.kind === "send_data" && formDigest(edit) !== formDigest(revision.action))
+      if (edit && !sameForm(edit, revision.action))
         throw new DecisionError("An edit can change the values but not the form they answer.", 422);
       if (edit && actionDigest(edit) === revision.digest) throw new DecisionError("The edit does not change the proposal.", 422);
+      if (input.question && await asksSomethingElse(ports.questions, org, { taskId: request.taskId, askedAt: now, shown: input.question }))
+        throw new DecisionError("The agent asks something else now than what you saw. Read its question, then decide again.", 409);
 
       let nextStatus: DecisionRequestStatus = request.status;
       let nextRevision = request.currentRevision;
@@ -323,7 +337,7 @@ export class DecisionService {
         reviewerMembershipId: input.principal.membershipId, delegateMembershipId: input.delegateMembershipId ?? null,
         idempotencyKey: input.idempotencyKey, inputDigest, createdAt: now,
         // Stored whether or not it was allowed to matter, so the record shows it.
-        policy: { ...request.policy, selfReview: part !== null },
+        policy: { ...request.policy, selfReview: part !== null, ...(input.question ? { question: input.question } : {}) },
       });
       const updated = await ports.decisions.updateRequest({ ...request, status: nextStatus, currentRevision: nextRevision, assignedMembershipId: assigned, updatedAt: now });
 

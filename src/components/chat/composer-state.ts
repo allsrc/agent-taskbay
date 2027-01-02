@@ -6,6 +6,7 @@ import type { DecisionRequestView, DecisionStatus } from "@/shared/decision-type
 import { isOnItsWay, type LastApproval } from "@/components/approvals/use-last-approval";
 import { whyNotYou } from "@/lib/approvals";
 import { APPROVAL_REQUEST_MEDIA_TYPE, quickReplies } from "@/lib/chat-activity";
+import { isolate } from "@/shared/isolate";
 import { formFromPart } from "@/shared/structured-form";
 import { needsYou, stateName } from "@/shared/task-view";
 import type { ThreadMessage, TrackedTask } from "@/shared/task-types";
@@ -94,13 +95,13 @@ function approvalLock({ decisions, block }: ConversationApprovals, last: LastApp
   const others = block.requests.length + block.hidden - 1;
   const why = whyNotYou({ status: shown.status, viewer }) ?? "Nothing else is sent until it is decided.";
   return {
-    kind: block.kind, title, text: `“${shown.title}”. ${why}${others > 0 ? ` ${others} more ${others === 1 ? "approval is" : "approvals are"} open here.` : ""}`,
+    kind: block.kind, title, text: `“${isolate(shown.title)}”. ${why}${others > 0 ? ` ${others} more ${others === 1 ? "approval is" : "approvals are"} open here.` : ""}`,
     approval: { label: viewer?.mayDecide ? "Review approval" : "Open approval", approvalId: shown.id, primary: Boolean(viewer?.mayDecide) },
   };
 }
 
 /** What became of an approval that the agent has no use of, in one sentence. */
-export const whatBecameOf = ({ title, status, delivery }: Omit<LastApproval, "id">) => `“${title}”: ${delivery === "failed" ? "The approved answer could not be delivered."
+export const whatBecameOf = ({ title, status, delivery }: Omit<LastApproval, "id">) => `“${isolate(title)}”: ${delivery === "failed" ? "The approved answer could not be delivered."
   : delivery === "uncertain" ? "Taskbay can't tell whether the approved answer arrived." : NOT_GIVEN[status]}`;
 
 /** A person who may answer can do so also after an approval, so they read what became of it first. */

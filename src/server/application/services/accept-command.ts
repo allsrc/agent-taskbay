@@ -23,7 +23,7 @@ import { inlineBinary } from "./protocol-archive";
 import { findNamedTask } from "./stored-task";
 import { COMMAND_TOPIC, CommandError } from "./task-command";
 
-/** The marks of a real approval (D16). Only `DecisionService` sets them, on a text that someone approved. */
+/** The marks of a real approval. Only `DecisionService` sets them, on a text that someone approved. */
 const APPROVAL_MARKS = ["approval", "decision"];
 const configSchema = z.object({ returnImmediately: z.boolean().optional(), historyLength: z.number().int().nonnegative().optional(),
   acceptedOutputModes: z.array(z.string()).optional(), referenceTaskIds: z.array(z.string()).optional(), extensions: z.array(z.string()).optional(),

@@ -21,6 +21,8 @@ export interface ReviewerStanding {
   likely?: boolean;
   /** Nobody may approve this request. Everyone who may operate the agent had a part in the work, or the request is assigned to someone who had. Left out while somebody can. */
   nobodyLeft?: boolean;
+  /** With `nobodyLeft`: only the assignment stands in the way. The name of the person it is assigned to, who may not decide it any more. */
+  assignedTo?: string;
 }
 
 export interface DecisionRequestView {
@@ -43,11 +45,24 @@ export interface DecisionExecutionView {
   id: string; decisionId: string; revisionId: string; revisionDigest: string; commandId: string; messageId: string;
   status: ExecutionStatus; observedTaskState: string | null; observedAt: string | null; error: string | null; updatedAt: string;
 }
+/** What the agent waits for now. */
+export interface AgentQuestion {
+  /** Stays the same as long as the agent waits for the answer to the same question. An edit sends it back, so that it never answers another one. */
+  mark: string;
+  /** It waits for an answer. The rest is about that answer. */
+  waiting: boolean;
+  /** The question in words. `null` when it has none. */
+  text: string | null;
+  /** The current version was not written for this question, so it is not sent when it is approved as it is. */
+  other: boolean;
+}
 export interface DecisionDetail { request: DecisionRequestView; revisions: DecisionRevisionView[]; decisions: DecisionView[]; executions: DecisionExecutionView[];
   /** Display names keyed by user ID and membership ID, for people in this organization only. */
   people: Record<string, string>;
   /** The signed-in reviewer, so the page can explain why a decision is unavailable. */
   viewer: { userId: string; membershipId: string; role: string } & ReviewerStanding;
   /** Who started the task. `likely`: they may have, but nobody knows for certain. `outside`: it was started outside Taskbay, by someone Taskbay does not know. */
-  origin: { startedByUserId: string | null; likely?: boolean; outside: boolean } }
+  origin: { startedByUserId: string | null; likely?: boolean; outside: boolean };
+  /** Only for a proposal of a person that is open: what its text would answer. */
+  question?: AgentQuestion }
 export interface ReviewerOption { membershipId: string; displayName: string; role: string; self: boolean; barred: BarReason | null }

@@ -21,7 +21,7 @@ export function eventSubject(event: JsonValue) {
   throw new Error("Unsupported task observation.");
 }
 
-/** What the agent waits for, in its own words. The message ID, the time and metadata are left out: some agents make new ones on every read. */
+/** A mark of what the agent waits for, made of its own words. The message ID, the time and metadata are left out: some agents make new ones on every read. */
 export const question = (state: string, prompt: Pick<ThreadMessage, "parts"> | undefined) =>
   eventDigest([stateName(state), ...(prompt?.parts ?? []).map(({ kind, value }) => [kind, (value ?? null) as JsonValue])]);
 

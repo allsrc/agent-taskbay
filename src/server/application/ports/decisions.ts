@@ -1,12 +1,13 @@
 import type {
   DecisionExecutionRecord, DecisionRecord, DecisionRequestRecord, DecisionRequestStatus, DecisionRevisionRecord,
 } from "../../domain/decision-model";
-import type { TaskCommandRecord, TaskRecord } from "../../domain/persistence-model";
+import type { JsonValue, TaskCommandRecord, TaskRecord } from "../../domain/persistence-model";
 import type { Actor } from "./actor";
 import type { ApprovalGate } from "./approval-gate";
 import type { AuditLog } from "./audit-log";
 import type { OrganizationRole } from "./identity";
 import type { NotificationEvent } from "../../domain/notification-model";
+import type { TaskEventRepository, TaskRepository } from "./persistence";
 
 export interface DecisionRequestFilter {
   status?: DecisionRequestStatus;
@@ -43,6 +44,8 @@ export interface DecisionRepository {
   /** The person who wrote the current version of each request, by request ID. A version the agent wrote is left out. */
   currentAuthors(organizationId: string, requestIds: readonly string[]): Promise<Map<string, string>>;
   revisions(organizationId: string, requestId: string): Promise<DecisionRevisionRecord[]>;
+  /** The forms that the agent asked to fill in on this task, where the console finds them too: in the messages that came with a status. */
+  askedForms(task: Pick<TaskRecord, "id" | "organizationId" | "projectionVersion">): Promise<Array<Record<string, JsonValue>>>;
   appendRevision(revision: DecisionRevisionRecord): Promise<DecisionRevisionRecord>;
   decisions(organizationId: string, requestId: string): Promise<DecisionRecord[]>;
   findDecisionByKey(organizationId: string, idempotencyKey: string): Promise<DecisionRecord | undefined>;
@@ -78,6 +81,8 @@ export interface DecisionPorts {
   tasks: { findById(organizationId: string, id: string): Promise<TaskRecord | undefined> };
   /** The task of a request the actor was already allowed to act on, whether or not they may read the task itself. */
   facts: { task(organizationId: string, id: string): Promise<TaskRecord | undefined> };
+  /** What the agent of such a task asks, now and at an earlier moment. */
+  questions: { tasks: Pick<TaskRepository, "findById" | "latestPrompt">; taskEvents: Pick<TaskEventRepository, "reportedAfter" | "findReportedUntil"> };
   commands: { findById(organizationId: string, id: string): Promise<TaskCommandRecord | undefined> };
   /** Throws an authorization error unless the actor may operate the agent/skill. */
   requireOperate(agentId: string, skillId: string | null): void;
@@ -85,6 +90,8 @@ export interface DecisionPorts {
   mayOperate(agentId: string, skillId: string | null): boolean;
   /** The enabled members who may operate the agent (or skill) now; with `only`, just those of them. */
   operators(organizationId: string, target: { agentId: string; skillId: string | null }, only?: readonly string[]): Promise<Array<{ membershipId: string; userId: string; role: OrganizationRole }>>;
+  /** The name of a member, also of one who lost access. */
+  nameOf(organizationId: string, membershipId: string): Promise<string | undefined>;
   gate: ApprovalGate;
   /** Command intent and outbox row commit with the surrounding transaction. Refused when Taskbay itself is acting. */
   acceptCommand(input: DecisionCommandInput): Promise<TaskCommandRecord>;

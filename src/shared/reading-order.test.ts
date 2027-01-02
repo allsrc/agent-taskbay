@@ -26,6 +26,13 @@ describe("the order in which a text is read", () => {
     ["a fraction beside a number", "\u05E9\u05DC\u05DD 4\u00BD"],
     ["an arrow between Hebrew words", "\u05E8\u05D0\u05E9\u05D9 → \u05D7\u05D9\u05E1\u05DB\u05D5\u05DF"],
     ["a hand that points, between Arabic words", "\u0627\u0644\u0623\u0648\u0644 \u{1F449} \u0627\u0644\u062B\u0627\u0646\u064A"],
+    ["a play sign between Hebrew words", "\u05E8\u05D0\u05E9\u05D9 \u23F5 \u05D7\u05D9\u05E1\u05DB\u05D5\u05DF"],
+    ["a hand that pushes to one side", "\u05E8\u05D0\u05E9\u05D9 \u{1FAF8} \u05D7\u05D9\u05E1\u05DB\u05D5\u05DF"],
+    ["a small circle that counts as a letter", "\u05DE\u05D7\u05E7 \u26AC \u05DC\u05D0 \u26AC \u05E9\u05DE\u05D5\u05E8"],
+    ["a Braille pattern", "\u05DE\u05D7\u05E7 \u2802 \u05DC\u05D0"],
+    ["a flag", "\u05E8\u05D0\u05E9\u05D9 \u{1F1EE}\u{1F1F1} \u05D7\u05D9\u05E1\u05DB\u05D5\u05DF"],
+    ["a button with letters", "\u05E8\u05D0\u05E9\u05D9 \u{1F197} \u05D7\u05D9\u05E1\u05DB\u05D5\u05DF"],
+    ["a sign that nobody has looked at", "\u05E8\u05D0\u05E9\u05D9 \u2BC8 \u05D7\u05D9\u05E1\u05DB\u05D5\u05DF"],
   ])("warns of %s", (_name, text) => expect(orderMayMislead(text)).toBe(true));
 
   it.each([
@@ -40,6 +47,10 @@ describe("the order in which a text is read", () => {
     ["Arabic with one number", "\u0627\u062F\u0641\u0639 \u0664\u0660\u066B\u0665 \u062F\u0631\u0647\u0645"],
     ["Persian with one number", "\u067E\u0631\u062F\u0627\u062E\u062A \u06F4\u06F0\u066C\u06F0\u06F0\u06F0"],
     ["Hebrew with a sign that is turned around with it", "\u05E8\u05D0\u05E9\u05D9 -> \u05D7\u05D9\u05E1\u05DB\u05D5\u05DF"],
+    ["Hebrew with emoji", "\u2705 \u05D0\u05D5\u05E9\u05E8 \u2764\uFE0F \u{1F469}\u200D\u{1F4BB} \u{1F44D}\u{1F3FD}"],
+    ["Hebrew with a list, quotes and a percentage", "\u2022 \u05D4\u05E0\u05D7\u05D4 \u05E9\u05DC 15%\n\u2022 \u201E\u05DB\u05DF\u201D \u2013 (\u05DC\u05D0)\u2026"],
+    ["Arabic with its own punctuation", "\u0647\u0644 \u062A\u0648\u0627\u0641\u0642\u061F \u0646\u0639\u0645\u060C \u0627\u0644\u0622\u0646\u061B"],
+    ["Persian with its joiner", "\u0645\u06CC\u200C\u062E\u0648\u0627\u0647\u0645"],
     ["nothing", ""],
   ])("lets %s through", (_name, text) => expect(orderMayMislead(text)).toBe(false));
 
